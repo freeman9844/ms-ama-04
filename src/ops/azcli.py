@@ -38,10 +38,11 @@ def subprocess_runner(args: list[str], *, stream: bool = False) -> str:
         if completed.returncode != 0:
             raise OpsError(f"명령 실패({completed.returncode}): {_display(args)}")
         return ""
-    completed = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
+    # errors="replace": Windows에서 az가 UTF-8이 아닌 바이트를 내면 읽기 스레드가 죽고 출력이 None이 됩니다.
+    completed = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if completed.returncode != 0:
-        raise OpsError(f"명령 실패({completed.returncode}): {_display(args)}\n{completed.stderr.strip()}")
-    return completed.stdout
+        raise OpsError(f"명령 실패({completed.returncode}): {_display(args)}\n{(completed.stderr or '').strip()}")
+    return completed.stdout or ""
 
 
 def is_not_found(err: OpsError) -> bool:

@@ -17,6 +17,25 @@ def test_env_set_failure_does_not_print_secret_value(monkeypatch, stream):
     assert "MOCK_CONSENT_SECRET" in str(err.value)
 
 
+@pytest.mark.parametrize("returncode", [0, 1])
+def test_runner_survives_output_lost_to_decode_error(monkeypatch, returncode):
+    # Windows의 subprocess 읽기 스레드가 디코딩에 실패하면 stdout/stderr가 None으로 남습니다.
+    calls = []
+
+    def run(*a, **kw):
+        calls.append(kw)
+        return subprocess.CompletedProcess(a[0], returncode, stdout=None, stderr=None)
+
+    monkeypatch.setattr(azcli.shutil, "which", lambda name: name)
+    monkeypatch.setattr(azcli.subprocess, "run", run)
+    if returncode:
+        with pytest.raises(azcli.OpsError, match="명령 실패"):
+            azcli.subprocess_runner(["az", "containerapp", "job", "execution", "show"])
+    else:
+        assert azcli.subprocess_runner(["az", "containerapp", "job", "execution", "show"]) == ""
+    assert calls[0]["errors"] == "replace"
+
+
 def test_provision_generates_missing_app_secrets_once(fake_runner):
     runner = fake_runner({"MOCK_CONSENT_SECRET": "too-short"})
     provision(runner)
