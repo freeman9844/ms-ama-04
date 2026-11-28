@@ -6,44 +6,56 @@ lang: en
 ref: day-18
 days: "2026-11-19"
 permalink: /en/day-18/
-summary: "An expected settlement can match the ledger exactly without having reached the bank account."
+summary: "Every cited number in an opinion can be correct while its conclusion treats an expected settlement as cash. We gave the reviewer its own evidence and a verdict on the whole opinion."
 ---
 An expected settlement can match the ledger exactly without having reached the bank account. A numeric check could therefore pass even when the repayment conclusion was wrong. We asked the analyst to compare bank and marketplace evidence and gave the reviewer a separate verdict on the opinion as a whole.
 
-## Changing the assignment for two agents
+## From a list of metrics to an opinion
 
-I asked for an opinion rather than a summary, and specifically for the analyst to use marketplace performance alongside bank cash flow. One synthetic seller illustrates why. We had four months of bank observations and a marketplace account open for 24 months. The longer history gave context to the short bank record. It didn't tell us what would happen if the seller's only sales channel stopped settling.
+The request was short: stop summarizing and give the officer an opinion, using marketplace sales performance as well as cash flow. The old analyst instructions explained why the summaries read like a list. They prescribed six parts in a fixed order, from repayment capacity to what would change the result. Every number appeared. What mattered in *this* application didn't.
 
-We changed both the writer and its independent reviewer. The reviewer now sees selected cash-flow and marketplace evidence even if the writer leaves it out. It can send the whole opinion back for revision when the individual claims pass but the conclusion doesn't follow. That's a rejection of a paragraph, not a rejection of a loan. The lending rules and the officer's decision stayed where they were.
+Before touching code, the agent sketched a better first paragraph. Recent inflows suggest capacity to repay, but expected settlements that returns or cancellations could still reduce aren't cash yet, and a good rating doesn't remove that risk. So the key check is matching the next settlement to an actual deposit before the repayment date. Missing marketplace data is stated, not held against the seller. Approval rules, limits and rates stayed out of scope.
+
+One synthetic seller shows why this matters. We had four months of bank observations and a marketplace account open for 24 months. The longer history gave context to the short bank record. It didn't tell us what would happen if the seller's only sales channel stopped settling.
+
+## Why a prompt line wasn't enough
+
+The obvious fix was another line in the analyst prompt: “use more marketplace data.” But the analyst already had ratings, review counts and refund rates, and a code check already compared every cited number with the evidence. What was missing came *after* that check: can two correctly quoted figures support the sentence connecting them? The reviewer could reject individual claims but not the summary itself.
+
+So we changed both agents. On output, the reviewer now returns `summary_supported`, a verdict on the whole opinion. A negative verdict sends its reason into the next revision even when every claim passes. The three-round limit still applies, so an opinion can finish with an explicit review failure: a rejected paragraph, not a rejected loan. On input, the reviewer receives the available marketplace aggregates whatever the analyst cited.
+
+## The gap the first version missed
+
+The first version stopped there, and an independent review of the uncommitted diff found the hole. Marketplace figures, including the expected settlement, reached the reviewer. The share of past settlements actually matched to bank deposits arrived only if the analyst cited it. The review tested this directly: the same draft, claiming past settlements had been deposited in full, with only that ratio changed from 100% to 90%. Both passed the numeric check, and the reviewer's input was identical. One sentence was true, the other false, and no model could have told them apart.
+
+The fix was to always send the core cash evidence as well: the debt-service coverage ratio (DSCR), cash-buffer days and the reconciliation ratio. The same review flagged a second risk: a rating backed by zero reviews could be read as a positive signal. The reviewer now sees the review count next to the rating, and its instructions reject opinions that lean on a rating with no or few reviews.
+
+## What the tests prove, and what they don't
+
+The regression tests are deliberately small. One makes the reviewer accept every claim but reject the summary for treating an expected settlement as cash, then checks that the reason reaches the analyst's next turn and the second round passes. Another keeps the draft fixed and sets an *uncited* reconciliation ratio to 0.9, then 1.0; the reviewer's input must follow it. A third confirms the reviewer still sees a zero review count, and that an application without marketplace data yields an empty market section, not a negative signal.
+
+Locally, 5,463 tests passed with 140 skipped, and both pull-request checks passed before the merge. That proves the contract: what the reviewer sees and where its reasons go. It doesn't show that a real model writes better opinions; the plan explicitly ruled out quality claims without a paid evaluation.
 
 ## Reading the result, not just the score
 
-The obvious fix was another line in the analyst prompt: “use more marketplace data.” But the analyst already had ratings, review counts, and refund rates. There was already a check on numbers in cited claims. What was missing came *after* that check: can two correctly quoted figures support the sentence connecting them? A reviewer given only the analyst's selection can miss exactly the counterevidence the analyst missed.
-
-We changed both sides of the review contract. On input, the reviewer received available marketplace aggregates independently of the claims, alongside the debt-service coverage ratio (DSCR), cash-buffer days, and the settlement-to-bank reconciliation ratio. On output, `summary_supported` became a verdict on the opinion as a whole. A negative verdict sends the reason into the next revision even when every individual claim passes. The existing limit of three rounds still applies; an opinion can finish with an explicit review failure.
-
-One regression test deliberately makes the reviewer accept every claim but reject the summary for treating an expected settlement as cash. It checks that the analyst actually receives that reason on its next turn. Another holds the draft constant and changes only an *uncited* reconciliation ratio from 0.9 to 1.0. If the reviewer's input stays the same, no model can distinguish those two situations. Missing marketplace data is a different case again: the opinion should state the limit of its evidence, not turn missing data or lack of consent into poor sales performance.
-
-In the deployed evaluation, one opinion treated roughly 2.19 million won in expected settlements as a possible inflow, not cash already available. It asked the officer to match the settlement to an actual bank deposit before the next repayment. That last instruction was what I had wanted out of the change: a document to check, a time to check it, and a reason.
-
-After deployment and a smoke check, we ran the paid underwriting evaluation once. With the production analyst and reviewer, all eleven synthetic applications passed final evidence and independent review checks. The comparison analyst produced eleven opinions too, but only nine passed review. The report listed three failure flags: two opinions failed review, and one of those also failed the evidence check. Three flags did not mean three failed applications.
+After deployment we ran that evaluation once. The four-month seller got this opinion from the deployed analyst. Policy referred the application because all sales came through one channel. DSCR was 2.06 but fell to 1.069 after owner withdrawals. Past settlements had fully reconciled, and the rating was 4.8 from 151 reviews. Even so, the opinion didn't count roughly 2.19 million won of expected settlements as cash or treat the rating as a repayment guarantee. It asked the officer to confirm, before the next repayment, that the settlement actually arrived, and what would replace that one channel if it stopped. Every number was right, and this time so was the conclusion: a document to check, a time to check it, and a reason.
 
 ## What the two configurations actually measured
 
-We held the reviewer fixed at `gpt-5.6-luna` and changed the analyst. “Evidence check” means a deterministic code check. “Review passed” means the independent reviewer accepted the opinion. Neither is a loan approval.
+We held the reviewer fixed at `gpt-5.6-luna` and changed the analyst. “Evidence check” is the deterministic code check; “review passed” means the independent reviewer accepted the opinion. Neither is a loan approval.
 
 | Analyst | First-round evidence check | Final review passed | Mean rounds | Estimated cost per opinion |
 |---|---:|---:|---:|---:|
 | `gpt-5.6-sol` (deployed pairing) | 10/11 | 11/11 | 1.27 | $0.1759 |
 | `gpt-5.6-luna` (comparison) | 2/11 | 9/11 | 2.00 | $0.0164 |
 
-The comparison analyst was substantially cheaper per opinion even after more revisions. The deployed analyst needed fewer corrections on its first drafts, and none of its opinions exhausted review without passing on this sample. Collapsing those facts into “the better model” loses the information needed to choose. The whole evaluation was estimated at about $2.27, including calls to a separate judging model. The table isn't a bill, and it doesn't price an officer's time spent examining an unresolved issue.
+The report listed three failure flags: two comparison opinions failed review, and one of those also failed the evidence check. Three flags were not three failed applications. The comparison analyst was far cheaper even after more revisions; the deployed analyst needed fewer corrections, and all its opinions passed review. “The better model” would hide both facts. The whole run cost an estimated $2.27, including a separate judging model, and that excludes an officer's time.
 
 ## A reachable console isn't evidence of a new opinion
 
-The console didn't need a release for this change. We deployed the Functions code that generates the opinions and the image containing the evaluation harness. With the deployment window closed, the smoke check passed and the console returned HTTP 200. We then ran the underwriting evaluation with the new image. The HTTP response showed that the access path worked; the opinions and round results from new synthetic applications showed that the model could use the revised review contract. Previously stored opinions were not supposed to change.
+We deployed the Functions code that generates opinions and the evaluation image; the console image didn't change. After the deployment window closed, the smoke check passed and the console returned HTTP 200. That proves the access path. The new opinions and their round results prove the model used the revised contract. Stored opinions stay as they were.
 
-Later, reviewing the write-up, we found one more distinction worth spelling out. No opinion after a retry stops the application. An opinion that exists but still hasn't passed review can reach the officer with the outstanding issues marked. A single arrow labelled “assessment available” had hidden the difference. Passing the demo checks didn't prove that officers made better lending decisions; for that we'd have to observe what they actually did with the opinion.
+A later review of the write-up surfaced one more distinction. If there's still no opinion after one retry, the application stops. An opinion that exists but hasn't passed review reaches the officer with its outstanding issues marked. One comparison opinion used all three rounds without passing: it would arrive flagged, not block the application. None of this proves officers decide better; for that we'd have to watch what they do with the opinion.
 
 ## Takeaway
 

@@ -6,44 +6,56 @@ lang: en
 ref: day-17
 days: "2026-11-18"
 permalink: /en/day-17/
-summary: "The console redesign had two distinct pieces of state: the selected business and the application's progress."
+summary: "The console redesign had two pieces of state to keep straight: which business the application belonged to, and how far it had really progressed."
 ---
-The console redesign had two distinct pieces of state: the selected business and the application's progress. Submitting an application could leave the decision pending, but it should not clear the business from the waiting screen or its menu. I reviewed the design against that transition.
+The console redesign had two distinct pieces of state: the selected business and the application's progress. Submitting an application could leave the decision pending, but it should not clear the business from the waiting screen or its menu. I reviewed the design against that transition. By the end of the day, the progress half needed the same scrutiny.
 
 ## What I meant by “flashier”
 
-I asked the agent if it could make the site flashier. That could have been answered with a new color palette. My next sentence was a better brief: I wanted it to look like a real service. We settled on the fintech-app design, option B. But the work that made that design convincing had started with the business selector, not the colors.
+Just after midnight we had pinned the customer console to one business. A seller picked a business on its own screen first, and every menu, including the application form, then opened for that business. That change was deployed and checked live before I asked the next question.
 
-We gave the choice of business its own screen. Once a seller chose one, the customer menu stayed in that business's context. A telling detail was the wait just after submission. The application wasn't ready to show a decision, but the menu still needed to remember the business. The fix was to carry the selection through that wait, not to ask the customer to make the same choice again.
+I asked the agent if it could make the site flashier. Its first answer was an inventory, not a palette: one stylesheet with 24 base color tokens, no gradients, three shadows, and a content security policy (CSP) that ruled out external fonts. Then it asked why. Was this for a first impression, or should it look like a real service? I said the latter. That split the work. The customer console should read like a consumer finance app, with large numbers, cards, and visible progress. The officer console should feel like business software such as the Azure portal. We changed both on shared tokens.
+
+Of three browser mockups (a reinforced portal look, a fintech-app style, and a dark glass style that made long assessments hard to read), I picked option B, the fintech app.
 
 ## Following one application
 
-The implementation explained why this was easy to miss. On submission the console sent a start request to a queue, then returned an HTTP 303 redirect to the status page. A 303 tells the browser to fetch a different page; it says nothing about whether the background worker has finished. It was perfectly normal for the first GET to find no application document. The menu, however, took its business context exclusively from that document. The missing name was a timing dependency, not evidence that a write had failed.
+The review of the seller-first change had found two issues. One was the English catalog: the new screen was called “고객 선택”, a string the repayment-plan screens already translated as “Customer choice”. Renaming it “사업자 선택” (“Select business”) avoided the collision. The other was more interesting: the menu forgot the business right after submission.
 
-We didn't make submission wait for the worker. We carried the selected business through the redirect and preserved it in the next refresh URL. The status route then had three cases:
+On submission the console sent a start request to a queue, then returned an HTTP 303 redirect to the status page. A 303 tells the browser to fetch a different page; it says nothing about whether the background worker has finished. The first GET finding no application document was normal. The menu, however, took its business context only from that document. The missing name was a timing dependency, not a failed write.
+
+We didn't make submission wait for the worker. We carried the selected business through the redirect and into the next refresh URL. The status route then had three cases:
 
 | What the status route finds | Business shown in the menu | Reason |
 |---|---|---|
 | An application document exists | The business recorded in the document | A stale link must not override stored information. |
-| No document yet, but the URL names a listed demo business | The business from the URL | The seller can wait without losing their navigation context. |
+| No document yet, but the URL names a listed demo business | The business from the URL | The seller can wait without losing navigation context. |
 | No document and no recognized business in the URL | No selection | An unknown value should not be presented as a fact about the applicant. |
 
-The URL is a **navigation hint**, not proof of ownership. That distinction also identifies the useful regression test. Rendering a completed application never exercises the original problem; the test needs the first GET *and the next refresh* before the document exists. The [route and test changes](https://github.com/freeman9844/ms-ama-04/commit/08ef72f) show precisely where the context used to disappear.
-
-The new overview put the requested amount and term together and showed progress in four stages. That gave me a concrete way to review the design with the agent: follow one seller, submit once, and see whether the next screen still tells the same story. A logo and business cards helped it look like a product. Neither could compensate for a menu that lost track of the seller.
+The URL is a **navigation hint**, not proof of ownership. That distinction defines the regression test. Rendering a completed application never exercises the bug. The test requests the status page for an application with no document yet. With a listed business, the menu links and the refresh URL keep it. With an unknown value like `nope`, neither does.
 
 ## Why a stylesheet alone wasn't enough
 
-A new palette was the lowest-risk choice, but repainting a table wouldn't put the amount and the next step where a seller would read them first. Rebuilding every detail view had the opposite problem: it risked breaking working tabs and queries to change the emphasis of a number. We changed shared styles and limited template changes to places where the reading order actually needed to change, including the business picker and the application overview.
+The agent counted 30 templates and 56 test assertions that located screen structure by class name. Restyling the CSS alone kept those tests intact but couldn't add elements the HTML lacked, such as a card showing a large amount. A full redesign meant reworking the application-detail and loan screens, each around 28 KB of template. We took the middle option: shared styles, plus template edits only where the reading order had to change, such as the business picker and the application overview.
 
-The progress display retained text for each stage: submission, data review, officer review, and outcome. The current stage received `aria-current="step"` rather than relying on color alone. Cards collapsed to a single column at 720px and below. We kept the existing content security policy instead of allowing inline styles or external fonts. The final visual fixes were about contrast on links and section headings and a visible keyboard focus indicator, not another decorative element.
+The overview gained a hero card with the amount, the term, and four stages: submission, data review, officer review, and outcome. Each stage kept its text, and the current one got `aria-current="step"`, so color didn't carry the meaning alone. Cards collapsed to one column at 720px and below. The CSP stayed as it was.
+
+The final review caught something the mockups hid: the spec's brighter blue, `#3182f6`, dropped link and collapsible-heading text below WCAG AA contrast. We departed from the spec. Secondary text went from `#8b95a1` to `#626d7a`, buttons to `#1f6ee8`, and keyboard focus became clearly visible. All 5,446 tests passed.
 
 ## Three checks after deployment
 
-Deploying the console image took about ten minutes. The first live request then timed out. Rebuilding the image would have shipped the same code again; it wouldn't have tested whether the request could reach it. The Application Gateway was stopped. Starting it took roughly another nine minutes.
+Deploying the console image took about ten minutes. The first live request then timed out. Rebuilding would have shipped the same code again without testing whether a request could reach it. The Application Gateway was stopped, and starting it took roughly nine more minutes.
 
-We separated **reachability, version, and behavior**. With the temporary deployment window closed, the customer and officer pages returned HTTP 200. We checked the served stylesheet for the new design, then looked for business cards on the picker and an amount-and-progress card on the selected business's overview. A 200 from yesterday's console would also have been a 200. And a correct overview still wouldn't have tested the timing boundary on the waiting page. Those checks answer different questions.
+We then separated **reachability, version, and behavior**. With the deployment window closed, the customer and officer pages returned HTTP 200. The served stylesheet contained the new design. The picker showed business cards, and the selected business's overview showed the amount-and-progress card. A 200 from yesterday's console would also have been a 200. And a correct overview still didn't test the waiting-page timing. Each check answered a different question.
+
+## The card that said too much
+
+That evening I switched models and asked for a fresh review against what a real customer would expect. The verdict was “approve after fixes”, and the top finding was in the card I had just admired. The redesign mapped every ended application, including `failed`, to the outcome stage. If a consent request failed during intake, the card still marked data review and officer review as done. A customer would reasonably believe an officer had looked at their application. The amount had a similar problem. When an approval record lacked an amount, the card fell back to the requested amount under the label “Approved amount”.
+
+The fix, merged the next morning, reads the application's own timeline. A stopped application marks its last confirmed stage as “Processing stopped” and nothing beyond it; with no timeline, it guesses nothing. The requested amount is labeled as requested, and a missing approved amount says so. The paired tests make the difference concrete: a `failed` application whose history holds only `received` shows zero completed stages, and one that reached `consent_granted` shows one. Before the fix, both showed three.
+
+None of the deployment checks could have caught this. They proved the card rendered, not that it told the truth.
 
 ## Takeaway
 
-When asking an agent to make a demo feel real, give it one journey to preserve. “Pick a business, apply, and come back to the same business” is a better acceptance check than “make it look finished.”
+When asking an agent to make a demo feel real, give it one journey to preserve, and include the path that fails. “Pick a business, apply, and come back to the same business” is a better acceptance check than “make it look finished”. A stopped application must tell that story honestly too.
