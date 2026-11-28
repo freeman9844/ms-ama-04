@@ -78,3 +78,23 @@
   days: "2026-11-21"
   title_en: "Who puts 80.2% in the answer?"
   title_ko: "답변에 80.2%를 쓰는 일은 누구의 몫일까"
+- ref: day-21
+  days: "2026-11-24"
+  title_en: "When can a deletion proof say complete?"
+  title_ko: "삭제 증명은 언제 '완료'라고 말할 수 있을까"
+- ref: day-22
+  days: "2026-11-25"
+  title_en: "Approved on settlements, watched on deposits"
+  title_ko: "정산으로 승인하고, 입금으로 감시하고 있었다"
+- ref: day-23
+  days: "2026-11-26"
+  title_en: "76% fallback: loosen the check or rewrite the prompt?"
+  title_ko: "폴백 76%, 검사를 풀까 프롬프트를 고칠까"
+- ref: day-24
+  days: "2026-11-27"
+  title_en: "An average that hides one marketplace"
+  title_ko: "평균이 한 마켓의 하락을 가릴 때"
+- ref: day-25
+  days: "2026-11-28"
+  title_en: "A budget stop is not a smaller sample"
+  title_ko: "예산에서 멈춘 측정은 작은 표본이 아니다"
