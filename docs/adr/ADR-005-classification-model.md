@@ -70,11 +70,11 @@
 |---|---|---|
 | 범용 mini LLM 단독 | 구성이 단순, 신청당 모델 호출은 오히려 더 적음(1.000회 vs 8.375회, `eval/reports/job-eval-9imbutm/report.md:20-21`). P8 재측정 정확도 100%(Decision-1+mini 97.5%) | 호출당 지연이 ~7배 크다(p50 2478ms vs Decision-1 349ms, `eval/reports/job-eval-9imbutm/report.md:94`·`:97`). 분류가 범용 LLM TPM 쿼터를 소모해 심사·설명 경로와 경합(근거 기반 추론, 미측정) |
 | Decision-1 단독(폴백 없음) | 모델 하나, 지연 최소 | P6a에서 미해결 적요 그룹의 25.0%가 기권·저신뢰였다(`eval/reports/job-eval-9imbutm/report.md` 2장). 폴백이 없으면 이 그룹이 미분류로 남아 부채상환 같은 신호를 놓친다 |
-| 규칙만 사용 | 비용 0·결정론적 | 전체 거래의 80.0%만 분류(`eval/reports/job-eval-9imbutm/report.md` 2장), 비정형 적요를 놓침 |
+| 규칙만 사용 | 비용 0·결정론적 | 전체 거래의 80.0%만 분류(`eval/reports/job-eval-9imbutm/report.md` 2장, 최신 평가(`job-eval-yprpqzo`, 거래 6,718건)는 76.3%), 비정형 적요를 놓침 |
 | 범용 상위 모델(gpt-5.4) 분류 | 품질 상한 | 비용이 가장 큼($0.0410/신청, 같은 보고서). 분류엔 근거 서술이 불필요해 과함 |
 
 ## 결과
-- 장점: 규칙이 80.0%를 거르고 캐시 적중 25.0%로 모델 호출 자체를 줄인다(`eval/reports/job-eval-9imbutm/report.md` 2장). 남은 분류를 경량 **Decision-1**으로 보내 호출당 지연을 낮추고(p50 349ms vs mini 2478ms, `eval/reports/job-eval-9imbutm/report.md:94`·`:97`), 범용 LLM TPM 쿼터를 심사·설명 경로에 남긴다(근거 기반 추론, 미측정). Decision-1이 기권·저신뢰일 때만 mini로 폴백해 품질을 보전한다.
+- 장점: 규칙이 80.0%(최신 평가(`job-eval-yprpqzo`, 거래 6,718건)는 76.3%)를 거르고 캐시 적중 25.0%로 모델 호출 자체를 줄인다(`eval/reports/job-eval-9imbutm/report.md` 2장). 남은 분류를 경량 **Decision-1**으로 보내 호출당 지연을 낮추고(p50 349ms vs mini 2478ms, `eval/reports/job-eval-9imbutm/report.md:94`·`:97`), 범용 LLM TPM 쿼터를 심사·설명 경로에 남긴다(근거 기반 추론, 미측정). Decision-1이 기권·저신뢰일 때만 mini로 폴백해 품질을 보전한다.
 - 대가(명시): **mini 단독 대비 측정된 비용·호출 수 이점은 없다.** 오히려 `decision-1+gpt-5.4-mini`의 신청당 모델 호출은 8.375회로 mini 단독 1.000회보다 많다(`eval/reports/job-eval-9imbutm/report.md:20-21`; Decision-1 60회/8건 = 7.5 + mini 폴백, 같은 보고서 6장). 폴백 비율 25.0% vs 100.0%는 호출 수가 아니라 미해결 적요 그룹 기준 비율이다(`eval/reports/job-eval-9imbutm/report.md:20-21`). 또 **Decision-1 단가가 공개 확인되지 않아 건당 총비용 효과는 미검증**이다(`$0.0047`은 단가 제외값). 운영 부하 실측에서도 Decision-1 48회는 토큰 0·단가 미확인으로 비용 집계에서 뺐다(`ops/reports/load-20261102110233/report.md` 2장).
 - 품질(P6a → P8): P6a 표본에서는 세 구성 모두 macro F1 1.000(천장 효과)이었다. P8 온라인 셀러 표본에서는 분류 기준 수정 전 세 구성 모두 정확도 87.5~90%(택배사 거래처를 모두 `other_operating`으로 분류, supplier recall 0.667)였다. 수정 후 gpt-5.4·mini 100%, Decision-1+mini 97.5%다(남은 오답은 일부러 모호한 `대표 개인 신용카드대금` 1종, `docs/runbook/deploy-history.md` P8 절). **모델보다 선택지 기준 문구가 정확도를 좌우했고**, 어려운 표본에서는 Decision-1 구성이 근소하게 낮다.
 - 게이트웨이 경유 뒤에도 Decision-1 경로는 Entra 토큰 검증·호출 수 제한·호출 지표를 얻었고, 콘텐츠 안전은 의도적으로 빠져 있다([ADR-010](ADR-010-ai-gateway.md)). 게이트웨이 평가 중 Decision API 백엔드 429가 14건 났는데, 정책이 아니라 배포 용량(50) 문제라 평가 재시도가 흡수하도록 그대로 두었다(`docs/runbook/deploy-history.md` AI 게이트웨이 절).
@@ -102,7 +102,7 @@
 ## 재검토 조건
 - Decision-1의 호출당 지연 우위(349ms vs mini 2478ms)가 사라지거나 mini류 모델의 지연·TPM이 개선되어, 경량 분류 모델을 따로 둘 근거가 없어질 때.
 - Microsoft-Decision-1.1 공개 단가가 확정되어 총비용 비교가 가능해질 때.
-- 실제 거래 분포에서 규칙 커버리지·캐시 적중률이 측정치(80.0%·25.0%)와 크게 다를 때.
+- 실제 거래 분포에서 규칙 커버리지·캐시 적중률이 측정치(80.0%, 최신 76.3%·25.0%)와 크게 다를 때.
 - 더 어려운 적요 표본에서 Decision-1 구성의 정확도 열위(P8: 97.5% vs 100%)가 커질 때. 이때는 임계값(0.7)을 올려 폴백 비율을 늘리거나 mini 단독으로 바꾼다.
 - Decision-1.1이 APAC Global Standard에서 내려가거나 systemone 요청·응답 형식이 바뀔 때, 또는 후속 Decision 버전이 GA 될 때.
 - 실제 거래 분포에서 Decision-1.1의 기권(특히 정산 적요)이 늘어 폴백 비율이 평가값(3.9%)보다 크게 높아질 때.
