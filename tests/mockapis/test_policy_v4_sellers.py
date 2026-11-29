@@ -1,17 +1,16 @@
 """데모 셀러 21곳의 정책 v4 판정: 마켓 자료가 바꾼 셀러와 그대로인 셀러(스펙 4.3·8.3)."""
 
-from datetime import date
+import json
+from pathlib import Path
 
 import pytest
 
-from agents.features import compute_underwriting
-from mockapis.demo import build_demo_cases
 from policy.engine import explain
 from policy.rules import load_rules
+from shared.contracts import CashFlowFeatures
 
-AS_OF = date(2026, 11, 17)
-AMOUNT_KRW = 5_000_000
-TENOR_MONTHS = 6
+# 기준일 2026-11-17, 신청 500만 원·6개월로 KRW 심사 계산이 만든 지표. 그 계산을 지우기 전에 고정했다.
+SNAPSHOT = Path(__file__).with_name("krw_v4_features_snapshot.json")
 V4_EXPECTED = {  # (decision, reason code 집합, cash_only decision)
     "seller-knitroom-04": ("refer", {"S001", "R107"}, "ineligible"),
     "seller-leather-14": ("refer", {"S001", "R107"}, "ineligible"),
@@ -25,11 +24,8 @@ STILL_INELIGIBLE = ("seller-tint-17", "seller-streetfit-19")
 def explanations():
     rules = load_rules()
     out = {}
-    for applicant_id, case in build_demo_cases(AS_OF).items():
-        uw = compute_underwriting(case.profile.applicant_id, case.profile, case.transactions, case.tax_filings,
-                                  as_of=AS_OF, requested_amount_krw=AMOUNT_KRW, requested_tenor_months=TENOR_MONTHS,
-                                  pg_settlements=case.pg_settlements, marketplace=case.marketplace)
-        out[applicant_id] = explain(uw.features, rules)
+    for applicant_id, features in json.loads(SNAPSHOT.read_text(encoding="utf-8")).items():
+        out[applicant_id] = explain(CashFlowFeatures.model_validate(features), rules)
     return out
 
 

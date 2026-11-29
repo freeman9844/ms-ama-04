@@ -17,19 +17,10 @@ from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 from agents.classify import RULES_VERSION, Category, classify
-from agents.marketplace import features_of as marketplace_features_of
 from agents.marketplace import store_summary
-from agents.pg_ledger import features_of, ledger_summary, usd_features_of, usd_ledger_summary
+from agents.pg_ledger import usd_features_of, usd_ledger_summary
 from shared.contracts import USD_V1, UsdCashFlowFeatures, UsdTransaction
 from shared.usd_source import UsdMarketplace, UsdProfile, UsdSettlement, UsdTaxFiling
-from shared.contracts import (
-    ApplicantProfile,
-    CashFlowFeatures,
-    MarketplaceStore,
-    PgSettlement,
-    TaxFiling,
-    Transaction,
-)
 from shared.krcalendar import add_business_days
 
 ANNUAL_RATE = 0.08  # 신규 대출 월상환액 추정용 가정 금리(원리금 균등)
@@ -80,7 +71,7 @@ _LABEL_GROUP = {
 
 @dataclass(frozen=True)
 class Underwriting:
-    features: CashFlowFeatures | UsdCashFlowFeatures
+    features: UsdCashFlowFeatures
     signals: dict[str, int | float | str]
     flags: list[str]
     monthly: list[dict[str, int | str]]
@@ -91,9 +82,10 @@ class Underwriting:
     marketplace: dict = field(default_factory=lambda: {"available": False})
 
 
-def monthly_installment(principal: int, tenor_months: int, annual_rate: float = ANNUAL_RATE) -> float:
-    r = annual_rate / 12
-    return principal * r / (1 - (1 + r) ** -tenor_months)
+def monthly_installment(principal: int, tenor_months: int, annual_rate: float = ANNUAL_RATE) -> int:
+    """원리금 균등 월상환액(센트, 반올림)."""
+    r = Decimal(str(annual_rate)) / 12
+    return int((principal * r / (1 - (1 + r) ** -tenor_months)).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 def _month(d: date) -> tuple[int, int]:
@@ -105,16 +97,12 @@ def _month(d: date) -> tuple[int, int]:
 WATCH_METRICS: dict[str, float] = {"tax_bank_match_ratio": 0.7}
 
 
-def _amount(t: Transaction | UsdTransaction) -> int:
-    return t.amount_cents if isinstance(t, UsdTransaction) else t.amount_krw
-
-
 def _tax_match(transactions, categories, filings) -> float:
     if not filings:
         return 0.0
-    declared = sum(f.declared_revenue_cents if isinstance(f, UsdTaxFiling) else f.declared_revenue_krw for f in filings)
+    declared = sum(f.declared_revenue_cents for f in filings)
     observed = sum(
-        _amount(t)
+        t.amount_cents
         for f in filings
         for t in transactions
         if categories[t.txn_id] is Category.REVENUE and f.period_start <= t.booked_on <= f.period_end
@@ -123,7 +111,7 @@ def _tax_match(transactions, categories, filings) -> float:
     return min(declared, observed) / high if high > 0 else 0.0
 
 
-def data_end(transactions: Sequence[Transaction], as_of: date) -> date:
+def data_end(transactions: Sequence[UsdTransaction], as_of: date) -> date:
     """최근 구간(매출 추세·정산 대사)을 재는 끝날: 기준일과 '마지막 거래일 다음 영업일' 중 이른 날.
 
     원천 데이터가 기준일보다 일찍 끝나면(오래 떠 있던 목 API 등) 거래 없는 날이 최근 구간에 들어가 지표가
@@ -134,7 +122,7 @@ def data_end(transactions: Sequence[Transaction], as_of: date) -> date:
     return min(as_of, add_business_days(max(t.booked_on for t in transactions), 1))
 
 
-def _revenue_trend(txns: Sequence[Transaction], categories: Mapping[str, Category], as_of: date) -> float | None:
+def _revenue_trend(txns: Sequence[UsdTransaction], categories: Mapping[str, Category], as_of: date) -> float | None:
     """최근 60일 일평균 매출 ÷ 그 앞(최대 180일, 최소 60일) 일평균 매출. 구간 끝은 기준일이 아니라 `data_end`다."""
     if not txns:
         return None
@@ -144,17 +132,17 @@ def _revenue_trend(txns: Sequence[Transaction], categories: Mapping[str, Categor
     prior_days = (split - prior_from).days
     if prior_days < TREND_MIN_PRIOR_DAYS:
         return None
-    rev = [t for t in txns if categories.get(t.txn_id) is Category.REVENUE and _amount(t) > 0]
-    recent = sum(_amount(t) for t in rev if split <= t.booked_on < end) / TREND_RECENT_DAYS
-    prior = sum(_amount(t) for t in rev if prior_from <= t.booked_on < split) / prior_days
+    rev = [t for t in txns if categories.get(t.txn_id) is Category.REVENUE and t.amount_cents > 0]
+    recent = sum(t.amount_cents for t in rev if split <= t.booked_on < end) / TREND_RECENT_DAYS
+    prior = sum(t.amount_cents for t in rev if prior_from <= t.booked_on < split) / prior_days
     return round(recent / prior, 3) if prior > 0 else None
 
 
 def _compute(
     application_id: str,
-    profile: ApplicantProfile,
-    transactions: Sequence[Transaction],
-    tax_filings: Sequence[TaxFiling],
+    profile: UsdProfile,
+    transactions: Sequence[UsdTransaction],
+    tax_filings: Sequence[UsdTaxFiling],
     categories: dict[str, Category],
     *,
     as_of: date,
@@ -166,17 +154,10 @@ def _compute(
     totals: dict[tuple[int, int], dict[Category, int]] = defaultdict(lambda: defaultdict(int))
     for t in transactions:
         if _month(t.booked_on) < current:
-            totals[_month(t.booked_on)][categories[t.txn_id]] += _amount(t)
+            totals[_month(t.booked_on)][categories[t.txn_id]] += t.amount_cents
 
     n = len(months)
-    usd = isinstance(profile, UsdProfile)
-    unit = "cents" if usd else "krw"
-    if usd:
-        r = Decimal(str(ANNUAL_RATE)) / 12
-        new_installment = int((principal * r / (1 - (1 + r) ** -requested_tenor_months))
-                              .quantize(Decimal(1), rounding=ROUND_HALF_UP))
-    else:
-        new_installment = monthly_installment(principal, requested_tenor_months)
+    new_installment = monthly_installment(principal, requested_tenor_months)
 
     def monthly_avg(cats: Sequence[Category]) -> float:
         return sum(totals[m][c] for m in months for c in cats) / n if n else 0.0
@@ -190,7 +171,7 @@ def _compute(
     volatility = statistics.pstdev(revenue) / mean_rev if mean_rev > 0 else 0.0
 
     recent = [
-        t.balance_after_cents if usd else t.balance_after_krw
+        t.balance_after_cents
         for t in transactions
         if as_of - timedelta(days=BUFFER_LOOKBACK_DAYS) <= t.booked_on < as_of
     ]
@@ -201,11 +182,12 @@ def _compute(
     counts = defaultdict(int)
     for c in categories.values():
         counts[c] += 1
-    features = (UsdCashFlowFeatures if usd else CashFlowFeatures)(
-        **(USD_V1.model_dump() if usd else {}),
+    features = UsdCashFlowFeatures(
+        **USD_V1.model_dump(),
         application_id=application_id,
         months_of_history=n,
-        **{f"avg_monthly_inflow_{unit}": sum(revenue) // n if n else 0, f"requested_amount_{unit}": principal},
+        avg_monthly_inflow_cents=sum(revenue) // n if n else 0,
+        requested_amount_cents=principal,
         dscr=round(float(dscr), 3),
         cash_buffer_days=round(float(buffer), 1),
         revenue_volatility=round(float(volatility), 3),
@@ -220,10 +202,10 @@ def _compute(
     signals: dict[str, int | float | str] = {
         "classification_rules": RULES_VERSION,
         "months_used": n,
-        f"avg_monthly_noi_{unit}": int(noi),
-        f"avg_monthly_debt_service_{unit}": int(debt),
-        f"new_installment_{unit}": int(new_installment),
-        f"avg_monthly_owner_draw_{unit}": int(owner),
+        "avg_monthly_noi_cents": int(noi),
+        "avg_monthly_debt_service_cents": int(debt),
+        "new_installment_cents": int(new_installment),
+        "avg_monthly_owner_draw_cents": int(owner),
         "dscr_after_owner_draw": round(max(noi - owner, 0.0) / (debt + new_installment), 3) if n else 0.0,
         "unclassified_count": counts[Category.UNCLASSIFIED_IN] + counts[Category.UNCLASSIFIED_OUT],
         "high_cost_lender_count": counts[Category.HIGH_COST_LENDER],
@@ -233,41 +215,18 @@ def _compute(
     monthly: list[dict[str, int | str]] = [
         {
             "month": f"{y:04d}-{mo:02d}",
-            "revenue": totals[(y, mo)][Category.REVENUE],
-            "operating_out": -sum(totals[(y, mo)][c] for c in OPERATING_OUT),
-            "debt_service": -sum(totals[(y, mo)][c] for c in DEBT_SERVICE),
-            "owner_draw": -totals[(y, mo)][Category.OWNER_TRANSFER],
+            "revenue_cents": totals[(y, mo)][Category.REVENUE],
+            "operating_out_cents": -sum(totals[(y, mo)][c] for c in OPERATING_OUT),
+            "debt_service_cents": -sum(totals[(y, mo)][c] for c in DEBT_SERVICE),
+            "owner_draw_cents": -totals[(y, mo)][Category.OWNER_TRANSFER],
         }
         for y, mo in months
     ]
-    if usd:
-        monthly = _cent_rows(monthly)
     return Underwriting(features=features, signals=signals, flags=flags, monthly=monthly, categories=categories)
 
 
 def _cent_rows(rows):
     return [{("month" if k == "month" else f"{k}_cents"): v for k, v in row.items()} for row in rows]
-
-
-def compute_underwriting(
-    application_id: str,
-    profile: ApplicantProfile,
-    transactions: Sequence[Transaction],
-    tax_filings: Sequence[TaxFiling],
-    *,
-    as_of: date,
-    requested_amount_krw: int,
-    requested_tenor_months: int,
-    overrides: Mapping[str, Category] | None = None,
-    semantic_labels: Mapping[str, str] | None = None,
-    pg_settlements: Sequence[PgSettlement] | None = None,
-    marketplace: MarketplaceStore | None = None,
-) -> Underwriting:
-    if isinstance(profile, UsdProfile) or any(isinstance(t, UsdTransaction) for t in transactions) or any(
-            isinstance(f, UsdTaxFiling) for f in tax_filings) or isinstance(marketplace, UsdMarketplace):
-        raise ValueError("Use USD sources only with the USD underwriting contract")
-    return _underwrite(application_id, profile, transactions, tax_filings, as_of, requested_amount_krw,
-                       requested_tenor_months, overrides, semantic_labels, pg_settlements, marketplace)
 
 
 def compute_usd_underwriting(application_id: str, profile: UsdProfile, transactions: Sequence[UsdTransaction],
@@ -279,16 +238,9 @@ def compute_usd_underwriting(application_id: str, profile: UsdProfile, transacti
             or not all(isinstance(s, UsdSettlement) for s in pg_settlements or ())
             or marketplace is not None and not isinstance(marketplace, UsdMarketplace)):
         raise ValueError("Expected USD sources throughout underwriting")
-    return _underwrite(application_id, profile, transactions, tax_filings, as_of, requested_amount_cents,
-                       requested_tenor_months, overrides, semantic_labels, pg_settlements, marketplace)
-
-
-def _underwrite(application_id, profile, transactions, tax_filings, as_of, principal, requested_tenor_months,
-                overrides, semantic_labels, pg_settlements, marketplace):
-    usd = isinstance(profile, UsdProfile)
     rules = {t.txn_id: classify(t) for t in transactions}
     args = (application_id, profile, transactions, tax_filings)
-    kw = {"as_of": as_of, "principal": principal, "requested_tenor_months": requested_tenor_months}
+    kw = {"as_of": as_of, "principal": requested_amount_cents, "requested_tenor_months": requested_tenor_months}
     base = _compute(*args, rules, **kw)
     applied = {
         k: v
@@ -297,12 +249,10 @@ def _underwrite(application_id, profile, transactions, tax_filings, as_of, princ
     }
     adjusted = _compute(*args, rules | applied, **kw) if applied else base
     features = _conservative(base.features, adjusted.features)
-    pg = (usd_ledger_summary if usd else ledger_summary)(pg_settlements or (), transactions, data_end(transactions, as_of))
-    features = features.model_copy(update=(usd_features_of if usd else features_of)(pg))
+    pg = usd_ledger_summary(pg_settlements or (), transactions, data_end(transactions, as_of))
+    features = features.model_copy(update=usd_features_of(pg))
     market = store_summary(marketplace, as_of)
-    market_features = ({k: v for k, v in market.items() if k.startswith("mkt_")}
-                       if usd else marketplace_features_of(market))
-    features = features.model_copy(update=market_features)
+    features = features.model_copy(update={k: v for k, v in market.items() if k.startswith("mkt_")})
     signals = {
         **adjusted.signals,
         "semantic_overrides": len(applied),
@@ -320,52 +270,51 @@ def _underwrite(application_id, profile, transactions, tax_filings, as_of, princ
         flags=adjusted.flags,
         monthly=adjusted.monthly,
         categories=adjusted.categories,
-        expense_breakdown=expense_breakdown(transactions, adjusted.categories, semantic_labels or {}, as_of, usd=usd),
-        expense_monthly=_cent_rows(expenses) if usd else expenses,
+        expense_breakdown=expense_breakdown(transactions, adjusted.categories, semantic_labels or {}, as_of),
+        expense_monthly=_cent_rows(expenses),
         pg_ledger=pg,
         marketplace=market,
     )
 
 
 def expense_monthly(
-    transactions: Sequence[Transaction],
+    transactions: Sequence[UsdTransaction],
     categories: Mapping[str, Category],
     labels: Mapping[str, str],
     as_of: date,
 ) -> list[dict[str, int | str]]:
-    """완결 월마다 출금(양수 원)을 EXPENSE_GROUPS로 나눈다. 월 목록은 `monthly`와 같다(거래가 있는 완결 월)."""
+    """완결 월마다 출금(양수 센트)을 EXPENSE_GROUPS로 나눈다. 월 목록은 `monthly`와 같다(거래가 있는 완결 월)."""
     current = _month(as_of)
     months = sorted({_month(t.booked_on) for t in transactions if _month(t.booked_on) < current})
     sums = {m: dict.fromkeys((g for g, _ in EXPENSE_GROUPS), 0) for m in months}
     for t in transactions:
         m = _month(t.booked_on)
-        if _amount(t) >= 0 or m >= current:
+        if t.amount_cents >= 0 or m >= current:
             continue
         group = _RULE_GROUP.get(categories[t.txn_id]) or _LABEL_GROUP.get(labels.get(t.txn_id, ""), "unclassified")
-        sums[m][group] -= _amount(t)
+        sums[m][group] -= t.amount_cents
     return [{"month": f"{y:04d}-{mo:02d}", **sums[(y, mo)]} for y, mo in months]
 
 
 def expense_breakdown(
-    transactions: Sequence[Transaction],
+    transactions: Sequence[UsdTransaction],
     categories: Mapping[str, Category],
     labels: Mapping[str, str],
     as_of: date,
-    *, usd: bool = False,
 ) -> list[dict[str, int | str]]:
-    """완결 월 평균 출금(양수 원)을 EXPENSE_GROUPS 순서로 낸다."""
+    """완결 월 평균 출금(양수 센트)을 EXPENSE_GROUPS 순서로 낸다."""
     rows = expense_monthly(transactions, categories, labels, as_of)
     n = len(rows)
-    return [{"group": g, "label": g.replace("_", " ").title() if usd else label,
-             ("monthly_avg_cents" if usd else "monthly_avg_krw"): round(sum(r[g] for r in rows) / n) if n else 0}
-            for g, label in EXPENSE_GROUPS]
+    return [{"group": g, "label": g.replace("_", " ").title(),
+             "monthly_avg_cents": round(sum(r[g] for r in rows) / n) if n else 0}
+            for g, _ in EXPENSE_GROUPS]
 
 
 def _min_opt(a: float | None, b: float | None) -> float | None:
     return min((v for v in (a, b) if v is not None), default=None)
 
 
-def _conservative(base: CashFlowFeatures, adjusted: CashFlowFeatures) -> CashFlowFeatures:
+def _conservative(base: UsdCashFlowFeatures, adjusted: UsdCashFlowFeatures) -> UsdCashFlowFeatures:
     hc = [v for v in (base.high_cost_lender_count, adjusted.high_cost_lender_count) if v is not None]
     return base.model_copy(
         update={

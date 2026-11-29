@@ -4,7 +4,7 @@ import pytest
 from pydantic_core import to_jsonable_python
 
 from agents.data_assembly import FLAG_AGENT_FALLBACK, SourceError, assemble, build_pseudonymizer, case_entities
-from mockapis.demo import build_demo_cases, build_usd_cases
+from mockapis.demo import build_usd_cases
 from mockapis.synth import generate_usd_case
 from shared.contracts import USD_V1
 from shared.pseudonymize import Pseudonymizer
@@ -62,6 +62,16 @@ def test_collects_every_consented_source_deterministically(cases):
     assert api.calls == list(SOURCES)
 
 
+def _legacy_shape(value):
+    """상품 태그 없이 원 단위 키를 쓰던 옛 응답 모양으로 바꾼다(다른 상품 응답 거절 확인용)."""
+    if isinstance(value, dict):
+        return {k.replace("_cents", "_krw"): _legacy_shape(v) for k, v in value.items()
+                if k not in USD_V1.model_dump()}
+    if isinstance(value, list):
+        return [_legacy_shape(v) for v in value]
+    return value
+
+
 def test_usd_optional_marketplace_absence_is_not_a_wrong_product_response():
     seller = "seller-petfood-07"
     usd = generate_usd_case(seller, date(2026, 11, 24), 107)
@@ -69,7 +79,7 @@ def test_usd_optional_marketplace_absence_is_not_a_wrong_product_response():
     report = assemble("app-usd", scopes=ALL_SCOPES, token="tok", api=unavailable, product=USD_V1).report
     assert (report["status"], report["missing_sources"]) == ("complete", ["marketplace"])
 
-    legacy_market = build_demo_cases(date(2026, 11, 2))[seller].marketplace.model_dump(mode="json")
+    legacy_market = _legacy_shape(usd.marketplace.model_dump(mode="json"))
     mixed = CaseApi(usd, payloads={"marketplace": legacy_market})
     with pytest.raises(ValueError, match="marketplace"):
         assemble("app-usd", scopes=ALL_SCOPES, token="tok", api=mixed, product=USD_V1)

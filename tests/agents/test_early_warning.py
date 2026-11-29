@@ -1,6 +1,7 @@
 import json
 import re
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -17,7 +18,6 @@ from agents.early_warning import (
     fallback_alert,
     investigate,
 )
-from agents.features import compute_underwriting
 from agents.ledger_monitor import CauseCandidate, ledger_baseline, observe as ledger_observe, platform_weeks
 from agents.monitoring import Baseline, categorize, detect, settlement_for, weekly_series
 from agents.runtime import AgentError, AgentRun, ToolCall
@@ -30,6 +30,15 @@ AS_OF = date(2026, 11, 2)
 KEY = b"e" * 32
 MODEL = "gpt-5.4"
 
+_KRW_UNDERWRITING = json.loads(Path(__file__).with_name("krw_underwriting_snapshot.json").read_text(encoding="utf-8"))
+
+
+def krw_underwriting(case, as_of):
+    """KRW 심사 계산은 지워졌다. 사후 기준선 재료(features·monthly)는 지우기 전 결과를 고정한 스냅숏에서 읽는다."""
+    snap = _KRW_UNDERWRITING[f"{case.profile.applicant_id}|{as_of.isoformat()}"]
+    return {"features": snap["features"],
+            "monthly": [dict(zip(("month", "revenue", "operating_out"), row)) for row in snap["monthly"]]}
+
 
 @pytest.fixture(scope="module")
 def cafe():
@@ -38,11 +47,7 @@ def cafe():
 
 @pytest.fixture(scope="module")
 def baseline(cafe):
-    uw = compute_underwriting(
-        "app-1", cafe.profile, cafe.transactions, cafe.tax_filings,
-        as_of=AS_OF, requested_amount_krw=50_000_000, requested_tenor_months=12,
-    )
-    return Baseline.from_underwriting({"features": uw.features.model_dump(mode="json"), "monthly": uw.monthly})
+    return Baseline.from_underwriting(krw_underwriting(cafe, AS_OF))
 
 
 @pytest.fixture
@@ -247,14 +252,7 @@ def gearstore():
 @pytest.fixture(scope="module")
 def gearstore_prepared(gearstore):
     """gearstore SETTLEMENT_HOLD 흐름을 5주차까지 observe로 돌린 재료. 후보 = [SETTLEMENT_HOLD w3, HIGH_COST_BORROWING w5]."""
-    uw = compute_underwriting(
-        "app-2", gearstore.profile, gearstore.transactions, gearstore.tax_filings,
-        as_of=AS_OF, requested_amount_krw=GEARSTORE_TERMS.amount_krw, requested_tenor_months=6,
-    )
-    base = Baseline.from_underwriting(
-        {"features": uw.features.model_dump(mode="json"), "monthly": uw.monthly},
-        installment_krw=GEARSTORE_TERMS.installment_krw,
-    )
+    base = Baseline.from_underwriting(krw_underwriting(gearstore, AS_OF), installment_krw=GEARSTORE_TERMS.installment_krw)
     flow = generate_postloan(gearstore, FlowScenario.SETTLEMENT_HOLD, AS_OF, 7, loan=GEARSTORE_TERMS)
     pg = flow.pg_flow()
     lb = ledger_baseline(pg, flow.start, gearstore.profile.industry, gearstore.transactions)

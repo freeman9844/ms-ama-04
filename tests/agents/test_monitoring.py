@@ -1,9 +1,10 @@
+import json
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 
 from agents.classify import Category, classify
-from agents.features import compute_underwriting
 from agents.monitoring import (
     PEER_COHORTS,
     Baseline,
@@ -24,6 +25,15 @@ from shared.segments import SELLER_INDUSTRIES
 
 AS_OF = date(2026, 11, 2)
 
+_KRW_UNDERWRITING = json.loads(Path(__file__).with_name("krw_underwriting_snapshot.json").read_text(encoding="utf-8"))
+
+
+def krw_underwriting(case, as_of):
+    """KRW 심사 계산은 지워졌다. 사후 기준선 재료(features·monthly)는 지우기 전 결과를 고정한 스냅숏에서 읽는다."""
+    snap = _KRW_UNDERWRITING[f"{case.profile.applicant_id}|{as_of.isoformat()}"]
+    return {"features": snap["features"],
+            "monthly": [dict(zip(("month", "revenue", "operating_out"), row)) for row in snap["monthly"]]}
+
 
 @pytest.fixture(scope="module")
 def cafe():
@@ -32,14 +42,9 @@ def cafe():
 
 @pytest.fixture(scope="module")
 def baseline(cafe):
-    uw = compute_underwriting(
-        "app-1", cafe.profile, cafe.transactions, cafe.tax_filings,
-        as_of=AS_OF, requested_amount_krw=50_000_000, requested_tenor_months=12,
-    )
     return Baseline.from_underwriting(
         {
-            "features": uw.features.model_dump(mode="json"),
-            "monthly": uw.monthly,
+            **krw_underwriting(cafe, AS_OF),
             "settlement_profile": settlement_for(cafe.transactions, {}, AS_OF, cafe.profile.industry),
         },
         installment_krw=287_000,
@@ -118,14 +123,9 @@ def test_sales_slump_inflow_drop_shows_up_within_two_months(cafe, baseline):
 
 
 def _demo_series(case, scenario, as_of):
-    uw = compute_underwriting(
-        "app-1", case.profile, case.transactions, case.tax_filings,
-        as_of=as_of, requested_amount_krw=5_000_000, requested_tenor_months=6,
-    )
     base = Baseline.from_underwriting(
         {
-            "features": uw.features.model_dump(mode="json"),
-            "monthly": uw.monthly,
+            **krw_underwriting(case, as_of),
             "settlement_profile": settlement_for(case.transactions, {}, as_of, case.profile.industry),
         },
         installment_krw=900_000,

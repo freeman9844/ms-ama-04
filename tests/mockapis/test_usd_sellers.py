@@ -73,25 +73,42 @@ def test_usd_seller_paths(seller, outcome, codes):
     assert "_krw" not in str(uw) and "_krw" not in decision.model_dump_json()
 
 
-@cache
-def krw_cases():
-    return demo.build_demo_cases(AS_OF)
+# 같은 셀러를 KRW 데이터·2026.11-v4 규칙으로 심사했던 판정과 사유(KRW 심사 계산을 지우기 전에 고정했다).
+KRW_ARCHETYPES = {
+    "seller-dailylook-01": ("eligible", set()),
+    "seller-mangwon-02": ("eligible", set()),
+    "seller-glowlab-03": ("refer", {"R105", "R106"}),
+    "seller-knitroom-04": ("refer", {"R107", "S001"}),
+    "seller-candle-05": ("refer", {"R107"}),
+    "seller-gearstore-06": ("eligible", set()),
+    "seller-petfood-07": ("ineligible", {"R003"}),
+    "seller-ceramic-08": ("refer", {"R107", "R109"}),
+    "seller-kimchi-09": ("eligible", set()),
+    "seller-linen-10": ("eligible", set()),
+    "seller-skinlab-11": ("refer", {"R105", "R106"}),
+    "seller-kitchen-12": ("eligible", set()),
+    "seller-cable-13": ("refer", {"R105"}),
+    "seller-leather-14": ("refer", {"R107", "S001"}),
+    "seller-tangerine-15": ("eligible", set()),
+    "seller-petcare-16": ("eligible", set()),
+    "seller-tint-17": ("refer", {"R107", "S001"}),
+    "seller-sofa-18": ("refer", {"R105", "R106"}),
+    "seller-streetfit-19": ("ineligible", {"R001", "R002", "R104", "R110", "R901"}),
+    "seller-bakery-20": ("eligible", set()),
+    "seller-mugshop-21": ("ineligible", {"R002", "R106", "R108", "R901"}),
+}
 
 
-@pytest.mark.parametrize("seller", [a for a, *_ in demo.DEMO_APPLICANTS])
+@pytest.mark.parametrize("seller", list(KRW_ARCHETYPES))
 def test_usd_policy_outcome_mirrors_the_krw_archetype(seller):
-    """Same seller, same v4 rules: the USD books must carry the KRW risk archetype into the policy decision.
+    """The USD books must carry the seller's KRW risk archetype into the policy decision.
 
     KRW reasons must all reappear in USD; USD may add a borderline one (cable-13's R106 depends on the KRW as-of day).
     """
-    k = krw_cases()[seller]
-    krw = explain(features.compute_underwriting(
-        "app-krw", k.profile, k.transactions, k.tax_filings, as_of=AS_OF, requested_amount_krw=5_000_000,
-        requested_tenor_months=6, pg_settlements=k.pg_settlements, marketplace=k.marketplace,
-    ).features, rules_for_version("2026.11-v4")).decision
+    decision, codes = KRW_ARCHETYPES[seller]
     usd = explain(underwrite(case_for(seller)).features, rules_for_version("usd-v1")).decision
-    assert usd.decision == krw.decision
-    assert {r.code for r in krw.reason_codes} <= {r.code for r in usd.reason_codes}
+    assert usd.decision == decision
+    assert codes <= {r.code for r in usd.reason_codes}
 
 
 def test_usd_exact_match_and_currency_isolation():
