@@ -17,9 +17,9 @@ def test_no_assessment_has_no_panel(make_doc):
     assert opinion_panel({"doc": make_doc(), "assessment": None}) is None
 
 
-def test_eligibility_permits_but_does_not_decide_full_approval(make_doc):
-    v = view(make_doc, recommendation="approve")
-    v["doc"]["requested_amount_krw"] = v["policy"]["max_amount_krw"]
+def test_eligibility_permits_but_does_not_decide_full_approval(make_usd_doc):
+    v = view(make_usd_doc, recommendation="approve")
+    v["doc"]["requested_amount_cents"] = v["policy"]["max_amount_cents"]
     same = opinion_panel(v)["recommendation"]
     v["assessment"]["recommendation"] = "decline"
     against = opinion_panel(v)["recommendation"]
@@ -27,17 +27,17 @@ def test_eligibility_permits_but_does_not_decide_full_approval(make_doc):
     assert "적격은 전액 승인을 뜻하지 않습니다" in against["relation"] and against["tone"] == "red"
 
 
-def test_claims_table_labels_values_and_evidence_mix(make_doc):
+def test_claims_table_labels_values_and_evidence_mix(make_usd_doc):
     claims = [
-        {"text": "a", "evidence": [("M:dscr", 1.8), ("M:avg_monthly_inflow_krw", 42_000_000)], "txn_ids": ["t2"]},
-        {"text": "b", "evidence": [("S:2026-09:revenue", 40_000_000), ("P:R101:threshold", 1.25),
+        {"text": "a", "evidence": [("M:dscr", 1.8), ("M:avg_monthly_inflow_cents", 900_000)], "txn_ids": ["t2"]},
+        {"text": "b", "evidence": [("S:2026-09:revenue_cents", 900_000), ("P:R101:threshold", 1.25),
                                    ("M:unknown", None)], "txn_ids": []},
     ]
-    v = view(make_doc, claims)
+    v = view(make_usd_doc, claims)
     v["transactions"] = [{"txn_id": "t2"}]
     p = opinion_panel(v)
     first, second = p["claims"]
-    assert [(e["label"], e["value"]) for e in first["evidence"]] == [("DSCR", "1.8"), ("월평균 입금", "42,000,000원")]
+    assert [(e["label"], e["value"]) for e in first["evidence"]] == [("DSCR", "1.8"), ("월평균 입금", "$9000")]
     assert first["ok"] and first["sources"] == 3
     assert [e["label"] for e in second["evidence"]] == ["2026-09 매출", "정책 R101 기준값", "unknown"]
     assert not second["ok"] and second["evidence"][2]["value"] == "없음"
@@ -48,19 +48,19 @@ def test_claims_table_labels_values_and_evidence_mix(make_doc):
 
 
 def test_evidence_label_and_value_formats():
-    assert evidence_label("P:max_amount_krw") == "정책 한도"
+    assert evidence_label("P:max_amount_cents") == "정책 한도"
     assert evidence_label("S:2026-08:index") == "2026-08 매출 지수"
     assert evidence_value("M:cash_buffer_days", 12.345) == "12.3"
     assert evidence_value("M:dscr", "x") == "없음"
 
 
-def test_eligible_but_over_cap_explains_full_request_nonapproval(make_doc):
-    v = view(make_doc, recommendation="decline")
-    v["doc"]["requested_amount_krw"] = 5_000_000
-    v["policy"]["max_amount_krw"] = 3_000_000
+def test_eligible_but_over_cap_explains_full_request_nonapproval(make_usd_doc):
+    v = view(make_usd_doc, recommendation="decline")
+    v["doc"]["requested_amount_cents"] = 500_000
+    v["policy"]["max_amount_cents"] = 300_000
     rec = opinion_panel(v)["recommendation"]
     assert rec["aligned"] and "신청액이 정책 한도를 초과" in rec["relation"]
-    assert "3,000,000" not in rec["relation"]
+    assert "3000" not in rec["relation"]
 
 
 def test_counterfactual_rows_show_change(make_doc):

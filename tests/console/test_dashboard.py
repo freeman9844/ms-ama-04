@@ -89,8 +89,8 @@ def test_journey_steps_ignore_unknown_status_and_mixed_timezones(make_doc):
     assert states(steps) == ["done"] * 5 + ["current", "todo"] and steps[5]["elapsed_s"] is None
 
 
-def test_detail_summary_monthly_markers_counterfactuals_and_review(make_doc):
-    doc = make_doc()
+def test_detail_summary_monthly_markers_counterfactuals_and_review(make_usd_doc):
+    doc = make_usd_doc()
     assessment = {**doc["assessment"], "counterfactuals": [
         {"metric_id": "M:dscr", "current": 0.9, "target": 1.25, "explanation": "x"},
         {"metric_id": "M:note", "current": "낮음", "target": "보통", "explanation": "y"}]}
@@ -100,8 +100,8 @@ def test_detail_summary_monthly_markers_counterfactuals_and_review(make_doc):
     assert [s_["state"] for s_ in s["steps"]][5] == "current"
     group = s["monthly"]["groups"][0]
     assert group["label"] == "26-09" and [len(b["parts"]) for b in group["bars"]] == [1, 3]
-    assert group["bars"][0]["parts"][0]["tip"] == "2026-09 매출 40,000,000원"
-    assert [(p["value"], p["negative"]) for p in s["monthly_net"]["points"]] == [(8_000_000, False)]
+    assert group["bars"][0]["parts"][0]["tip"] == "2026-09 매출 $9000"
+    assert [(p["value"], p["negative"]) for p in s["monthly_net"]["points"]] == [(260_000, False)]
     assert [label for label, _ in s["monthly_legend"]] == ["매출", "운영비", "상환", "대표자 인출", "순현금흐름(매출−지출)"]
     assert [m["code"] for m in s["markers"]] == ["R101"] and s["markers"][0]["bar"] == {"fill": 80.0, "mark": 55.56}
     assert s["counterfactuals"][0]["bar"]["bars"][1]["w"] == 204.0 and s["counterfactuals"][1]["bar"] is None
@@ -109,23 +109,23 @@ def test_detail_summary_monthly_markers_counterfactuals_and_review(make_doc):
         ("분석 에이전트", "done", "gpt-5.4"), ("검토 에이전트", "done", "1회")]
 
 
-def test_detail_summary_splits_expenses_into_groups_with_net_line(make_doc):
-    doc = make_doc()
+def test_detail_summary_splits_expenses_into_groups_with_net_line(make_usd_doc):
+    doc = make_usd_doc()
     uw = doc["underwriting"]
-    uw["monthly"].append({"month": "2026-10", "revenue": 1_000_000, "operating_out": 2_000_000, "debt_service": 0,
-                          "owner_draw": 0})
-    zero = dict.fromkeys(("supplier", "rent", "payroll", "tax_insurance", "other_operating", "debt_service",
-                          "owner_draw", "unclassified"), 0)
+    uw["monthly"].append({"month": "2026-10", "revenue_cents": 100_000, "operating_out_cents": 200_000,
+                          "debt_service_cents": 0, "owner_draw_cents": 0})
+    zero = {f"{k}_cents": 0 for k in ("supplier", "rent", "payroll", "tax_insurance", "other_operating",
+                                      "debt_service", "owner_draw", "unclassified")}
     uw["expense_monthly"] = [
-        {**zero, "month": "2026-09", "supplier": 20_000_000, "rent": 3_000_000, "payroll": 5_000_000,
-         "tax_insurance": 1_000_000, "other_operating": 500_000, "debt_service": 1_000_000, "owner_draw": 1_000_000,
-         "unclassified": 500_000},
-        {**zero, "month": "2026-10", "supplier": 2_000_000}]
+        {**zero, "month": "2026-09", "supplier_cents": 400_000, "rent_cents": 100_000, "payroll_cents": 100_000,
+         "tax_insurance_cents": 20_000, "other_operating_cents": 10_000, "debt_service_cents": 20_000,
+         "owner_draw_cents": 20_000, "unclassified_cents": 10_000},
+        {**zero, "month": "2026-10", "supplier_cents": 200_000}]
     s = dashboard.detail_summary({"doc": doc, "policy": None, "assessment": None})
     bars = s["monthly"]["groups"][0]["bars"]
     assert [p["color"] for p in bars[1]["parts"]] == ["neutral", "purple", "amber", "teal", "orange", "red", "pink", "grey"]
-    assert bars[1]["parts"][0]["tip"] == "2026-09 거래처·물류 20,000,000원"
-    assert [(p["value"], p["negative"]) for p in s["monthly_net"]["points"]] == [(8_000_000, False), (-1_000_000, True)]
+    assert bars[1]["parts"][0]["tip"] == "2026-09 거래처·물류 $4000"
+    assert [(p["value"], p["negative"]) for p in s["monthly_net"]["points"]] == [(220_000, False), (-100_000, True)]
     assert s["monthly_net"]["vmax"] == s["monthly"]["vmax"]
     assert [label for label, _ in s["monthly_legend"]] == [
         "매출", "거래처·물류", "임대료", "인건비", "세금·4대보험", "기타 운영비", "기존 상환", "대표자 인출", "미분류",
@@ -270,13 +270,13 @@ def test_alert_followups_link_missed_payment_contacts_to_cited_alert():
 
 
 def week(n, buffer, triggers=(), new=()):
-    row = {"start": f"2026-09-0{n}", "end": f"2026-09-0{n + 6}", "revenue": 8_000_000 + n, "buffer_days": buffer}
+    row = {"start": f"2026-09-0{n}", "end": f"2026-09-0{n + 6}", "revenue_cents": 800_000 + n, "buffer_days": buffer}
     return {"week": n, "row": row, "triggers": list(triggers), "new_triggers": list(new)}
 
 
 def test_loan_summary_progress_severity_buffer_and_chart():
     view = {
-        "loan": {"baseline": {"avg_weekly_revenue": 9_000_000, "cash_buffer_days": 30.0}},
+        "loan": {"currency": "USD", "baseline": {"avg_weekly_revenue_cents": 900_000, "cash_buffer_days": 30.0}},
         "monitoring": {"processed_week": 3},
         "weeks": [week(1, 20.0), week(2, 12.5, ["new_debt"], ["new_debt"]), week(3, None, ["new_debt"])],
         "alerts": [{"alert_id": "ew-1", "week": 2, "severity": "high"}, {"alert_id": "ew-2", "severity": "medium"}],
@@ -348,22 +348,20 @@ def test_loan_summary_before_replay():
 
 def test_loan_summary_expected_and_forecast_charts():
     w1, w2, w3 = week(1, 20.0), week(2, 15.0), week(3, 9.0, ["projected_shortfall"])
-    w1["row"]["expected_revenue"], w2["row"]["expected_revenue"] = 8_000_000, 12_000_000
-    path = [{"date": f"2026-09-{d:02d}", "balance": 1_000_000 - d * 100_000} for d in range(10, 38 - 10)]
-    w3["row"].update(projected_min_balance=-700_000, projected_min_date="2026-09-27", shortfall_date="2026-09-21")
-    w3["projection"] = {"start_balance": 1_000_000, "attainment": 0.62, "path": path,
-                        "totals": {"inflow": 5_000_000, "rent": -1_000_000, "variable": -2_000_000, "installment": -287_000}}
+    w1["row"]["expected_revenue_cents"], w2["row"]["expected_revenue_cents"] = 800_000, 1_200_000
+    path = [{"date": f"2026-09-{d:02d}", "balance_cents": 100_000 - d * 10_000} for d in range(10, 38 - 10)]
+    w3["row"].update(projected_min_balance_cents=-70_000, projected_min_date="2026-09-27",
+                     shortfall_date="2026-09-21")
+    w3["projection"] = {"start_balance_cents": 100_000, "path": path}
     view = {"loan": {"baseline": {}}, "monitoring": {"processed_week": 3}, "weeks": [w1, w2, w3], "alerts": []}
     s = dashboard.loan_summary(view)
     e, line = s["expected_chart"], s["expected_line"]
-    assert e["vmax"] == 12_000_000 and line["vmax"] == e["vmax"]
+    assert e["vmax"] == 1_200_000 and line["vmax"] == e["vmax"]
     assert [g["bars"][0]["parts"][0]["color"] for g in e["groups"]] == ["blue", "amber", "blue"]  # 기대의 85% 미만
     assert [p["i"] for p in line["points"]] == [0, 1] and line["points"][1]["x"] == e["groups"][1]["cx"]
     f = s["forecast"]
-    assert (f["week"], f["attainment_pct"], f["shortfall_date"], f["min_balance"]) == (3, 62.0, "2026-09-21", -700_000)
-    assert f["chart"]["points"][0]["label"] == "09-10" and f["chart"]["low"]["value"] == path[-1]["balance"]
-    assert f["totals"] == [("기대 입금", 5_000_000), ("임대료", -1_000_000), ("이번 대출 원리금", -287_000),
-                           ("매출 비례 운영비", -2_000_000)]
+    assert (f["week"], f["start_balance"], f["shortfall_date"], f["min_balance"]) == (3, 100_000, "2026-09-21", -70_000)
+    assert f["chart"]["points"][0]["label"] == "09-10" and f["chart"]["low"]["value"] == path[-1]["balance_cents"]
 
 
 def test_loan_summary_forecast_uses_latest_projection():
@@ -371,15 +369,6 @@ def test_loan_summary_forecast_uses_latest_projection():
     w1["projection"] = {"start_balance": 1, "attainment": 1.0, "path": [{"date": "2026-09-08", "balance": 5}], "totals": {}}
     s = dashboard.loan_summary({"loan": {"baseline": {}}, "monitoring": {}, "weeks": [w1, w2], "alerts": []})
     assert s["forecast"]["week"] == 1 and s["expected_chart"] is None
-
-
-def test_unrecorded_attainment_is_not_zero():
-    w = week(1, 20.0)
-    w["projection"] = {"start_balance": 1000}
-    view = {"loan": {}, "weeks": [w], "monitoring": {}, "alerts": []}
-    assert dashboard.loan_summary(view)["forecast"]["attainment_pct"] is None
-    w["projection"]["attainment"] = 0
-    assert dashboard.loan_summary(view)["forecast"]["attainment_pct"] == 0
 
 
 def test_ops_summary_gauges_steps_and_fairness():
@@ -450,8 +439,6 @@ def test_ops_insights_funnel_latency_cost_reasons_flags_throughput():
 def test_formatters():
     assert dashboard.elapsed_text(None) == "" and dashboard.elapsed_text(5) == "+5초"
     assert dashboard.elapsed_text(3725) == "+1시간 2분"
-    assert dashboard.man(40_000_000) == "4,000만" and dashboard.man(0) == "0"
-    assert dashboard.krw_text(1_000) == "1,000원" and dashboard.krw_text(None) == "-"
     assert dashboard.clock("bad") == "" and dashboard.clock(None) == ""
     assert dashboard.clock("2026-01-01T01:00:00+00:00") == "10:00:00"
 
@@ -474,17 +461,17 @@ def test_gateway_blocks_lists_blocked_steps_in_order():
 
 LEDGER = {"available": True, "period": {"from": "2026-05-01", "to": "2026-11-01"}, "settlement_count": 120,
           "pg_reconciliation_ratio": 0.62, "pg_top_platform_share": 0.56, "pg_hhi": 0.45, "pg_take_rate_trend_pp": 1.8,
-          "platforms": [{"platform": "쿠팡", "gross_krw": 60_000_000, "share": 0.56, "unpaid_krw": 21_000_000},
-                        {"platform": "스마트스토어", "gross_krw": 47_000_000, "share": 0.44, "unpaid_krw": 0}],
+          "platforms": [{"platform": "쿠팡", "gross_cents": 60_000_000, "share": 0.56, "unpaid_cents": 21_000_000},
+                        {"platform": "스마트스토어", "gross_cents": 47_000_000, "share": 0.44, "unpaid_cents": 0}],
           "monthly_take_rate": [{"month": "2026-05", "rate": 0.081}, {"month": "2026-10", "rate": 0.099}],
-          "unmatched_count": 30, "unmatched": [{"settled_on": "2026-10-27", "platform": "쿠팡", "net_krw": 512_000}]}
+          "unmatched_count": 30, "unmatched": [{"settled_on": "2026-10-27", "platform": "쿠팡", "net_cents": 512_000}]}
 
 
 def test_settlement_card_warns_low_reconciliation():
     card = dashboard.settlement_card(LEDGER)
     assert card["available"] and card["kpis"][0]["tone"] == "red" and card["kpis"][0]["value"] == "62%"
     assert [b["label"] for b in card["platforms"]["bars"]][:1] == ["쿠팡"]
-    assert card["unmatched"][0]["net_krw"] == 512_000 and card["unmatched_count"] == 30
+    assert card["unmatched"][0]["net_cents"] == 512_000 and card["unmatched_count"] == 30
 
 
 def test_settlement_card_unavailable_for_old_docs():
@@ -501,15 +488,15 @@ def test_settlement_card_does_not_plot_undefined_concentration():
 LEDGER_V2 = {
     **LEDGER,
     "pg_cash_conversion_days": 21.4, "pg_advance_suspected_count": 1, "pg_advance_share": 0.92,
-    "platforms": [{"platform": "쿠팡", "gross_krw": 60_000_000, "share": 0.56, "unpaid_krw": 21_000_000,
+    "platforms": [{"platform": "쿠팡", "gross_cents": 60_000_000, "share": 0.56, "unpaid_cents": 21_000_000,
                    "lag_days": 32},
-                  {"platform": "스마트스토어", "gross_krw": 47_000_000, "share": 0.44, "unpaid_krw": 0,
+                  {"platform": "스마트스토어", "gross_cents": 47_000_000, "share": 0.44, "unpaid_cents": 0,
                    "lag_days": 8}],
     "monthly_take_rate": [{"month": "2026-05", "rate": 0.081, "fee_rate": 0.07, "offset_rate": 0.011},
                           {"month": "2026-10", "rate": 0.099, "fee_rate": 0.085, "offset_rate": 0.014}],
-    "unmatched": [{"settled_on": "2026-10-27", "platform": "쿠팡", "net_krw": 512_000,
-                   "advance": {"booked_on": "2026-10-21", "amount_krw": 435_000, "lead_days": 6}},
-                  {"settled_on": "2026-10-02", "platform": "11번가", "net_krw": 210_000, "advance": None}],
+    "unmatched": [{"settled_on": "2026-10-27", "platform": "쿠팡", "net_cents": 512_000,
+                   "advance": {"booked_on": "2026-10-21", "amount_cents": 435_000, "lead_days": 6}},
+                  {"settled_on": "2026-10-02", "platform": "11번가", "net_cents": 210_000, "advance": None}],
 }
 
 
@@ -533,7 +520,7 @@ def test_settlement_card_new_kpis_guide_and_split_take_rate():
 
 
 def test_settlement_card_unknown_platform_cycle_uses_em_dash():
-    ledger = {**LEDGER_V2, "platforms": [{"platform": "기타몰", "gross_krw": 1000, "share": 1.0, "unpaid_krw": 0,
+    ledger = {**LEDGER_V2, "platforms": [{"platform": "기타몰", "gross_cents": 1000, "share": 1.0, "unpaid_cents": 0,
                                           "lag_days": None}]}
     card = dashboard.settlement_card(ledger)
     assert card["cycles"][0]["cycle"] == "—"

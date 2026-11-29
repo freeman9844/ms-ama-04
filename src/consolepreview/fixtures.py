@@ -410,19 +410,19 @@ class MemoryApplications:
     def __init__(self, docs: list[dict[str, Any]]):
         self.docs = {d["id"]: d for d in docs}
 
-    def list_recent(self, limit: int, *, legacy: bool = False) -> list[dict[str, Any]]:
+    def list_recent(self, limit: int) -> list[dict[str, Any]]:
         rows = [{"id": d["id"], "applicant_id": d["applicant_id"], "status": d["status"],
-                 **{k: d[k] for k in ("requested_amount_krw", "requested_amount_cents", "currency") if k in d}, "updated_at": d["updated_at"],
+                 **{k: d[k] for k in ("requested_amount_cents", "currency") if k in d}, "updated_at": d["updated_at"],
                  "recommendation": opinion_state(d.get("assessment"))} for d in self.docs.values()
-                if in_portfolio(d, legacy) and not d["id"].startswith("smoke-") and d.get("source") not in ("load", "fault")]
+                if in_portfolio(d) and not d["id"].startswith("smoke-") and d.get("source") not in ("load", "fault")]
         return sorted(rows, key=lambda r: r["updated_at"], reverse=True)[:limit]
 
-    def list_status_rows(self, *, legacy: bool = False) -> list[dict[str, Any]]:
+    def list_status_rows(self) -> list[dict[str, Any]]:
         return [{"status": d["status"], "recommendation": opinion_state(d.get("assessment"))}
-                for d in self.docs.values() if in_portfolio(d, legacy)]
+                for d in self.docs.values() if in_portfolio(d)]
 
-    def for_applicant(self, applicant_id: str, *, legacy: bool = False) -> list[dict[str, Any]]:
-        return [d for d in self.docs.values() if d["applicant_id"] == applicant_id and in_portfolio(d, legacy)]
+    def for_applicant(self, applicant_id: str) -> list[dict[str, Any]]:
+        return [d for d in self.docs.values() if d["applicant_id"] == applicant_id and in_portfolio(d)]
 
     def get(self, application_id: str) -> dict[str, Any] | None:
         return self.docs.get(application_id)
@@ -448,12 +448,12 @@ class MemoryMonitoring:
         self.loans = {d["id"]: d for d in loans}
         self.alerts = alerts
 
-    def list_loans(self, limit: int, *, legacy: bool = False) -> list[dict[str, Any]]:
+    def list_loans(self, limit: int) -> list[dict[str, Any]]:
         return [{"id": d["id"], "applicant_id": d["applicant_id"], "industry": d["industry"],
-                 **{k: d[k] for k in ("amount_krw", "amount_cents", "currency") if k in d}, "tenor_months": d["tenor_months"],
+                 **{k: d[k] for k in ("amount_cents", "currency") if k in d}, "tenor_months": d["tenor_months"],
                  "monitoring_status": (d["monitoring"] or {}).get("status"),
                  "alerts": len(d["monitoring"]["alert_ids"]) if d["monitoring"] else None,
-                 "updated_at": d["updated_at"]} for d in self.loans.values() if in_portfolio(d, legacy)][:limit]
+                 "updated_at": d["updated_at"]} for d in self.loans.values() if in_portfolio(d)][:limit]
 
     def get_loan(self, loan_id: str) -> dict[str, Any] | None:
         return self.loans.get(loan_id)
@@ -466,7 +466,7 @@ class MemoryMonitoring:
 
 
 class EmptyPrivacy:
-    def consents_for_applicant(self, applicant_id: str, *, legacy: bool = False) -> list[dict[str, Any]]:
+    def consents_for_applicant(self, applicant_id: str) -> list[dict[str, Any]]:
         return []
 
     def consents_for_application(self, application_id: str) -> list[dict[str, Any]]:
@@ -478,10 +478,10 @@ class EmptyPrivacy:
     def get_proof(self, consent_id: str) -> None:
         return None
 
-    def list_grievances(self, limit: int, *, legacy: bool = False) -> list[dict[str, Any]]:
+    def list_grievances(self, limit: int) -> list[dict[str, Any]]:
         return []
 
-    def grievances_for_applicant(self, applicant_id: str, *, legacy: bool = False) -> list[dict[str, Any]]:
+    def grievances_for_applicant(self, applicant_id: str) -> list[dict[str, Any]]:
         return []
 
     def get_grievance(self, application_id: str, grievance_id: str) -> None:
@@ -492,14 +492,14 @@ class MemoryOps:
     def __init__(self, runs: dict[str, list[dict[str, Any]]]):
         self.data = runs
 
-    def runs(self, *, legacy: bool = False) -> list[str]:
-        return [r for r, docs in self.data.items() if any(in_portfolio(d, legacy) for d in docs)]
+    def runs(self) -> list[str]:
+        return [r for r, docs in self.data.items() if any(in_portfolio(d) for d in docs)]
 
-    def by_run(self, run_id: str, *, legacy: bool = False) -> list[dict[str, Any]]:
-        return [d for d in self.data[run_id] if in_portfolio(d, legacy)]
+    def by_run(self, run_id: str) -> list[dict[str, Any]]:
+        return [d for d in self.data[run_id] if in_portfolio(d)]
 
-    def recent(self, limit: int, *, legacy: bool = False) -> list[dict[str, Any]]:
-        docs = [d for run in self.data.values() for d in run if in_portfolio(d, legacy)]
+    def recent(self, limit: int) -> list[dict[str, Any]]:
+        docs = [d for run in self.data.values() for d in run if in_portfolio(d)]
         return sorted(docs, key=lambda d: d.get("received_at") or "", reverse=True)[:limit]
 
 

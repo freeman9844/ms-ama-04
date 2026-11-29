@@ -10,8 +10,6 @@ from shared.contracts import MAX_TENOR_MONTHS, MIN_TENOR_MONTHS
 from shared.money import RequestedUsdCents, parse_usd_cents
 
 _USD_PRINCIPAL = TypeAdapter(RequestedUsdCents)
-MIN_AMOUNT_KRW = 500_000
-MAX_AMOUNT_KRW = 10_000_000
 CONSENT_FIELDS = ("consent_account", "consent_tax", "consent_pg")
 # 항목명·설명과 APPLY_ERRORS는 한국어 원문이다. 화면(apply.html)에서 _()로 번역한다.
 CONSENT_ITEMS = (
@@ -40,7 +38,6 @@ class CustomerStatus:
     message: str
     refresh: bool
     step: int | None  # 0 접수 · 1 데이터 심사 · 2 심사역 검토 · 3 결과
-    amount_krw: int | None = None
     approved: bool = False
     stopped: bool = False
     amount_cents: int | None = None
@@ -67,7 +64,7 @@ def customer_status(doc: dict[str, Any] | None) -> CustomerStatus:
     if status in {"approved", "conditionally_approved"}:
         decision = doc.get("officer_decision") or {}
         return CustomerStatus(_("승인"), "good", _("대출이 승인되었습니다."), False, 3,
-                              amount_krw=decision.get("amount_krw"), amount_cents=decision.get("amount_cents"), approved=True)
+                              amount_cents=decision.get("amount_cents"), approved=True)
     if status == "declined":
         return CustomerStatus(_("거절"), "bad", _("이번 신청은 승인되지 않았습니다. 결정에 이의가 있으면 내 대출 관리의 이의제기 메뉴에서 제기해 주세요."), False, 3)
     if status in _REVIEWING or status is None:

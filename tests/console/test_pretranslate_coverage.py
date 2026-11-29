@@ -30,12 +30,6 @@ from tests.console.test_i18n import CUSTOMER_PAGES, EN_PAGES
 PAGES = [*EN_PAGES, *CUSTOMER_PAGES]
 EN_HEADERS = {"Cookie": "ama_locale_v2=en"}
 
-# 콘솔 코드가 조립해 저장 문서에 그대로 없는 문구(문구 → 이유). 문서 경로에서 온 문구는 ALLOWLIST에 더한다.
-COMPOSED: dict[str, str] = {
-    "동의 만료 예정 안내": "consents 컨테이너 문서의 notices[] 제목(사전 번역 소스 아님). 브라우저 번역에 맡긴다",
-    "2027년 1월 30일에 만료됩니다.": "consents 컨테이너 문서의 notices[] 본문(사전 번역 소스 아님). 브라우저 번역에 맡긴다",
-}
-
 APP, APPLICANT, REPLAY = "app-syn-1", "syn-applicant-1", "rp-syn-1"
 BIZ, REP = "다온상점", "박서준"
 PROFILE = {
@@ -51,7 +45,6 @@ BLOBS = {
 }
 SYN_PAGES = [
     f"/applications/{APP}", f"/loans/{APP}", f"/grievances/{APP}/grv-syn-pending", f"/grievances/{APP}/grv-syn-done",
-    f"/legacy/borrower/{APPLICANT}/notices", f"/legacy/borrower/{APPLICANT}/consents", f"/legacy/borrower/{APPLICANT}/grievances",
 ]
 
 
@@ -122,8 +115,7 @@ def _render(deps, items, page):
 
 
 def _left(deps, page_html):
-    masker = Pseudonymizer(deps.pseudonym_key, case_entities(None, ()))
-    return _pending(page_html) - {masker.mask(t) for t in COMPOSED}
+    return _pending(page_html)
 
 
 def _preview_documents(deps):
@@ -182,7 +174,7 @@ class SyntheticPrivacy(fixtures.EmptyPrivacy):
     def __init__(self, consents, grievances):
         self.consents, self.grievances = consents, grievances
 
-    def consents_for_applicant(self, applicant_id, *, legacy: bool = False):
+    def consents_for_applicant(self, applicant_id):
         return [c for c in self.consents if c["applicant_id"] == applicant_id]
 
     def consents_for_application(self, application_id):
@@ -191,10 +183,10 @@ class SyntheticPrivacy(fixtures.EmptyPrivacy):
     def get_consent(self, consent_id):
         return next((c for c in self.consents if c["id"] == consent_id), None)
 
-    def list_grievances(self, limit, *, legacy: bool = False):
+    def list_grievances(self, limit):
         return self.grievances[:limit]
 
-    def grievances_for_applicant(self, applicant_id, *, legacy: bool = False):
+    def grievances_for_applicant(self, applicant_id):
         return [g for g in self.grievances if g["applicant_id"] == applicant_id]
 
     def get_grievance(self, application_id, grievance_id):
@@ -364,17 +356,10 @@ def test_synthetic_pages_wait_for_browser_translation_without_stored_ones(synthe
     assert _pending(_render(deps, {}, page))
 
 
-@pytest.mark.parametrize("page", [f"/applications/{APP}", f"/loans/{APP}", f"/legacy/borrower/{APPLICANT}/notices"])
+@pytest.mark.parametrize("page", [f"/applications/{APP}", f"/loans/{APP}"])
 def test_entity_masking_must_agree_between_trigger_and_console(synthetic_world, page):
     # 트리거의 원천이 없으면 번역하지 않는다. 유효한 원천을 읽은 화면에서만 즉시 번역할 수 있다.
     deps, documents, _ = synthetic_world
     store, _, _ = _pretranslate(deps, documents, MemoryRaw({}))
     left = _left(deps, _render(deps, _items(store), page))
     assert left
-
-
-def test_composed_entries_are_really_pending(synthetic_world):
-    deps, _, items = synthetic_world
-    pending = set().union(*(_pending(_render(deps, items, page)) for page in SYN_PAGES))
-    masker = Pseudonymizer(deps.pseudonym_key, case_entities(None, ()))
-    assert {masker.mask(t) for t in COMPOSED} <= pending

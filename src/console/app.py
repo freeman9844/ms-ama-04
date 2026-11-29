@@ -97,7 +97,7 @@ from console.ops import (
 from console.privacy import DEMO_ACTIONS, LABEL_FILTERS, PrivacyStore
 from console.statuses import STATUS_LABELS, TERMINAL
 from console import translate
-from console.translate import MachineTranslation, PageTexts, catalog, data_label, mt_filters, page_scope, validate_texts
+from console.translate import MachineTranslation, PageTexts, data_label, mt_filters, page_scope, validate_texts
 from console.views import DECIDABLE, RawStore, case_masker, decision_for_display, detail_view, load_raw, reason_text
 from journey.models import (
     CONSENT_PURPOSE,
@@ -105,8 +105,6 @@ from journey.models import (
     KST,
     CollectionsDecision,
     ConsentCommand,
-    GrievanceDecision,
-    GrievanceSubmission,
     UsdGrievanceDecision,
     UsdGrievanceSubmission,
     OfferExpire,
@@ -119,7 +117,7 @@ from journey.models import (
     replay_held,
     replay_in_progress,
 )
-from journey.validation import REREVIEW_ERRORS, usd_rereview_error, validate_officer_decision, validate_rereview_decision
+from journey.validation import REREVIEW_ERRORS, usd_rereview_error, validate_officer_decision
 from shared.opinions import archived_reply, opinion_state, published_opinion
 from shared.pseudonymize import Pseudonymizer
 from shared.product_context import product_of
@@ -190,18 +188,17 @@ DECISION_ERRORS = {
     "override_required": "정책 결과상 거절입니다. 승인하려면 예외 승인 확인이 필요합니다.",
     "amount_required": "승인 금액을 입력해야 합니다.",
     "amount_exceeds_policy": "승인 금액이 정책 한도를 넘습니다.",
-    "amount_exceeds_product": "예외 승인 금액이 상품 최대 한도(1,000만 원)를 넘습니다.",
     "conditional_retired": "조건부 승인은 더 이상 쓰지 않습니다. 승인 또는 거절을 고르세요.",
     **REREVIEW_ERRORS,
 }
 
 
 class ApplicationStore(Protocol):
-    def for_applicant(self, applicant_id: str, *, legacy: bool = False) -> list[dict[str, Any]]: ...
+    def for_applicant(self, applicant_id: str) -> list[dict[str, Any]]: ...
 
-    def list_recent(self, limit: int, *, legacy: bool = False) -> list[dict[str, Any]]: ...
+    def list_recent(self, limit: int) -> list[dict[str, Any]]: ...
 
-    def list_status_rows(self, *, legacy: bool = False) -> list[dict[str, Any]]: ...
+    def list_status_rows(self) -> list[dict[str, Any]]: ...
 
     def get(self, application_id: str) -> dict[str, Any] | None: ...
 
@@ -276,12 +273,6 @@ def retry_url(request: Request, path: str, limit: int) -> str | None:
     return None if n >= limit else f"{path}?n={n + 1}"
 
 
-def _krw(value: Any) -> str:
-    if not isinstance(value, int) or isinstance(value, bool):
-        return "-"
-    return f"₩{value:,}" if i18n.current() == "en" else f"{value:,}원"
-
-
 def _kst(value: Any) -> str:
     """ISO 시각을 KST 'YYYY-MM-DD HH:MM'으로 보인다. 읽을 수 없으면 원문 그대로."""
     if not isinstance(value, str):
@@ -297,7 +288,6 @@ def _templates() -> Environment:
     env = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=True, extensions=["jinja2.ext.i18n"])
     env.install_gettext_callables(gettext=i18n.gettext, ngettext=lambda s, p, n: i18n.gettext(s if n == 1 else p),
                                   pgettext=i18n.pgettext, newstyle=True)
-    env.filters["krw"] = _krw
     env.filters["usd_cents"] = display_usd
     env.filters["usd_tick"] = usd_tick
     env.globals["reason_text"] = reason_text
@@ -315,7 +305,6 @@ def _templates() -> Environment:
     env.filters["stage_label"] = stage_label
     env.filters["metric_label"] = metric_label
     env.filters["repayment_label"] = lambda s: i18n.label(REPAYMENT_LABELS, s)
-    env.filters["seller_label"] = lambda s: data_label(seller_label(s))
     env.filters["seller_name"] = lambda s: translate.data(seller_name(s))
     env.filters["seller_initial"] = lambda s: str(translate.data(seller_name(s) or (
         USD_SELLERS[s].business_name if s in USD_SELLERS else None)) or s)[:1]
@@ -614,22 +603,16 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         response.delete_cookie(DEMO_SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return response
 
-    @app.get("/legacy", response_class=HTMLResponse)
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request) -> HTMLResponse:
         user = viewer(request)
-        legacy = request.url.path == "/legacy"
-        limit = 100 if legacy else HOME_LIST_LIMIT
-        rows = deps.store.list_recent(limit, legacy=legacy)
-        ui = home_summary(deps.store.list_status_rows(legacy=legacy))
-        return render("list.html", user, rows=rows, ui=ui, limit=limit, prefix="/legacy" if legacy else "")
+        rows = deps.store.list_recent(HOME_LIST_LIMIT)
+        ui = home_summary(deps.store.list_status_rows())
+        return render("list.html", user, rows=rows, ui=ui, limit=HOME_LIST_LIMIT)
 
-    @app.get("/legacy/applications/rows", response_class=HTMLResponse)
     @app.get("/applications/rows", response_class=HTMLResponse)
     def rows(request: Request) -> HTMLResponse:
-        user = viewer(request)
-        legacy = request.url.path.startswith("/legacy/")
-        return render("_rows.html", user, rows=deps.store.list_recent(100 if legacy else HOME_LIST_LIMIT, legacy=legacy))
+        return render("_rows.html", viewer(request), rows=deps.store.list_recent(HOME_LIST_LIMIT))
 
     @app.get("/applications/new", response_class=HTMLResponse)
     def new_form(request: Request) -> HTMLResponse:
@@ -709,8 +692,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
                       seller=(USD_SELLERS[chosen].business_name if doc and product_of(doc) and chosen in USD_SELLERS
                               else data_label(seller_label(chosen)) if chosen else None), waiting=doc is None,
                       wait_url=wait_url, applicant_id=chosen,
-                      requested=doc.get("requested_amount_cents", doc.get("requested_amount_krw")) if doc else None,
-                      usd=bool(doc and product_of(doc)), prefix="/legacy" if doc and not product_of(doc) else "",
+                      requested=doc.get("requested_amount_cents") if doc else None,
                       tenor=doc.get("requested_tenor_months") if doc else None)
 
     @app.get("/applications/{application_id}", response_class=HTMLResponse)
@@ -731,6 +713,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             raise HTTPException(404, "application not found")
         if doc.get("status") not in DECIDABLE:
             raise HTTPException(409, "application is not awaiting an officer decision")
+        if (product := product_of(doc)) is None:
+            raise HTTPException(409, "not a USD application")
         state = state_tag(doc)
         if form.get("state", state) != state:
             return detail(user, doc, 409, error=_("신청 상태가 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 결정해 주세요."),
@@ -739,25 +723,25 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         if decision_pending(application_id, state):
             return detail(user, doc, 409, error=taken)
         kind = form.get("decision", "")
-        product = product_of(doc)
-        amount_text = form.get("amount_usd" if product else "amount_krw", "").strip()
+        amount_text = form.get("amount_usd", "").strip()
         try:
-            amount = None if kind == "decline" or not amount_text else (parse_usd_cents if product else _int)(amount_text)
+            amount = None if kind == "decline" or not amount_text else parse_usd_cents(amount_text)
         except ValueError:
             amount = None
         # 심사역 ID는 폼이 아니라 로그인 주체에서만 가져온다.
         raw_decision = {
             "decision": kind,
             "officer_id": user.user_id,
-            **({**product.model_dump(), "amount_cents": amount} if product else {"amount_krw": amount}),
+            **product.model_dump(),
+            "amount_cents": amount,
             "reason": form.get("reason", "").strip(),
             "policy_override": form.get("policy_override", "") == "1",
         }
-        unexpected = {"currency", "product_version", "language", "amount_cents", "amount_krw" if product else "amount_usd"}
+        unexpected = {"currency", "product_version", "language", "amount_cents", "amount_krw"}
         if unexpected.intersection(form) or (amount is None and amount_text and kind != "decline"):
             decision, error = None, "invalid_payload"
         else:
-            decision, error = validate_officer_decision(raw_decision, doc.get("policy"), usd=bool(product))
+            decision, error = validate_officer_decision(raw_decision, doc.get("policy"), usd=True)
         if error:
             return detail(user, doc, 422, error=_(DECISION_ERRORS.get(error, error)), error_code=error, form=form)
         if not reserve_decision(application_id, state):
@@ -783,7 +767,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         usd = bool(product_of(doc or {}))
         if deps.chat is None:
             return _chat_error("disabled", usd)
-        if doc is None:
+        if doc is None or not usd:
             return _chat_error("not_found")
         topic = body.get("topic")
         if topic is not None and (not isinstance(topic, str) or topic not in CHAT_TOPICS):
@@ -796,32 +780,22 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         # 스냅샷은 원천 없이(raw=None) 저장된 가명 텍스트로만 만든다. 원천은 심사역이 쓴 질문·대화를 그 건의
         # 가명처리기로 가리는 데만 쓴다. 원천을 읽다 오류가 나면 엔티티 없이 가린 문장을 보내지 않고 실패로 답한다.
         raw, readable = await run_in_threadpool(read_raw, lambda: load_raw(deps.raw, doc), application_id)
-        if not readable or (usd and raw is None):
+        if not readable or raw is None:
             return _chat_error("failed", usd)
-        display_name = None if usd else seller_name(doc.get("applicant_id", ""))
-        masker = case_masker(raw, deps.pseudonym_key, display_name=display_name)
-        translate = None
-        if not usd and i18n.current() == "en":
-            stored = await run_in_threadpool(stored_translations, application_id)
-            page = PageTexts(masker, stored, allow_pending=False)
-
-            def translate(text: str) -> str | None:
-                translated = catalog(text) or page.stored_en(text)
-                return masker.mask(translated) if translated else None
-
+        masker = case_masker(raw, deps.pseudonym_key)
         try:
-            snapshot = build_snapshot(detail_view(doc, None, deps.pseudonym_key, restore=False), translate=translate)
+            snapshot = build_snapshot(detail_view(doc, None, deps.pseudonym_key, restore=False))
         except ValueError:
             return _chat_error("failed", usd)
         if topic is not None:
             chat_log.info("officer_chat application_id=%s result=ok topic=%s latency_ms=0 input_tokens=0 output_tokens=0",
                           application_id, topic)
-            return JSONResponse({"answer": answer_topic(snapshot, topic, "en" if usd else i18n.current())})
+            return JSONResponse({"answer": answer_topic(snapshot, topic, "en")})
         started = time.monotonic()
         result, answer = "ok", None
         try:
             answer = await run_in_threadpool(partial(deps.chat.ask, mask=masker.mask), snapshot,
-                                             clean_history(body.get("history")), question, "en" if usd else i18n.current())
+                                             clean_history(body.get("history")), question, "en")
         except GatewayThrottled:
             result = "throttled"
         except GatewayBlocked:
@@ -923,13 +897,11 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
                       usd=bool(product_of(loan)), replay_blocked=blocked,
                       replay_held=replay_held(mon), weeks_left=WEEKS - (mon.get("paused_week") or 0), **ctx)
 
-    @app.get("/legacy/loans", response_class=HTMLResponse)
     @app.get("/loans", response_class=HTMLResponse)
     def loans(request: Request) -> HTMLResponse:
         user = viewer(request)
-        legacy = request.url.path.startswith("/legacy/")
-        rows = monitoring_store().list_loans(LIST_LIMIT, legacy=legacy)
-        return render("loans.html", user, rows=rows, ui=loans_summary(rows), limit=LIST_LIMIT, prefix="/legacy" if legacy else "")
+        rows = monitoring_store().list_loans(LIST_LIMIT)
+        return render("loans.html", user, rows=rows, ui=loans_summary(rows), limit=LIST_LIMIT)
 
     @app.get("/loans/{loan_id}", response_class=HTMLResponse)
     def loan_detail(loan_id: str, request: Request) -> HTMLResponse:
@@ -1090,36 +1062,32 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
     def sent(user: Principal, message: str, back_url: str, back_label: str, **ctx: Any) -> HTMLResponse:
         return render("privacy_sent.html", user, 202, message=message, back_url=back_url, back_label=back_label, **ctx)
 
-    def customer_sent(user: Principal, applicant_id: str, page: str, message: str, *, legacy: bool = False) -> HTMLResponse:
+    def customer_sent(user: Principal, applicant_id: str, page: str, message: str) -> HTMLResponse:
         back = {"plans": _("상환 플랜으로"), "consents": _("동의 관리로"), "grievances": _("이의제기로")}[page]
-        prefix = "/legacy" if legacy else ""
-        return sent(user, message, prefix + borrower_url(applicant_id, page), back,
-                    layout="customer_base.html", applicant_id=applicant_id, nav=page, prefix=prefix)
+        return sent(user, message, borrower_url(applicant_id, page), back,
+                    layout="customer_base.html", applicant_id=applicant_id, nav=page)
 
     def borrower_url(applicant_id: str, page: str = "status") -> str:
         base = f"/borrower/{quote(applicant_id, safe='')}"
         return base if page == "status" else f"{base}/{page}"
 
-    def borrower_page(user: Principal, applicant_id: str, page: str = "status", status_code: int = 200, legacy: bool = False,
+    def borrower_page(user: Principal, applicant_id: str, page: str = "status", status_code: int = 200,
                       **ctx: Any) -> HTMLResponse:
         store = privacy()
-        consents = store.consents_for_applicant(applicant_id, legacy=legacy)
-        applications = deps.store.for_applicant(applicant_id, legacy=legacy)
-        loans = borrower_loans(applicant_id, applications) if page in {"plans", "notices"} or (
-            page == "consents" and legacy and i18n.current() != i18n.SOURCE) else []
-        grievances = store.grievances_for_applicant(applicant_id, legacy=legacy)
+        consents = store.consents_for_applicant(applicant_id)
+        applications = deps.store.for_applicant(applicant_id)
+        loans = borrower_loans(applicant_id, applications) if page in {"plans", "notices"} else []
+        grievances = store.grievances_for_applicant(applicant_id)
         rows = [
             {"application_id": doc["application_id"], "received_on": str(doc.get("submitted_at") or "")[:10],
-             "amount": doc.get("requested_amount_krw" if legacy else "requested_amount_cents"), "tenor": doc.get("requested_tenor_months"),
+             "amount": doc.get("requested_amount_cents"), "tenor": doc.get("requested_tenor_months"),
              "s": customer_status(doc),
              "link": doc.get("source") == "customer"}
             for doc in sorted(applications, key=lambda d: str(d.get("submitted_at") or ""), reverse=True)
         ]
         return render(
             BORROWER_PAGES[page], user, status_code,
-            texts=borrower_texts(applications, loans, consents, grievances, page) if legacy else None,
             applicant_id=applicant_id, consents=consents, rows=rows,
-            usd=not legacy, prefix="/legacy" if legacy else "",
             applications=applications, grievances=grievances,
             plans=borrower_plans(loans) if page in {"plans", "notices"} else [], **ctx,
         )
@@ -1142,59 +1110,23 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             plans.append(borrower_plan(loan, contacts, today))
         return plans
 
-    def borrower_texts(applications, loans, consents, grievances, menu) -> PageTexts | None:
-        """고객 콘솔 화면은 여러 신청이 섞이므로 신청·대출 원천의 엔티티를 합쳐 가명처리한다."""
-        if i18n.current() == i18n.SOURCE:
-            return None
-        cases, refs, readable = [], [], True
-        for doc in applications:
-            raw, _ = read_raw(lambda: load_raw(deps.raw, doc), doc["application_id"])
-            readable &= raw is not None
-            refs.extend(translation_scope("applications", doc))
-            if raw is not None:
-                cases.append((raw.profile, raw.transactions))
-        for loan in loans:
-            raw, _ = read_raw(lambda: load_monitoring_raw(deps.raw, loan), loan["id"])
-            readable &= raw is not None
-            refs.extend(translation_scope("loans", loan))
-            if raw is not None:
-                cases.append((raw.profile, raw.transactions))
-        owners = {d["application_id"] for d in applications}
-        if menu == "grievances":
-            readable &= all(g.get("application_id") in owners for g in grievances)
-        if menu == "consents":
-            known = {cid for cid, _ in refs}
-            readable &= all(c.get("consent_id") in known for c in consents if c.get("notices"))
-        scope = tuple(dict.fromkeys(refs))
-        allowed = readable and mt_active(scope)
-        page = PageTexts.merged(deps.pseudonym_key, cases, allow_pending=allowed)
-        page.owner_translations = {owner: stored_translations(owner) for owner in sorted(owners)}
-        page.scope = scope
-        return page
-
-    @app.get("/legacy/borrower", response_class=HTMLResponse)
     @app.get("/borrower", response_class=HTMLResponse)
     def borrower_index(request: Request) -> HTMLResponse:
         user = customer(request)
         privacy()
-        legacy = request.url.path.startswith("/legacy/")
-        applicants = tuple(a for a in DEMO_APPLICANTS if a not in USD_ONLY_SELLER_IDS) if legacy else SCENE_APPLICANTS
-        return render("customer_select.html", user, prefix="/legacy" if legacy else "", applicants=applicants)
+        return render("customer_select.html", user, applicants=SCENE_APPLICANTS)
 
-    @app.get("/legacy/borrower/{applicant_id}", response_class=HTMLResponse)
     @app.get("/borrower/{applicant_id}", response_class=HTMLResponse)
     def borrower(applicant_id: str, request: Request) -> HTMLResponse:
-        return borrower_page(customer(request), applicant_id, legacy=request.url.path.startswith("/legacy/"))
+        return borrower_page(customer(request), applicant_id)
 
-    @app.get("/legacy/borrower/{applicant_id}/{page}", response_class=HTMLResponse)
     @app.get("/borrower/{applicant_id}/{page}", response_class=HTMLResponse)
     def borrower_menu(applicant_id: str, page: str, request: Request) -> HTMLResponse:
         user = customer(request)
         if page not in BORROWER_PAGES or page == "status":
             raise HTTPException(404, "unknown page")
-        return borrower_page(user, applicant_id, page, legacy=request.url.path.startswith("/legacy/"))
+        return borrower_page(user, applicant_id, page)
 
-    @app.get("/legacy/borrower/{applicant_id}/consents/{consent_id}/proof", response_class=HTMLResponse)
     @app.get("/borrower/{applicant_id}/consents/{consent_id}/proof", response_class=HTMLResponse)
     def borrower_proof(applicant_id: str, consent_id: str, request: Request) -> HTMLResponse:
         user = customer(request)
@@ -1203,11 +1135,9 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         doc = store.get_proof(consent_id) if consent and consent.get("applicant_id") == applicant_id else None
         if doc is None:
             raise HTTPException(404, "deletion proof not found")
-        prefix = "" if product_of(consent) else "/legacy"
-        return render("proof.html", user, p=doc, layout="customer_base.html", applicant_id=applicant_id, prefix=prefix,
-                      nav="consents", back_url=prefix + borrower_url(applicant_id, "consents"), back_label=_("동의 관리로"))
+        return render("proof.html", user, p=doc, layout="customer_base.html", applicant_id=applicant_id,
+                      nav="consents", back_url=borrower_url(applicant_id, "consents"), back_label=_("동의 관리로"))
 
-    @app.post("/legacy/borrower/{applicant_id}/consents/{consent_id}/revoke", response_class=HTMLResponse)
     @app.post("/borrower/{applicant_id}/consents/{consent_id}/revoke", response_class=HTMLResponse)
     def borrower_revoke(applicant_id: str, consent_id: str, posted: Posted = Depends(customer_form)) -> HTMLResponse:
         user = posted.user
@@ -1222,35 +1152,31 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         )
         queue_servicing(CONSENT_COMMAND_QUEUE, doc, command)
         return customer_sent(user, applicant_id, "consents", _(
-            "동의 %(id)s 철회를 요청했습니다. 원천 데이터 삭제가 끝나면 삭제 증명이 표시됩니다.", id=consent_id), legacy=not product_of(doc))
+            "동의 %(id)s 철회를 요청했습니다. 원천 데이터 삭제가 끝나면 삭제 증명이 표시됩니다.", id=consent_id))
 
-    @app.post("/legacy/borrower/{applicant_id}/grievances", response_class=HTMLResponse)
     @app.post("/borrower/{applicant_id}/grievances", response_class=HTMLResponse)
-    def borrower_grievance(applicant_id: str, request: Request, posted: Posted = Depends(customer_form)) -> HTMLResponse:
+    def borrower_grievance(applicant_id: str, posted: Posted = Depends(customer_form)) -> HTMLResponse:
         user, form = posted.user, posted.form
         privacy()
         application_id = form.get("application_id", "")
         doc = deps.store.get(application_id)
-        legacy = request.url.path.startswith("/legacy/")
-        if doc is None or doc.get("applicant_id") != applicant_id or not in_portfolio(doc, legacy):
+        if doc is None or doc.get("applicant_id") != applicant_id or not in_portfolio(doc):
             raise HTTPException(404, "application not found")
         if not doc.get("officer_decision"):
             raise HTTPException(409, "application has no decision yet")
         try:
-            product = product_of(doc)
-            message = (UsdGrievanceSubmission if product else GrievanceSubmission)(
-                **(product.model_dump() if product else {}),
+            message = UsdGrievanceSubmission(
+                **USD_V1.model_dump(),
                 grievance_id=deps.new_grievance_id(), application_id=application_id, applicant_id=applicant_id,
                 text=form.get("text", ""),
             )
         except ValidationError:
-            return borrower_page(user, applicant_id, "grievances", 422, legacy=legacy,
+            return borrower_page(user, applicant_id, "grievances", 422,
                                  error=_("이의 내용은 1~1000자로 입력해야 합니다."), form=form)
         deps.queue.send(GRIEVANCE_QUEUE, message.model_dump(mode="json"))
         return customer_sent(user, applicant_id, "grievances", _(
-            "이의제기 %(id)s를 접수했습니다. 심사역이 처리하면 회신이 표시됩니다.", id=message.grievance_id), legacy=legacy)
+            "이의제기 %(id)s를 접수했습니다. 심사역이 처리하면 회신이 표시됩니다.", id=message.grievance_id))
 
-    @app.post("/legacy/borrower/{applicant_id}/plan", response_class=HTMLResponse)
     @app.post("/borrower/{applicant_id}/plan", response_class=HTMLResponse)
     def borrower_plan_choice(applicant_id: str, posted: Posted = Depends(customer_form)) -> HTMLResponse:
         """셀프 상환 플랜 선택. 만료(고객 응답 없이 계속)·응답이 끝난 제안에는 고를 수 없다(409)."""
@@ -1260,10 +1186,10 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             raise HTTPException(404, "loan not found")
         offer = (loan.get("repayment") or {}).get("offer")
         if not offer or offer.get("status") != "open" or offer.get("offer_id") != form.get("offer_id"):
-            return borrower_page(user, applicant_id, "plans", 409, legacy=not product_of(loan), error=_("이미 마감된 상환 플랜 제안입니다."))
+            return borrower_page(user, applicant_id, "plans", 409, error=_("이미 마감된 상환 플랜 제안입니다."))
         option = form.get("option", "")
         if option not in {o.get("option") for o in offer.get("options") or ()}:
-            return borrower_page(user, applicant_id, "plans", 422, legacy=not product_of(loan), error=_("제안에 없는 플랜입니다."))
+            return borrower_page(user, applicant_id, "plans", 422, error=_("제안에 없는 플랜입니다."))
         try:
             message = PlanChoice(kind="plan_choice", loan_id=loan["id"], offer_id=offer["offer_id"], option=option)
         except ValidationError:
@@ -1272,7 +1198,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         label = i18n.label(PLAN_OPTION_LABELS, message.option)
         text = (_("플랜(%(label)s)을 선택했습니다. 지금 일정대로 상환합니다.", label=label) if message.option == "keep"
                 else _("플랜(%(label)s)을 선택했습니다. 심사역이 확인하면 결과가 상환 플랜 메뉴에 표시됩니다.", label=label))
-        return customer_sent(user, applicant_id, "plans", text, legacy=not product_of(loan))
+        return customer_sent(user, applicant_id, "plans", text)
 
     @app.post("/applications/{application_id}/consents/{consent_id}/{action}", response_class=HTMLResponse)
     def consent_demo(application_id: str, consent_id: str, action: str, posted: Posted = Depends(decider_form)) -> HTMLResponse:
@@ -1300,31 +1226,27 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             raise HTTPException(404, "deletion proof not found")
         return render("proof.html", user, p=doc)
 
-    @app.get("/legacy/grievances", response_class=HTMLResponse)
     @app.get("/grievances", response_class=HTMLResponse)
     def grievances(request: Request) -> HTMLResponse:
         user = viewer(request)
-        legacy = request.url.path.startswith("/legacy/")
-        return render("grievances.html", user, rows=privacy().list_grievances(LIST_LIMIT, legacy=legacy), prefix="/legacy" if legacy else "")
+        return render("grievances.html", user, rows=privacy().list_grievances(LIST_LIMIT))
 
     def ops_store() -> OpsStore:
         if deps.ops is None:
             raise HTTPException(404, "ops metrics not configured")
         return deps.ops
 
-    @app.get("/legacy/ops", response_class=HTMLResponse)
     @app.get("/ops", response_class=HTMLResponse)
     def ops_page(request: Request, run: str | None = None) -> HTMLResponse:
         user = viewer(request)
         store = ops_store()
-        legacy = request.url.path.startswith("/legacy/")
-        runs = sorted_runs(store.runs(legacy=legacy))
+        runs = sorted_runs(store.runs())
         if run is not None and run != RECENT_RUN and run not in runs:
             raise HTTPException(404, "run not found")
         selected = run or default_run(runs) or RECENT_RUN
-        docs = scope_docs(store, selected, legacy=legacy)
+        docs = scope_docs(store, selected)
         summary = ops_view(docs) if docs else None
-        return render("ops.html", user, runs=runs, options=run_options(runs), selected=selected, prefix="/legacy" if legacy else "",
+        return render("ops.html", user, runs=runs, options=run_options(runs), selected=selected,
                       recent=selected == RECENT_RUN, s=summary,
                       ui=ops_summary(summary, STEP_LABELS) if summary else None,
                       AXIS_LABELS={k: i18n.label(AXIS_LABELS, k) for k in AXIS_LABELS},
@@ -1367,6 +1289,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         rereview = outcome == "rereview"
         new_decision = form.get("new_decision", "") if rereview else ""
         product = product_of(doc)
+        if product is None:
+            raise HTTPException(409, "not a USD grievance")
 
         def invalid(message: str, code: str | None = None) -> HTMLResponse:
             return grievance_page(user, doc, 422, error=message, error_code=code, form=form)
@@ -1374,35 +1298,26 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         record = doc.get("record") or {}
         if product != product_of(record):
             return invalid("Grievance record product mismatch.")
-        if product and ("amount_krw" in form or "amount_cents" in form):
+        if "amount_krw" in form or "amount_cents" in form:
             return invalid("Enter the amount in USD.")
-        amount_text = form.get("amount_usd" if product else "amount_krw", "").strip()
-        if not product and (not rereview or new_decision == "decline"):
-            amount_text = ""
+        amount_text = form.get("amount_usd", "").strip()
         try:
-            amount = (parse_usd_cents if product else _int)(amount_text) if amount_text else None
+            amount = parse_usd_cents(amount_text) if amount_text else None
         except ValueError:
             return invalid("Enter a dollar amount with at most two decimal places.")
         if amount_text and amount is None:
             return invalid(_(DECISION_ERRORS["invalid_payload"]))
         try:
             # 심사역 ID는 폼이 아니라 로그인 주체에서만 가져온다.
-            message = (UsdGrievanceDecision if product else GrievanceDecision)(
+            message = UsdGrievanceDecision(
                 grievance_id=grievance_id, application_id=application_id, outcome=outcome,
                 officer_id=user.user_id, reason=form.get("reason", ""), new_decision=new_decision or None,
-                **({**product.model_dump(), "amount_cents": amount} if product else {"amount_krw": amount}),
+                **product.model_dump(), amount_cents=amount,
             )
         except ValidationError:
             return invalid(_("처리 결과와 사유를 확인하세요(재심사에는 새 결정이 필요합니다)."))
-        if rereview and isinstance(message, UsdGrievanceDecision):
+        if rereview:
             if error := usd_rereview_error(message, record.get("policy") or {}):
-                return invalid(_(DECISION_ERRORS.get(error, error)), error)
-        elif rereview:
-            proposed = message.model_dump(include={"officer_id", "amount_krw", "conditions", "reason"})
-            _proposed, error = validate_rereview_decision(
-                {**proposed, "decision": message.new_decision}, (doc.get("record") or {}).get("policy")
-            )
-            if error:
                 return invalid(_(DECISION_ERRORS.get(error, error)), error)
         deps.queue.send(GRIEVANCE_DECISION_QUEUE, message.model_dump(mode="json"))
         return sent(user, _("이의제기 %(id)s 처리(%(outcome)s)를 보냈습니다. 회신 초안이 곧 기록됩니다.", id=grievance_id, outcome=outcome),

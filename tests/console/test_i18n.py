@@ -65,12 +65,6 @@ def test_switch_link_keeps_path_and_drops_watch_params(preview):
     assert 'href="/loans/app-20261103-p03?lang=ko"' in html
 
 
-def test_krw_follows_locale(preview):
-    client, _ = preview
-    assert "원" in client.get("/legacy/loans?lang=ko").text
-    assert "₩" in client.get("/legacy/loans?lang=en").text
-
-
 def test_button_context_differs_from_status(preview):
     client, _ = preview
     html = client.get("/applications/app-20261103-p01?lang=en").text

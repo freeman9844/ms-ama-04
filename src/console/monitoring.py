@@ -10,7 +10,6 @@ from typing import Any, Protocol
 
 from agents.collections import RepaymentCase, SCRIPTS, usd_text_choices
 from agents.ledger_monitor import LedgerBaseline, ledger_catalog
-from agents.monitoring import Baseline, evidence_catalog
 from agents.pretranslate import load_case_raw
 from agents.repayment import item_amount, item_key
 from console import i18n
@@ -192,11 +191,10 @@ _CASE_FIELDS = ("recent_alert", "collections", "restructure")
 # 제안서에서 가명 토큰을 복원할 필드. 고객 문구(text·sent_text)는 토큰이 없어 그대로 보인다.
 _PROPOSAL_FIELDS = ("reason", "hardship", "evidence")
 _ITEM_KEY = re.compile(r"i(\d+)(?:p(\d+))?")
-_LEDGER_ROW_FIELDS = ("week", "order_gross", "returns", "held", "deductions", "settle_net")
 
 
 class MonitoringStore(Protocol):
-    def list_loans(self, limit: int, *, legacy: bool = False) -> list[dict[str, Any]]: ...
+    def list_loans(self, limit: int) -> list[dict[str, Any]]: ...
 
     def get_loan(self, loan_id: str) -> dict[str, Any] | None: ...
 
@@ -224,21 +222,17 @@ def loan_view(
     weeks = mon.get("weeks") or []
     rows = [w["row"] for w in weeks]
     usd = bool(product_of(loan))
-    if usd:
-        catalog = {f"{'F' if k.startswith(('projected_', 'due_balance', 'shortfall_date', 'next_due_on')) else 'W'}:{r['week']}:{k}": v
-                   for r in rows for k, v in r.items()}
-        catalog.update({f"B:{k}": v for k, v in (loan.get("baseline") or {}).items()})
-    else:
-        catalog = evidence_catalog(rows, Baseline.from_dict(loan["baseline"]), loan.get("industry", "")) if rows else {}
+    catalog = {f"{'F' if k.startswith(('projected_', 'due_balance', 'shortfall_date', 'next_due_on')) else 'W'}:{r['week']}:{k}": v
+               for r in rows for k, v in r.items()}
+    catalog.update({f"B:{k}": v for k, v in (loan.get("baseline") or {}).items()})
     lb = mon.get("ledger_baseline")
     catalog |= ledger_catalog(LedgerBaseline.from_dict(lb) if lb else None)
-    ledger_rows = ([r for r in rows if "order_gross_cents" in r] if usd else
-                   [{k: r[k] for k in _LEDGER_ROW_FIELDS} for r in rows if "order_gross" in r])
+    ledger_rows = [r for r in rows if "order_gross_cents" in r]
     ledger_note = _(NO_LEDGER_LABEL) if weeks and not ledger_rows else None
     journal = _journal_view(weeks, catalog)
     for line in journal["lines"] if journal else ():
         line.update(_map_strings({k: line[k] for k in _JOURNAL_TEXT}, model_text))
-    market_rows = [r for r in rows if "mkt_cancel_rate" in r] if usd else []
+    market_rows = [r for r in rows if "mkt_cancel_rate" in r]
     shown: list[dict[str, Any]] = []
     cases: list[dict[str, Any]] = []
     wanted: dict[str, None] = {}
@@ -290,7 +284,7 @@ def loan_view(
         {
             "txn_id": t.txn_id,
             "booked_on": t.booked_on.isoformat(),
-            **({"amount_cents": t.amount_cents} if usd else {"amount_krw": t.amount_krw}),
+            "amount_cents": getattr(t, "amount_cents", None),
             "description": raw_text(t.description),
         }
         for t in (raw.transactions if raw else ())
@@ -456,9 +450,8 @@ def _auto_contacts(
 
 def _plan_view(led: Mapping[str, Any]) -> dict[str, Any]:
     """플랜 제안·변경 요청·변경 이력(2026-11-11). 옛 문서는 셋 다 없다."""
-    usd = "installment_cents" in led
-    amount = "amount_cents" if usd else "amount_krw"
-    installment = led.get("installment_cents" if usd else "installment_krw") or 0
+    amount = "amount_cents"
+    installment = led.get("installment_cents") or 0
     by_key = {item_key(s): s for s in led.get("schedule") or ()}
     change = led.get("plan_change")
     if change:
@@ -468,7 +461,7 @@ def _plan_view(led: Mapping[str, Any]) -> dict[str, Any]:
             for k in change.get("replaces") or ()
             for s in (by_key.get(k),)
         ]
-        after = [{"label": installment_label(i), "due_on": i["due_on"], amount: i[amount]}
+        after = [{"label": installment_label(i), "due_on": i.get("due_on"), amount: i.get(amount)}
                  for i in change.get("items") or ()]
         change = {**change, "before": before, "after": after}
     history = [

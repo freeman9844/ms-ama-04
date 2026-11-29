@@ -24,13 +24,13 @@ def test_load_raw_is_none_without_consent_or_blobs(make_doc, fake_raw):
     assert load_raw(fake_raw({}), make_doc()) is None
 
 
-def test_restore_shows_real_names_in_assessment_and_transactions(raw, make_doc, key):
-    view = detail_view(make_doc(), load_raw(raw, make_doc()), key, restore=True)
+def test_restore_shows_real_names_in_assessment_and_transactions(usd_raw, make_usd_doc, key):
+    view = detail_view(make_usd_doc(), load_raw(usd_raw, make_usd_doc()), key, restore=True)
     assert view["pii"] == "restored"
     assert view["assessment"]["summary"] == "빈스카페(대표 김대표)는 계절성이 있다"
     assert view["claims"][0]["text"] == "김대표 개인이체가 월 100만원이다"
     assert view["transactions"] == [
-        {"txn_id": "t2", "booked_on": "2026-09-02", "amount_krw": -1_000_000, "description": "김대표 개인이체"}
+        {"txn_id": "t2", "booked_on": "2026-09-02", "amount_cents": -100_000, "description": "김대표 개인이체"}
     ]
 
 
@@ -98,8 +98,8 @@ def test_partial_policy_rejects_explicit_krw_even_without_underwriting(key, corr
         detail_view(doc, None, key, restore=False)
 
 
-def test_decidable_only_while_waiting_for_officer(make_doc, key):
+def test_decidable_only_while_waiting_for_officer(make_usd_doc, key):
     assert DECIDABLE == {"awaiting_officer", "escalated"}
     for status, expected in (("awaiting_officer", True), ("escalated", True), ("approved", False)):
-        assert detail_view(make_doc(status=status), None, key, restore=False)["decidable"] is expected
-    assert detail_view(make_doc(), None, key, restore=False)["max_amount_krw"] == 20_000_000
+        assert detail_view(make_usd_doc(status=status), None, key, restore=False)["decidable"] is expected
+    assert detail_view(make_usd_doc(), None, key, restore=False)["max_amount_cents"] == 600_000

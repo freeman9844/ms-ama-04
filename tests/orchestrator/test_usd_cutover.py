@@ -77,9 +77,6 @@ def test_four_seller_cutover(seller, policy, codes, decision):
     ui.clock, ui.new_application_id = lambda: now, lambda: app_id
     ui.raw, ui.usd_origination_enabled = worker.raw, True
     client = TestClient(console_app(ui), follow_redirects=False)
-    archive = "/applications/app-20261103-p03"
-    assert "₩5,000,000" in client.get(archive).text
-    legacy_rows = ui.store.list_status_rows(legacy=True)
     csrf = token(client.get("/apply", params={"applicant_id": seller}).text)
     form = dict(applicant_id=seller, csrf=csrf, requested_amount_usd="5000.00", requested_tenor_months="6",
                 consent_account="on", consent_tax="on", consent_pg="on")
@@ -123,8 +120,7 @@ def test_four_seller_cutover(seller, policy, codes, decision):
     doc = worker.store.read("applications", app_id, app_id)
     ui.store.docs[app_id] = doc
     assert doc["status"] == {None: "awaiting_officer", "approve": "approved", "decline": "declined"}[decision]
-    assert app_id in client.get("/").text and app_id not in client.get("/legacy").text
-    assert ui.store.list_status_rows(legacy=True) == legacy_rows and "₩5,000,000" in client.get(archive).text
+    assert app_id in client.get("/").text and client.get("/legacy").status_code == 404
     assert "$5000" in client.get("/apply/" + app_id).text
     loan = worker.store.read("loans", app_id, app_id)
     if decision != "approve":

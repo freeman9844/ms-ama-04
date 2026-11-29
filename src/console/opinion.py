@@ -11,7 +11,6 @@ from console import charts, i18n
 from console.assessment import RECOMMENDATION_TONES, claim_check
 from console.dashboard import POLICY_DECISIONS, RECOMMENDATION_LABELS, usd_tick
 from console.i18n import _
-from shared.product_context import product_of
 
 RECOMMENDATION_MEANINGS = {
     "approve": "현재 근거는 신청액 전액 승인을 지지합니다. 최종 결정은 심사역이 합니다.",
@@ -22,13 +21,13 @@ ALIGNED = {"eligible": {"approve"}, "refer": {"refer"}, "ineligible": {"decline"
 METRIC_LABELS = {
     "dscr": "DSCR", "cash_buffer_days": "현금 완충일수", "revenue_volatility": "매출 변동성",
     "tax_bank_match_ratio": "세금·계좌 일치율", "business_age_months": "업력(개월)",
-    "months_of_history": "거래 이력(개월)", "avg_monthly_inflow_krw": "월평균 입금",
-    "requested_amount_krw": "신청액", "requested_tenor_months": "신청 기간(개월)", "months_used": "사용 개월",
-    "avg_monthly_noi_krw": "월평균 순영업이익", "avg_monthly_debt_service_krw": "월평균 기존 상환",
-    "new_installment_krw": "이번 대출 월 상환액", "avg_monthly_owner_draw_krw": "월평균 대표자 인출",
+    "months_of_history": "거래 이력(개월)", "avg_monthly_inflow_cents": "월평균 입금",
+    "requested_amount_cents": "신청액", "requested_tenor_months": "신청 기간(개월)", "months_used": "사용 개월",
+    "avg_monthly_noi_cents": "월평균 순영업이익", "avg_monthly_debt_service_cents": "월평균 기존 상환",
+    "new_installment_cents": "이번 대출 월 상환액", "avg_monthly_owner_draw_cents": "월평균 대표자 인출",
     "dscr_after_owner_draw": "대표자 인출 후 DSCR", "unclassified_count": "미분류 거래 수",
     "high_cost_lender_count": "고비용 대출 상환 거래 수", "loan_proceeds_count": "대출금 입금 수",
-    "max_amount_krw": "정책 한도",
+    "max_amount_cents": "정책 한도",
     "pg_reconciliation_ratio": "정산금 계좌 입금 비율", "pg_top_platform_share": "최대 채널 비중",
     "pg_hhi": "채널 집중도(HHI)", "pg_take_rate_trend_pp": "공제율 변화(%p)",
     "pg_cash_conversion_days": "현금화 일수", "pg_offset_rate_trend_pp": "광고비 상계율 변화(%p)",
@@ -38,9 +37,7 @@ METRIC_LABELS = {
 }
 MONTHLY_LABELS = {"revenue": "매출", "operating_out": "운영비", "debt_service": "상환", "owner_draw": "대표자 인출",
                   "index": "매출 지수"}
-METRIC_LABELS.update({k.removesuffix("_krw") + "_cents": v for k, v in METRIC_LABELS.items() if k.endswith("_krw")})
 METRIC_LABELS["mkt_pending_settlement_cents"] = "순정산 예정금"
-KRW_MONTHLY = frozenset({"revenue", "operating_out", "debt_service", "owner_draw"})
 # 근거 출처: (키, 이름, 색). 표·도넛·범례가 같은 순서를 쓴다. 이름은 화면에 낼 때 번역한다.
 SOURCES = (("M", "현금흐름 지표", "blue"), ("S", "월별 흐름", "teal"), ("P", "정책 결과", "purple"),
            ("txn", "근거 거래", "orange"), ("missing", "확인 안 됨", "red"))
@@ -76,8 +73,6 @@ def evidence_value(metric_id: str, value: Any, cents_ids: frozenset[str] = froze
     field = metric_id.split(":")[-1]
     if field.endswith("_cents") or metric_id in cents_ids:
         return usd_tick(value)
-    if field.endswith("_krw") or field in KRW_MONTHLY:
-        return charts.won(value)
     return _num_text(value)
 
 
@@ -291,14 +286,13 @@ def opinion_panel(view: Mapping[str, Any]) -> dict[str, Any] | None:
         return None
     doc = view["doc"]
     policy = view.get("policy") or {}
-    unit = "cents" if product_of(doc) else "krw"
-    cents_ids = policy_cents_ids(policy) if unit == "cents" else frozenset()
+    cents_ids = policy_cents_ids(policy)
     claims, counts = _claims(view.get("claims") or (), cents_ids, {t["txn_id"] for t in view.get("transactions") or ()})
     review = assessment.get("review") or {}
     usage = _usage(doc, assessment.get("models") or {})
     ok = sum(1 for c in claims if c["ok"])
     return {
-        "recommendation": _recommendation(assessment, policy, doc.get(f"requested_amount_{unit}"), policy.get(f"max_amount_{unit}")),
+        "recommendation": _recommendation(assessment, policy, doc.get("requested_amount_cents"), policy.get("max_amount_cents")),
         "kpi": {
             "grounded": f"{ok}/{len(claims)}", "grounded_tone": "green" if claims and ok == len(claims) else "amber",
             "review": (_("통과") if review.get("passed") else _("미통과")) if review else "-",

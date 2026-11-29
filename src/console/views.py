@@ -125,8 +125,7 @@ def detail_view(doc: Mapping[str, Any], raw: RawData | None, key: bytes, *, rest
         else {}
     )
     state = opinion_state(doc.get("assessment"))
-    unit = "cents" if product else "krw"
-    assessment = _map_strings(published_opinion(doc.get("assessment"), doc.get(f"requested_amount_{unit}")), model_text)
+    assessment = _map_strings(published_opinion(doc.get("assessment"), doc.get("requested_amount_cents")), model_text)
     display_doc = {k: v for k, v in doc.items() if k not in ("assessment", "assessment_run")}
     if not restore and (decision := doc.get("officer_decision")):
         display_doc["officer_decision"] = decision_for_display(decision, raw_text if raw else None)
@@ -155,7 +154,7 @@ def detail_view(doc: Mapping[str, Any], raw: RawData | None, key: bytes, *, rest
         {
             "txn_id": t.txn_id,
             "booked_on": t.booked_on.isoformat(),
-            f"amount_{unit}": getattr(t, f"amount_{unit}"),
+            "amount_cents": getattr(t, "amount_cents", None),
             "description": raw_text(t.description),
         }
         for t in (raw.transactions if raw else ())
@@ -175,16 +174,16 @@ def detail_view(doc: Mapping[str, Any], raw: RawData | None, key: bytes, *, rest
         "features": uw.get("features") or {},
         "policy": policy,
         "decidable": doc.get("status") in DECIDABLE,
-        f"max_amount_{unit}": (policy or {}).get(f"max_amount_{unit}"),
+        "max_amount_cents": (policy or {}).get("max_amount_cents"),
         "policy_blocked": (policy or {}).get("decision") not in ("eligible", "refer"),
-        "policy_compare": _policy_compare(policy, unit),
+        "policy_compare": _policy_compare(policy),
         "policy_change": _policy_change(policy, trace, uw.get("features") or {}) if product else None,
         "verified_policy": checked,
         "substitutions": _substitutions(trace),
     }
 
 
-def _policy_compare(policy: Any, unit: str) -> dict[str, Any] | None:
+def _policy_compare(policy: Any) -> dict[str, Any] | None:
     """v4 판정의 '현금흐름만 볼 때' 비교. cash_only가 null이거나 없는 판정(v3 이하)은 None.
 
     bank_tax는 비교에서 지운 것이 마켓 자료뿐이 아니라 대안 데이터(PG·마켓) 전체인 규정(usd-v2~)이면 True다.
@@ -193,8 +192,8 @@ def _policy_compare(policy: Any, unit: str) -> dict[str, Any] | None:
     if not isinstance(cash, Mapping):
         return None
     rules = rules_for_version(policy.get("rules_version"))
-    return {"cash": {"decision": cash.get("decision"), "max": cash.get(f"max_amount_{unit}")},
-            "seller": {"decision": policy.get("decision"), "max": policy.get(f"max_amount_{unit}")},
+    return {"cash": {"decision": cash.get("decision"), "max": cash.get("max_amount_cents")},
+            "seller": {"decision": policy.get("decision"), "max": policy.get("max_amount_cents")},
             "bank_tax": isinstance(rules, UsdRuleSet) and bool(rules.alt_data_features)}
 
 
@@ -278,7 +277,7 @@ def _policy_change(policy: Any, trace: Mapping[str, Any], features: Mapping[str,
 
     저장된 두 판정의 사유 코드와 적용된 대체만으로 만든다. 한도 설명은 다시 계산한 과정(trace)이 있을 때만 붙인다.
     """
-    compare = _policy_compare(policy, "cents")
+    compare = _policy_compare(policy)
     if not compare or not compare["bank_tax"]:
         return None
     rules = rules_for_version(policy.get("rules_version"))

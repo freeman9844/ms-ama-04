@@ -26,7 +26,7 @@ class CosmosRuns:
         return list(
             self._container.query_items(
                 "SELECT * FROM c WHERE c.run_id = @run AND "
-                + portfolio_sql(True, krw="requested_amount_krw", cents="requested_amount_cents"),
+                + portfolio_sql(cents="requested_amount_cents"),
                 parameters=[{"name": "@run", "value": run_id}],
                 enable_cross_partition_query=True,
             )

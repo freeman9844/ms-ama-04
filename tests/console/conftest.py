@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from agents.data_assembly import build_pseudonymizer
-from shared.contracts import ApplicantProfile, Transaction
+from shared.contracts import USD_V1, ApplicantProfile, Transaction, UsdTransaction
 
 KEY = b"console-test-pseudonym-key-0123456789"
 PROFILE = ApplicantProfile(
@@ -17,6 +17,13 @@ TXNS = [
                 description="김대표 개인이체", txn_type_code="TRANSFER_OUT"),
     Transaction(txn_id="t3", booked_on=date(2026, 9, 3), amount_krw=5_000_000, balance_after_krw=14_000_000,
                 description="카드매출 정산", txn_type_code="CARD_SETTLE"),
+]
+USD = USD_V1.model_dump()
+USD_TXNS = [
+    UsdTransaction(**USD, txn_id=t.txn_id, booked_on=t.booked_on, amount_cents=t.amount_krw // 10,
+                   balance_after_cents=t.balance_after_krw // 10, description=t.description,
+                   txn_type_code=t.txn_type_code)
+    for t in TXNS
 ]
 
 
@@ -91,9 +98,43 @@ def make_doc(status: str = "awaiting_officer", **overrides) -> dict:
     return doc
 
 
+def make_usd_doc(status: str = "awaiting_officer", **overrides) -> dict:
+    """make_doc과 같은 건을 USD 상품 문서로. 금액은 센트다."""
+    doc = make_doc(status)
+    del doc["requested_amount_krw"]
+    doc.update(USD, requested_amount_cents=800_000, requested_tenor_months=6)
+    uw = doc["underwriting"]
+    uw["features"] = dict(USD, application_id="app-1", dscr=1.8, cash_buffer_days=45, revenue_volatility=0.2,
+                          tax_bank_match_ratio=0.95, months_of_history=12, business_age_months=48, industry="cafe",
+                          region="Seoul", avg_monthly_inflow_cents=900_000, requested_amount_cents=800_000,
+                          requested_tenor_months=6)
+    uw["signals"] = {"owner_draw_ratio": 0.1, "new_installment_cents": 140_000}
+    uw["monthly"] = [{"month": "2026-09", "revenue_cents": 900_000, "operating_out_cents": 600_000,
+                      "debt_service_cents": 20_000, "owner_draw_cents": 20_000}]
+    doc["policy"] = dict(USD, application_id="app-1", rules_version="usd-v1", decision="eligible",
+                         max_amount_cents=600_000, rate_band="B", reason_codes=[
+                             {"code": "R101", "message": "DSCR 충족", "field": "dscr", "observed": 1.8,
+                              "threshold": 1.25}])
+    doc["assessment"] = {**doc["assessment"], **USD}
+    doc.update(overrides)
+    return doc
+
+
+def make_usd_raw() -> "FakeRaw":
+    return FakeRaw({
+        ("consent-c-1", "profile.json"): {**PROFILE.model_dump(mode="json"), **USD},
+        ("consent-c-1", "transactions.json"): [t.model_dump(mode="json") for t in USD_TXNS],
+    })
+
+
 @pytest.fixture
 def raw():
     return FakeRaw()
+
+
+@pytest.fixture
+def usd_raw():
+    return make_usd_raw()
 
 
 @pytest.fixture
@@ -104,6 +145,11 @@ def key():
 @pytest.fixture(name="make_doc")
 def make_doc_fixture():
     return make_doc
+
+
+@pytest.fixture(name="make_usd_doc")
+def make_usd_doc_fixture():
+    return make_usd_doc
 
 
 @pytest.fixture(name="fake_raw")

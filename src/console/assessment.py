@@ -9,11 +9,10 @@ from typing import Any
 
 from agents.features import WATCH_METRICS
 from console import charts, i18n
-from console.dashboard import EXPENSE_COLORS, EXPENSES, POLICY_DECISIONS, RECOMMENDATION_LABELS, display_usd, man, usd_tick
+from console.dashboard import EXPENSE_COLORS, EXPENSES, POLICY_DECISIONS, RECOMMENDATION_LABELS, display_usd, usd_tick
 from console.i18n import _
 from console.officer_chat import policy_for_view
 from console.statuses import FLAG_LABELS
-from shared.product_context import product_of
 
 CAPACITY_CHART = {"width": 480, "height": 240}  # 반 폭 카드에서 글자가 너무 작아지지 않게 한다.
 
@@ -78,13 +77,6 @@ def _num_text(v: float) -> str:
     return str(int(v)) if float(v).is_integer() else f"{v:g}"
 
 
-def man_tick(v: float) -> str:
-    """금액 축 눈금. 국문은 만 원 단위, 영문은 백만 원(M) 단위."""
-    if i18n.current() == "en":
-        return f"₩{v / 1_000_000:,.1f}M" if abs(v) >= 1_000_000 else f"₩{v:,.0f}"
-    return man(v)
-
-
 def _signal(field: str, name: str, direction: str, strong: float, text: str, features: Mapping[str, Any]) -> dict:
     kind, threshold = SIGNAL_RULES[field]
     v = features.get(field)
@@ -104,7 +96,7 @@ def _signal(field: str, name: str, direction: str, strong: float, text: str, fea
     }
 
 
-def _summary(view: Mapping[str, Any], doc: Mapping[str, Any], unit: str) -> dict[str, Any]:
+def _summary(view: Mapping[str, Any], doc: Mapping[str, Any]) -> dict[str, Any]:
     policy, assessment = view.get("policy") or {}, view.get("assessment") or {}
     decision = policy.get("decision")
     decision_label, decision_tone = POLICY_DECISIONS.get(decision, (decision or "판정 없음", "neutral"))
@@ -115,8 +107,8 @@ def _summary(view: Mapping[str, Any], doc: Mapping[str, Any], unit: str) -> dict
         review_text = _("통과") if review.get("passed") else _("미통과")
         if charts.is_num(review.get("rounds")):
             review_text = _("%(result)s · %(n)s회", result=review_text, n=review["rounds"])
-    requested, limit = doc.get(f"requested_amount_{unit}"), policy.get(f"max_amount_{unit}")
-    money = display_usd if unit == "cents" else charts.won
+    requested, limit = doc.get("requested_amount_cents"), policy.get("max_amount_cents")
+    money = display_usd
     gauge = charts.gauge(limit, requested)
     return {
         "decision": _(decision_label), "decision_tone": decision_tone,
@@ -129,25 +121,25 @@ def _summary(view: Mapping[str, Any], doc: Mapping[str, Any], unit: str) -> dict
     }
 
 
-def _officer(doc: Mapping[str, Any], unit: str) -> dict[str, Any] | None:
+def _officer(doc: Mapping[str, Any]) -> dict[str, Any] | None:
     od = doc.get("officer_decision")
     if not isinstance(od, Mapping) or od.get("decision") not in OFFICER_DECISIONS:
         return None
     label, tone = OFFICER_DECISIONS[od["decision"]]
     return {
         "label": _(label), "tone": tone,
-        "requested": doc.get(f"requested_amount_{unit}"), "tenor": doc.get("requested_tenor_months"),
-        "approved": od.get(f"amount_{unit}") if od["decision"] in APPROVED else None,
+        "requested": doc.get("requested_amount_cents"), "tenor": doc.get("requested_tenor_months"),
+        "approved": od.get("amount_cents") if od["decision"] in APPROVED else None,
         "override": bool(od.get("policy_override")), "at": od.get("at"),
     }
 
 
-def _capacity(monthly: Sequence[Mapping[str, Any]], installment: Any, *, usd: bool) -> dict[str, Any] | None:
+def _capacity(monthly: Sequence[Mapping[str, Any]], installment: Any) -> dict[str, Any] | None:
     if not monthly:
         return None
-    new = installment if charts.is_num(installment) else (None if usd else 0)
-    suffix = "_cents" if usd else ""
-    money, tick_fmt = (display_usd, usd_tick) if usd else (charts.won, man_tick)
+    new = installment if charts.is_num(installment) else None
+    suffix = "_cents"
+    money, tick_fmt = display_usd, usd_tick
     groups, obligations = [], []
     short_months = compared = 0
     top = 0
@@ -155,12 +147,9 @@ def _capacity(monthly: Sequence[Mapping[str, Any]], installment: Any, *, usd: bo
         month = str(m.get("month") or "")
         rev, opex, debt = (m.get(k + suffix) for k in ("revenue", "operating_out", "debt_service"))
         cap = (rev - opex) if charts.is_num(rev) and charts.is_num(opex) else None
-        if usd:
-            owed = debt + new if charts.is_num(debt) and new is not None else None
-            top = max(top, cap or 0, owed or 0)
-        else:
-            owed = (debt if charts.is_num(debt) else 0) + new
-        if usd and (cap is None or owed is None):
+        owed = debt + new if charts.is_num(debt) and new is not None else None
+        top = max(top, cap or 0, owed or 0)
+        if cap is None or owed is None:
             color = "grey"
         else:
             short = cap is None or cap < owed
@@ -180,20 +169,19 @@ def _capacity(monthly: Sequence[Mapping[str, Any]], installment: Any, *, usd: bo
     }
 
 
-def _limit(trace: Mapping[str, Any], policy: Mapping[str, Any], unit: str) -> dict[str, Any]:
-    cap = (_("월평균 입금×%(m)s", m=f"{trace['inflow_multiplier']:g}"), trace[f"inflow_cap_{unit}"])
-    if trace[f"settlement_cap_{unit}"] > cap[1]:
-        cap = (_("정산 예정금×%(r)s", r=f"{trace['pending_settlement_ratio']:g}"), trace[f"settlement_cap_{unit}"])
-    candidates = [(_("신청액"), trace[f"requested_amount_{unit}"]), cap, (_("상품 최대"), trace[f"product_max_{unit}"])]
-    if trace[f"substituted_cap_{unit}"] is not None:
-        candidates.append((_("대체 상한"), trace[f"substituted_cap_{unit}"]))
-    low = trace[f"before_rounding_{unit}"]
-    bars = [(label, round(v / 10_000) if unit == "krw" else v, "blue" if v == low else "grey")
-            for label, v in candidates]
+def _limit(trace: Mapping[str, Any], policy: Mapping[str, Any]) -> dict[str, Any]:
+    cap = (_("월평균 입금×%(m)s", m=f"{trace['inflow_multiplier']:g}"), trace["inflow_cap_cents"])
+    if trace["settlement_cap_cents"] > cap[1]:
+        cap = (_("정산 예정금×%(r)s", r=f"{trace['pending_settlement_ratio']:g}"), trace["settlement_cap_cents"])
+    candidates = [(_("신청액"), trace["requested_amount_cents"]), cap, (_("상품 최대"), trace["product_max_cents"])]
+    if trace["substituted_cap_cents"] is not None:
+        candidates.append((_("대체 상한"), trace["substituted_cap_cents"]))
+    low = trace["before_rounding_cents"]
+    bars = [(label, v, "blue" if v == low else "grey") for label, v in candidates]
     return {
         "bars": charts.hbars(bars, width=420, label_w=120),
         "binding": next(label for label, v in candidates if v == low),
-        "computed": trace[f"limit_{unit}"], f"unit_{unit}": trace[f"unit_{unit}"], "policy_limit": policy[f"max_amount_{unit}"],
+        "computed": trace["limit_cents"], "unit_cents": trace["unit_cents"], "policy_limit": policy["max_amount_cents"],
     }
 
 
@@ -223,34 +211,6 @@ def _usd_expenses(uw: Mapping[str, Any], features: Mapping[str, Any]) -> dict[st
         "donut": donut, "source": source, "divisor": divisor, "leftover": leftover,
         "overspend_text": display_usd(-leftover, divisor=divisor) if leftover < 0 else None,
         "legend": [(arc["label"], arc["color"], arc["text"]) for arc in donut["arcs"]],
-    }
-
-
-def _expenses(uw: Mapping[str, Any], features: Mapping[str, Any]) -> dict[str, Any] | None:
-    breakdown = uw.get("expense_breakdown")
-    if breakdown:
-        parts = [(_(g.get("label") or g.get("group") or ""), g.get("monthly_avg_krw"),
-                  EXPENSE_COLORS.get(g.get("group"), "grey")) for g in breakdown if isinstance(g, Mapping)]
-        revenue, source = features.get("avg_monthly_inflow_krw"), "breakdown"
-    else:
-        monthly = [m for m in uw.get("monthly") or [] if isinstance(m, Mapping)]
-        if not monthly:
-            return None
-
-        def avg(key: str) -> float:
-            vals = [m[key] for m in monthly if charts.is_num(m.get(key))]
-            return sum(vals) / len(vals) if vals else 0.0
-
-        parts = [(_(label), avg(key), color) for key, label, color in EXPENSES]
-        revenue, source = avg("revenue"), "monthly"
-    spent = sum(v for _label, v, _color in parts if charts.is_num(v) and v > 0)
-    leftover = revenue - spent if charts.is_num(revenue) else 0
-    segments = [(label, round(v / 10_000), color) for label, v, color in parts if charts.is_num(v)]
-    segments.append((_(LEFTOVER[1]), round(max(leftover, 0) / 10_000), LEFTOVER[2]))
-    donut = charts.donut(segments)
-    return {
-        "donut": donut, "source": source, "leftover": leftover,
-        "legend": [(label, color, charts.man_won(v)) for label, v, color in segments if v > 0],
     }
 
 
@@ -288,8 +248,6 @@ def _signals(doc: Mapping[str, Any], features: Mapping[str, Any]) -> list[dict]:
 
 def assessment_panels(view: Mapping[str, Any]) -> dict[str, Any]:
     doc = view["doc"]
-    usd = bool(product_of(doc))
-    unit = "cents" if usd else "krw"
     uw = doc.get("underwriting") or {}
     features = view.get("features") or uw.get("features") or {}
     policy = view.get("policy") or {}
@@ -298,16 +256,16 @@ def assessment_panels(view: Mapping[str, Any]) -> dict[str, Any]:
     flags = [*(doc.get("flags") or ()), *(uw.get("flags") or ())]
     strengths, risks = _strengths_risks(signals, policy, flags)
     trace = ((policy_for_view(view) or {}).get("trace") or {}).get("limit")
-    limit = _limit(trace, policy, unit) if trace else None
+    limit = _limit(trace, policy) if trace else None
     found_transactions = {t["txn_id"] for t in view.get("transactions") or ()}
     return {
-        "summary": _summary(view, doc, unit),
-        "officer": _officer(doc, unit),
+        "summary": _summary(view, doc),
+        "officer": _officer(doc),
         "signals": signals,
-        "capacity": _capacity(monthly, (uw.get("signals") or {}).get(f"new_installment_{unit}"), usd=usd),
+        "capacity": _capacity(monthly, (uw.get("signals") or {}).get("new_installment_cents")),
         "limit": limit,
         "limit_note": _("저장된 판정의 한도 산출 근거를 확인할 수 없습니다.") if policy and not limit else None,
-        "expenses": _usd_expenses(uw, features) if usd else _expenses(uw, features),
+        "expenses": _usd_expenses(uw, features),
         "claims": [claim_check(c, found_transactions) for c in view.get("claims") or ()],
         "strengths": strengths,
         "risks": risks,

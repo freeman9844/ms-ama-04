@@ -1,13 +1,12 @@
 {% extends "base.html" %}
 {% import "_seller.html" as sl %}
 {% set nav = "home" %}
-{% set prefix = "" if usd else "/legacy" %}
 {% import "_charts.html" as ch %}
 {% set d = v.doc %}
 {% set p = panels %}
-{% set unit = "cents" if usd else "krw" %}
-{% set chart_unit = "usd_cents" if usd else "krw" %}
-{% macro money(value) -%}{{ value|usd_cents if usd else value|krw }}{%- endmacro %}
+{% set unit = "cents" %}
+{% set chart_unit = "usd_cents" %}
+{% macro money(value) -%}{{ value|usd_cents }}{%- endmacro %}
 {% macro reason_value(field, value) -%}
 {{ reason_text(field, value, usd) or (value|usd_tick if usd and (field or "").endswith("_cents") else (value if value is number else "—")) }}
 {%- endmacro %}
@@ -20,7 +19,7 @@
 {% block main %}
 <div class="page-head">
   <div>
-    <p class="crumb"><a href="{{ prefix or '/' }}">{{ _("홈") }} › {{ _("신청") }}</a> › {{ d.application_id }}</p>
+    <p class="crumb"><a href="/">{{ _("홈") }} › {{ _("신청") }}</a> › {{ d.application_id }}</p>
     <h1>{{ d.application_id }} <span class="status s-{{ d.status }}">{{ d.status|status_label }}</span>
       {% if d.sla %}<span class="badge {{ 'badge-red' if d.sla.escalated else 'badge-neutral' }}">SLA {{ _("초과") if d.sla.escalated else _("마감 %(t)s", t=d.sla.deadline|kst) }}</span>{% endif %}</h1>
   </div>
@@ -89,10 +88,10 @@
 {% if p.limit %}
 <section class="card">
 {% set step = p.limit.get("unit_" ~ unit) %}
-{% set step_text = ch.amount(step // 10000, "krw10k") if not usd and step % 10000 == 0 else money(step) %}
+{% set step_text = money(step) %}
 <h3>{{ _("한도 산정") }} <small>{{ _("후보 중 가장 작은 값을 %(unit)s 단위로 내림", unit=step_text) }}</small></h3>
-{{ ch.hbars(p.limit.bars, _("한도 산정 후보"), "usd_cents" if usd else "krw10k") }}
-<p>{{ _("가장 작은 값:") }} <strong>{{ p.limit.binding }}</strong> → {{ _("산출 한도 %(v)s", v=money(p.limit.computed)) }}{% if p.limit.policy_limit is not none and p.limit.policy_limit != p.limit.computed %} · {{ _("정책 한도 %(v)s(부적격이면 $0)", v=money(p.limit.policy_limit)) if usd else _("정책 한도 %(v)s(부적격이면 0원)", v=money(p.limit.policy_limit)) }}{% endif %}</p>
+{{ ch.hbars(p.limit.bars, _("한도 산정 후보"), "usd_cents") }}
+<p>{{ _("가장 작은 값:") }} <strong>{{ p.limit.binding }}</strong> → {{ _("산출 한도 %(v)s", v=money(p.limit.computed)) }}{% if p.limit.policy_limit is not none and p.limit.policy_limit != p.limit.computed %} · {{ _("정책 한도 %(v)s(부적격이면 $0)", v=money(p.limit.policy_limit)) }}{% endif %}</p>
 </section>
 {% elif p.limit_note %}<p class="note">{{ p.limit_note }}</p>
 {% endif %}
@@ -108,7 +107,7 @@
 {{ ch.legend(ui.monthly_legend) }}
 <details><summary>{{ _("월별 매출과 지출") }}</summary>
 <table><thead><tr><th>{{ _("월") }}</th><th>{{ _("매출") }}</th><th>{{ _("운영비") }}</th><th>{{ _("기존 상환") }}</th><th>{{ _("대표자 인출") }}</th></tr></thead>
-<tbody>{% for m in d.underwriting.monthly %}<tr><th>{{ m.month }}</th>{% for key in ("revenue", "operating_out", "debt_service", "owner_draw") %}<td>{{ money(m.get(key ~ "_cents" if usd else key)) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+<tbody>{% for m in d.underwriting.monthly %}<tr><th>{{ m.month }}</th>{% for key in ("revenue", "operating_out", "debt_service", "owner_draw") %}<td>{{ money(m.get(key ~ "_cents")) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
 </details>
 </section>
 {% elif usd %}<p class="note">{{ _("월별 자료가 없습니다.") }}</p>
@@ -175,13 +174,13 @@
 {% endif %}
 {% if p.expenses %}
 <section class="card">
-<h3>{{ _("지출 구성") }} <small>{{ _("월평균") }}{% if not usd and p.expenses.source == "monthly" %} · {{ _("3구분(과거 문서)") }}{% endif %}</small></h3>
+<h3>{{ _("지출 구성") }} <small>{{ _("월평균") }}</small></h3>
 <div class="chart-row">
-{{ ch.donut(p.expenses.donut, _("월평균 지출 구성과 남는 돈"), "usd_cents" if usd else "krw10k") }}
+{{ ch.donut(p.expenses.donut, _("월평균 지출 구성과 남는 돈"), "usd_cents") }}
 {{ ch.legend(p.expenses.legend) }}
 </div>
-<p class="note">{{ _("가운데 숫자는 월평균 지출과 남는 돈의 합입니다.") if usd else _("가운데 숫자는 월평균 매출(만 원)입니다.") }}</p>
-{% if p.expenses.leftover < 0 %}<p class="warn">{{ _("월평균 지출이 매출보다 %(v)s 많습니다.", v=p.expenses.overspend_text if usd else (-p.expenses.leftover)|krw) }}</p>{% endif %}
+<p class="note">{{ _("가운데 숫자는 월평균 지출과 남는 돈의 합입니다.") }}</p>
+{% if p.expenses.leftover < 0 %}<p class="warn">{{ _("월평균 지출이 매출보다 %(v)s 많습니다.", v=p.expenses.overspend_text) }}</p>{% endif %}
 </section>
 {% elif usd %}<section class="card"><h3>{{ _("지출 구성") }}</h3>{{ ch.empty() }}</section>
 {% endif %}

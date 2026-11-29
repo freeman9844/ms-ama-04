@@ -8,7 +8,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from agents.features import EXPENSE_GROUPS
-from agents.forecast import OUTFLOW_LABELS
 from console import charts, i18n
 from console.i18n import _
 from console.monitoring import CONTACT_STATUS_LABELS, PROPOSAL_LABELS, SEVERITY_LABELS, TRIGGER_LABELS
@@ -106,17 +105,6 @@ def elapsed_text(seconds: int | None) -> str:
     if seconds < 3600:
         return _("+%(m)s분 %(s)s초", m=seconds // 60, s=seconds % 60)
     return _("+%(h)s시간 %(m)s분", h=seconds // 3600, m=seconds % 3600 // 60)
-
-
-def krw_text(v: Any) -> str:
-    return _("%(n)s원", n=f"{v:,.0f}") if charts.is_num(v) else "-"
-
-
-def man(v: float) -> str:
-    """금액 축 눈금(만 원 단위, 영문은 천 원 단위 K)."""
-    if abs(v) < 10_000:
-        return f"{v:,.0f}"
-    return f"{v / 1_000:,.0f}K" if i18n.current() == "en" else f"{v / 10_000:,.0f}만"
 
 
 def _int(v: Any) -> int:
@@ -260,13 +248,13 @@ SETTLEMENT_GUIDE: tuple[tuple[str, str], ...] = (
 )
 
 
-def _unmatched_cause(u: Mapping[str, Any], unit: str) -> str:
+def _unmatched_cause(u: Mapping[str, Any]) -> str:
     if "advance" not in u:
         return "—"
     advance = u["advance"]
     if not isinstance(advance, Mapping):
         return _("원인 미상 — 지연·다른 계좌·상계 확인")
-    lead, amount, net = advance.get("lead_days"), advance.get(f"amount_{unit}"), u.get(f"net_{unit}")
+    lead, amount, net = advance.get("lead_days"), advance.get("amount_cents"), u.get("net_cents")
     if not (charts.is_num(lead) and charts.is_num(amount) and charts.is_num(net) and net):
         return _("원인 미상 — 지연·다른 계좌·상계 확인")
     return _("선지급 추정(%(lead)s일 전, 정산액의 %(pct)s%%)", lead=lead, pct=round(amount / net * 100))
@@ -330,8 +318,7 @@ def settlement_card(pg: Mapping[str, Any] | None, *, usd: bool = False) -> dict[
                              for m in monthly if charts.is_num(m.get("rate"))],
                             width=320, label_w=56)
         take_rate_legend = []
-    unit = "cents" if usd else "krw"
-    unmatched = [{**u, "cause": _unmatched_cause(u, unit)} for u in pg.get("unmatched") or ()]
+    unmatched = [{**u, "cause": _unmatched_cause(u)} for u in pg.get("unmatched") or ()]
     period = pg.get("period") or {}
     unmatched_count = pg.get("unmatched_count", None if usd else 0)
     settlement_count = pg.get("settlement_count", None if usd else 0)
@@ -363,8 +350,7 @@ def marketplace_card(summary: Any, *, usd: bool = False) -> dict[str, Any]:
     """마켓 셀러 탭 카드. 옛 문서(marketplace 없음)·자료 없음은 available=False."""
     if not isinstance(summary, Mapping) or not summary.get("available"):
         return {"available": False}
-    unit = "cents" if usd else "krw"
-    pending_key = f"pending_settlement_{unit}"
+    pending_key = "pending_settlement_cents"
     net_key = f"mkt_{pending_key}"
     feature_keys = (*MKT_FEATURES[:-1], net_key)
     rows = [p for p in summary.get("platforms") or () if isinstance(p, Mapping)]
@@ -374,7 +360,7 @@ def marketplace_card(summary: Any, *, usd: bool = False) -> dict[str, Any]:
         "review_count": _count_text(p.get("review_count")), "orders_90d": _count_text(p.get("orders_90d")),
         "return_rate": _rate_text(p.get("return_rate_90d")), "cancel_rate": _rate_text(p.get("cancel_rate_90d")),
         "grade": dt(p.get("seller_grade")) if p.get("seller_grade") else "—",
-        "pending": p.get(pending_key), "assigned": p.get(f"assigned_pending_{unit}"),
+        "pending": p.get(pending_key), "assigned": p.get("assigned_pending_cents"),
     } for p in rows]
     penalty_records = summary.get("penalties")
     penalties = [{"platform": _platform(p.get("platform"), usd), "occurred_on": p.get("occurred_on"),
@@ -390,9 +376,9 @@ def marketplace_card(summary: Any, *, usd: bool = False) -> dict[str, Any]:
 def detail_summary(view: Mapping[str, Any]) -> dict[str, Any]:
     doc = view["doc"]
     usd = bool(product_of(doc))
-    suffix = "_cents" if usd else ""
-    money = display_usd if usd else krw_text
-    tick_fmt = usd_tick if usd else man
+    suffix = "_cents"
+    money = display_usd
+    tick_fmt = usd_tick
     uw = doc.get("underwriting") or {}
     monthly = [m for m in uw.get("monthly") or [] if isinstance(m, Mapping)]
     # 세부 그룹(expense_monthly)은 2026-11-08 이후 심사분에만 있다. 한 달이라도 없으면 3구분으로 그린다.
@@ -561,8 +547,8 @@ def loan_summary(view: Mapping[str, Any]) -> dict[str, Any]:
     loan, mon, weeks, alerts = view["loan"], view["monitoring"] or {}, view["weeks"], view["alerts"]
     journal = view.get("journal")
     usd = loan.get("currency") == "USD"
-    suffix = "_cents" if usd else ""
-    money = usd_tick if usd else krw_text
+    suffix = "_cents"
+    money = usd_tick
     baseline = loan.get("baseline") or {}
     processed = _int(mon.get("processed_week"))
     severity = dict.fromkeys(("high", "medium", "low"), 0)
@@ -587,7 +573,7 @@ def loan_summary(view: Mapping[str, Any]) -> dict[str, Any]:
         groups.append((_("%(n)s주", n=w.get("week")), [[("revenue", r.get("revenue" + suffix), bar_color, tip)]]))
     base_rev = baseline.get("avg_weekly_revenue" + suffix)
     refs = [(_("기준 주매출"), base_rev, "neutral")] if charts.is_num(base_rev) else []
-    chart = charts.columns(groups, refs=refs, tick_fmt=usd_tick if usd else man, **LOAN_CHART) if groups else None
+    chart = charts.columns(groups, refs=refs, tick_fmt=usd_tick, **LOAN_CHART) if groups else None
     markers = []
     if chart:
         for w, g in zip(weeks, chart["groups"], strict=True):
@@ -613,8 +599,8 @@ def loan_summary(view: Mapping[str, Any]) -> dict[str, Any]:
         "alert_steps": {a.get("alert_id"): alert_steps(a, followups.get(a.get("alert_id"), ())) for a in alerts},
         "case_steps": {c.get("case_id"): case_steps(c) for c in view.get("cases") or ()},
         "repayment": _repayment(loan),
-        **_expected_vs_actual(weeks, usd=usd),
-        "forecast": _forecast(weeks, usd=usd),
+        **_expected_vs_actual(weeks),
+        "forecast": _forecast(weeks),
         "watch_chart": watch_chart(weeks, journal["lines"], (loan.get("repayment") or {}).get("schedule") or [],
                                    total=REPLAY_WEEKS) if usd and journal else None,
     }
@@ -631,11 +617,11 @@ def usd_tick(value: Any) -> str:
     return display_usd(int(value)) if charts.is_num(value) else "-"
 
 
-def _expected_vs_actual(weeks: Sequence[Mapping[str, Any]], *, usd: bool = False) -> dict[str, Any]:
+def _expected_vs_actual(weeks: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """주차별 실제 입금 막대와 기대 입금 선(같은 축)."""
     rows = [w.get("row") or {} for w in weeks]
-    suffix = "_cents" if usd else ""
-    money = usd_tick if usd else krw_text
+    suffix = "_cents"
+    money = usd_tick
     expected = [r.get("expected_revenue" + suffix) for r in rows]
     if not any(charts.is_num(v) for v in expected):
         return {"expected_chart": None, "expected_line": None}
@@ -647,34 +633,29 @@ def _expected_vs_actual(weeks: Sequence[Mapping[str, Any]], *, usd: bool = False
                 expected=money(exp))
         groups.append((_("%(n)s주", n=w.get("week")), [[("revenue", rev, "amber" if short else "blue", tip)]]))
     top = max([v for v in expected + [r.get("revenue" + suffix) for r in rows] if charts.is_num(v)], default=0)
-    chart = charts.columns(groups, vmax=top or None, tick_fmt=usd_tick if usd else man, **LOAN_CHART)
+    chart = charts.columns(groups, vmax=top or None, tick_fmt=usd_tick, **LOAN_CHART)
     return {"expected_chart": chart, "expected_line": charts.line(expected, vmax=chart["vmax"], **LOAN_CHART)}
 
 
-def _forecast(weeks: Sequence[Mapping[str, Any]], *, usd: bool = False) -> dict[str, Any] | None:
+def _forecast(weeks: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     """가장 최근 주차의 4주 잔고 전망. 전망이 없는(정산 프로필이 없던) 대출은 None."""
     latest = next((w for w in reversed(weeks) if w.get("projection")), None)
     if latest is None:
         return None
     p, r = latest["projection"], latest.get("row") or {}
-    totals = {} if usd else p.get("totals") or {}
-    attainment = None if usd else p.get("attainment")
     path = p.get("path") or []
-    suffix = "_cents" if usd else ""
+    suffix = "_cents"
     dated_balances = [(day[5:], d.get("balance" + suffix)) for d in path
                       if isinstance(day := d.get("date"), str) and day]
     return {
         "week": latest.get("week"),
         "start_balance": p.get("start_balance" + suffix),
-        "attainment_pct": round(attainment * 100, 1) if charts.is_num(attainment) else None,
         "min_balance": r.get("projected_min_balance" + suffix),
         "min_date": r.get("projected_min_date"),
         "shortfall_date": r.get("shortfall_date"),
         "shortfall_known": "shortfall_date" in r,
-        "chart": charts.signed_line(dated_balances, tick_fmt=usd_tick if usd else man, **FORECAST_CHART),
-        "payments": [d for d in path if d.get("installment_cents")] if usd else [],
-        "totals": [(_(label), totals[k]) for k, label in {"inflow": "기대 입금", **OUTFLOW_LABELS}.items()
-                   if k in totals],
+        "chart": charts.signed_line(dated_balances, tick_fmt=usd_tick, **FORECAST_CHART),
+        "payments": [d for d in path if d.get("installment_cents")],
     }
 
 

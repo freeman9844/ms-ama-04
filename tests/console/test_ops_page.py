@@ -42,14 +42,14 @@ class FakeOps:
         self.data = runs
         self.asked = []
 
-    def runs(self, *, legacy: bool = False):
+    def runs(self):
         return list(self.data)
 
-    def by_run(self, run_id, *, legacy: bool = False):
+    def by_run(self, run_id):
         self.asked.append(run_id)
         return self.data[run_id]
 
-    def recent(self, limit, *, legacy: bool = False):
+    def recent(self, limit):
         self.asked.append(("recent", limit))
         return [d for run in self.data.values() for d in run][:limit]
 
@@ -147,14 +147,12 @@ def test_ops_page_selects_run_and_rejects_unknown():
     assert c.get("/ops?run=nope", headers=AUDITOR_H).status_code == 404
 
 
-def test_ops_page_without_runs_explains_how_to_load():
+def test_ops_page_without_runs_says_the_scope_is_empty():
     ops = FakeOps({})
     c = client(ops)
-    html = c.get("/legacy/ops", headers=AUDITOR_H).text
-    assert "측정 실행이 없습니다" in html and "python -m ops load" in html and "선택한 범위에 신청이 없습니다" in html
     usd = c.get("/ops", headers=AUDITOR_H).text
     assert "선택한 범위에 신청이 없습니다" in usd and "python -m ops load" not in usd
-    assert ops.asked == [("recent", 100), ("recent", 100)]
+    assert ops.asked == [("recent", 100)]
 
 
 def test_ops_page_offers_recent_first_and_reads_recent_scope():

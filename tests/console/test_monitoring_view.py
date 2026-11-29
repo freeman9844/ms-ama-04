@@ -52,12 +52,12 @@ def _row(week: int, **ledger) -> dict:
 
 
 LEDGER_ROWS = [
-    _row(1, order_gross=5_000_000, returns=200_000, held=0, deductions=400_000, settle_net=4_400_000,
-         return_rate=0.04, deduction_rate=0.08, orders_vs_expected=1.0),
-    _row(2, order_gross=4_800_000, returns=250_000, held=0, deductions=420_000, settle_net=4_130_000,
-         return_rate=0.05, deduction_rate=0.09, orders_vs_expected=0.95),
-    _row(3, order_gross=4_500_000, returns=300_000, held=1_500_000, deductions=450_000, settle_net=2_250_000,
-         return_rate=0.07, deduction_rate=0.10, orders_vs_expected=0.85),
+    _row(1, order_gross_cents=500_000, returns_cents=20_000, held_cents=0, deductions_cents=40_000,
+         settle_net_cents=440_000, return_rate=0.04, deduction_rate=0.08, orders_vs_expected=1.0),
+    _row(2, order_gross_cents=480_000, returns_cents=25_000, held_cents=0, deductions_cents=42_000,
+         settle_net_cents=413_000, return_rate=0.05, deduction_rate=0.09, orders_vs_expected=0.95),
+    _row(3, order_gross_cents=450_000, returns_cents=30_000, held_cents=150_000, deductions_cents=45_000,
+         settle_net_cents=225_000, return_rate=0.07, deduction_rate=0.10, orders_vs_expected=0.85),
 ]
 
 
@@ -172,7 +172,7 @@ class FakeMonitoring:
     def get_contacts(self, loan_id, replay_id):
         return CONTACTS if (loan_id, replay_id) == ("app-ledger", "rp-l1") else None
 
-    def list_loans(self, limit, *, legacy: bool = False):
+    def list_loans(self, limit):
         return list(self.loans.values())[:limit]
 
     def get_loan(self, loan_id):
@@ -203,7 +203,7 @@ def client(loan_with_ledger, alert_with_cause, legacy_loan, legacy_alert):
 def test_alert_cause_chip(loan_with_ledger, alert_with_cause):
     v = loan_view(loan_with_ledger, [alert_with_cause], None, KEY, restore=False)
     assert v["alerts"][0]["cause_label"] == "정산 보류" and v["alerts"][0]["secondary_labels"] == ["고금리 차입"]
-    assert v["ledger_rows"][2]["held"] > 0 and v["ledger_note"] is None
+    assert v["ledger_rows"][2]["held_cents"] > 0 and v["ledger_note"] is None
 
 
 def test_legacy_alert_and_replay_render(client, legacy_loan, legacy_alert):

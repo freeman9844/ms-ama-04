@@ -48,5 +48,3 @@
 | 제안 / 발송 / 보류 / 건너뜀 | proposal / sent / deferred / skipped |
 | 업종 / 지역 / 업력 | industry / region / business age |
 | 공정성 | fairness |
-| 금액 `N원` | `₩N` (`krw` 필터가 처리) |
-| 금액 `N만 원` | 원 단위로 풀어 `₩N0,000`처럼 쓴다 |

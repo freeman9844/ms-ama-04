@@ -33,8 +33,8 @@ class FakeChat:
         return ChatAnswer("정책 판정은 eligible입니다(정책 R101).", 120, 30)
 
 
-def _client(make_doc, raw, key, chat):
-    deps = ConsoleDeps(store=FakeStore([make_doc()]), raw=raw, queue=FakeQueue(), pseudonym_key=key, chat=chat)
+def _client(make_usd_doc, usd_raw, key, chat):
+    deps = ConsoleDeps(store=FakeStore([make_usd_doc()]), raw=usd_raw, queue=FakeQueue(), pseudonym_key=key, chat=chat)
     return TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"})
 
 
@@ -46,39 +46,39 @@ def _post(client, key, body, headers=OFFICER, user_id="oid-officer", path="/appl
     return client.post(path, json=body, headers=headers | {"X-CSRF-Token": _token(key, user_id)})
 
 
-def test_chat_answers_with_snapshot(make_doc, raw, key):
+def test_chat_answers_with_snapshot(make_usd_doc, usd_raw, key):
     chat = FakeChat()
-    r = _post(_client(make_doc, raw, key, chat), key, {"question": "  회부 사유는?  ", "history": []})
+    r = _post(_client(make_usd_doc, usd_raw, key, chat), key, {"question": "  회부 사유는?  ", "history": []})
     assert r.status_code == 200 and r.json() == {"answer": "정책 판정은 eligible입니다(정책 R101)."}
     snapshot, history, question = chat.calls[0]
     assert question == "회부 사유는?" and history == []
     assert snapshot["application"]["application_id"] == "app-1" and snapshot["policy"]["decision"] == "eligible"
 
 
-def test_chat_answers_in_page_language(make_doc, raw, key):
+def test_chat_answers_in_english_whatever_the_page_language(make_usd_doc, usd_raw, key):
     chat = FakeChat()
-    client = _client(make_doc, raw, key, chat)
+    client = _client(make_usd_doc, usd_raw, key, chat)
     _post(client, key, {"question": "q"})
-    assert chat.language == "ko"
+    assert chat.language == "en"
     client.cookies.set("ama_locale_v2", "en")
     _post(client, key, {"question": "q"})
     assert chat.language == "en"
 
 
-def test_chat_sends_no_pii_and_masks_officer_text_with_case_entities(make_doc, raw, key):
+def test_chat_sends_no_pii_and_masks_officer_text_with_case_entities(make_usd_doc, usd_raw, key):
     chat = FakeChat()
     history = [{"role": "user", "text": "김대표 이체는?"}, {"role": "assistant", "text": "자료에 없음"}]
-    _post(_client(make_doc, raw, key, chat), key, {"question": "빈스카페 김대표의 상환 여력은?", "history": history})
+    _post(_client(make_usd_doc, usd_raw, key, chat), key, {"question": "빈스카페 김대표의 상환 여력은?", "history": history})
     text = json.dumps(chat.calls[0], ensure_ascii=False)
     assert "빈스카페" not in text and "김대표" not in text and "seller-dailylook-01" not in text
     assert "[[" in chat.calls[0][2] and "[[" in chat.calls[0][1][0]["text"]
 
 
 @pytest.mark.parametrize("lang", ["ko", "en"])
-def test_chat_model_masks_only_this_cases_display_alias(make_doc, raw, key, lang):
-    raw.blobs["consent-c-1", "profile.json"]["business_name"] = "대전밀빵공방"
+def test_chat_model_masks_only_this_cases_display_alias(make_usd_doc, usd_raw, key, lang):
+    usd_raw.blobs["consent-c-1", "profile.json"]["business_name"] = "대전밀빵공방"
     runner = FakeRunner(result=_run())
-    client = _client(make_doc, raw, key, OfficerChat(runner, "offline"))
+    client = _client(make_usd_doc, usd_raw, key, OfficerChat(runner, "offline"))
     client.cookies.set("ama_locale_v2", lang)
     history = [{"role": "user", "text": "Compare Daejeon Wheat Bakery."},
                {"role": "assistant", "text": "Checked DAEJEON WHEAT BAKERY."}]
@@ -90,52 +90,26 @@ def test_chat_model_masks_only_this_cases_display_alias(make_doc, raw, key, lang
     assert len(payload["history"]) == 2 and all("[[BIZNAME_" in t["text"] for t in payload["history"])
 
 
-def test_chat_refuses_when_raw_cannot_be_read(make_doc, key):
+def test_chat_refuses_when_raw_cannot_be_read(make_usd_doc, key):
     class Broken:
         def get_json(self, container, name):
             raise OSError("blob down")
 
     chat = FakeChat()
-    r = _post(_client(make_doc, Broken(), key, chat), key, {"question": "빈스카페는?"})
+    r = _post(_client(make_usd_doc, Broken(), key, chat), key, {"question": "빈스카페는?"})
     assert r.status_code == 502 and chat.calls == []
 
 
-def test_chat_without_raw_uses_pattern_masking(make_doc, key):
-    from tests.console.conftest import FakeRaw
-
-    chat = FakeChat()
-    r = _post(_client(make_doc, FakeRaw({}), key, chat), key, {"question": "010-1234-5678 번호는?"})
-    assert r.status_code == 200 and "010-1234-5678" not in chat.calls[0][2]
-
-
-def test_chat_without_raw_masks_registered_seller_in_model_input(make_doc, key):
-    from tests.console.conftest import FakeRaw
-
-    doc = make_doc() | {"applicant_id": "seller-bakery-20"}
-    runner = FakeRunner(result=_run())
-    client = _client(lambda: doc, FakeRaw({}), key, OfficerChat(runner, "offline"))
-    client.cookies.set("ama_locale_v2", "en")
-    history = [{"role": "user", "text": "Compare DAEJEON WHEAT BAKERY."},
-               {"role": "assistant", "text": "Checked 대전밀빵공방."}]
-    r = _post(client, key, {"question": "Daejeon Wheat Bakery or Yeonnam Candle Works?", "history": history})
-    assert r.status_code == 200
-    payload = runner.calls[0][1]
-    inputs = [payload["question"], *(turn["text"] for turn in payload["history"])]
-    assert len(inputs) == 3 and all("[[BIZNAME_" in text for text in inputs)
-    assert all("daejeon wheat bakery" not in text.casefold() and "대전밀빵공방" not in text for text in inputs)
-    assert "Yeonnam Candle Works" in payload["question"]
-
-
-def test_chat_trims_history(make_doc, raw, key):
+def test_chat_trims_history(make_usd_doc, usd_raw, key):
     chat = FakeChat()
     history = [{"role": "user" if i % 2 == 0 else "assistant", "text": "다" * 2001} for i in range(20)]
-    _post(_client(make_doc, raw, key, chat), key, {"question": "q", "history": history})
+    _post(_client(make_usd_doc, usd_raw, key, chat), key, {"question": "q", "history": history})
     sent = chat.calls[0][1]
     assert len(sent) == 12 and all(len(m["text"]) == 2000 for m in sent)
 
 
-def test_chat_auth_and_csrf(make_doc, raw, key):
-    client = _client(make_doc, raw, key, FakeChat())
+def test_chat_auth_and_csrf(make_usd_doc, usd_raw, key):
+    client = _client(make_usd_doc, usd_raw, key, FakeChat())
     body = {"question": "q"}
     assert client.post("/applications/app-1/chat", json=body).status_code == 401
     assert client.post("/applications/app-1/chat", json=body, headers=NO_ROLE).status_code == 403
@@ -146,16 +120,16 @@ def test_chat_auth_and_csrf(make_doc, raw, key):
 
 
 @pytest.mark.parametrize("question", ["", "   ", "가" * 501, None])
-def test_chat_rejects_bad_question(make_doc, raw, key, question):
-    r = _post(_client(make_doc, raw, key, FakeChat()), key, {"question": question})
-    assert r.status_code == 422 and r.json() == {"error": "질문은 1~500자로 입력해 주세요."}
+def test_chat_rejects_bad_question(make_usd_doc, usd_raw, key, question):
+    r = _post(_client(make_usd_doc, usd_raw, key, FakeChat()), key, {"question": question})
+    assert r.status_code == 422 and r.json() == {"error": "Enter a question of 1 to 500 characters."}
 
 
-def test_chat_not_found_and_disabled(make_doc, raw, key):
-    r = _post(_client(make_doc, raw, key, FakeChat()), key, {"question": "q"}, path="/applications/nope/chat")
+def test_chat_not_found_and_disabled(make_usd_doc, usd_raw, key):
+    r = _post(_client(make_usd_doc, usd_raw, key, FakeChat()), key, {"question": "q"}, path="/applications/nope/chat")
     assert r.status_code == 404 and r.json() == {"error": "신청을 찾을 수 없습니다."}
-    r = _post(_client(make_doc, raw, key, None), key, {"question": "q"})
-    assert r.status_code == 503 and r.json() == {"error": "채팅을 쓸 수 없습니다."}
+    r = _post(_client(make_usd_doc, usd_raw, key, None), key, {"question": "q"})
+    assert r.status_code == 503 and r.json() == {"error": "Chat is unavailable."}
 
 
 def test_usd_chat_disabled_error_is_english_with_korean_locale(raw, key):
@@ -239,18 +213,18 @@ def test_usd_chat_rejects_display_only_partial_evidence(usd_chat_case, key, part
 
 
 @pytest.mark.parametrize("error, status, message", [
-    (GatewayThrottled("rate_limited", "c"), 429, "요청이 많습니다. 잠시 후 다시 질문해 주세요."),
-    (GatewayBlocked("content_blocked", "c"), 422, "이 질문에는 답할 수 없습니다."),
-    (AgentError("응답 상태 failed", "c"), 502, "답변을 받지 못했습니다."),
-    (RuntimeError("token"), 502, "답변을 받지 못했습니다."),
+    (GatewayThrottled("rate_limited", "c"), 429, "Too many requests. Please ask again shortly."),
+    (GatewayBlocked("content_blocked", "c"), 422, "This question cannot be answered."),
+    (AgentError("응답 상태 failed", "c"), 502, "Could not get an answer."),
+    (RuntimeError("token"), 502, "Could not get an answer."),
 ])
-def test_chat_maps_agent_errors(make_doc, raw, key, error, status, message):
-    r = _post(_client(make_doc, raw, key, FakeChat(error)), key, {"question": "q"})
+def test_chat_maps_agent_errors(make_usd_doc, usd_raw, key, error, status, message):
+    r = _post(_client(make_usd_doc, usd_raw, key, FakeChat(error)), key, {"question": "q"})
     assert r.status_code == status and r.json() == {"error": message}
 
 
-def test_chat_rejects_bad_bodies(make_doc, raw, key):
-    client = _client(make_doc, raw, key, FakeChat())
+def test_chat_rejects_bad_bodies(make_usd_doc, usd_raw, key):
+    client = _client(make_usd_doc, usd_raw, key, FakeChat())
     headers = OFFICER | {"X-CSRF-Token": _token(key)}
     assert client.post("/applications/app-1/chat", data={"question": "q"}, headers=headers).status_code == 415
     r = client.post("/applications/app-1/chat", content=b"{bad", headers=headers | {"Content-Type": "application/json"})
@@ -262,18 +236,18 @@ def test_chat_rejects_bad_bodies(make_doc, raw, key):
     assert r.status_code == 413
 
 
-def test_chat_log_has_metadata_only(make_doc, raw, key, caplog):
+def test_chat_log_has_metadata_only(make_usd_doc, usd_raw, key, caplog):
     caplog.set_level(logging.INFO, logger="console.chat")
-    _post(_client(make_doc, raw, key, FakeChat()), key, {"question": "비밀 질문 문장"})
-    _post(_client(make_doc, raw, key, FakeChat(GatewayThrottled("rate_limited", "c"))), key, {"question": "두번째 질문"})
+    _post(_client(make_usd_doc, usd_raw, key, FakeChat()), key, {"question": "비밀 질문 문장"})
+    _post(_client(make_usd_doc, usd_raw, key, FakeChat(GatewayThrottled("rate_limited", "c"))), key, {"question": "두번째 질문"})
     text = caplog.text
     assert "application_id=app-1" in text and "result=ok" in text and "result=throttled" in text
     assert "input_tokens=120" in text
     assert "비밀 질문" not in text and "두번째 질문" not in text and "eligible입니다" not in text
 
 
-def test_decision_tab_renders_chat_panel(make_doc, raw, key):
-    page = _client(make_doc, raw, key, FakeChat()).get("/applications/app-1", headers=OFFICER).text
+def test_decision_tab_renders_chat_panel(make_usd_doc, usd_raw, key):
+    page = _client(make_usd_doc, usd_raw, key, FakeChat()).get("/applications/app-1", headers=OFFICER).text
     assert 'class="decision-layout"' in page and "data-officer-chat" in page
     assert 'data-url="/applications/app-1/chat"' in page
     assert re.search(r'data-csrf="([0-9a-f]{64})"', page).group(1) == _token(key)
@@ -285,36 +259,36 @@ def test_decision_tab_renders_chat_panel(make_doc, raw, key):
     assert 'name="decision"' in page  # 결정 폼은 그대로
 
 
-def test_chat_panel_disabled_notice(make_doc, raw, key):
-    page = _client(make_doc, raw, key, None).get("/applications/app-1", headers=OFFICER).text
+def test_chat_panel_disabled_notice(make_usd_doc, usd_raw, key):
+    page = _client(make_usd_doc, usd_raw, key, None).get("/applications/app-1", headers=OFFICER).text
     assert "채팅을 쓸 수 없습니다." in page and "officer_chat.js" not in page
 
 
-def test_chat_panel_hidden_without_policy(make_doc, raw, key):
-    deps = ConsoleDeps(store=FakeStore([make_doc(status="assessing", policy=None, assessment=None)]), raw=raw,
+def test_chat_panel_hidden_without_policy(make_usd_doc, usd_raw, key):
+    deps = ConsoleDeps(store=FakeStore([make_usd_doc(status="assessing", policy=None, assessment=None)]), raw=usd_raw,
                        queue=FakeQueue(), pseudonym_key=key, chat=FakeChat())
     page = TestClient(create_app(deps), cookies={"ama_locale_v2": "ko"}).get("/applications/app-1", headers=OFFICER).text
     assert "심사 도우미" not in page
 
 
-def test_chat_script_is_static_and_keeps_history_in_memory(make_doc, raw, key):
-    r = _client(make_doc, raw, key, FakeChat()).get("/static/officer_chat.js")
+def test_chat_script_is_static_and_keeps_history_in_memory(make_usd_doc, usd_raw, key):
+    r = _client(make_usd_doc, usd_raw, key, FakeChat()).get("/static/officer_chat.js")
     assert r.status_code == 200
     assert "X-CSRF-Token" in r.text and "localStorage" not in r.text and "sessionStorage" not in r.text
 
 
-def test_topic_chip_answers_from_snapshot_without_model(make_doc, raw, key, caplog):
+def test_topic_chip_answers_from_snapshot_without_model(make_usd_doc, usd_raw, key, caplog):
     caplog.set_level(logging.INFO, logger="console.chat")
     chat = FakeChat()
-    r = _post(_client(make_doc, raw, key, chat), key, {"question": "정책 판정과 사유는?", "topic": "policy"})
+    r = _post(_client(make_usd_doc, usd_raw, key, chat), key, {"question": "정책 판정과 사유는?", "topic": "policy"})
     assert r.status_code == 200 and not chat.calls
-    assert "정책 판정: 적격" in r.json()["answer"]
+    assert "Policy decision: Eligible" in r.json()["answer"]
     assert "topic=policy" in caplog.text and "정책 판정과" not in caplog.text
 
 
-def test_unknown_topic_is_rejected(make_doc, raw, key):
+def test_unknown_topic_is_rejected(make_usd_doc, usd_raw, key):
     chat = FakeChat()
-    client = _client(make_doc, raw, key, chat)
+    client = _client(make_usd_doc, usd_raw, key, chat)
     for topic in ("approve_it", [], {}):
         r = _post(client, key, {"question": "q", "topic": topic})
         assert r.status_code == 400

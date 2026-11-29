@@ -10,11 +10,11 @@ from fastapi.testclient import TestClient
 import console.app as console_app
 from agents.features import compute_underwriting
 from console.app import create_app
-from consolepreview.fixtures import build_deps
+from consolepreview.fixtures import RUN_ID, build_deps, ops_docs
 from mockapis.demo import build_demo_cases
 from policy.engine import decision_payload, evaluate
 from policy.rules import load_rules, rules_for_version
-from shared.contracts import CashFlowFeatures
+from shared.contracts import USD_V1, CashFlowFeatures
 
 TEMPLATES = Path(console_app.__file__).parent / "templates"
 
@@ -90,23 +90,23 @@ def test_detail_has_timeline_stepper_and_charts(client):
 ])
 def test_full_request_detail_and_list(version, passed, rec, ko, en):
     deps = build_deps()
-    doc = deps.store.docs["app-20261103-p01"]
+    doc = deps.store.docs["preview-usd-bakery"]
+    doc["assessment_run"] = {"rounds": [{"grounding_issues": []}]}
     a = doc["assessment"]
-    a.pop("proposed_structure", None)
     if version is not None:
         a["schema_version"] = version
     else:
         a.pop("schema_version", None)
     a.update(recommendation=rec, review={"passed": passed, "rounds": 1})
-    a["summary"] = "검토 근거" if version == "2" and passed else "300만 원 감액은 권고하지 않습니다"
-    doc["assessment_run"]["rounds"][0]["grounding_issues"] = ["300만 원 제안"]
+    a["summary"] = "검토 근거" if version == "2" and passed else "$3000 감액은 권고하지 않습니다"
+    doc["assessment_run"]["rounds"][0]["grounding_issues"] = ["$3000 제안"]
     client = TestClient(create_app(deps), cookies={"ama_locale_v2": "ko"})
     for lang, label in (("ko", ko), ("en", en)):
-        for path in ("/applications/app-20261103-p01", "/legacy/applications/rows", "/legacy"):
+        for path in ("/applications/preview-usd-bakery", "/applications/rows", "/"):
             html = page(client, f"{path}?lang={lang}")
             assert label in html
-            assert "300만 원 감액" not in html and "300만 원 제안" not in html
-    assert doc["assessment_run"]["rounds"][0]["grounding_issues"] == ["300만 원 제안"]
+            assert "$3000 감액" not in html and "$3000 제안" not in html
+    assert doc["assessment_run"]["rounds"][0]["grounding_issues"] == ["$3000 제안"]
 
 
 def test_failed_assessment_does_not_display_last_rejected_draft():
@@ -126,9 +126,6 @@ def test_detail_tabs_and_assessment_panels(client):
     assert html.count('role="tabpanel"') == 8 and '<script src="/static/tabs.js" defer></script>' in html
     assert 'data-default-tab="tab-decision"' in html
     assert 'class="chart gauge"' in html and 'class="chart donut"' in html and 'class="signals"' in html
-    assert "한도 산정" in html and "상환 여력" in html and "지출 구성" in html and "남는 돈" in html
-    assert "<title>순현금흐름 " in html and "순현금흐름(매출−지출)" in html
-    assert "<title>2026-10 거래처·물류 " in html and "<title>2026-10 인건비 " in html
     assert 'class="claim-mark ok"' in html and 'class="claim-mark missing"' not in html
     for text in ("권고의 의미", "근거 확인 주장", "반성 루프", "분석 에이전트 도구 호출", "모델 사용", "gpt-5.6-sol"):
         assert text in html, text
@@ -202,27 +199,6 @@ def test_detail_renders_v3_doc_without_marketplace(cash_only):
     assert "마켓 판매 성과 자료 없음" in html and "현금흐름만 볼 때" not in html and "셀러 데이터 대체" not in html
 
 
-def test_detail_shows_substitution_and_compare(demo_cases):
-    html = _seller_page(demo_cases, "seller-knitroom-04")
-    assert "R001 대체됨(S001)" in html and "R104 대체됨(S002)" in html
-    assert "현금흐름만 볼 때" in html and "셀러 데이터 반영" in html
-    panel = html.split('id="tab-marketplace"')[1].split('id="tab-policy"')[0]
-    assert "<th>플랫폼</th>" in panel and "<td>스마트스토어</td>" in panel and "마켓 판매 성과 자료 없음" not in panel
-    assert "대체 상한" in html and "후보 중 가장 작은 값을 10만 원 단위로 내림" in html
-
-
-def test_krw_policy_tab_has_no_change_explanation(demo_cases):
-    html = _seller_page(demo_cases, "seller-knitroom-04")
-    panel = html.split('id="tab-policy"')[1].split('id="tab-opinion"')[0]
-    assert "R001 대체됨(S001)" in panel
-    assert "판정이 달라진 이유" not in panel and "<th>설명</th>" not in panel
-
-
-def test_detail_shows_blocked_substitution(demo_cases):
-    html = _seller_page(demo_cases, "seller-tint-17")
-    assert "조건 충족, R002로 미적용" in html and "대체됨(S001)" not in html
-
-
 def test_detail_shows_suspension_penalty(demo_cases):
     html = _seller_page(demo_cases, "seller-petfood-07")
     panel = html.split('id="tab-marketplace"')[1].split('id="tab-policy"')[0]
@@ -249,7 +225,7 @@ def test_loans_list_has_kpis(client):
 
 def test_loan_has_chart_triggers_and_alert_steppers(client):
     html = page(client, "/loans/app-20261103-p03")
-    assert html.count('class="card kpi ') == 8  # 상단 4 + 4주 잔고 전망 4
+    assert html.count('class="card kpi ') == 7  # 상단 4 + 4주 잔고 전망 3
     assert 'class="chart columns"' in html and 'class="line ' in html and 'class="trigger-mark"' in html
     for text in ("주간 흐름과 탐지기", "경보 6주차", "경보 10주차", "사후 13주 재생", "결정 보내기"):
         assert text in html, text
@@ -259,19 +235,10 @@ def test_loan_has_chart_triggers_and_alert_steppers(client):
     assert "잔고 부족 전망" in table and "2027-02-10 부족" in table
 
 
-def test_loan_shows_expected_inflow_and_balance_forecast(client):
-    html = page(client, "/loans/app-20261103-p03")
-    expected = html.split("기대 입금 대비 실제</h2>", 1)[1].split("</section>", 1)[0]
-    assert 'class="line stroke-teal"' in expected and 'class="bar-v fill-amber"' in expected
-    forecast = html.split("4주 잔고 전망 <small>13주차 말 기준", 1)[1].split("</section>", 1)[0]
-    assert 'class="ref stroke-red"' in forecast and 'class="dot fill-red"' in forecast
-    assert "2027-02-10" in forecast and "이번 대출 원리금" in forecast and "-1,717,552원" in forecast
-    running = page(client, "/loans/app-20261103-p04")
-    assert "4주 잔고 전망 <small>4주차 말 기준" in running and "28일 안에 0원 아래로 내려가지 않음" in running
-
-
-def test_ops_has_gauges_stacked_and_fairness_columns(client):
-    html = page(client, "/legacy/ops")
+def test_ops_has_gauges_stacked_and_fairness_columns():
+    deps = build_deps()
+    deps.ops.data = {RUN_ID: [{**d, **USD_V1.model_dump()} for d in ops_docs()]}
+    html = page(TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"}), "/ops")
     assert html.count('class="chart gauge"') == 2
     assert 'class="chart stacked-bar"' in html
     assert html.count('class="chart columns"') >= 2

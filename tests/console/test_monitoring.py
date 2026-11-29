@@ -10,6 +10,7 @@ from agents.collections import RepaymentCase, build_proposal
 from console.app import REPLAY_QUEUE, RESTRUCTURE_QUEUE, ConsoleDeps, create_app
 from console.auth import AUDITOR, CREDIT_OFFICER
 from journey.models import KST
+from tests.console.conftest import USD, USD_TXNS
 
 OID = "http://schemas.microsoft.com/identity/claims/objectidentifier"
 NOW = datetime(2026, 11, 2, 9, 0, tzinfo=KST)
@@ -58,6 +59,17 @@ def make_loan(status="completed", started_at=NOW - timedelta(hours=1), replay_id
         "tenor_months": 12, "approved_at": "2026-10-31T09:00:00+09:00", "baseline": BASELINE,
         "monitoring": monitoring, "repayment": repayment, "updated_at": NOW.isoformat(),
     }
+
+
+def as_usd(loan):
+    """KRW 대출 문서를 같은 일정의 USD 문서로 바꾼다. 금액은 센트다."""
+    from shared.contracts import USD_V1
+    loan.update(USD_V1.model_dump(), amount_cents=2_000_000)
+    del loan["amount_krw"]
+    if loan["repayment"]:
+        loan["repayment"]["installment_cents"] = 177_900
+        del loan["repayment"]["installment_krw"]
+    return loan
 
 
 def make_alert(mask):
@@ -115,7 +127,7 @@ class FakeMonitoring:
         self.contacts = contacts or {}
         self.alert_queries = []
 
-    def list_loans(self, limit, *, legacy: bool = False):
+    def list_loans(self, limit):
         return [{"id": d["id"], "applicant_id": d["applicant_id"], "industry": d["industry"],
                  "amount_krw": d["amount_krw"], "tenor_months": d["tenor_months"],
                  "monitoring_status": (d["monitoring"] or {}).get("status"),
@@ -144,7 +156,10 @@ class FakeQueue:
 @pytest.fixture
 def setup(fake_raw, raw_profile, raw_txns, key, mask):
     def build(loan=None, alerts=None, monitoring=True):
-        raw = fake_raw({("consent-c-1", "profile.json"): raw_profile, ("consent-m-1", "flow.json"): raw_txns})
+        usd = (loan or {}).get("currency") == "USD"
+        profile = {**raw_profile, **USD} if usd else raw_profile
+        txns = [t.model_dump(mode="json") for t in USD_TXNS] if usd else raw_txns
+        raw = fake_raw({("consent-c-1", "profile.json"): profile, ("consent-m-1", "flow.json"): txns})
         store = FakeMonitoring([loan or make_loan()], [make_alert(mask), make_case(mask)] if alerts is None else alerts)
         queue = FakeQueue()
         deps = ConsoleDeps(store=None, raw=raw, queue=queue, pseudonym_key=key, clock=lambda: NOW,
@@ -395,11 +410,11 @@ def test_loan_page_shows_ledger_and_case(setup):
 
 
 def test_partial_payment_page_shows_paid_and_outstanding(setup):
-    doc = make_loan()
-    doc["repayment"]["schedule"][0].update(status="partial", paid_krw=120_000, balance_krw=1_659_000)
+    doc = as_usd(make_loan())
+    doc["repayment"]["schedule"][0].update(status="partial", paid_cents=12_000, balance_cents=165_900)
     client, *_ = setup(loan=doc)
     page = client.get("/loans/app-1", headers=OFFICER).text
-    assert "부분납" in page and "120,000" in page and "1,659,000" in page
+    assert "부분납" in page and "$120" in page and "$1659" in page
 
 
 def test_alert_card_without_followup_says_alert_alone_does_not_contact(setup, mask):
@@ -425,13 +440,13 @@ def test_legacy_alert_with_restructure_still_decidable(setup, mask):
 # ── 추심 제안 승인·수정·반려, 플랜 변경 승인, 응답 없이 계속(2026-11-11) ──
 
 PROPOSAL_PATH = "/loans/app-1/cases/rc-rp-1-i1/proposal"
-SPLIT = [{"no": 3, "part": 1, "due_on": "2026-11-30", "amount_krw": 889_500, "from_due_on": "2026-11-30"},
-         {"no": 3, "part": 2, "due_on": "2026-12-04", "amount_krw": 889_500, "from_due_on": "2026-11-30"}]
-MOVE = [{"no": 3, "part": None, "due_on": "2026-12-04", "amount_krw": 1_779_000, "from_due_on": "2026-11-30"}]
+SPLIT = [{"no": 3, "part": 1, "due_on": "2026-11-30", "amount_cents": 88_950, "from_due_on": "2026-11-30"},
+         {"no": 3, "part": 2, "due_on": "2026-12-04", "amount_cents": 88_950, "from_due_on": "2026-11-30"}]
+MOVE = [{"no": 3, "part": None, "due_on": "2026-12-04", "amount_cents": 177_900, "from_due_on": "2026-11-30"}]
 
 
 def plan_loan(offer_status="chosen", change_status="pending_officer", holds=("plan_change",), status="paused"):
-    loan = held_loan(status)
+    loan = as_usd(held_loan(status))
     loan["monitoring"].update(holds=list(holds), escalation={"stage1": None, "stage2": None})
     loan["repayment"]["schedule"][2].update(status="scheduled", txn_id=None)
     loan["repayment"]["offer"] = {
@@ -598,7 +613,7 @@ def test_plan_change_card_and_decline_requires_reason(setup):
     client, queue, *_ = setup(loan=plan_loan(), alerts=[])
     page = client.get("/loans/app-1", headers=OFFICER).text
     assert 'id="plan-change"' in page and 'id="plan-offer"' in page and "분할납부" in page
-    assert "3-1회차" in page and "3-2회차" in page and "2026-12-04" in page and "889,500원" in page
+    assert "3-1회차" in page and "3-2회차" in page and "2026-12-04" in page and "$890" in page
     assert 'action="/loans/app-1/plan/pc-rp-1"' in page
     path = "/loans/app-1/plan/pc-rp-1"
     r = client.post(path, data={"csrf": csrf(client), "decision": "decline", "reason": ""}, headers=OFFICER)
@@ -608,7 +623,8 @@ def test_plan_change_card_and_decline_requires_reason(setup):
     ok = client.post(path, data={"csrf": csrf(client), "decision": "approve", "reason": "확인"}, headers=OFFICER)
     assert ok.status_code == 202
     assert queue.sent == [(RESTRUCTURE_QUEUE, {"kind": "plan_change", "loan_id": "app-1", "change_id": "pc-rp-1",
-                                               "decision": "approve", "officer_id": "oid-officer", "reason": "확인"})]
+                                               "decision": "approve", "officer_id": "oid-officer", "reason": "확인",
+                                               **USD})]
 
 
 def test_decided_plan_change_is_409_and_shows_result(setup):
@@ -629,7 +645,7 @@ def test_offer_expire_queues_message_only_when_open(setup):
     r = client.post("/loans/app-1/offer/expire", data={"csrf": csrf(client)}, headers=OFFICER)
     assert r.status_code == 202
     assert queue.sent == [(RESTRUCTURE_QUEUE, {"kind": "offer_expire", "loan_id": "app-1", "offer_id": "of-rp-1",
-                                               "officer_id": "oid-officer"})]
+                                               "officer_id": "oid-officer", **USD})]
     closed, queue2, *_ = setup(loan=plan_loan(), alerts=[])
     assert 'action="/loans/app-1/offer/expire"' not in closed.get("/loans/app-1", headers=OFFICER).text
     assert closed.post("/loans/app-1/offer/expire", data={"csrf": csrf(closed)}, headers=OFFICER).status_code == 409
@@ -647,13 +663,13 @@ def test_pause_banner_lists_holds_in_order(setup, mask):
 
 
 def test_ledger_shows_item_amount_parts_and_early_reminder(setup):
-    loan = make_loan()
+    loan = as_usd(make_loan())
     sched = loan["repayment"]["schedule"]
     sched[2].update(early_reminded_on="2026-11-25", early_reminder_status="deferred")
-    sched.append({**sched[2], "no": 4, "part": 1, "amount_krw": 889_500, "from_due_on": "2026-12-30",
+    sched.append({**sched[2], "no": 4, "part": 1, "amount_cents": 88_950, "from_due_on": "2026-12-30",
                   "due_on": "2026-12-30", "status": "scheduled", "txn_id": None, "early_reminded_on": None})
     client, *_ = setup(loan=loan)
     page = client.get("/loans/app-1", headers=OFFICER).text
     ledger = page[page.index("상환 원장"):]
-    assert "5일 전 안내" in ledger and "2026-11-25 (보류)" in ledger and "4-1회차" in ledger and "889,500원" in ledger
+    assert "5일 전 안내" in ledger and "2026-11-25 (보류)" in ledger and "4-1회차" in ledger and "$890" in ledger
     assert "시뮬레이션 날짜 10시" in ledger and "심사역 승인" in ledger
