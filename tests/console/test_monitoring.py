@@ -24,15 +24,10 @@ def principal(*roles, oid):
 
 OFFICER = principal(CREDIT_OFFICER, oid="oid-officer")
 AUDITOR_H = principal(AUDITOR, oid="oid-auditor")
-BASELINE = {
-    "avg_weekly_revenue": 9_000_000, "revenue_volatility": 0.12, "cash_buffer_days": 30.0,
-    "operating_daily_krw": 900_000, "tax_bank_match_ratio": 0.97,
-    "seasonal_index": {f"{m:02d}": 1.0 for m in range(1, 13)},
-}
+BASELINE = {"avg_weekly_revenue_cents": 90_000, "cash_buffer_days": 30.0}
 ROW = {
-    "week": 1, "start": "2026-09-01", "end": "2026-09-07", "revenue": 5_000_000, "revenue_ratio": 0.556,
-    "operating_out": 2_500_000, "debt_service": 1_000_000, "high_cost_lender": 1_000_000, "high_cost_count": 1,
-    "loan_proceeds": 0, "unclassified_in": 0, "end_balance": 14_000_000, "buffer_days": 15.6,
+    "week": 1, "start": "2026-09-01", "end": "2026-09-07", "end_balance_cents": 140_000, "revenue_cents": 50_000,
+    "expected_revenue_cents": 90_000, "revenue_vs_expected": 0.556, "high_cost_count": 1,
 }
 
 
@@ -45,9 +40,9 @@ def make_loan(status="completed", started_at=NOW - timedelta(hours=1), replay_id
                    "alert_id": "ew-rp-1-w01"}],
         "alert_ids": ["ew-rp-1-w01"], "case_ids": ["rc-rp-1-i1"], "error": None,
     }
-    repayment = None if status is None else {"installment_krw": 1_779_000, "schedule": [
+    repayment = None if status is None else {"installment_cents": 177_900, "schedule": [
         {"no": 1, "due_on": "2026-10-01", "status": "missed", "reminded_on": "2026-09-28", "reminder_status": "sent",
-         "txn_id": None, "case_id": "rc-rp-1-i1"},
+         "txn_id": None, "case_id": "rc-rp-1-i1", "balance_cents": 177_900},
         {"no": 2, "due_on": "2026-10-31", "status": "paid", "reminded_on": "2026-10-28", "reminder_status": "deferred",
          "txn_id": "t-pay-2", "case_id": None},
         {"no": 3, "due_on": "2026-11-30", "status": "paid", "reminded_on": "2026-11-27", "reminder_status": "sent",
@@ -55,21 +50,10 @@ def make_loan(status="completed", started_at=NOW - timedelta(hours=1), replay_id
     ]}
     return {
         "id": "app-1", "loan_id": "app-1", "application_id": "app-1", "applicant_id": "seller-dailylook-01",
-        "industry": "카페", "underwriting_consent_id": "c-1", "decision": "approve", "amount_krw": 20_000_000,
-        "tenor_months": 12, "approved_at": "2026-10-31T09:00:00+09:00", "baseline": BASELINE,
+        "industry": "카페", "underwriting_consent_id": "c-1", "decision": "approve", "amount_cents": 2_000_000,
+        "tenor_months": 12, **USD, "approved_at": "2026-10-31T09:00:00+09:00", "baseline": BASELINE,
         "monitoring": monitoring, "repayment": repayment, "updated_at": NOW.isoformat(),
     }
-
-
-def as_usd(loan):
-    """KRW 대출 문서를 같은 일정의 USD 문서로 바꾼다. 금액은 센트다."""
-    from shared.contracts import USD_V1
-    loan.update(USD_V1.model_dump(), amount_cents=2_000_000)
-    del loan["amount_krw"]
-    if loan["repayment"]:
-        loan["repayment"]["installment_cents"] = 177_900
-        del loan["repayment"]["installment_krw"]
-    return loan
 
 
 def make_alert(mask):
@@ -88,8 +72,8 @@ def make_alert(mask):
 def make_case(mask, restructure_status="pending_officer"):
     return {
         "id": "rc-rp-1-i1", "kind": "repayment_case", "case_id": "rc-rp-1-i1", "loan_id": "app-1", "replay_id": "rp-1",
-        "week": 5, "as_of": "2026-10-01", "installment": {"no": 1, "due_on": "2026-10-01", "amount_krw": 1_779_000},
-        "missed_count": 1,
+        "week": 5, "as_of": "2026-10-01", "installment": {"no": 1, "due_on": "2026-10-01", "amount_cents": 177_900},
+        "missed_count": 1, **USD,
         "recent_alert": {"alert_id": "ew-rp-1-w01", "week": 1, "severity": "high",
                          "summary": mask("김대표 개인이체와 고금리 상환이 겹쳤다")},
         "status": "restructure_pending", "created_at": NOW.isoformat(), "event_error": None,
@@ -129,7 +113,7 @@ class FakeMonitoring:
 
     def list_loans(self, limit):
         return [{"id": d["id"], "applicant_id": d["applicant_id"], "industry": d["industry"],
-                 "amount_krw": d["amount_krw"], "tenor_months": d["tenor_months"],
+                 "amount_cents": d["amount_cents"], "tenor_months": d["tenor_months"],
                  "monitoring_status": (d["monitoring"] or {}).get("status"),
                  "alerts": len((d["monitoring"] or {}).get("alert_ids", [])) if d["monitoring"] else None,
                  "updated_at": d["updated_at"]} for d in self.loans.values()][:limit]
@@ -154,12 +138,10 @@ class FakeQueue:
 
 
 @pytest.fixture
-def setup(fake_raw, raw_profile, raw_txns, key, mask):
+def setup(fake_raw, raw_profile, key, mask):
     def build(loan=None, alerts=None, monitoring=True):
-        usd = (loan or {}).get("currency") == "USD"
-        profile = {**raw_profile, **USD} if usd else raw_profile
-        txns = [t.model_dump(mode="json") for t in USD_TXNS] if usd else raw_txns
-        raw = fake_raw({("consent-c-1", "profile.json"): profile, ("consent-m-1", "flow.json"): txns})
+        txns = [t.model_dump(mode="json") for t in USD_TXNS]
+        raw = fake_raw({("consent-c-1", "profile.json"): {**raw_profile, **USD}, ("consent-m-1", "flow.json"): txns})
         store = FakeMonitoring([loan or make_loan()], [make_alert(mask), make_case(mask)] if alerts is None else alerts)
         queue = FakeQueue()
         deps = ConsoleDeps(store=None, raw=raw, queue=queue, pseudonym_key=key, clock=lambda: NOW,
@@ -216,7 +198,7 @@ def test_replay_sends_queue_message(setup):
     client, queue, *_ = setup()
     r = client.post("/loans/app-1/replay", data={"csrf": csrf(client)}, headers=OFFICER)
     assert r.status_code == 202
-    assert queue.sent == [(REPLAY_QUEUE, {"loan_id": "app-1"})]
+    assert queue.sent == [(REPLAY_QUEUE, {"loan_id": "app-1", **USD})]
 
 
 def test_replay_is_blocked_while_one_is_running(setup):
@@ -227,7 +209,7 @@ def test_replay_is_blocked_while_one_is_running(setup):
     assert r.status_code == 409 and "이미 재생이 진행 중" in r.text and queue.sent == []
     stuck, queue2, *_ = setup(loan=make_loan(status="replaying", started_at=NOW - timedelta(minutes=31)))
     assert stuck.post("/loans/app-1/replay", data={"csrf": csrf(stuck)}, headers=OFFICER).status_code == 202
-    assert queue2.sent == [(REPLAY_QUEUE, {"loan_id": "app-1"})]
+    assert queue2.sent == [(REPLAY_QUEUE, {"loan_id": "app-1", **USD})]
 
 
 def test_restructure_form_waits_for_replay_to_finish(setup):
@@ -256,7 +238,7 @@ def test_restructure_decision_uses_login_identity(setup):
     assert r.status_code == 202
     # kind(기본값 restructure)는 빼서 보낸다: 이전 오케스트레이터(extra=forbid)도 받는다.
     assert queue.sent == [(RESTRUCTURE_QUEUE, {"loan_id": "app-1", "alert_id": "rc-rp-1-i1", "decision": "approve",
-                                               "officer_id": "oid-officer", "reason": "3개월 유예"})]
+                                               "officer_id": "oid-officer", "reason": "3개월 유예", **USD})]
 
 
 def test_loan_decision_reads_alerts_once(setup):
@@ -321,7 +303,7 @@ def test_awaiting_resume_offers_resume_and_stop(setup, mask, action, text):
     assert 'action="/loans/app-1/replay/resume"' in page and 'action="/loans/app-1/replay/stop"' in page
     r = client.post(f"/loans/app-1/replay/{action}", data={"csrf": csrf(client)}, headers=OFFICER)
     assert r.status_code == 202 and text in r.text
-    message = {"loan_id": "app-1", "action": action, "replay_id": "rp-1"}
+    message = {"loan_id": "app-1", "action": action, "replay_id": "rp-1", **USD}
     if action == "resume":
         message["paused_week"] = 2
     assert queue.sent == [(REPLAY_QUEUE, message)]
@@ -351,7 +333,7 @@ def test_stopped_replay_can_start_again(setup):
     page = client.get("/loans/app-1", headers=OFFICER).text
     assert "재생 종료" in page
     assert client.post("/loans/app-1/replay", data={"csrf": csrf(client)}, headers=OFFICER).status_code == 202
-    assert queue.sent == [(REPLAY_QUEUE, {"loan_id": "app-1"})]
+    assert queue.sent == [(REPLAY_QUEUE, {"loan_id": "app-1", **USD})]
 
 
 def test_replay_sent_page_forwards_to_loan_until_the_replay_starts(setup):
@@ -392,8 +374,8 @@ def test_restructure_form_is_locked_while_the_decision_is_pending(setup):
 
 def test_loans_list_shows_business_name_to_deciders(setup):
     client, *_ = setup()
-    assert "성수데일리룩" in client.get("/loans", headers=OFFICER).text
-    assert "성수데일리룩" not in client.get("/loans", headers=AUDITOR_H).text
+    assert "Seongsu Daily Look" in client.get("/loans", headers=OFFICER).text
+    assert "Seongsu Daily Look" not in client.get("/loans", headers=AUDITOR_H).text
 
 
 def test_loan_page_shows_ledger_and_case(setup):
@@ -410,7 +392,7 @@ def test_loan_page_shows_ledger_and_case(setup):
 
 
 def test_partial_payment_page_shows_paid_and_outstanding(setup):
-    doc = as_usd(make_loan())
+    doc = make_loan()
     doc["repayment"]["schedule"][0].update(status="partial", paid_cents=12_000, balance_cents=165_900)
     client, *_ = setup(loan=doc)
     page = client.get("/loans/app-1", headers=OFFICER).text
@@ -446,7 +428,7 @@ MOVE = [{"no": 3, "part": None, "due_on": "2026-12-04", "amount_cents": 177_900,
 
 
 def plan_loan(offer_status="chosen", change_status="pending_officer", holds=("plan_change",), status="paused"):
-    loan = as_usd(held_loan(status))
+    loan = held_loan(status)
     loan["monitoring"].update(holds=list(holds), escalation={"stage1": None, "stage2": None})
     loan["repayment"]["schedule"][2].update(status="scheduled", txn_id=None)
     loan["repayment"]["offer"] = {
@@ -474,7 +456,7 @@ def test_proposal_card_shows_actions_evidence_checks_and_exact_text(setup, mask)
         assert s in card, s
     assert case["proposal"]["text"] in card and "✔" in card
     assert f'action="{PROPOSAL_PATH}"' in card and 'value="modify"' in card and 'value="reject"' in card
-    assert 'name="include_hardship" value="1">' in card and 'maxlength="300"' in card
+    assert 'name="include_hardship" value="1">' in card and '<select name="text">' in card
     assert 'name="include_hardship" value="1" checked' not in card
     # 고객 문구에는 실명 토큰이 없고, 이유는 심사역에게만 복원된다.
     assert "[[PERSON_" not in card
@@ -496,7 +478,7 @@ def test_proposal_approve_queues_collections_decision(setup, mask):
     assert r.status_code == 202, r.text
     assert queue.sent == [(RESTRUCTURE_QUEUE, {
         "kind": "collections", "loan_id": "app-1", "case_id": "rc-rp-1-i1", "decision": "approve",
-        "officer_id": "oid-officer", "text": None, "include_hardship": True, "reason": "규칙대로"})]
+        "officer_id": "oid-officer", "text": None, "include_hardship": True, "reason": "규칙대로", **USD})]
     form = {"csrf": csrf(client), "decision": "approve"}
     assert client.post(PROPOSAL_PATH, data=form, headers=OFFICER).status_code == 202
     assert queue.sent[-1][1]["include_hardship"] is False
@@ -504,27 +486,24 @@ def test_proposal_approve_queues_collections_decision(setup, mask):
 
 def test_proposal_modify_sends_text_and_hardship_choice(setup, mask):
     client, queue, *_ = setup(loan=held_loan("paused"), alerts=[make_proposal_case(mask)])
-    form = {"csrf": csrf(client), "decision": "modify", "text": "  상환일 안내드립니다. 문의는 담당자에게 주세요.  "}
+    page = client.get("/loans/app-1", headers=OFFICER).text
+    choice = re.search(r'<select name="text">\s*<option value="([^"]+)">', page).group(1)
+    form = {"csrf": csrf(client), "decision": "modify", "text": f"  {choice}  "}
     assert client.post(PROPOSAL_PATH, data=form, headers=OFFICER).status_code == 202
     msg = queue.sent[0][1]
     assert msg["kind"] == "collections" and msg["decision"] == "modify"
-    assert msg["text"] == "상환일 안내드립니다. 문의는 담당자에게 주세요." and msg["include_hardship"] is False
+    assert msg["text"] == choice and msg["include_hardship"] is False
 
 
 @pytest.fixture
 def usd_proposal(setup, mask):
     from mockapis.synth import generate_usd_case
-    from shared.contracts import USD_V1
     case = make_proposal_case(mask)
-    case.update(USD_V1.model_dump())
-    del case["installment"]["amount_krw"]
     case["installment"]["amount_cents"] = 70001
     case["proposal"] = build_proposal(RepaymentCase.from_doc(case), {"script_id": "missed_payment"},
                                       [], NOW, [], str)
     loan = held_loan("paused")
-    loan.update(USD_V1.model_dump(), amount_cents=500000)
-    del loan["amount_krw"]
-    del loan["repayment"]["installment_krw"]
+    loan["amount_cents"] = 500000
     loan["repayment"]["schedule"][0]["balance_cents"] = 70001
     result = setup(loan=loan, alerts=[case])
     raw = result[3]
@@ -663,7 +642,7 @@ def test_pause_banner_lists_holds_in_order(setup, mask):
 
 
 def test_ledger_shows_item_amount_parts_and_early_reminder(setup):
-    loan = as_usd(make_loan())
+    loan = make_loan()
     sched = loan["repayment"]["schedule"]
     sched[2].update(early_reminded_on="2026-11-25", early_reminder_status="deferred")
     sched.append({**sched[2], "no": 4, "part": 1, "amount_cents": 88_950, "from_due_on": "2026-12-30",

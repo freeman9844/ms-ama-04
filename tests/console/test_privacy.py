@@ -656,9 +656,9 @@ def test_grievance_decision_guards(env):
 
 # ── 철회 종료 상태와 비활성 구성 ──
 
-def test_withdrawn_is_terminal_with_label(env, make_doc):
+def test_withdrawn_is_terminal_with_label(env, make_usd_doc):
     client, _, _ = env
-    client.app.state.deps.store.docs["app-1"] = make_doc(
+    client.app.state.deps.store.docs["app-1"] = make_usd_doc(
         status="withdrawn", withdrawal={"consent_id": "c-1", "requested_by": "borrower:seller-dailylook-01",
                                         "at": "2026-11-02T09:30:00+09:00"})
     page = client.get("/applications/app-1", headers=OFFICER).text
@@ -666,8 +666,8 @@ def test_withdrawn_is_terminal_with_label(env, make_doc):
     assert "borrower:seller-dailylook-01" in page
 
 
-def test_privacy_pages_404_when_not_configured(make_doc, raw, key):
-    deps = ConsoleDeps(store=FakeStore([make_doc()]), raw=raw, queue=FakeQueue(), pseudonym_key=key)
+def test_privacy_pages_404_when_not_configured(make_usd_doc, usd_raw, key):
+    deps = ConsoleDeps(store=FakeStore([make_usd_doc()]), raw=usd_raw, queue=FakeQueue(), pseudonym_key=key)
     client = TestClient(create_app(deps), cookies={"ama_locale_v2": "ko"})
     for path in ("/borrower/seller-dailylook-01", "/grievances", "/consents/c-1/proof"):
         assert client.get(path, headers=OFFICER).status_code == 404

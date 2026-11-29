@@ -25,7 +25,7 @@
 {% for r in rows %}
 <tr>
   <td><a href="/loans/{{ r.id|path }}">{{ r.id }}</a></td>
-  <td>{{ sl.applicant(r.applicant_id, user.can_restore, r.currency == "USD") }}</td>
+  <td>{{ sl.applicant(r.applicant_id, user.can_restore) }}</td>
   <td>{{ r.industry|dt }}</td>
   <td class="num">{{ r.amount_cents|usd_cents }} / {{ _("%(n)s개월", n=r.tenor_months) }}</td>
   <td><span class="status m-{{ r.monitoring_status or 'none' }}">{{ r.monitoring_status|monitoring_label }}</span></td>

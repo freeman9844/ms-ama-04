@@ -13,21 +13,14 @@ from console.app import ConsoleDeps, create_app
 from console.auth import CREDIT_OFFICER
 from console.monitoring import loan_view
 from journey.models import KST
+from shared.contracts import USD_V1
 
 OID = "http://schemas.microsoft.com/identity/claims/objectidentifier"
 NOW = datetime(2026, 11, 2, 9, 0, tzinfo=KST)
 KEY = b"console-test-pseudonym-key-0123456789"
 
-BASELINE = {
-    "avg_weekly_revenue": 9_000_000, "revenue_volatility": 0.12, "cash_buffer_days": 30.0,
-    "operating_daily_krw": 900_000, "tax_bank_match_ratio": 0.97,
-    "seasonal_index": {f"{m:02d}": 1.0 for m in range(1, 13)},
-}
-LEDGER_BASELINE = {
-    "weekly_orders": 5_000_000, "return_rate": 0.04, "deduction_rate": 0.08, "weekly_settle_net": 4_000_000,
-    "platform_weekly_net": {"naver": 4_000_000}, "platform_weekly_orders": {"naver": 5_000_000},
-    "prior_advance": False, "month_index": {f"{m:02d}": 1.0 for m in range(1, 13)},
-}
+BASELINE = {"avg_weekly_revenue_cents": 90_000, "cash_buffer_days": 30.0}
+USD = USD_V1.model_dump()
 
 
 def principal(*roles, oid):
@@ -43,9 +36,8 @@ def _row(week: int, **ledger) -> dict:
     start = date(2026, 9, 1) + timedelta(weeks=week - 1)
     row = {
         "week": week, "start": start.isoformat(), "end": (start + timedelta(days=6)).isoformat(),
-        "revenue": 5_000_000, "revenue_ratio": 0.556,
-        "operating_out": 2_500_000, "debt_service": 1_000_000, "high_cost_lender": 0, "high_cost_count": 0,
-        "loan_proceeds": 0, "unclassified_in": 0, "end_balance": 14_000_000, "buffer_days": 15.6,
+        "end_balance_cents": 140_000, "revenue_cents": 50_000, "expected_revenue_cents": 90_000,
+        "revenue_vs_expected": 0.556,
     }
     row.update(ledger)
     return row
@@ -71,7 +63,7 @@ def make_loan_with_ledger() -> dict:
         "replay_id": "rp-l1", "consent_id": "m-l1", "flow_start": "2026-09-01", "started_at": NOW.isoformat(),
         "mode": "inline", "status": "replaying", "processed_week": 3, "seen_triggers": ["settlement_hold"],
         "overrides": {}, "weeks": _weeks(LEDGER_ROWS), "alert_ids": ["ew-rp-l1-w03"], "case_ids": [], "error": None,
-        "pg": "ok", "ledger_baseline": LEDGER_BASELINE, "holds": [],
+        "pg": "ok", "ledger_baseline": None, "holds": [],
         "escalation": {"stage1": {"alert_id": "ew-rp-l1-w03", "on": "2026-09-22", "status": "sent", "reason": None},
                        "stage2": {"alert_id": "ew-rp-l1-w03", "on": "2026-09-22", "status": "skipped",
                                   "reason": "no_options"}},
@@ -79,7 +71,7 @@ def make_loan_with_ledger() -> dict:
     return {
         "id": "app-ledger", "loan_id": "app-ledger", "application_id": "app-ledger",
         "applicant_id": "seller-dailylook-01", "industry": "카페", "underwriting_consent_id": "c-1",
-        "decision": "approve", "amount_krw": 20_000_000, "tenor_months": 12,
+        "decision": "approve", "amount_cents": 2_000_000, "tenor_months": 12, **USD,
         "approved_at": "2026-10-31T09:00:00+09:00", "baseline": BASELINE, "monitoring": monitoring,
         "repayment": None, "updated_at": NOW.isoformat(),
     }
@@ -102,9 +94,8 @@ def make_alert_with_cause() -> dict:
 def make_legacy_loan() -> dict:
     """원장 필드·ledger_baseline이 없는 옛 재생 문서(2026-11-11 이전)."""
     row = {
-        "week": 1, "start": "2026-08-01", "end": "2026-08-07", "revenue": 4_000_000, "revenue_ratio": 0.444,
-        "operating_out": 2_000_000, "debt_service": 1_000_000, "high_cost_lender": 0, "high_cost_count": 0,
-        "loan_proceeds": 0, "unclassified_in": 0, "end_balance": 10_000_000, "buffer_days": 20.0,
+        "week": 1, "start": "2026-08-01", "end": "2026-08-07", "end_balance_cents": 100_000, "revenue_cents": 40_000,
+        "expected_revenue_cents": 90_000, "revenue_vs_expected": 0.444,
     }
     monitoring = {
         "replay_id": "rp-legacy", "consent_id": "m-legacy", "flow_start": "2026-08-01", "started_at": NOW.isoformat(),
@@ -119,7 +110,7 @@ def make_legacy_loan() -> dict:
     return {
         "id": "app-legacy", "loan_id": "app-legacy", "application_id": "app-legacy",
         "applicant_id": "seller-dailylook-01", "industry": "카페", "underwriting_consent_id": "c-1",
-        "decision": "approve", "amount_krw": 10_000_000, "tenor_months": 12,
+        "decision": "approve", "amount_cents": 1_000_000, "tenor_months": 12, **USD,
         "approved_at": "2026-09-30T09:00:00+09:00", "baseline": BASELINE, "monitoring": monitoring,
         "repayment": None, "updated_at": NOW.isoformat(),
     }

@@ -16,7 +16,6 @@ from console.translate import data as dt
 from console.watch_chart import watch_chart
 from opsmetrics.labels import STEP_LABELS
 from shared.contracts import MKT_FEATURES
-from shared.product_context import product_of
 from shared.sellers import USD_CHANNEL_NAMES, USD_PAYOUT_BUSINESS_DAYS
 
 AWAITING = frozenset({"awaiting_officer", "escalated"})
@@ -225,13 +224,6 @@ def gateway_blocks(doc: Mapping[str, Any]) -> list[str]:
 
 RECONCILIATION_WARN = 0.90
 TOP_SHARE_WARN = 0.80
-# 표준 정산 주기 문구(mockapis/sellerdata/channels.py 정산 일정 근거는 agents/pg_ledger.py의 PLATFORM_LAG_DAYS 주석과 같다).
-PLATFORM_CYCLES = {
-    "스마트스토어": "구매확정 후 1영업일",
-    "쿠팡": "주정산 70% + 최종액 30%(익익월 1일)",
-    "11번가": "월 2회(25일·익월 10일)",
-    "자사몰": "PG 2영업일",
-}
 # "지표 읽는 법" 접기 패널 문구. (제목, 설명) 순서는 카드에 보이는 순서와 다르다(스펙 §4.5 스케치).
 SETTLEMENT_GUIDE: tuple[tuple[str, str], ...] = (
     ("정산금 계좌 입금", "정산 원장 실지급액 중 지급일부터 3영업일 안에 같은 금액이 이 계좌로 들어온 비율입니다. "
@@ -260,18 +252,16 @@ def _unmatched_cause(u: Mapping[str, Any]) -> str:
     return _("선지급 추정(%(lead)s일 전, 정산액의 %(pct)s%%)", lead=lead, pct=round(amount / net * 100))
 
 
-def _settlement_cycle(platform: str, *, usd: bool) -> str:
-    if not usd:
-        return _(PLATFORM_CYCLES.get(platform, "—"))
+def _settlement_cycle(platform: str) -> str:
     days = USD_PAYOUT_BUSINESS_DAYS.get(platform)
     return _("주문일로부터 %(n)s영업일 후", n=days) if days is not None else "—"
 
 
-def _platform(code: str | None, usd: bool) -> str:
-    return USD_CHANNEL_NAMES.get(code, code or "—") if usd else dt(code)
+def _platform(code: str | None) -> str:
+    return USD_CHANNEL_NAMES.get(code, code or "—")
 
 
-def settlement_card(pg: Mapping[str, Any] | None, *, usd: bool = False) -> dict[str, Any]:
+def settlement_card(pg: Mapping[str, Any] | None) -> dict[str, Any]:
     """정산 원장 대사 카드. 옛 문서(pg_ledger 없음)·자료 없음은 available=False."""
     if not isinstance(pg, Mapping) or not pg.get("available"):
         return {"available": False}
@@ -282,7 +272,7 @@ def settlement_card(pg: Mapping[str, Any] | None, *, usd: bool = False) -> dict[
     advance_sub = (_("미입금 중 선지급 짝") if not charts.is_num(advance_share)
                    else _("미입금액의 %(pct)s%%", pct=round(advance_share * 100)))
     kpis = [
-        {"label": _("정산금 계좌 입금"), "value": _rate_text(recon) if usd else pct(recon), "sub": _("기준 90% 이상"),
+        {"label": _("정산금 계좌 입금"), "value": _rate_text(recon), "sub": _("기준 90% 이상"),
          "tone": "red" if charts.is_num(recon) and recon < RECONCILIATION_WARN else "green"},
         {"label": _("최대 채널 비중"), "value": pct(share), "sub": _("기준 80% 이하"),
          "tone": "amber" if charts.is_num(share) and share > TOP_SHARE_WARN else "blue"},
@@ -295,10 +285,10 @@ def settlement_card(pg: Mapping[str, Any] | None, *, usd: bool = False) -> dict[
          "tone": ("red" if advance_n >= 1 else "green") if charts.is_num(advance_n) else "neutral"},
     ]
     platforms_list = [p for p in pg.get("platforms") or () if isinstance(p, Mapping)]
-    platforms = charts.hbars([(_platform(p.get("platform"), usd), round(p["share"] * 100, 1), "blue")
+    platforms = charts.hbars([(_platform(p.get("platform")), round(p["share"] * 100, 1), "blue")
                               for p in platforms_list if charts.is_num(p.get("share"))],
                              width=320, label_w=88)
-    cycles = [{"platform": _platform(p.get("platform"), usd), "cycle": _settlement_cycle(p.get("platform", ""), usd=usd),
+    cycles = [{"platform": _platform(p.get("platform")), "cycle": _settlement_cycle(p.get("platform", "")),
                "lag_days": p.get("lag_days")} for p in platforms_list]
     monthly = [m for m in pg.get("monthly_take_rate") or () if isinstance(m, Mapping) and isinstance(m.get("month"), str)]
     split = bool(monthly) and all(charts.is_num(m.get("fee_rate")) and charts.is_num(m.get("offset_rate"))
@@ -320,16 +310,16 @@ def settlement_card(pg: Mapping[str, Any] | None, *, usd: bool = False) -> dict[
         take_rate_legend = []
     unmatched = [{**u, "cause": _unmatched_cause(u)} for u in pg.get("unmatched") or ()]
     period = pg.get("period") or {}
-    unmatched_count = pg.get("unmatched_count", None if usd else 0)
-    settlement_count = pg.get("settlement_count", None if usd else 0)
+    unmatched_count = pg.get("unmatched_count")
+    settlement_count = pg.get("settlement_count")
     return {"available": True, "kpis": kpis, "guide": [(_(title), _(text)) for title, text in SETTLEMENT_GUIDE],
             "platforms": platforms, "cycles": cycles,
             "take_rate_kind": "split" if split else "single", "take_rate": take, "take_rate_legend": take_rate_legend,
             "unmatched": unmatched, "unmatched_count": unmatched_count, "settlement_count": settlement_count,
             "unmatched_heading": _("계좌에 들어오지 않은 정산 %(n)s건(최근 10건)",
-                                   n=_count_text(unmatched_count) if usd else unmatched_count),
+                                   n=_count_text(unmatched_count)),
             "note": _("%(start)s ~ %(end)s 정산 %(n)s건", start=period.get("from", ""), end=period.get("to", ""),
-                      n=_count_text(settlement_count) if usd else settlement_count)}
+                      n=_count_text(settlement_count))}
 
 
 def _rate_text(v: Any) -> str:
@@ -340,13 +330,11 @@ def _count_text(v: Any) -> str:
     return f"{v:,}" if charts.is_num(v) else "—"
 
 
-def _sum_amounts(values: Sequence[Any], *, usd: bool) -> int | float | None:
-    if usd:
-        return sum(values) if values and all(type(v) is int for v in values) else None
-    return sum(v for v in values if charts.is_num(v))
+def _sum_amounts(values: Sequence[Any]) -> int | None:
+    return sum(values) if values and all(type(v) is int for v in values) else None
 
 
-def marketplace_card(summary: Any, *, usd: bool = False) -> dict[str, Any]:
+def marketplace_card(summary: Any) -> dict[str, Any]:
     """마켓 셀러 탭 카드. 옛 문서(marketplace 없음)·자료 없음은 available=False."""
     if not isinstance(summary, Mapping) or not summary.get("available"):
         return {"available": False}
@@ -355,27 +343,26 @@ def marketplace_card(summary: Any, *, usd: bool = False) -> dict[str, Any]:
     feature_keys = (*MKT_FEATURES[:-1], net_key)
     rows = [p for p in summary.get("platforms") or () if isinstance(p, Mapping)]
     platforms = [{
-        "platform": _platform(p.get("platform"), usd), "opened_on": p.get("opened_on") or "—",
-        "rating": (str(p["rating"]) if usd else f"{p['rating']:.1f}") if charts.is_num(p.get("rating")) else "—",
+        "platform": _platform(p.get("platform")), "opened_on": p.get("opened_on") or "—",
+        "rating": str(p["rating"]) if charts.is_num(p.get("rating")) else "—",
         "review_count": _count_text(p.get("review_count")), "orders_90d": _count_text(p.get("orders_90d")),
         "return_rate": _rate_text(p.get("return_rate_90d")), "cancel_rate": _rate_text(p.get("cancel_rate_90d")),
         "grade": dt(p.get("seller_grade")) if p.get("seller_grade") else "—",
         "pending": p.get(pending_key), "assigned": p.get("assigned_pending_cents"),
     } for p in rows]
     penalty_records = summary.get("penalties")
-    penalties = [{"platform": _platform(p.get("platform"), usd), "occurred_on": p.get("occurred_on"),
+    penalties = [{"platform": _platform(p.get("platform")), "occurred_on": p.get("occurred_on"),
                   "kind": i18n.label(MARKET_PENALTY_LABELS, p.get("kind"))}
                  for p in penalty_records if isinstance(p, Mapping)] if isinstance(penalty_records, (list, tuple)) else None
     return {"available": True, "as_of": summary.get("as_of"), "platforms": platforms, "penalties": penalties,
             "features": {k: summary.get(k) for k in feature_keys},
-            "pending": {"total": _sum_amounts([p["pending"] for p in platforms], usd=usd),
-                        "assigned": _sum_amounts([p["assigned"] for p in platforms], usd=usd),
+            "pending": {"total": _sum_amounts([p["pending"] for p in platforms]),
+                        "assigned": _sum_amounts([p["assigned"] for p in platforms]),
                         "net": summary.get(net_key)}}
 
 
 def detail_summary(view: Mapping[str, Any]) -> dict[str, Any]:
     doc = view["doc"]
-    usd = bool(product_of(doc))
     suffix = "_cents"
     money = display_usd
     tick_fmt = usd_tick
@@ -398,7 +385,7 @@ def detail_summary(view: Mapping[str, Any]) -> dict[str, Any]:
             amount = src.get(k + suffix)
             expenses.append((k, amount, color, f"{month} {label} {money(amount)}"))
         groups.append((month[2:] if len(month) == 7 else month, [revenue, expenses]))
-        total = _sum_amounts([v for _k, v, _c, _t in expenses], usd=usd)
+        total = _sum_amounts([v for _k, v, _c, _t in expenses])
         net.append(rev - total if charts.is_num(rev) and total is not None else None)
     monthly_chart = charts.columns(groups, tick_fmt=tick_fmt) if groups else None
     markers = []
@@ -433,8 +420,8 @@ def detail_summary(view: Mapping[str, Any]) -> dict[str, Any]:
         "counterfactuals": counterfactuals,
         "review": review,
         "gateway_blocks": gateway_blocks(doc),
-        "settlement": settlement_card(uw.get("pg_ledger"), usd=usd),
-        "marketplace": marketplace_card(uw.get("marketplace"), usd=usd),
+        "settlement": settlement_card(uw.get("pg_ledger")),
+        "marketplace": marketplace_card(uw.get("marketplace")),
     }
 
 

@@ -20,7 +20,7 @@ from shared.pseudonymize import tokens
 from shared.pseudonymize import tokens
 from shared.segments import AGE_BANDS, SELLER_INDUSTRIES
 from shared.sellers import DEMO_SELLERS, LOAD_BUSINESS_NAMES
-from tests.console.conftest import KEY, PROFILE, FakeRaw
+from tests.console.conftest import KEY, PROFILE, make_usd_raw
 from tests.console.test_i18n import CUSTOMER_PAGES, EN_PAGES, HANGUL
 
 EN = i18n.CATALOGS["en"]
@@ -46,8 +46,14 @@ def mt():
 
 
 def active_sources(deps):
-    deps.store.docs["app-20261103-p01"]["assessment"]["summary"] = "이 신청 건의 정산 내역을 검토했습니다."
-    deps.raw = FakeRaw()
+    # 미리보기 USD 자료는 영문이다. 기계 번역 경로를 태우려고 대출 경보 하나에만 한국어 문구를 넣는다.
+    usd_sources(deps)
+    _alert(deps)["summary"] = "이 대출의 정산 내역을 검토했습니다."
+
+
+def usd_sources(deps):
+    """미리보기 문서에 유효 동의와 USD 원천 Blob을 붙인다."""
+    deps.raw = make_usd_raw()
     deps.raw.blobs[("consent-m-1", "flow.json")] = []
     deps.privacy.get_consent = lambda cid: {"id": cid, "status": "granted"} if cid in {"c-1", "m-1"} else None
     for doc in deps.store.docs.values():
@@ -56,6 +62,10 @@ def active_sources(deps):
         loan["underwriting_consent_id"] = "c-1"
         if loan.get("monitoring"):
             loan["monitoring"]["consent_id"] = "m-1"
+
+
+def _alert(deps):
+    return next(a for a in deps.monitoring.alerts if a["id"] == "ew-rp-preview-1-w05")
 
 
 def browser_request(client, selector=lambda t: True):
@@ -196,7 +206,7 @@ def test_english_page_loads_mt_script_with_csrf(mt):
 
 def test_translate_endpoint_fills_cache_for_next_render(mt, caplog):
     client, deps = mt
-    page = "/applications/app-20261103-p01"
+    page = DETAIL
     payload = browser_request(client)
     texts = payload["texts"]
     with caplog.at_level(logging.INFO, logger="console.translate"):
@@ -213,7 +223,7 @@ def test_translate_endpoint_fills_cache_for_next_render(mt, caplog):
 
 def test_translate_endpoint_masks_pii_before_model(mt):
     client, deps = mt
-    deps.store.docs["app-20261103-p01"]["assessment"]["summary"] = "연락처 010-1234-5678 확인"
+    _alert(deps)["summary"] = "연락처 010-1234-5678 확인"
     r = _post(client, deps, browser_request(client, lambda t: "[[PHONE_" in t))
     assert r.status_code == 200 and "010-1234-5678" not in json.dumps(deps.translator.calls, ensure_ascii=False)
     assert "[[PHONE_" in r.json()["translations"][0]
@@ -228,7 +238,7 @@ def test_translate_endpoint_blanks_token_loss(mt):
 
     deps.translator = Lossy()
     client2 = TestClient(create_app(deps), follow_redirects=False)
-    deps.store.docs["app-20261103-p01"]["assessment"]["summary"] = "연락처 010-1234-5678 확인"
+    _alert(deps)["summary"] = "연락처 010-1234-5678 확인"
     r = _post(client2, deps, browser_request(client2, lambda t: "[[PHONE_" in t))
     assert r.status_code == 200 and r.json()["translations"] == [""]
 
@@ -259,7 +269,8 @@ def test_translate_endpoint_disabled_without_translator():
 
 
 EN_HEADERS = {"Cookie": "ama_locale_v2=en"}
-DETAIL = "/applications/app-20261103-p01"
+DETAIL = "/loans/app-20261103-p03"
+OWNER = "app-20261103-p03"
 
 
 def _pending(text):
@@ -298,13 +309,13 @@ def test_english_detail_uses_stored_translation_without_browser_call(mt):
     pending = _pending(client.get(DETAIL, headers=EN_HEADERS).text)
     assert pending
     deps.translations = fixtures.InMemoryTranslations(
-        {"app-20261103-p01": {translation_id(t): f"EN({t})" for t in pending}})
+        {OWNER: {translation_id(t): f"EN({t})" for t in pending}})
     again = TestClient(create_app(deps)).get(DETAIL, headers=EN_HEADERS).text
     assert "data-mt=" not in again and deps.translator.calls == []
-    assert deps.translations.calls == ["app-20261103-p01"]
+    assert deps.translations.calls == [OWNER]
 
 
-@pytest.mark.parametrize("page", [DETAIL, "/loans/app-20261103-p03", *CUSTOMER_PAGES])
+@pytest.mark.parametrize("page", ["/applications/app-20261103-p01", DETAIL, *CUSTOMER_PAGES])
 def test_korean_page_does_not_read_translations(mt, page):
     client, deps = mt
     deps.translations = fixtures.InMemoryTranslations()
@@ -330,39 +341,43 @@ def test_translation_read_failure_falls_back_to_pending(mt, caplog):
     with caplog.at_level(logging.WARNING, logger="console.translate"):
         r = client.get(DETAIL, headers=EN_HEADERS)
     assert r.status_code == 200 and "data-mt=" in r.text
-    assert "app-20261103-p01" in caplog.text and "cosmos-secret-detail" not in caplog.text
+    assert OWNER in caplog.text and "cosmos-secret-detail" not in caplog.text
 
 
-def _case_client(make_doc, raw, key, role, stored=None):
-    from console.app import ConsoleDeps
-    from tests.console.test_app import FakeQueue, FakeStore, principal
+def _case_masker(deps):
+    """오케스트레이터 사전 번역과 같은 방식(원천 프로필·거래의 개체)으로 대출 화면 문구를 가린다."""
+    from agents.data_assembly import case_entities
+    from agents.pretranslate import load_case_raw
+    from shared.pseudonymize import Pseudonymizer
 
-    deps = ConsoleDeps(store=FakeStore([make_doc()]), raw=raw, queue=FakeQueue(), pseudonym_key=key,
-                       translator=FakeTranslator(), translations=fixtures.InMemoryTranslations(stored))
-    deps.privacy = fixtures.EmptyPrivacy()
-    deps.privacy.get_consent = lambda cid: {"status": "granted"}
-    return TestClient(create_app(deps)), deps, {**EN_HEADERS, **principal(role)}
+    loan = deps.monitoring.get_loan(OWNER)
+    profile, txns = load_case_raw("loans", loan, deps.raw, lambda source, owner: None)
+    return Pseudonymizer(deps.pseudonym_key, case_entities(profile, txns))
 
 
-def test_auditor_sees_tokens_in_stored_translation(make_doc, raw, key, mask):
-    from console.auth import AUDITOR, CREDIT_OFFICER
+SEASONAL = "빈스카페(대표 김대표)는 계절성이 있다"
 
-    summary = mask("빈스카페(대표 김대표)는 계절성이 있다")
-    stored = {"app-1": {translation_id(summary): summary.replace("는 계절성이 있다", " is seasonal")}}
-    client, _, headers = _case_client(make_doc, raw, key, AUDITOR, stored)
-    page = client.get("/applications/app-1", headers=headers).text
-    assert "is seasonal" in page and "[[BIZNAME_" in page and "빈스카페" not in page and "김대표" not in page
-    client, _, headers = _case_client(make_doc, raw, key, CREDIT_OFFICER, stored)
-    officer = client.get("/applications/app-1", headers=headers).text
+
+def test_auditor_sees_tokens_in_stored_translation(mt):
+    from console.auth import AUDITOR, Principal
+
+    _, deps = mt
+    summary = _case_masker(deps).mask(SEASONAL)
+    _alert(deps)["summary"] = summary
+    deps.translations = fixtures.InMemoryTranslations(
+        {OWNER: {translation_id(summary): summary.replace("는 계절성이 있다", " is seasonal")}})
+    officer = TestClient(create_app(deps)).get(DETAIL, headers=EN_HEADERS).text
     assert "빈스카페(대표 김대표) is seasonal" in officer
     assert "[[BIZNAME_" not in officer
+    deps.demo_principal = Principal("auditor", "Auditor", frozenset({AUDITOR}))
+    page = TestClient(create_app(deps)).get(DETAIL, headers=EN_HEADERS).text
+    assert "is seasonal" in page and "[[BIZNAME_" in page and "빈스카페" not in page and "김대표" not in page
 
 
-def test_restore_values_are_scoped_to_pending_text(make_doc, raw, key):
-    from console.auth import CREDIT_OFFICER
-
-    client, _, headers = _case_client(make_doc, raw, key, CREDIT_OFFICER)
-    page = client.get("/applications/app-1", headers=headers).text
+def test_restore_values_are_scoped_to_pending_text(mt):
+    client, deps = mt
+    _alert(deps)["summary"] = _case_masker(deps).mask(SEASONAL)
+    page = client.get(DETAIL, headers=EN_HEADERS).text
     found = re.findall(r'data-mt="([^"]*)" data-mt-restore="([^"]+)"', page)
     values = []
     for masked, encoded in found:
@@ -372,26 +387,16 @@ def test_restore_values_are_scoped_to_pending_text(make_doc, raw, key):
     assert "김대표" in values or "빈스카페" in values
 
 
-def test_detail_masking_matches_orchestrator(make_doc, raw, key):
-    from agents.data_assembly import case_entities
-    from agents.pretranslate import load_case_raw
-    from console.auth import CREDIT_OFFICER
-    from shared.pseudonymize import Pseudonymizer
-
-    doc = make_doc()
-    profile, txns = load_case_raw("applications", doc, raw, lambda source, owner: None)
-    expected = Pseudonymizer(key, case_entities(profile, txns))
-    client, _, headers = _case_client(make_doc, raw, key, CREDIT_OFFICER)
-    pending = _pending(client.get("/applications/app-1", headers=headers).text)
-    text = "빈스카페(대표 김대표)는 계절성이 있다"
-    assert expected.mask(text) in pending and "빈스카페" not in expected.mask(text)
+def test_loan_masking_matches_orchestrator(mt):
+    client, deps = mt
+    expected = _case_masker(deps)
+    _alert(deps)["summary"] = expected.mask(SEASONAL)
+    pending = _pending(client.get(DETAIL, headers=EN_HEADERS).text)
+    assert expected.mask(SEASONAL) in pending and "빈스카페" not in expected.mask(SEASONAL)
     assert all(expected.mask(p) == p for p in pending)  # 화면이 보낸 문구는 이미 같은 마스킹 결과다
 
 
-def test_unreadable_source_disables_pending_translation(make_doc, raw, key):
-    from console.auth import CREDIT_OFFICER
-
-    client, deps, headers = _case_client(make_doc, raw, key, CREDIT_OFFICER)
+def test_unreadable_source_disables_pending_translation(key):
     page = PageTexts(translate.Pseudonymizer(key), {}, allow_pending=False)
     with page_scope(page), i18n.use("en"):
         machine = translate.MachineTranslation(FakeTranslator())

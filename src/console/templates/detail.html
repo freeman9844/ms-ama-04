@@ -8,7 +8,7 @@
 {% set chart_unit = "usd_cents" %}
 {% macro money(value) -%}{{ value|usd_cents }}{%- endmacro %}
 {% macro reason_value(field, value) -%}
-{{ reason_text(field, value, usd) or (value|usd_tick if usd and (field or "").endswith("_cents") else (value if value is number else "—")) }}
+{{ reason_text(field, value) or (value|usd_tick if (field or "").endswith("_cents") else (value if value is number else "—")) }}
 {%- endmacro %}
 {% macro evidence_chip(e) -%}
 <span class="chip{% if e.missing %} warn{% endif %}">{{ e.label }} = {{ e.value }} <small>{{ e.id }}</small></span>
@@ -35,9 +35,9 @@
 </section>
 <section class="card">
 <dl class="facts">
-  <dt>{{ _("신청인") }}</dt><dd>{{ sl.applicant(d.applicant_id, user.can_restore, usd) }}</dd>
+  <dt>{{ _("신청인") }}</dt><dd>{{ sl.applicant(d.applicant_id, user.can_restore) }}</dd>
   <dt>{{ _("신청 금액") }}</dt><dd>{{ money(d.get("requested_amount_" ~ unit)) }} / {{ _("%(n)s개월", n=d.requested_tenor_months) }}</dd>
-  <dt>{{ _("접수") }}</dt><dd>{{ d.received_at|kst }}{% if usd and d.received_at %} KST{% endif %}</dd>
+  <dt>{{ _("접수") }}</dt><dd>{{ d.received_at|kst }}{% if d.received_at %} KST{% endif %}</dd>
   {% if d.sla %}{% if d.status == "escalated" %}<dt>{{ _("미결 종료 예정") }}</dt><dd>{{ d.sla.deadline|kst }} ({{ _("SLA 초과") }})</dd>{% else %}<dt>{{ _("SLA 마감") }}</dt><dd>{{ d.sla.deadline|kst }}{% if d.sla.escalated %} ({{ _("초과") }}){% endif %}</dd>{% endif %}{% endif %}
   {% if d.flags %}<dt>{{ _("플래그") }}</dt><dd>{% for f in d.flags %}<span class="chip warn">{{ f }}</span>{% endfor %}</dd>{% endif %}
   {% if ui.gateway_blocks %}<dt>{{ _("AI 게이트웨이") }}</dt><dd>{% for b in ui.gateway_blocks %}<span class="chip warn">{{ _("콘텐츠 차단 · %(b)s", b=b) }}</span>{% endfor %}</dd>{% endif %}
@@ -110,7 +110,7 @@
 <tbody>{% for m in d.underwriting.monthly %}<tr><th>{{ m.month }}</th>{% for key in ("revenue", "operating_out", "debt_service", "owner_draw") %}<td>{{ money(m.get(key ~ "_cents")) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
 </details>
 </section>
-{% elif usd %}<p class="note">{{ _("월별 자료가 없습니다.") }}</p>
+{% else %}<p class="note">{{ _("월별 자료가 없습니다.") }}</p>
 {% endif %}
 <section class="card">
 <h3>{{ _("정산 대사") }} <small>{{ _("마켓플레이스 정산 원장과 계좌 입금 비교") }}</small></h3>
@@ -140,12 +140,12 @@
 <details><summary>{{ ui.settlement.unmatched_heading }}</summary>
 <table class="kv">
 <thead><tr><th>{{ _("정산일 · 플랫폼") }}</th><th>{{ _("실지급액") }}</th><th>{{ _("추정 원인") }}</th></tr></thead>
-<tbody>{% for u in ui.settlement.unmatched %}<tr><th>{{ u.settled_on }} {{ u.platform|channel if usd else u.platform|dt }}</th><td>{{ money(u.get("net_" ~ unit)) }}</td><td>{{ u.cause|mt }}</td></tr>{% endfor %}</tbody>
+<tbody>{% for u in ui.settlement.unmatched %}<tr><th>{{ u.settled_on }} {{ u.platform|channel }}</th><td>{{ money(u.get("net_" ~ unit)) }}</td><td>{{ u.cause|mt }}</td></tr>{% endfor %}</tbody>
 </table>
 </details>
 {% endif %}
 <p class="note">{{ ui.settlement.note }} · {{ _("지급일부터 3영업일 안의 같은 금액 입금을 짝지었습니다.") }}</p>
-{% else %}<p class="note">{{ _("자료 없음") if usd else _("정산 자료 없음 — 정산 원장이 없거나 2026-11-08 이전 심사분입니다.") }}</p>{% endif %}
+{% else %}<p class="note">{{ _("자료 없음") }}</p>{% endif %}
 </section>
 {% if p.signals %}
 <section class="card">
@@ -170,7 +170,7 @@
 {{ ch.legend(p.capacity.legend) }}
 {% if p.capacity.installment is not none %}<p class="note">{{ _("이번 대출 월 상환액 %(v)s을 기존 상환에 더했습니다.", v=money(p.capacity.installment)) }}</p>{% endif %}
 </section>
-{% elif usd %}<section class="card"><h3>{{ _("상환 여력") }}</h3>{{ ch.empty() }}</section>
+{% else %}<section class="card"><h3>{{ _("상환 여력") }}</h3>{{ ch.empty() }}</section>
 {% endif %}
 {% if p.expenses %}
 <section class="card">
@@ -182,15 +182,15 @@
 <p class="note">{{ _("가운데 숫자는 월평균 지출과 남는 돈의 합입니다.") }}</p>
 {% if p.expenses.leftover < 0 %}<p class="warn">{{ _("월평균 지출이 매출보다 %(v)s 많습니다.", v=p.expenses.overspend_text) }}</p>{% endif %}
 </section>
-{% elif usd %}<section class="card"><h3>{{ _("지출 구성") }}</h3>{{ ch.empty() }}</section>
+{% else %}<section class="card"><h3>{{ _("지출 구성") }}</h3>{{ ch.empty() }}</section>
 {% endif %}
 </div>
 {% if v.features %}
 <details><summary>{{ _("전체 현금흐름 지표") }}</summary>
-<table class="kv">{% for k, val in v.features|dictsort if not usd or val is number or val is none %}<tr><th>M:{{ k }}</th><td>{{ money(val) if usd and k.endswith("_cents") else val|dt if val is not none else "—" }}</td></tr>{% endfor %}</table>
+<table class="kv">{% for k, val in v.features|dictsort if val is number or val is none %}<tr><th>M:{{ k }}</th><td>{{ money(val) if k.endswith("_cents") else val|dt if val is not none else "—" }}</td></tr>{% endfor %}</table>
 </details>
 {% endif %}
-{% else %}<p class="note">{{ _("심사 지표가 아직 없습니다.") }}{% if usd %} {{ _("월별 자료가 없습니다.") }}{% endif %}</p>{% endif %}
+{% else %}<p class="note">{{ _("심사 지표가 아직 없습니다.") }} {{ _("월별 자료가 없습니다.") }}</p>{% endif %}
 </section>
 
 <section id="tab-marketplace" class="tab-panel" role="tabpanel" aria-labelledby="tab-marketplace-tab">
@@ -209,7 +209,7 @@
 {% elif mk.penalties %}
 <ul>{% for x in mk.penalties %}<li>{{ x.occurred_on }} · {{ x.platform }} · {{ x.kind }}</li>{% endfor %}</ul>
 {% else %}<p class="note">{{ _("제재 이력이 없습니다.") }}</p>{% endif %}
-{% else %}<p class="note">{{ _("자료 없음") if usd else _("마켓 판매 성과 자료 없음 — 동의하지 않았거나 2026-11-17 이전 심사분입니다.") }}</p>{% endif %}
+{% else %}<p class="note">{{ _("자료 없음") }}</p>{% endif %}
 </section>
 </section>
 
@@ -224,7 +224,7 @@
   → {{ _("정산·마켓 데이터 반영") if v.policy_compare.bank_tax else _("셀러 데이터 반영") }} <strong>{{ v.policy_compare.seller.decision|policy_label }}</strong> · {{ money(v.policy_compare.seller.max) }}</p>
 {% endif %}
 {% set pc = v.policy_change %}
-{% if usd and pc %}
+{% if pc %}
 <div class="policy-change">
 <h4>{{ _("판정이 달라진 이유") }}</h4>
 <p>{% if pc.headline == "up" %}{{ _("정산·마켓 데이터가 은행·세무 기록의 약점을 보완해 판정이 나아졌습니다(%(before)s → %(after)s).", before=pc.before|policy_label, after=pc.after|policy_label) }}
@@ -267,13 +267,13 @@
 {% if v.substitutions %}
 <h4>{{ _("셀러 데이터 대체") }}</h4>
 <table>
-  <thead><tr><th>{{ _("코드") }}</th><th>{{ _("대상 규칙") }}</th><th>{{ _("상태") }}</th>{% if usd %}<th>{{ _("설명") }}</th>{% endif %}</tr></thead>
-  <tbody>{% for s in v.substitutions %}<tr><td>{{ s.code }}</td><td>{{ s.replaces }}{% if usd and s.replaces_message %}<br><small>{{ s.replaces_message|mt }}</small>{% endif %}</td><td>
+  <thead><tr><th>{{ _("코드") }}</th><th>{{ _("대상 규칙") }}</th><th>{{ _("상태") }}</th><th>{{ _("설명") }}</th></tr></thead>
+  <tbody>{% for s in v.substitutions %}<tr><td>{{ s.code }}</td><td>{{ s.replaces }}{% if s.replaces_message %}<br><small>{{ s.replaces_message|mt }}</small>{% endif %}</td><td>
   {%- if s.state == "applied" %}{{ _("%(rule)s 대체됨(%(code)s)", rule=s.replaces, code=s.code) }}
   {%- elif s.state == "blocked" %}{{ _("조건 충족, %(rule)s로 미적용", rule=s.blocked_by[0] if s.blocked_by else "-") }}
   {%- else %}{{ _("조건 미충족") }}{% endif -%}
-  </td>{% if usd %}<td><strong>{{ s.message|mt }}</strong>{% if s.note %}<br>{{ _(s.note) }}{% endif %}
-  <ul class="sub-conditions">{% for c in s.conditions %}{% set threshold = reason_value(c.field, c.threshold) %}<li>{{ "✓" if c.met else "✗" }} {{ c.label }} {{ reason_value(c.field, c.observed) }} ({{ _("기준") }} {{ _(c.op, t=threshold) if c.op else threshold }})</li>{% endfor %}</ul></td>{% endif %}</tr>{% endfor %}</tbody>
+  </td><td><strong>{{ s.message|mt }}</strong>{% if s.note %}<br>{{ _(s.note) }}{% endif %}
+  <ul class="sub-conditions">{% for c in s.conditions %}{% set threshold = reason_value(c.field, c.threshold) %}<li>{{ "✓" if c.met else "✗" }} {{ c.label }} {{ reason_value(c.field, c.observed) }} ({{ _("기준") }} {{ _(c.op, t=threshold) if c.op else threshold }})</li>{% endfor %}</ul></td></tr>{% endfor %}</tbody>
 </table>
 {% endif %}
 </section>

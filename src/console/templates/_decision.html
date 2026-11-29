@@ -1,7 +1,7 @@
 {% if d.officer_decision %}
 <p>{% if d.officer_decision.policy_override %}<span class="badge badge-red">{{ _("정책 예외 승인") }}</span> {% endif %}{{ d.officer_decision.decision|decision_label }} · {{ d.officer_decision.amount_cents|usd_cents }} · {{ d.officer_decision.officer_id }}</p>
 {% if d.officer_decision.conditions %}<ul>{% for c in d.officer_decision.conditions %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
-{% if d.officer_decision.reason %}<p>{{ d.officer_decision.reason if usd else d.officer_decision.reason|mt_ref }}</p>{% endif %}
+{% if d.officer_decision.reason %}<p>{{ d.officer_decision.reason }}</p>{% endif %}
 {% endif %}
 {% if d.decision_attempts %}
 <details><summary>{{ _("거부된 결정 시도 %(n)s건", n=d.decision_attempts|length) }}</summary>

@@ -461,16 +461,16 @@ def test_gateway_blocks_lists_blocked_steps_in_order():
 
 LEDGER = {"available": True, "period": {"from": "2026-05-01", "to": "2026-11-01"}, "settlement_count": 120,
           "pg_reconciliation_ratio": 0.62, "pg_top_platform_share": 0.56, "pg_hhi": 0.45, "pg_take_rate_trend_pp": 1.8,
-          "platforms": [{"platform": "쿠팡", "gross_cents": 60_000_000, "share": 0.56, "unpaid_cents": 21_000_000},
-                        {"platform": "스마트스토어", "gross_cents": 47_000_000, "share": 0.44, "unpaid_cents": 0}],
+          "platforms": [{"platform": "coupang", "gross_cents": 60_000_000, "share": 0.56, "unpaid_cents": 21_000_000},
+                        {"platform": "naver_smart_store", "gross_cents": 47_000_000, "share": 0.44, "unpaid_cents": 0}],
           "monthly_take_rate": [{"month": "2026-05", "rate": 0.081}, {"month": "2026-10", "rate": 0.099}],
-          "unmatched_count": 30, "unmatched": [{"settled_on": "2026-10-27", "platform": "쿠팡", "net_cents": 512_000}]}
+          "unmatched_count": 30, "unmatched": [{"settled_on": "2026-10-27", "platform": "coupang", "net_cents": 512_000}]}
 
 
 def test_settlement_card_warns_low_reconciliation():
     card = dashboard.settlement_card(LEDGER)
-    assert card["available"] and card["kpis"][0]["tone"] == "red" and card["kpis"][0]["value"] == "62%"
-    assert [b["label"] for b in card["platforms"]["bars"]][:1] == ["쿠팡"]
+    assert card["available"] and card["kpis"][0]["tone"] == "red" and card["kpis"][0]["value"] == "62.0%"
+    assert [b["label"] for b in card["platforms"]["bars"]][:1] == ["Coupang"]
     assert card["unmatched"][0]["net_cents"] == 512_000 and card["unmatched_count"] == 30
 
 
@@ -481,22 +481,22 @@ def test_settlement_card_unavailable_for_old_docs():
 
 def test_settlement_card_does_not_plot_undefined_concentration():
     card = dashboard.settlement_card({**LEDGER, "pg_top_platform_share": None,
-                                      "platforms": [{"platform": "쿠팡", "share": None}]})
+                                      "platforms": [{"platform": "coupang", "share": None}]})
     assert card["platforms"]["bars"] == [] and card["kpis"][1]["value"] == "—"
 
 
 LEDGER_V2 = {
     **LEDGER,
     "pg_cash_conversion_days": 21.4, "pg_advance_suspected_count": 1, "pg_advance_share": 0.92,
-    "platforms": [{"platform": "쿠팡", "gross_cents": 60_000_000, "share": 0.56, "unpaid_cents": 21_000_000,
+    "platforms": [{"platform": "coupang", "gross_cents": 60_000_000, "share": 0.56, "unpaid_cents": 21_000_000,
                    "lag_days": 32},
-                  {"platform": "스마트스토어", "gross_cents": 47_000_000, "share": 0.44, "unpaid_cents": 0,
+                  {"platform": "naver_smart_store", "gross_cents": 47_000_000, "share": 0.44, "unpaid_cents": 0,
                    "lag_days": 8}],
     "monthly_take_rate": [{"month": "2026-05", "rate": 0.081, "fee_rate": 0.07, "offset_rate": 0.011},
                           {"month": "2026-10", "rate": 0.099, "fee_rate": 0.085, "offset_rate": 0.014}],
-    "unmatched": [{"settled_on": "2026-10-27", "platform": "쿠팡", "net_cents": 512_000,
+    "unmatched": [{"settled_on": "2026-10-27", "platform": "coupang", "net_cents": 512_000,
                    "advance": {"booked_on": "2026-10-21", "amount_cents": 435_000, "lead_days": 6}},
-                  {"settled_on": "2026-10-02", "platform": "11번가", "net_cents": 210_000, "advance": None}],
+                  {"settled_on": "2026-10-02", "platform": "11st", "net_cents": 210_000, "advance": None}],
 }
 
 
@@ -514,7 +514,7 @@ def test_settlement_card_new_kpis_guide_and_split_take_rate():
     assert "최대 채널 비중" in hhi_text
     assert "쏠려 있다는 뜻입니다(기준 80% 이하, R107)" not in hhi_text
     assert card["take_rate_kind"] == "split" and card["cycles"][0] == \
-        {"platform": "쿠팡", "cycle": dashboard.PLATFORM_CYCLES["쿠팡"], "lag_days": 32}
+        {"platform": "Coupang", "cycle": "주문일로부터 20영업일 후", "lag_days": 32}
     assert card["unmatched"][0]["cause"] == "선지급 추정(6일 전, 정산액의 85%)"
     assert card["unmatched"][1]["cause"] == "원인 미상 — 지연·다른 계좌·상계 확인"
 
@@ -526,7 +526,7 @@ def test_settlement_card_unknown_platform_cycle_uses_em_dash():
     assert card["cycles"][0]["cycle"] == "—"
 
 
-def test_settlement_card_legacy_ledger():
+def test_settlement_card_without_v2_fields():
     card = dashboard.settlement_card(LEDGER)
     assert card["kpis"][2]["value"] == "—" and card["kpis"][4]["value"] == "—"
     assert card["take_rate_kind"] == "single" and card["unmatched"][0]["cause"] == "—"

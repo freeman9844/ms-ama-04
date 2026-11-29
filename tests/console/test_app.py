@@ -86,6 +86,23 @@ def test_legacy_routes_are_gone(path):
     assert client.get(path).status_code == 404
 
 
+@pytest.mark.parametrize("path", ["/applications/krw-1", "/loans/krw-1", "/apply/krw-1", "/grievances/krw-1/grv-krw"])
+def test_krw_records_are_not_served_on_detail_pages(path):
+    from consolepreview.fixtures import build_deps
+    from tests.console.test_privacy import FakePrivacy
+
+    deps = build_deps()
+    krw = {"id": "krw-1", "application_id": "krw-1", "applicant_id": "seller-bakery-20", "status": "approved",
+           "source": "customer", "requested_amount_krw": 5_000_000, "received_at": "2026-11-03T09:00:00+09:00"}
+    deps.store.docs["krw-1"] = krw
+    deps.monitoring.loans["krw-1"] = dict(krw, amount_krw=5_000_000)
+    deps.privacy = FakePrivacy([], [], [dict(id="grv-krw", grievance_id="grv-krw", application_id="krw-1",
+                                             applicant_id="seller-bakery-20", status="pending_officer",
+                                             record=dict(krw, policy={"max_amount_krw": 5_000_000}))])
+    client = TestClient(create_app(deps), follow_redirects=False)
+    assert client.get(path).status_code == 404
+
+
 @pytest.mark.parametrize("path", ["/", "/applications/rows", "/applications/app-1", "/applications/new"])
 def test_pages_require_principal_and_console_role(env, path):
     client, _ = env

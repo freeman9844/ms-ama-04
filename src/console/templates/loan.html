@@ -13,7 +13,7 @@
 {% macro restructure_block(doc_id, rs, decidable) -%}
 <h3>{{ _("재조정 상담 요청") }} <small>{{ rs.status }}</small></h3>
 <p>{{ rs.category }} · {{ rs.note|mt }}</p>
-{% if rs.officer_id %}<p>{{ rs.officer_id }} · {{ rs.decided_at }} · {{ rs.reason if usd else rs.reason|mt_ref }}</p>{% endif %}
+{% if rs.officer_id %}<p>{{ rs.officer_id }} · {{ rs.decided_at }} · {{ rs.reason }}</p>{% endif %}
 {% if decidable and user.can_decide and replay_blocked %}
 <p><small>{{ _("재생이 끝나면 재조정 결정을 내릴 수 있습니다.") }}</small></p>
 {% elif decidable and user.can_decide %}
@@ -122,7 +122,7 @@
 <p>{{ p.status|proposal_label }}</p>
 {% elif p.status != "pending_officer" %}
 <h4>{{ _("심사역 결정") }}</h4>
-<p>{{ p.status|proposal_label }} · {{ p.officer_id }} · {{ p.decided_at }}{% if p.decision_reason %} · {{ p.decision_reason if usd else p.decision_reason|mt_ref }}{% endif %}</p>
+<p>{{ p.status|proposal_label }} · {{ p.officer_id }} · {{ p.decided_at }}{% if p.decision_reason %} · {{ p.decision_reason }}{% endif %}</p>
 {% if p.contact %}<p>{{ _("발송 결과") }}: {{ p.contact.status|contact_status_label }}{% if p.contact.reason %} ({{ p.contact.reason|contact_reason_label }}){% endif %} · {{ p.contact.at }}</p>
 <blockquote>{{ (p.sent_text or p.contact.text)|mt_ref }}</blockquote>{% endif %}
 {% elif decidable and user.can_decide and replay_blocked %}
@@ -140,8 +140,6 @@
   <label>Message to send if modified <select name="text"{{ locked }}>
     {% for choice in p.text_choices %}<option value="{{ choice }}">{{ choice }}</option>{% endfor %}
   </select></label>
-  {% else %}
-  <label>{{ _("수정 문구(수정 후 승인일 때 이 문구로 발송, 300자 이하)") }} <textarea name="text" rows="4" maxlength="300"{{ locked }}>{{ p.text }}</textarea></label>
   {% endif %}
   {% if p.hardship %}<label><input type="checkbox" name="include_hardship" value="1"{{ locked }}> {{ _("재조정 상담 요청도 만들기(체크할 때만 생성, 기본은 문구만 발송)") }}</label>{% endif %}
   <label>{{ _("사유(반려할 때 필수)") }} <textarea name="reason" rows="2"{{ locked }}></textarea></label>
@@ -213,7 +211,7 @@
 </div>
 <section class="card">
 <dl class="facts">
-  <dt>{{ _("신청인") }}</dt><dd>{{ sl.applicant(l.applicant_id, user.can_restore, usd) }} · {{ l.industry|dt }}</dd>
+  <dt>{{ _("신청인") }}</dt><dd>{{ sl.applicant(l.applicant_id, user.can_restore) }} · {{ l.industry|dt }}</dd>
   <dt>{{ _("대출") }}</dt><dd>{{ l.amount_cents|usd_cents }} / {{ _("%(n)s개월", n=l.tenor_months) }} · {{ l.decision }} · {{ l.approved_at|kst }} KST</dd>
   <dt>{{ _("기준선") }}</dt><dd>{{ _("주 평균 매출 %(revenue)s · 현금 버퍼 %(days)s일", revenue=l.baseline.avg_weekly_revenue_cents|usd_cents, days=l.baseline.cash_buffer_days) }}</dd>
   {% if m.replay_id %}<dt>{{ _("재생") }}</dt><dd>{{ m.replay_id }} · {{ m.mode }} · {{ _("%(done)s/%(total)s주", done=m.processed_week, total=13) }} · {{ _("시작 %(at)s", at=m.started_at) }}{% if m.resumed_at %} · {{ _("재개 %(n)s회", n=m.resumed_at|length) }}{% endif %}{% if m.stopped_at %} · {{ _("종료 %(at)s", at=m.stopped_at) }}{% endif %}</dd>{% endif %}
@@ -225,7 +223,7 @@
 {% else %}<p class="pii">{{ _("가명 표시 중.") }}</p>{% endif %}
 
 {% if v.weeks %}
-{% set folded = usd and v.journal and ui.watch_chart %}{% if v.journal %}{% set jn = v.journal %}
+{% set folded = v.journal and ui.watch_chart %}{% if v.journal %}{% set jn = v.journal %}
 <section id="watch-journal" class="card">
 <h2>{{ _("에이전트 감시 일지") }}{% if jn.open %} <small class="status {{ 'sev-high' if jn.open.stage == 'high' else 'sev-medium' if jn.open.stage == 'medium' else 'sev-low' }}">{{ _("열린 사건: %(stage)s · %(week)s주차부터", stage=jn.open.stage|stage_label, week=jn.open.since) }}</small>{% endif %}</h2>
 {% if folded %}{{ ch.watch_chart(ui.watch_chart, _("주간 신호와 현금 여력")) }}
@@ -324,7 +322,7 @@
     <td>{% for a in pc.after %}{{ a.label }} {{ a.due_on }} · {{ a.amount_cents|usd_cents }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
   </tr></tbody>
 </table>
-{% if pc.status != "pending_officer" %}<p>{{ pc.status|plan_change_label }} · {{ pc.officer_id }} · {{ pc.decided_at }}{% if pc.reason %} · {{ pc.reason if usd else pc.reason|mt_ref }}{% endif %}</p>
+{% if pc.status != "pending_officer" %}<p>{{ pc.status|plan_change_label }} · {{ pc.officer_id }} · {{ pc.decided_at }}{% if pc.reason %} · {{ pc.reason }}{% endif %}</p>
 {% elif v.plan_decidable and user.can_decide and replay_blocked %}
 <p><small>{{ _("재생이 멈추면 결정할 수 있습니다.") }}</small></p>
 {% elif v.plan_decidable and user.can_decide %}{% set locked = " disabled" if watch_url else "" %}
@@ -371,7 +369,7 @@
   {# 전망 KPI는 USD 센트다 #}
   {{ ch.kpi(_("전망 최저 잔고"), f.min_balance|usd_cents, f.min_date or "", "neutral" if f.min_balance is not number else "red" if f.min_balance < 0 else "green") }}
   {% if f.shortfall_known %}
-  {{ ch.kpi(_("부족 예상일"), f.shortfall_date or _("없음"), "USD" if usd else _("잔고가 처음 0원 아래로 내려가는 날") if f.shortfall_date else _("28일 안에 0원 아래로 내려가지 않음"), "red" if f.shortfall_date else "green") }}
+  {{ ch.kpi(_("부족 예상일"), f.shortfall_date or _("없음"), "USD", "red" if f.shortfall_date else "green") }}
   {% else %}{{ ch.kpi(_("부족 예상일"), "-", "", "neutral") }}{% endif %}
 </div>
 {{ ch.signed_line(f.chart, _("다음 28일 일별 잔고 전망"), "usd_cents") }}
@@ -403,7 +401,7 @@
 <ul class="claims">
 {% for s in a.signals %}
   <li><strong>{{ s.kind }}</strong> {{ s.text|mt }}
-    <div>{% if s.source %}<span class="chip">{{ s.source|source_label }}</span>{% endif %}{% for id, val in s.evidence %}<span class="chip{% if val is none %} warn{% endif %}">{{ id }} = {{ val|usd_cents if usd and id.endswith('_cents') else val if val is not none else _("없음") }}</span>{% endfor %}
+    <div>{% if s.source %}<span class="chip">{{ s.source|source_label }}</span>{% endif %}{% for id, val in s.evidence %}<span class="chip{% if val is none %} warn{% endif %}">{{ id }} = {{ val|usd_cents if id.endswith('_cents') else val if val is not none else _("없음") }}</span>{% endfor %}
     {% for t in s.txn_ids %}<span class="chip txn">{{ t }}</span>{% endfor %}</div>
   </li>
 {% endfor %}

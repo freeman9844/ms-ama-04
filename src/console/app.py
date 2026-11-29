@@ -29,7 +29,7 @@ from jinja2 import Environment, FileSystemLoader
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from agents.collections import RepaymentCase, message_issues, proposal_text_issues
+from agents.collections import RepaymentCase, proposal_text_issues
 from agents.repayment import current_quoted_installment
 from console import i18n
 from console.i18n import _
@@ -546,6 +546,15 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             if (decision_marks.get(application_id) or ("",))[0] == state:
                 del decision_marks[application_id]
 
+    def usd_or_404(doc: dict[str, Any] | None, what: str) -> dict[str, Any]:
+        """화면은 USD 기록만 보여 준다. 태그 없는 KRW 기록과 통화가 섞인 기록은 없는 것으로 다룬다."""
+        try:
+            if doc is not None and product_of(doc) is not None:
+                return doc
+        except ValueError:
+            pass
+        raise HTTPException(404, f"{what} not found")
+
     def detail(user: Principal, doc: dict[str, Any], status_code: int = 200, **ctx: Any) -> HTMLResponse:
         state = state_tag(doc)
         ctx.setdefault("decision_pending", decision_pending(doc["application_id"], state))
@@ -553,9 +562,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         view = detail_view(doc, raw, deps.pseudonym_key, restore=user.can_restore)
         in_progress = doc.get("status") not in DECIDABLE | TERMINAL
         consents = deps.privacy.consents_for_application(doc["application_id"]) if deps.privacy else None
-        usd = bool(product_of(doc))
-        texts = None if usd else page_texts(raw, doc["application_id"], translation_scope("applications", doc))
-        return render("detail.html", user, status_code, texts=texts, usd=usd,
+        return render("detail.html", user, status_code,
                       v=view, ui=detail_summary(view), panels=assessment_panels(view),
                       op=opinion_panel(view), history=review_history(doc, published=bool(view["assessment"])),
                       in_progress=in_progress, state=state,
@@ -683,13 +690,15 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         doc = deps.store.get(application_id)
         if doc is not None and doc.get("source") != "customer":
             raise HTTPException(404, "not a customer application")
+        if doc is not None:
+            usd_or_404(doc, "application")
         # 문서가 생기기 전(접수 직후 대기)에는 신청할 때 고른 사업자로 메뉴를 유지한다.
         chosen = doc.get("applicant_id") if doc else (applicant_id if applicant_id in DEMO_APPLICANTS else None)
         wait_url = None if doc else retry_url(request, f"/apply/{quote(application_id, safe='')}", APPLY_WAIT_LIMIT)
         if wait_url and chosen:
             wait_url += f"&applicant_id={quote(chosen, safe='')}"
         return render("apply_status.html", user, application_id=application_id, s=customer_status(doc),
-                      seller=(USD_SELLERS[chosen].business_name if doc and product_of(doc) and chosen in USD_SELLERS
+                      seller=(USD_SELLERS[chosen].business_name if doc and chosen in USD_SELLERS
                               else data_label(seller_label(chosen)) if chosen else None), waiting=doc is None,
                       wait_url=wait_url, applicant_id=chosen,
                       requested=doc.get("requested_amount_cents") if doc else None,
@@ -703,18 +712,16 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         if doc is None:
             return render("pending.html", user, 404, application_id=application_id,
                           retry_url=retry_url(request, path, WATCH_LIMIT))
+        usd_or_404(doc, "application")
         return detail(user, doc, watch_url=watch_url(request, path, state_tag(doc)))
 
     @app.post("/applications/{application_id}/decision", response_class=HTMLResponse)
     def decide(application_id: str, posted: Posted = Depends(decider_form)) -> HTMLResponse:
         user, form = posted.user, posted.form
-        doc = deps.store.get(application_id)
-        if doc is None:
-            raise HTTPException(404, "application not found")
+        doc = usd_or_404(deps.store.get(application_id), "application")
         if doc.get("status") not in DECIDABLE:
             raise HTTPException(409, "application is not awaiting an officer decision")
-        if (product := product_of(doc)) is None:
-            raise HTTPException(409, "not a USD application")
+        product = product_of(doc)
         state = state_tag(doc)
         if form.get("state", state) != state:
             return detail(user, doc, 409, error=_("신청 상태가 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 결정해 주세요."),
@@ -859,10 +866,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         return deps.monitoring
 
     def loan_or_404(loan_id: str) -> dict[str, Any]:
-        loan = monitoring_store().get_loan(loan_id)
-        if loan is None:
-            raise HTTPException(404, "loan not found")
-        return loan
+        return usd_or_404(monitoring_store().get_loan(loan_id), "loan")
 
     def loan_alerts(loan: dict[str, Any]) -> list[dict[str, Any]]:
         replay_id = (loan.get("monitoring") or {}).get("replay_id")
@@ -894,7 +898,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         view = loan_view(loan, alerts, raw, deps.pseudonym_key, restore=user.can_restore, contacts=contacts)
         blocked = replay_in_progress(mon, deps.clock())
         return render("loan.html", user, status_code, texts=page_texts(raw, loan["id"], translation_scope("loans", loan)), v=view, ui=loan_summary(view),
-                      usd=bool(product_of(loan)), replay_blocked=blocked,
+                      replay_blocked=blocked,
                       replay_held=replay_held(mon), weeks_left=WEEKS - (mon.get("paused_week") or 0), **ctx)
 
     @app.get("/loans", response_class=HTMLResponse)
@@ -991,7 +995,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         proposal = case.get("proposal") or {}
         if proposal.get("status") != "pending_officer":
             return loan_page(user, loan, 409, alerts=alerts, error=_("심사역 승인을 기다리는 추심 제안이 없습니다."))
-        if (product_of(case) or product_of(loan)) and current_quoted_installment(loan, case) is None:
+        if current_quoted_installment(loan, case) is None:
             return loan_page(user, loan, 409, alerts=alerts,
                              error="This quote is no longer current. Refresh the loan and review the outstanding balance.")
         decision = form.get("decision", "")
@@ -999,8 +1003,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         text = form.get("text", "").strip() if decision == "modify" else None
         if decision in ("approve", "modify"):
             send_text = str(proposal.get("text") or "") if text is None else text
-            issues = (proposal_text_issues(send_text, str(proposal.get("script_id")), decision, RepaymentCase.from_doc(case))
-                      if product_of(case) else message_issues(send_text))
+            issues = proposal_text_issues(send_text, str(proposal.get("script_id")), decision, RepaymentCase.from_doc(case))
             if issues:
                 return loan_page(user, loan, 422, alerts=alerts, error=_("고객 문구를 보낼 수 없습니다: ") + " ".join(_issue_text(i) for i in issues))
         if decision == "reject" and not reason:
@@ -1253,10 +1256,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
                       STEP_LABELS={k: i18n.label(STEP_LABELS, k) for k in STEP_LABELS})
 
     def grievance_or_404(application_id: str, grievance_id: str) -> dict[str, Any]:
-        doc = privacy().get_grievance(application_id, grievance_id)
-        if doc is None:
-            raise HTTPException(404, "grievance not found")
-        return doc
+        return usd_or_404(privacy().get_grievance(application_id, grievance_id), "grievance")
 
     def grievance_page(user: Principal, doc: dict[str, Any], status_code: int = 200, **ctx: Any) -> HTMLResponse:
         owner = doc["application_id"]
@@ -1289,8 +1289,6 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         rereview = outcome == "rereview"
         new_decision = form.get("new_decision", "") if rereview else ""
         product = product_of(doc)
-        if product is None:
-            raise HTTPException(409, "not a USD grievance")
 
         def invalid(message: str, code: str | None = None) -> HTMLResponse:
             return grievance_page(user, doc, 422, error=message, error_code=code, form=form)

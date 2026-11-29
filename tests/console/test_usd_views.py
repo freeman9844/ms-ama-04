@@ -80,15 +80,15 @@ def detail_panels(html):
 
 
 @pytest.mark.parametrize("lang", ["ko", "en"])
-def test_auditor_masks_case_display_alias_in_officer_text(lang, make_doc, fake_raw, raw_profile):
+def test_auditor_masks_case_display_alias_in_officer_text(lang, make_usd_doc, fake_raw, raw_profile):
     deps = fixtures.build_deps()
     source, alias = "대전밀빵공방", "Daejeon Wheat Bakery"
     decision = {"decision": "approve", "reason": f"Checked {source} and {alias}.",
                 "conditions": [f"Contact {alias.upper()}."]}
-    doc = make_doc("approved", officer_decision=decision, applicant_id="seller-bakery-20")
+    doc = make_usd_doc("approved", officer_decision=decision, applicant_id="seller-bakery-20")
     deps.store.docs[doc["id"]] = doc
-    deps.raw = fake_raw({("consent-c-1", "profile.json"): dict(raw_profile, applicant_id=doc["applicant_id"],
-                                                               business_name=source),
+    deps.raw = fake_raw({("consent-c-1", "profile.json"): dict(raw_profile, **USD_V1.model_dump(),
+                                                               applicant_id=doc["applicant_id"], business_name=source),
                          ("consent-c-1", "transactions.json"): []})
     client = TestClient(create_app(deps))
     url = f"/applications/{doc['id']}?lang={lang}"
@@ -101,9 +101,10 @@ def test_auditor_masks_case_display_alias_in_officer_text(lang, make_doc, fake_r
     assert "Checked [[BIZNAME_" in panel and "Contact [[BIZNAME_" in panel
 
 
-def test_archived_transaction_changes_current_evidence_not_published_review(make_doc, raw):
+def test_archived_transaction_changes_current_evidence_not_published_review(make_usd_doc, usd_raw):
     deps = fixtures.build_deps()
-    doc = make_doc()
+    raw = usd_raw
+    doc = make_usd_doc()
     doc["assessment"]["claims"] = [{"text": "Reviewed transfer.", "txn_ids": ["tx-archived"], "metric_ids": []}]
     doc["assessment"]["officer_checks"] = []
     deps.store.docs[doc["id"]] = doc
@@ -1041,15 +1042,14 @@ def test_v2_decision_shows_alt_data_compare_and_unit_values(lang):
     assert reasons(policy) == [("R113", "5.9%p", "3.0%p"), ("R111", "13.0%", "8.0%"), ("R112", *count)]
 
 
-def test_reason_text_formats_ratio_and_day_features_only_for_usd():
+def test_reason_text_formats_ratio_and_day_features():
     from console.views import reason_text
 
-    assert reason_text("pg_reconciliation_ratio", 0.857, usd=True) == "85.7%"
-    assert reason_text("mkt_return_rate_90d", 0.18, usd=True) == "18.0%"
-    assert reason_text("tax_bank_match_ratio", 0.4, usd=True) == "40.0%"
-    assert reason_text("mkt_days_since_suspension", 30, usd=True) == "30일"
-    assert reason_text("mkt_rating", 3.9, usd=True) is None
-    assert reason_text("pg_reconciliation_ratio", 0.857) is None and reason_text("mkt_days_since_suspension", 30) is None
+    assert reason_text("pg_reconciliation_ratio", 0.857) == "85.7%"
+    assert reason_text("mkt_return_rate_90d", 0.18) == "18.0%"
+    assert reason_text("tax_bank_match_ratio", 0.4) == "40.0%"
+    assert reason_text("mkt_days_since_suspension", 30) == "30일"
+    assert reason_text("mkt_rating", 3.9) is None
 
 
 def test_usd_page_shows_r108_as_percent():

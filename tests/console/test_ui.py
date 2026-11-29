@@ -8,13 +8,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 import console.app as console_app
-from agents.features import compute_underwriting
 from console.app import create_app
+from consolepreview import fixtures
 from consolepreview.fixtures import RUN_ID, build_deps, ops_docs
-from mockapis.demo import build_demo_cases
-from policy.engine import decision_payload, evaluate
-from policy.rules import load_rules, rules_for_version
-from shared.contracts import USD_V1, CashFlowFeatures
+from mockapis.demo import build_usd_cases
+from shared.contracts import USD_V1
 
 TEMPLATES = Path(console_app.__file__).parent / "templates"
 
@@ -152,57 +150,52 @@ def test_detail_shows_officer_checks(client):
 
 def test_preview_detail_has_next_checks(client):
     html = page(client, "/applications/app-20261103-p01")
-    assert "정산 명세와 계좌 입금을 대조하세요." in html
+    assert "Compare settlement statements with bank deposits." in html
 
 
 def test_detail_old_doc_shows_no_settlement():
     deps = build_deps()
     deps.store.docs["app-20261103-p01"]["underwriting"].pop("pg_ledger")
     html = page(TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"}), "/applications/app-20261103-p01")
-    assert "정산 자료 없음" in html and "플랫폼별 정산 비중" not in html
+    card = html.split("마켓플레이스 정산 원장과 계좌 입금 비교", 1)[1].split("</section>", 1)[0]
+    assert '<p class="note">자료 없음</p>' in card and "플랫폼별 정산 비중" not in html
 
 
-DEMO_AS_OF = date(2026, 11, 17)
+DEMO_AS_OF = date(2026, 11, 2)
 DEMO_APP = "app-20261103-p01"
 
 
 @pytest.fixture(scope="module")
 def demo_cases():
-    return build_demo_cases(DEMO_AS_OF)
+    return build_usd_cases(DEMO_AS_OF)
 
 
-def _seller_page(demo_cases, applicant_id, amount=5_000_000):
-    """데모 셀러를 v4 엔진으로 심사한 문서(오케스트레이터 적재 모양)로 미리보기 신청 하나를 바꿔 그린다."""
-    case = demo_cases[applicant_id]
-    uw = compute_underwriting(DEMO_APP, case.profile, case.transactions, case.tax_filings, as_of=DEMO_AS_OF,
-                              requested_amount_krw=amount, requested_tenor_months=6,
-                              pg_settlements=case.pg_settlements, marketplace=case.marketplace)
+def _seller_page(demo_cases, applicant_id, amount=500_000):
+    """USD 데모 셀러를 현재 USD 규칙으로 심사한 문서(오케스트레이터 적재 모양)로 미리보기 신청 하나를 바꿔 그린다."""
+    underwriting, policy = fixtures._underwriting(DEMO_APP, demo_cases[applicant_id], amount)
     deps = build_deps()
     doc = deps.store.docs[DEMO_APP]
-    doc["requested_amount_krw"], doc["requested_tenor_months"] = amount, 6
-    doc["underwriting"] |= {"features": uw.features.model_dump(mode="json"), "marketplace": uw.marketplace}
-    doc["policy"] = decision_payload(evaluate(uw.features, load_rules()))
+    doc["requested_amount_cents"], doc["requested_tenor_months"] = amount, fixtures.TENOR
+    doc["underwriting"], doc["policy"] = underwriting, policy
     return page(TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"}), f"/applications/{DEMO_APP}")
 
 
-@pytest.mark.parametrize("cash_only", ["missing", None])
-def test_detail_renders_v3_doc_without_marketplace(cash_only):
+def test_detail_renders_doc_without_marketplace():
     deps = build_deps()
     doc = deps.store.docs[DEMO_APP]
     doc["underwriting"].pop("marketplace", None)
-    features = {k: v for k, v in doc["underwriting"]["features"].items() if not k.startswith("mkt_")}
-    doc["underwriting"]["features"] = features
-    doc["policy"] = evaluate(CashFlowFeatures(**features), rules_for_version("2026.11-v3")).model_dump(mode="json")
-    if cash_only == "missing":
-        doc["policy"].pop("cash_only")
+    doc["underwriting"]["features"] = {k: v for k, v in doc["underwriting"]["features"].items()
+                                       if not k.startswith("mkt_")}
+    doc["policy"].pop("cash_only", None)
     html = page(TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"}), f"/applications/{DEMO_APP}")
-    assert "마켓 판매 성과 자료 없음" in html and "현금흐름만 볼 때" not in html and "셀러 데이터 대체" not in html
+    panel = html.split('id="tab-marketplace"')[1].split('id="tab-policy"')[0]
+    assert '<p class="note">자료 없음</p>' in panel and "은행·세무 기록만 볼 때" not in html
 
 
 def test_detail_shows_suspension_penalty(demo_cases):
     html = _seller_page(demo_cases, "seller-petfood-07")
     panel = html.split('id="tab-marketplace"')[1].split('id="tab-policy"')[0]
-    assert "판매정지" in panel and "R003" in html and "현금흐름만 볼 때" in html
+    assert "판매정지" in panel and "R003" in html and "은행·세무 기록만 볼 때" in html
 
 
 def test_detail_tabs_show_notices_when_empty(client):
@@ -226,13 +219,13 @@ def test_loans_list_has_kpis(client):
 def test_loan_has_chart_triggers_and_alert_steppers(client):
     html = page(client, "/loans/app-20261103-p03")
     assert html.count('class="card kpi ') == 7  # 상단 4 + 4주 잔고 전망 3
-    assert 'class="chart columns"' in html and 'class="line ' in html and 'class="trigger-mark"' in html
-    for text in ("주간 흐름과 탐지기", "경보 6주차", "경보 10주차", "사후 13주 재생", "결정 보내기"):
+    assert 'class="chart columns"' in html and 'class="line ' in html
+    for text in ("주간 흐름과 탐지기", "경보 5주차", "경보 7주차", "사후 13주 재생", "결정 보내기"):
         assert text in html, text
     assert 'class="stepper compact"' in html
     table = html.split("주간 흐름과 탐지기", 1)[1]
     assert "<details" not in table.split("</table>", 1)[0]
-    assert "잔고 부족 전망" in table and "2027-02-10 부족" in table
+    assert "잔고 부족 전망" in table and "2027-01-07 부족" in table
 
 
 def test_ops_has_gauges_stacked_and_fairness_columns():
