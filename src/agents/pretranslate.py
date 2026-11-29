@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from shared.contracts import UsdTransaction
+from shared.lang import needs_translation
 from shared.product_context import require_product
 from shared.usd_source import UsdProfile
 from shared.opinions import archived_reply, published_opinion
@@ -79,10 +80,6 @@ class RawStore(Protocol):
     def get_json(self, container: str, name: str) -> Any: ...
 
 
-def _has_korean(text: Any) -> bool:
-    return isinstance(text, str) and any("가" <= ch <= "힣" for ch in text)
-
-
 def _walk(node: Any, parts: Sequence[str]) -> Iterator[str]:
     if not parts:
         if isinstance(node, str):
@@ -111,7 +108,7 @@ def extract(source: str, doc: Mapping[str, Any]) -> list[str]:
         if hide_reply and path.startswith("reply."):
             continue
         for text in _walk(doc, path.split(".")):
-            if _has_korean(text):
+            if needs_translation(text, "en"):
                 found.setdefault(text, None)
     return list(found)
 

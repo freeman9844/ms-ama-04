@@ -150,7 +150,10 @@ def test_detail_shows_officer_checks(client):
 
 def test_preview_detail_has_next_checks(client):
     html = page(client, "/applications/app-20261103-p01")
-    assert "Compare settlement statements with bank deposits." in html
+    # 영어로 저장된 확인 사항은 한국어 화면에서 한국어 데이터 카탈로그로 옮긴다.
+    assert "정산 명세와 계좌 입금을 대조하세요." in html
+    en = client.get("/applications/app-20261103-p01", headers={"Cookie": "ama_locale_v2=en"}).text
+    assert "Compare settlement statements with bank deposits." in en
 
 
 def test_detail_old_doc_shows_no_settlement():

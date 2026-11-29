@@ -240,7 +240,7 @@ class ConsoleDeps:
     ops: OpsStore | None = None
     # 심사역 결정 채팅(agents.officer_chat.OfficerChat). 없으면 결정 탭에 "채팅을 쓸 수 없습니다"만 보인다.
     chat: Any | None = None
-    # 영문 화면의 데이터 기계 번역(agents.translator.Translator). 없으면 카탈로그에 있는 데이터만 영문으로 바뀐다.
+    # 화면 언어로 데이터 기계 번역(agents.translator.Translator). 없으면 카탈로그에 있는 데이터만 화면 언어로 바뀐다.
     translator: Any | None = None
     # 오케스트레이터가 미리 번역해 둔 문구(translations 컨테이너). 없으면 렌더 때 저장 번역을 쓰지 않는다.
     translations: TranslationReader | None = None
@@ -439,14 +439,15 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
                                                        demo_login=login_on,
                                                        origination_open=deps.usd_origination_enabled, **ctx)
 
-        if not translate.translating():
-            return HTMLResponse(draw(), status_code=status_code)
         page = texts or PageTexts(Pseudonymizer(deps.pseudonym_key), allow_pending=False)
         with page_scope(page):
             html = draw()
         if page.requested and user and page.scope:
-            tickets = {t: translate.mt_ticket(deps.pseudonym_key, user.user_id, page.scope, t) for t in page.requested}
-            script = _grant_script({"scope": page.scope, "tickets": tickets})
+            # 티켓은 이 화면의 언어(번역 대상 언어)에 묶는다. 다른 언어 화면에서 받은 티켓은 /i18n/translate가 거절한다.
+            lang = i18n.current()
+            tickets = {t: translate.mt_ticket(deps.pseudonym_key, user.user_id, page.scope, t, lang) for t in page.requested}
+            title = i18n.gettext("Machine translation · original: %(t)s", t="")
+            script = _grant_script({"scope": page.scope, "tickets": tickets, "title": title})
             at = html.rfind("</body>")
             html = html + script if at < 0 else html[:at] + script + html[at:]
         return HTMLResponse(html, status_code=status_code)
@@ -467,10 +468,9 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             mt_log.warning("translation scope unavailable error=%s", type(e).__name__)
             return False
 
-    def page_texts(raw: Any, owner: str, scope: RawScope) -> PageTexts | None:
-        if not translate.translating():
-            return None
-        stored = stored_translations(owner)
+    def page_texts(raw: Any, owner: str, scope: RawScope) -> PageTexts:
+        # 저장 번역은 영어 번역뿐이라 다른 언어 화면에서는 읽지 않는다.
+        stored = stored_translations(owner) if i18n.current() == translate.STORED_TARGET else {}
         if raw is None:
             return PageTexts(Pseudonymizer(deps.pseudonym_key), stored, allow_pending=False)
         page = PageTexts.for_case(deps.pseudonym_key, raw.profile, raw.transactions, stored)
@@ -823,7 +823,11 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
 
     @app.post("/i18n/translate")
     async def machine_translate(request: Request) -> JSONResponse:
-        """영문 화면에서 카탈로그에 없는 데이터 문구를 기계 번역한다(static/mt.js). 실패하면 원문을 그대로 둔다."""
+        """화면 언어와 원문 언어가 다른 데이터 문구 중 카탈로그에 없는 것을 기계 번역한다(static/mt.js).
+
+        대상 언어는 서버가 정한 화면 언어(i18n.current())다. 본문의 언어 필드는 보지 않고, 티켓은 그 언어로 검증한다.
+        실패하면 원문을 그대로 둔다.
+        """
         user = viewer(request)
         if not verify_csrf(csrf_key, user.user_id, request.headers.get(CSRF_HEADER)):
             raise HTTPException(403, "invalid csrf token")
@@ -836,7 +840,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             texts = None
         if texts is None:
             return JSONResponse({"error": "bad_request"}, status_code=400)
-        scope = translate.verified_scope(deps.pseudonym_key, user.user_id, body, texts)
+        target = i18n.current()
+        scope = translate.verified_scope(deps.pseudonym_key, user.user_id, body, texts, target)
         if not scope:
             raise HTTPException(403, "invalid translation grant")
         # 정상 클라이언트는 이미 마스킹한 문구를 보낸다(재마스킹은 변화 없음). 원문이 오면 모델에 가기 전에 가린다.
@@ -845,8 +850,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         started = time.monotonic()
         result, out, tokens = "ok", None, (0, 0)
         try:
-            with i18n.use("en"):
-                out, *tokens = await run_in_threadpool(machine.translate_authorized, texts, partial(mt_active, scope, check_raw=True))
+            out, *tokens = await run_in_threadpool(machine.translate_authorized, texts, target,
+                                                   partial(mt_active, scope, check_raw=True))
         except GatewayThrottled:
             result = "throttled"
         except GatewayBlocked:
@@ -893,8 +898,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             ctx["watch_url"] = f"{url}&ledger=open" if url and ledger_open else url
         toggle = query if ledger_open else [*query, ("ledger", "open")]
         ctx.update(ledger_open=ledger_open, ledger_toggle_url=f"{path}?{urlencode(toggle)}" if toggle else path)
-        raw = (read_raw(lambda: load_monitoring_raw(deps.raw, loan), loan["id"])[0] if translate.translating()
-               else load_monitoring_raw(deps.raw, loan))
+        raw = read_raw(lambda: load_monitoring_raw(deps.raw, loan), loan["id"])[0]
         contacts = monitoring_store().get_contacts(loan["id"], mon["replay_id"]) if mon.get("replay_id") else None
         view = loan_view(loan, alerts, raw, deps.pseudonym_key, restore=user.can_restore, contacts=contacts)
         blocked = replay_in_progress(mon, deps.clock())
@@ -1263,14 +1267,12 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         record = doc.get("record") or {}
         decision = record.get("officer_decision")
         mask_decision = decision and not user.can_restore
-        texts = None
-        if mask_decision or translate.translating():
-            application, _ = read_raw(lambda: deps.store.get(owner), owner)
-            raw = read_raw(lambda: load_raw(deps.raw, application), owner)[0] if application else None
-            texts = page_texts(raw, owner, translation_scope("applications", application or {}))
-            if mask_decision:
-                shown = decision_for_display(decision, case_masker(raw, deps.pseudonym_key).mask if raw else None)
-                doc = {**doc, "record": {**record, "officer_decision": shown}}
+        application, _ = read_raw(lambda: deps.store.get(owner), owner)
+        raw = read_raw(lambda: load_raw(deps.raw, application), owner)[0] if application else None
+        texts = page_texts(raw, owner, translation_scope("applications", application or {}))
+        if mask_decision:
+            shown = decision_for_display(decision, case_masker(raw, deps.pseudonym_key).mask if raw else None)
+            doc = {**doc, "record": {**record, "officer_decision": shown}}
         return render("grievance.html", user, status_code, texts=texts, g=doc, **ctx)
 
     @app.get("/grievances/{application_id}/{grievance_id}", response_class=HTMLResponse)

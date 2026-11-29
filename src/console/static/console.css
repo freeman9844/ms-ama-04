@@ -348,6 +348,7 @@ h4 { margin: 1rem 0 .4rem; font-size: .95rem; }
 .mt-ref { display: block; margin-top: .25rem; color: var(--muted); font-size: .85em; font-style: italic; }
 .mt-ref:empty { display: none; }
 .mt-ref::before { content: "EN · "; font-style: normal; font-weight: 600; }
+:root:lang(ko) .mt-ref::before { content: "KO · "; }
 .mt-ref.mt-done { text-decoration: none; }
 
 /* KPI 아이콘 칩 */

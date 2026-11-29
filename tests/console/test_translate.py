@@ -18,7 +18,7 @@ from console.auth import csrf_token
 from console.ops import segment_value
 from consolepreview import fixtures
 from shared.pseudonymize import tokens
-from shared.pseudonymize import tokens
+from shared.lang import detect_lang
 from shared.segments import AGE_BANDS
 from tests.console.conftest import KEY, PROFILE, make_usd_raw
 from tests.console.test_i18n import CUSTOMER_PAGES, EN_PAGES, HANGUL
@@ -100,7 +100,7 @@ def test_age_band_shows_label_in_each_language():
 
 def test_mt_filter_marks_by_source(english):
     machine = translate.MachineTranslation(FakeTranslator())
-    machine.cache.put("캐시된 문장", "Cached sentence")
+    machine.cache.put("en", "캐시된 문장", "Cached sentence")
     f = translate.mt_filters(machine, KEY)
     assert str(f["mt"]("식품")) == '<span class="mt" data-mt="식품">식품</span>'  # 영어 데이터 카탈로그는 없다
     assert f["mt"]("ABC 123") == "ABC 123"
@@ -172,8 +172,68 @@ def test_machine_translation_rejects_token_loss():
 
     machine = translate.MachineTranslation(Lossy())
     masked = "연락처 [[PHONE_0123456789]] 입니다"
-    out, _, _ = machine.translate([masked, "일반 문장"])
-    assert out[0] == "" and machine.lookup(masked) is None
+    out, _, _ = machine.translate([masked, "일반 문장"], "en")
+    assert out[0] == "" and machine.lookup(masked, "en") is None
+    # 토큰이 빠진 번역은 캐시되지 않아 다음 렌더도 원문(번역 대기)을 그린다.
+    with i18n.use("en"):
+        shown = str(translate.mt_filters(machine, KEY)["mt"](masked))
+    assert shown == f'<span class="mt" data-mt="{masked}">{masked}</span>'
+
+
+def test_page_language_decides_what_is_translated():
+    f = translate.mt_filters(translate.MachineTranslation(FakeTranslator()), KEY)
+    with i18n.use("en"):
+        assert str(f["mt"]("정산 확인")) == '<span class="mt" data-mt="정산 확인">정산 확인</span>'
+        assert f["mt"]("Verify the $700.01 deposit") == "Verify the $700.01 deposit"
+    with i18n.use("ko"):
+        assert f["mt"]("정산 확인") == "정산 확인"
+        out = str(f["mt"]("Sales fell after the hold"))
+        assert out == '<span class="mt" data-mt="Sales fell after the hold">Sales fell after the hold</span>'
+        assert f["mt"]("R104 · 12.5%") == "R104 · 12.5%"
+
+
+def test_korean_page_uses_korean_data_catalog():
+    with i18n.use("ko"):
+        assert translate.data("Food") == "식품"
+        assert translate.data("정산 확인") == "정산 확인"
+    with i18n.use("en"):
+        assert translate.data("Food") == "Food"
+
+
+def test_cache_is_keyed_by_target_language():
+    machine = translate.MachineTranslation(FakeTranslator())
+    machine.cache.put("ko", "Sales fell", "매출 감소")
+    assert machine.lookup("Sales fell", "ko") == "매출 감소"
+    assert machine.lookup("Sales fell", "ja") is None and machine.lookup("Sales fell", "en") is None
+    assert translate.TranslationCache.key("ko", "x") != translate.TranslationCache.key("ja", "x")
+
+
+def test_machine_translation_translates_toward_target_only():
+    agent = FakeTranslator()
+    machine = translate.MachineTranslation(agent)
+    out, _, _ = machine.translate(["정산 확인", "Verify the deposit", "R104"], "en")
+    assert out == ["EN(정산 확인)", "Verify the deposit", "R104"] and agent.calls == [["정산 확인"]]
+    assert machine.lookup("정산 확인", "en") == "EN(정산 확인)" and machine.lookup("정산 확인", "ko") is None
+    # 지금 번역 에이전트는 영어로만 옮긴다. 다른 대상 언어는 모델에 보내지 않고 원문을 둔다("").
+    out, _, _ = machine.translate(["Verify the deposit", "정산 확인"], "ko")
+    assert out == ["", "정산 확인"] and agent.calls == [["정산 확인"]]
+
+
+def test_stored_translations_are_english_only(english):
+    page = PageTexts.for_case(KEY, PROFILE, [])
+    masked = page.masked("매출 감소")
+    page = PageTexts.for_case(KEY, PROFILE, [], stored={translation_id(masked): "sales fell"})
+    assert page.stored("매출 감소", "en") == "sales fell"
+    assert page.stored("매출 감소", "ko") is None and page.stored("매출 감소", "ja") is None
+
+
+def test_ticket_is_bound_to_target_language():
+    scope = (("c-1", "profile.json"),)
+    ticket = translate.mt_ticket(KEY, "u-1", scope, "Sales fell", "ko")
+    body = {"scope": [list(p) for p in scope], "tickets": [ticket]}
+    assert translate.verified_scope(KEY, "u-1", body, ["Sales fell"], "ko") == scope
+    assert translate.verified_scope(KEY, "u-1", body, ["Sales fell"], "en") == ()
+    assert ticket != translate.mt_ticket(KEY, "u-1", scope, "Sales fell", "en")
 
 
 @pytest.mark.parametrize("page", [*EN_PAGES, *CUSTOMER_PAGES])
@@ -196,7 +256,24 @@ def test_english_page_loads_mt_script_with_csrf(mt):
     en = client.get("/applications/app-20261103-p01", headers={"Cookie": "ama_locale_v2=en"}).text
     assert re.search(r'<script src="/static/mt\.js\?v=[0-9a-f]{8,}" defer></script>', en) and f'data-mt-csrf="{_token(deps)}"' in en
     ko = client.get("/applications/app-20261103-p01?lang=ko").text
-    assert "mt.js" not in ko and "data-mt=" not in ko
+    assert re.search(r'<script src="/static/mt\.js\?v=[0-9a-f]{8,}" defer></script>', ko) and "data-mt=" not in ko
+
+
+def test_korean_page_marks_english_data_and_binds_ticket_to_korean(mt):
+    client, deps = mt
+    page = client.get(DETAIL, params={"lang": "ko"}).text
+    client.cookies.clear()  # 언어는 아래 요청마다 쿠키 헤더로 정한다
+    pending = _pending(page)
+    assert pending and all(detect_lang(t) == "en" for t in pending)
+    assert "이 대출의 정산 내역을 검토했습니다." not in pending  # 한국어 경보 요약은 한국어 화면에서 원문 그대로
+    grant = json.loads(re.search(r'<script type="application/json" class="mt-grant">(.*?)</script>', page).group(1))
+    assert grant["title"] == "기계 번역 · 원문: "
+    body = {"texts": pending[:1], "scope": grant["scope"], "tickets": [grant["tickets"][pending[0]]]}
+    # 대상 언어는 서버의 화면 언어다. 요청 본문의 언어는 무시하고, 다른 언어 화면의 티켓은 통과하지 못한다.
+    assert _post(client, deps, body | {"lang": "ko"}).status_code == 403
+    r = client.post("/i18n/translate", json=body | {"lang": "en"},
+                    headers={"X-CSRF-Token": _token(deps), "Cookie": "ama_locale_v2=ko"})
+    assert r.status_code == 200 and r.json()["translations"] == [""] and deps.translator.calls == []
 
 
 def test_translate_endpoint_fills_cache_for_next_render(mt, caplog):
