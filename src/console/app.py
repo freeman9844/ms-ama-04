@@ -323,7 +323,7 @@ def _templates() -> Environment:
         htmx_src=HTMX_SRC, htmx_sri=HTMX_SRI, demo_applicants=SCENE_APPLICANTS, demo_actions=DEMO_ACTIONS,
         monitoring_refresh_seconds=MONITORING_REFRESH_SECONDS, detail_refresh_seconds=DETAIL_REFRESH_SECONDS,
         replay_refresh_seconds=REPLAY_REFRESH_SECONDS, msr=MARKET_SCORE_RULES,
-        locale=i18n.current, lang_url=i18n.lang_url,
+        locale=i18n.current, lang_url=i18n.lang_url, languages=i18n.languages,
     )
     return env
 

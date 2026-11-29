@@ -1,6 +1,7 @@
-"""화면 문구 국문/영문 전환.
+"""화면 문구 언어 전환.
 
 영어 원문이 곧 메시지 키다. 다른 언어는 locales/<언어>/*.json(영어 원문 → 번역)에서 찾고, 없으면 원문을 그대로 쓴다.
+지원 언어는 영어와 locales/ 아래 폴더이고, 언어 이름은 locales/languages.json에 둔다.
 언어는 명시적 선택 → 버전별 선택 쿠키 → 영어 순으로 정한다.
 값을 끼워 넣는 문구는 Jinja newstyle gettext와 같은 %(name)s 형식을 쓴다(리터럴 %는 %%).
 LLM 출력·고객 발송 문구·저장된 데이터는 여기서 번역하지 않는다(console.translate: 데이터 카탈로그 + 기계 번역).
@@ -18,7 +19,6 @@ from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-LOCALES = ("ko", "en")
 SOURCE = "en"
 DEFAULT = "en"
 COOKIE = "ama_locale_v2"
@@ -27,6 +27,27 @@ LOCALE_DIR = Path(__file__).parent / "locales"
 
 _locale: ContextVar[str] = ContextVar("console_locale", default=SOURCE)
 _request_path: ContextVar[tuple[str, tuple[tuple[str, str], ...]]] = ContextVar("console_path", default=("/", ()))
+
+
+def language_names(directory: Path = LOCALE_DIR) -> dict[str, str]:
+    """언어 코드 → 그 언어로 쓴 이름(English, 한국어). locales/languages.json 한 곳에 둔다."""
+    return json.loads((directory / "languages.json").read_text(encoding="utf-8"))
+
+
+def discover_locales(directory: Path = LOCALE_DIR) -> tuple[str, ...]:
+    """지원 언어 = 원문(영어) + locales/ 아래 카탈로그 폴더. 폴더와 languages.json 이름이 어긋나면 시작하지 않는다."""
+    folders = sorted(path.name for path in directory.iterdir() if path.is_dir())
+    if SOURCE in folders:
+        raise ValueError(f"원문 언어({SOURCE})는 카탈로그 폴더를 두지 않습니다")
+    locales = (SOURCE, *folders)
+    names = language_names(directory)
+    if set(names) != set(locales):
+        raise ValueError(f"languages.json {sorted(names)}와 카탈로그 폴더 {sorted(locales)}가 다릅니다")
+    return locales
+
+
+LOCALES = discover_locales()
+LANGUAGE_NAMES: dict[str, str] = language_names()
 
 
 def load_catalog(lang: str, directory: Path = LOCALE_DIR) -> dict[str, str]:
@@ -40,11 +61,16 @@ def load_catalog(lang: str, directory: Path = LOCALE_DIR) -> dict[str, str]:
 
 
 # 원문 언어(영어)는 카탈로그가 없다. 키는 영어 원문, 값은 그 언어 번역이다.
-CATALOGS: dict[str, dict[str, str]] = {"ko": load_catalog("ko")}
+CATALOGS: dict[str, dict[str, str]] = {lang: load_catalog(lang) for lang in LOCALES if lang != SOURCE}
 
 
 def current() -> str:
     return _locale.get()
+
+
+def languages() -> list[tuple[str, str]]:
+    """언어 전환에 그릴 (코드, 이름). LOCALES 순서다."""
+    return [(lang, LANGUAGE_NAMES[lang]) for lang in LOCALES]
 
 
 @contextmanager

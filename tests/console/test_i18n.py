@@ -96,6 +96,57 @@ def test_catalog_values_are_korean():
     assert [k for k, v in KO.items() if HANGUL.search(k) or not HANGUL.search(v)] == []
 
 
+def _locale_dir(root: Path, folders: tuple[str, ...], names: dict[str, str]) -> Path:
+    for folder in folders:
+        (root / folder).mkdir()
+    (root / "languages.json").write_text(json.dumps(names, ensure_ascii=False), encoding="utf-8")
+    return root
+
+
+def test_locales_come_from_catalog_folders(tmp_path):
+    root = _locale_dir(tmp_path, ("ko", "ja"), {"en": "English", "ja": "日本語", "ko": "한국어"})
+    assert i18n.discover_locales(root) == ("en", "ja", "ko")
+    assert i18n.LOCALES == ("en", "ko") and i18n.LANGUAGE_NAMES == {"en": "English", "ko": "한국어"}
+
+
+@pytest.mark.parametrize(("folders", "names"), [
+    (("ko", "ja"), {"en": "English", "ko": "한국어"}),
+    (("ko",), {"en": "English", "ja": "日本語", "ko": "한국어"}),
+    (("en", "ko"), {"en": "English", "ko": "한국어"}),
+], ids=["folder-without-name", "name-without-folder", "source-folder"])
+def test_locale_folders_must_match_names(tmp_path, folders, names):
+    with pytest.raises(ValueError):
+        i18n.discover_locales(_locale_dir(tmp_path, folders, names))
+
+
+def test_negotiate_falls_back_to_english():
+    assert i18n.negotiate("xx", None, "") == "en"
+    assert i18n.negotiate(None, "ko", "") == "ko"
+    assert i18n.negotiate("xx", "ko", "ko-KR") == "ko"
+    assert i18n.negotiate(None, "xx", "ko-KR") == "en"
+
+
+LANG_SWITCH = re.compile(r'<span class="lang-switch">(.*?)</span>', re.S)
+SWITCH_ITEM = re.compile(r'<strong>([^<]+)</strong>|<a href="[^"]*\blang=(\w+)" lang="\2" hreflang="\2">([^<]+)</a>')
+
+
+@pytest.mark.parametrize("lang", i18n.LOCALES)
+def test_lang_switch_follows_locales(preview, lang):
+    client, _ = preview
+    switch = LANG_SWITCH.search(client.get(f"/?lang={lang}").text).group(1)
+    items = SWITCH_ITEM.findall(switch)
+    names = [strong or name for strong, _, name in items]
+    assert names == [i18n.LANGUAGE_NAMES[code] for code in i18n.LOCALES]
+    assert [strong for strong, _, _ in items if strong] == [i18n.LANGUAGE_NAMES[lang]]
+    assert [code for _, code, _ in items if code] == [code for code in i18n.LOCALES if code != lang]
+    assert switch.count(" · ") == len(i18n.LOCALES) - 1
+
+
+def test_old_locale_cookie_keeps_korean(preview):
+    client, _ = preview
+    assert '<html lang="ko">' in client.get("/", headers={"Cookie": f"{i18n.COOKIE}=ko"}).text
+
+
 def test_conflicting_duplicates_are_rejected(tmp_path):
     (tmp_path / "ko").mkdir()
     (tmp_path / "ko" / "a.json").write_text('{"Applications": "신청"}', encoding="utf-8")
