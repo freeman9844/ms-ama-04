@@ -1,6 +1,7 @@
 """일회성 KRW 삭제 명령: 메모리 가짜 Cosmos·Blob으로 판별·삭제·안전 정지를 확인한다."""
 
 import json
+import signal
 from types import SimpleNamespace
 
 import pytest
@@ -197,7 +198,7 @@ def test_execute_failure_reports_partial_progress_and_keeps_blobs(capsys):
     assert blobs.names == _blobs().names
 
 
-def test_execute_deletes_blobs_after_every_cosmos_delete(capsys):
+def test_execute_deletes_consent_blobs_after_other_cosmos_and_before_consent_docs(capsys):
     db, blobs, log = FakeDatabase(_docs()), _blobs(), []
     for name, container in db.containers.items():
         container.delete_item = lambda item, partition_key, c=container, n=name: (
@@ -205,6 +206,96 @@ def test_execute_deletes_blobs_after_every_cosmos_delete(capsys):
     blobs.delete_container = lambda name: (log.append(("blob", name)), FakeBlobs.delete_container(blobs, name))
     code, _ = _run(capsys, "--execute", db, blobs)
     assert code == 0
-    assert log[-1] == ("blob", "consent-c-krw")
+    blob_at = log.index(("blob", "consent-c-krw"))
     assert [kind for kind, _ in log].count("blob") == 1
-    assert log[-2] == ("cosmos", "consents")
+    assert {n for kind, n in log[:blob_at]} >= {"deletion_proofs", "applications", "translations"}
+    assert ("cosmos", "consents") not in log[:blob_at]
+    assert log[blob_at + 1:] == [("cosmos", "consents")]
+
+
+def test_rerun_after_blob_failure_still_finds_krw_consent_blob(capsys):
+    db, blobs = FakeDatabase(_docs()), _blobs()
+
+    def unavailable(name):
+        raise ConnectionError("blob down")
+
+    blobs.delete_container = unavailable
+    code, out = _run(capsys, "--execute", db, blobs)
+    assert code == purge_krw.EXIT_FAILED
+    assert out["error"]["container"] == "blobs" and out["error"]["blobs_pending"] == ["consent-c-krw"]
+    assert out["consents"]["deleted"] == 0 and db.ids("consents") == {"c-krw", "c-usd"}
+
+    del blobs.delete_container
+    code, out = _run(capsys, "--execute", db, blobs)
+    assert code == 0
+    assert out["blobs"] == {"krw": 1, "usd": 1, "unknown": 1, "deleted": 1}
+    assert blobs.names == {"consent-c-usd", "consent-c-other", "eval-reports"}
+    assert db.ids("consents") == {"c-usd"}
+
+
+def test_interrupt_still_prints_partial_report(capsys):
+    db, blobs = FakeDatabase(_docs()), _blobs()
+
+    def interrupted(item, partition_key):
+        raise KeyboardInterrupt
+
+    db.containers["loans"].delete_item = interrupted
+    code, out = _run(capsys, "--execute", db, blobs)
+    assert code == purge_krw.EXIT_FAILED
+    assert out["error"]["type"] == "KeyboardInterrupt" and out["error"]["container"] == "loans"
+    assert out["applications"]["deleted"] == 1 and out["blobs"]["deleted"] == 0
+    assert blobs.names == _blobs().names
+
+
+def test_sigterm_during_execute_prints_partial_report_and_restores_handler(capsys):
+    db, blobs = FakeDatabase(_docs()), _blobs()
+    before = signal.getsignal(signal.SIGTERM)
+
+    def terminated(item, partition_key):
+        handler = signal.getsignal(signal.SIGTERM)
+        handler(signal.SIGTERM, None)
+
+    db.containers["grievances"].delete_item = terminated
+    code, out = _run(capsys, "--execute", db, blobs)
+    assert code == purge_krw.EXIT_FAILED
+    assert out["error"]["type"] == "Terminated" and out["error"]["container"] == "grievances"
+    assert out["loans"]["deleted"] == 1 and out["blobs"]["deleted"] == 0
+    assert signal.getsignal(signal.SIGTERM) == before
+
+
+def _untagged_usd_docs():
+    docs = _docs()
+    docs["consents"].append({"id": "c-plain", "consent_id": "c-plain", "terms": {"max_amount_cents": 100}})
+    docs["grievances"].append({"id": "g-plain", "application_id": "a-usd", "claim_cents": 500})
+    docs["alerts"].append({"id": "ew-plain", "loan_id": "l-usd", "detail": [{"due_cents": 1}]})
+    return docs
+
+
+def _untagged_usd_blobs():
+    return FakeBlobs({*_blobs().names, "consent-c-plain"})
+
+
+def test_untagged_docs_with_cents_are_unknown_and_kept(capsys):
+    db, blobs = FakeDatabase(_untagged_usd_docs()), _untagged_usd_blobs()
+    code, out = _run(capsys, "--execute", db, blobs)
+    assert code == 0
+    assert out["consents"]["unknown"] == 1 and out["grievances"]["unknown"] == 1 and out["alerts"]["unknown"] == 2
+    assert out["blobs"]["unknown"] == 2
+    assert "c-plain" in db.ids("consents") and "g-plain" in db.ids("grievances") and "ew-plain" in db.ids("alerts")
+    assert "consent-c-plain" in blobs.names
+
+
+@pytest.mark.parametrize("doc", [
+    {"id": "x", "consent_id": "x", "application_id": "a", "loan_id": "l", "terms": {"max_amount_cents": 1}},
+    {"id": "x", "consent_id": "x", "application_id": "a", "loan_id": "l", "language": "fr"},
+])
+@pytest.mark.parametrize("container", ["consents", "grievances", "alerts"])
+def test_guard_protects_untagged_usd_signals_when_rule_breaks(capsys, monkeypatch, container, doc):
+    monkeypatch.setattr(purge_krw, "classify_tagged", lambda d: "krw")
+    docs = {name: [] for name in PARTITIONS}
+    docs[container] = [doc]
+    db, blobs = FakeDatabase(docs), FakeBlobs({"consent-x"})
+    code = purge_krw.main(["--execute"], env={}, connect=lambda env: (db, blobs))
+    assert code == purge_krw.EXIT_USD_IN_DELETE_SET
+    assert f"USD 문서가 삭제 대상에 있음: {container}/x" in capsys.readouterr().err
+    assert db.ids(container) == {"x"} and blobs.names == {"consent-x"}
