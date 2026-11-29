@@ -20,7 +20,7 @@ from evals.usd_scenes import AMOUNT_CENTS, TENOR_MONTHS
 from policy.engine import evaluate
 from policy.rules import rules_for_version
 from shared.contracts import USD_V1
-from shared.product_context import product_of
+from shared.product_context import require_product
 from shared.sellers import USD_SELLERS
 
 EVALS = Path(datasets.__file__).parent
@@ -57,7 +57,7 @@ def test_every_case_is_usd_without_krw_fields():
     for case in cases:
         for record in _records(case):
             dump = record.model_dump(mode="json")
-            assert product_of(dump) == USD_V1
+            assert require_product(dump) == USD_V1
             assert not [k for k in _keys(dump) if k.endswith("_krw")]
         assert not [k for k in _keys(case.marketplace.model_dump(mode="json")) if k.endswith("_krw")]
     assert all(p.seller in USD_SELLERS for p in ew_paths())

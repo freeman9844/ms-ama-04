@@ -5,17 +5,21 @@ from datetime import datetime
 
 import pytest
 
-from agents.pretranslate import BATCH_ITEMS, translation_id
+import journey.pretranslate as journey_pretranslate
+from agents.pretranslate import BATCH_ITEMS, owner_of, translation_id
 from agents.runtime import GatewayThrottled
 from agents.translator import TranslationResult
 from journey.activities import Deps
 from journey.models import KST
 from journey.pretranslate import TRANSLATIONS, handle_changes
+from shared.contracts import USD_V1
 
 KEY = b"k" * 32
 NOW = datetime(2026, 11, 15, 10, 0, tzinfo=KST)
 APP = "app-1"
+USD = USD_V1.model_dump()
 PROFILE = {
+    **USD,
     "applicant_id": "ap1",
     "business_name": "가나상회",
     "business_reg_no": "123-45-67890",
@@ -25,13 +29,27 @@ PROFILE = {
     "business_age_months": 30,
 }
 TXN = {
+    **USD,
     "txn_id": "t1",
     "booked_on": "2026-10-01",
-    "amount_krw": -1_000_000,
-    "balance_after_krw": 5_000_000,
+    "amount_cents": -100_000,
+    "balance_after_cents": 500_000,
     "description": "급여 이서연",
     "txn_type_code": "TRANSFER_OUT",
 }
+
+
+@pytest.fixture(autouse=True)
+def _translate_usd_docs(monkeypatch):
+    # 운영 _by_owner는 usd-v1 문서를 건너뛴다(대상 언어 전환은 Task 16). 번역 엔진 시험만 USD 문서로 돌린다.
+    def by_owner(source, docs):
+        grouped = {}
+        for doc in docs:
+            if owner := owner_of(source, doc):
+                grouped.setdefault(owner, []).append(doc)
+        return grouped
+
+    monkeypatch.setattr(journey_pretranslate, "_by_owner", by_owner)
 
 
 class MemoryStore:
@@ -76,7 +94,7 @@ def make_deps(translator, raw=None, store=None):
                            (("profile.json", PROFILE), ("transactions.json", [TXN]))})
     store = store or MemoryStore()
     store.upsert("applications", app_doc())
-    store.upsert("applications", {"id": "app-2", "application_id": "app-2", "consent": {"consent_id": "c2"}})
+    store.upsert("applications", {"id": "app-2", "application_id": "app-2", "consent": {"consent_id": "c2"}, **USD})
     for cid in ("c1", "c2", "u1", "m1"):
         store.upsert("consents", {"id": cid, "consent_id": cid, "status": "granted"})
     return Deps(
@@ -86,7 +104,7 @@ def make_deps(translator, raw=None, store=None):
 
 
 def app_doc(**assessment):
-    return {"id": APP, "application_id": APP, "consent": {"consent_id": "c1"},
+    return {"id": APP, "application_id": APP, "consent": {"consent_id": "c1"}, **USD,
             "assessment": {"schema_version": "2", "recommendation": "refer", "review": {"passed": True}, **assessment}}
 
 
@@ -155,7 +173,7 @@ def test_stale_alert_from_deleted_replay_does_not_block_current_replay():
     raw = MemoryRaw({("consent-u1", "profile.json"): PROFILE, ("consent-m1", "flow.json"): [TXN]})
     deps = make_deps(FakeTranslator(), raw)
     deps.store.upsert("loans", {"id": APP, "loan_id": APP, "underwriting_consent_id": "u1",
-                                "monitoring": {"replay_id": "current", "consent_id": "m1"}})
+                                "monitoring": {"replay_id": "current", "consent_id": "m1"}, **USD})
     alerts = [{"loan_id": APP, "replay_id": "deleted", "summary": "옛 경보"},
               {"loan_id": APP, "replay_id": "current", "summary": "현재 경보"}]
     handle_changes(deps, "alerts", alerts)
@@ -165,7 +183,7 @@ def test_stale_alert_from_deleted_replay_does_not_block_current_replay():
 def test_alert_uses_monitoring_raw_owner_is_loan():
     raw = MemoryRaw({("consent-u1", "profile.json"): PROFILE, ("consent-m1", "flow.json"): [TXN]})
     store = MemoryStore()
-    store.upsert("loans", {"id": "L1", "loan_id": "L1", "underwriting_consent_id": "u1", "monitoring": {"consent_id": "m1", "replay_id": "r1"}})
+    store.upsert("loans", {"id": "L1", "loan_id": "L1", "underwriting_consent_id": "u1", "monitoring": {"consent_id": "m1", "replay_id": "r1"}, **USD})
     deps = make_deps(FakeTranslator(), raw=raw, store=store)
     alert = {"id": "a1", "loan_id": "L1", "replay_id": "r1", "summary": "가나상회 입금 감소", "signals": [{"text": "입금 감소"}]}
     report = handle_changes(deps, "alerts", [alert])

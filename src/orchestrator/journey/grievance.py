@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from agents.notices import grievance_facts, write_grievance_reply
 from journey.activities import Deps, update_doc
 from journey.models import UsdGrievanceDecision, UsdGrievanceSubmission
-from shared.product_context import product_of
+from shared.product_context import is_usd, require_product
 from journey.validation import usd_rereview_error
 from shared.opinions import opinion_state, published_opinion
 
@@ -29,8 +29,8 @@ RESOLVED = {"uphold": "resolved_upheld", "rereview": "resolved_rereviewed"}
 
 def _snapshot(application: dict[str, Any]) -> dict[str, Any]:
     policy, assessment = application.get("policy"), application.get("assessment")
-    meta = product_of(application).model_dump()
-    if policy and product_of(policy) != product_of(application):
+    meta = require_product(application).model_dump()
+    if policy and not is_usd(policy):
         raise ValueError("Grievance and policy products differ")
     published = published_opinion(assessment, application.get("requested_amount_cents"))
     if published is not None:
@@ -67,10 +67,9 @@ def handle_grievance(deps: Deps, body: str) -> str:
         return "unknown"
     if not application.get("officer_decision"):
         return "not_decided"
-    product = product_of(application)
-    if product is None or product != product_of(msg.model_dump()):
+    if not (is_usd(application) and is_usd(msg.model_dump())):
         return "invalid"
-    meta = product.model_dump()
+    meta = require_product(application).model_dump()
     doc: dict[str, Any] = {
         **meta,
         "id": msg.grievance_id,
@@ -116,8 +115,7 @@ def handle_grievance_decision(deps: Deps, body: str) -> str:
         return "ignored"
     at = deps.clock().isoformat()
     record = current["record"]
-    product = product_of(current)
-    if product is None or product != product_of(msg.model_dump()) or product != product_of(record):
+    if not (is_usd(current) and is_usd(msg.model_dump()) and is_usd(record)):
         return "invalid"
     if msg.outcome == "rereview":
         error = usd_rereview_error(msg, record.get("policy") or {})

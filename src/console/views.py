@@ -14,10 +14,11 @@ from agents.evidence import build_catalog
 from console.i18n import CATALOGS, _, label
 from console.officer_chat import verified_policy
 from policy.rules import UsdRuleSet, rules_for_version
-from shared.contracts import ApplicantProfile, Transaction, UsdProduct, UsdTransaction
-from shared.product_context import product_of, validate_usd_evidence
+from shared.contracts import UsdProduct, UsdTransaction
+from shared.product_context import require_product, validate_usd_evidence
 from shared.opinions import opinion_state, published_opinion
 from shared.pseudonymize import Pseudonymizer
+from shared.usd_source import UsdProfile
 
 DECIDABLE = frozenset({"awaiting_officer", "escalated"})
 
@@ -28,8 +29,8 @@ class RawStore(Protocol):
 
 @dataclass(frozen=True)
 class RawData:
-    profile: ApplicantProfile
-    transactions: list[Transaction | UsdTransaction]
+    profile: UsdProfile
+    transactions: list[UsdTransaction]
 
 
 def raw_container(consent_id: str) -> str:
@@ -113,9 +114,8 @@ def detail_view(doc: Mapping[str, Any], raw: RawData | None, key: bytes, *, rest
     pii, model_text, raw_text = _text_functions(raw, key, restore)
     uw = doc.get("underwriting") or {}
     policy = doc.get("policy")
-    product = product_of(doc)
-    catalog_policy = _usd_policy_evidence(policy, product) if product and policy else None
-    # 근거 카탈로그는 USD 문서만 만든다. 레거시 문서는 근거 값 없이 읽기만 한다.
+    product = require_product(doc)
+    catalog_policy = _usd_policy_evidence(policy, product) if policy else None
     catalog = (
         build_catalog(uw.get("features") or {}, uw.get("signals") or {}, uw.get("monthly") or [], catalog_policy,
                       partial_usd=True)
@@ -175,7 +175,7 @@ def detail_view(doc: Mapping[str, Any], raw: RawData | None, key: bytes, *, rest
         "max_amount_cents": (policy or {}).get("max_amount_cents"),
         "policy_blocked": (policy or {}).get("decision") not in ("eligible", "refer"),
         "policy_compare": _policy_compare(policy),
-        "policy_change": _policy_change(policy, trace, uw.get("features") or {}) if product else None,
+        "policy_change": _policy_change(policy, trace, uw.get("features") or {}),
         "verified_policy": checked,
         "substitutions": _substitutions(trace),
     }

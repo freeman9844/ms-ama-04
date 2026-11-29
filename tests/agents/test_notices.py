@@ -162,7 +162,7 @@ def test_grievance_facts_come_from_record_only():
     assert "applicant_id" not in facts and "officer_id" not in facts
     re = grievance_facts(APPLICATION, rereview())
     assert (re["outcome"], re["new_decision"], re["amount_cents"]) == ("reviewed again", "conditionally approved", 300_000)
-    with pytest.raises(ValueError, match="KRW"):
+    with pytest.raises(ValueError, match="non-USD"):
         grievance_facts(APPLICATION, {**rereview(), "amount_krw": 1})
     with pytest.raises(ValueError, match="mismatch"):
         grievance_facts({**APPLICATION, "policy": {"decision": "refer"}}, uphold())

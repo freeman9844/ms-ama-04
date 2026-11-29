@@ -17,7 +17,7 @@ from pydantic import ValidationError
 
 from agents.classify import Category
 from agents import usd_language
-from shared.product_context import product_of, validate_usd_evidence
+from shared.product_context import has_foreign_money, is_usd, require_product, validate_usd_evidence
 from agents.ledger_monitor import CAUSE_FIELDS, CauseCandidate
 from agents.monitoring import FORECAST_FIELDS, WEEK_FIELDS, week_window
 from agents.runtime import ToolHandler
@@ -159,10 +159,9 @@ class EwContext:
     rejected: list[list[str]] = field(default_factory=list, init=False)
 
     def __post_init__(self) -> None:
-        product = product_of(self.terms)
-        if product is None or not all(isinstance(t, UsdTransaction) for t in self.transactions):
+        if not is_usd(self.terms) or not all(isinstance(t, UsdTransaction) for t in self.transactions):
             raise ValueError("Alert and transaction products differ")
-        self.product = product
+        self.product = require_product(self.terms)
         if not isinstance(self.baseline, Mapping):
             raise ValueError("USD alerts require a cent-denominated baseline")
         validate_usd_evidence((self.rows, self.baseline, self.pg_weeks, self.terms))
@@ -170,7 +169,7 @@ class EwContext:
             raise ValueError("USD settlement amounts must be in cents")
         self.catalog = {}
         for row in self.rows:
-            if any(k.endswith("_krw") or k in _CENT_FIELDS for k in row):
+            if has_foreign_money(row) or any(k in _CENT_FIELDS for k in row):
                 raise ValueError("USD weekly amounts must be in cents")
             for group, keys in (("W", WEEK_FIELDS), ("F", FORECAST_FIELDS)):
                 for key in map(_usd_field, keys):

@@ -14,7 +14,7 @@ from mockapis.sellerdata.usd import business_reg_no, is_valid_brn
 from policy.app import create_app
 from policy.engine import explain
 from policy.rules import rules_for_version
-from shared.contracts import Transaction, UsdPolicyDecision, UsdTransaction
+from shared.contracts import UsdPolicyDecision, UsdTransaction
 from shared.segments import LOAD_GRID
 from shared.sellers import LOAD_SELLERS, USD_SCENE_SELLER_IDS, USD_SELLERS
 from shared.usd_source import UsdSettlement
@@ -116,13 +116,11 @@ def test_usd_exact_match_and_currency_isolation():
     s = next(s for s in case.pg_settlements if s.settled_on.month == 10 and s.settled_on.year == AS_OF.year)
     t = next(t for t in case.transactions if t.amount_cents == s.net_cents and t.platform_code == s.platform_code
              and t.booked_on == s.settled_on)
-    legacy = Transaction(txn_id=t.txn_id, booked_on=t.booked_on, amount_krw=t.amount_cents,
-                         balance_after_krw=t.amount_cents, description="쿠팡(주) 주정산", txn_type_code="PG_SETTLE")
     def summary(*txns):
         return pg_ledger.usd_ledger_summary([s], txns, AS_OF)
     assert summary(t.model_copy(update={"description": "Settlement"}))["unmatched_count"] == 0
     assert summary(t.model_copy(update={"platform_code": None}))["unmatched_count"] == 0
-    assert summary(t.model_copy(update={"amount_cents": t.amount_cents + 1}), legacy)["unmatched_count"] == 1
+    assert summary(t.model_copy(update={"amount_cents": t.amount_cents + 1}))["unmatched_count"] == 1
     assert classify(t) == Category.REVENUE
     assert classify(t.model_copy(update={"txn_type_code": "TRANSFER_IN", "description": "Payout"})) == Category.REVENUE
 

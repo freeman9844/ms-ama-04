@@ -10,7 +10,7 @@ grounding 검사는 이 카탈로그에 있는 ID·값만 인정한다.
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from shared.product_context import product_of, validate_usd_evidence
+from shared.product_context import is_usd, validate_usd_evidence
 
 MONTHLY_FIELDS = ("revenue_cents", "operating_out_cents", "debt_service_cents", "owner_draw_cents")
 
@@ -32,10 +32,9 @@ def build_catalog(
         catalog.update({f"M:{k}": v for k, v in source.items() if _numeric(v)})
     # Only the read view inherits the application product; agent inputs stay strict.
     if not partial_usd:
-        product = product_of(features)
-        if not product:
+        if not is_usd(features):
             raise ValueError("Evidence requires a USD product")
-        if product != product_of(policy):
+        if not is_usd(policy):
             raise ValueError("Policy and feature products differ")
     validate_usd_evidence((features, signals, monthly, policy))
     revenue = "revenue_cents"

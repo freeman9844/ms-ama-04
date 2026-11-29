@@ -13,7 +13,7 @@ from agents.repayment import (
     usd_schedule,
     week_events as repayment_events,
 )
-from shared.contracts import USD_V1, Transaction, UsdTransaction
+from shared.contracts import USD_V1, UsdTransaction
 from shared.repayment import USD_DEBIT
 
 START = date(2026, 11, 2)
@@ -38,11 +38,7 @@ def test_usd_schedule():
                                   "reminder_status": None, "txn_id": None, "case_id": None}
 
 
-def test_week_events_rejects_items_or_transactions_without_cents():
-    legacy = Transaction(txn_id="k", booked_on=date(2026, 12, 2), amount_krw=-1, balance_after_krw=0,
-                         description=USD_DEBIT, txn_type_code="AUTO_DEBIT")
-    with pytest.raises(ValueError):
-        week_events(_schedule(), [legacy], date(2026, 11, 30), date(2026, 12, 6))
+def test_week_events_rejects_items_without_cents():
     with pytest.raises(ValueError):
         week_events([{"no": 1, "due_on": "2026-12-02", "status": "scheduled"}], [], date(2026, 11, 30), date(2026, 12, 6))
 

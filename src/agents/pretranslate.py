@@ -11,8 +11,8 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Protocol
 
-from shared.contracts import ApplicantProfile, Transaction, UsdTransaction
-from shared.product_context import product_of
+from shared.contracts import UsdTransaction
+from shared.product_context import require_product
 from shared.usd_source import UsdProfile
 from shared.opinions import archived_reply, published_opinion
 from shared.pseudonymize import tokens
@@ -103,7 +103,7 @@ def extract(source: str, doc: Mapping[str, Any]) -> list[str]:
     found: dict[str, None] = {}
     hide_reply = source == "grievances" and archived_reply(doc)
     if source == "applications":
-        doc = {**doc, "assessment": published_opinion(doc.get("assessment"), doc.get("requested_amount_krw"))}
+        doc = {**doc, "assessment": published_opinion(doc.get("assessment"))}
     elif source == "grievances":
         record = doc.get("record") or {}
         doc = {**doc, "record": {**record, "assessment": published_opinion(record.get("assessment"))}}
@@ -145,15 +145,14 @@ def active_scope(scope: RawScope, consent: Callable[[str], Mapping[str, Any] | N
     return bool(scope)
 
 
-CaseRaw = tuple[ApplicantProfile, list[Transaction | UsdTransaction]]
+CaseRaw = tuple[UsdProfile, list[UsdTransaction]]
 
 
 def _validated(profile: Any, txns: Any, doc: Mapping[str, Any]) -> CaseRaw | None:
     if profile is None or txns is None:
         return None
-    if product_of(doc):
-        return UsdProfile.model_validate(profile), [UsdTransaction.model_validate(t) for t in txns]
-    return ApplicantProfile.model_validate(profile), [Transaction.model_validate(t) for t in txns]
+    require_product(doc)
+    return UsdProfile.model_validate(profile), [UsdTransaction.model_validate(t) for t in txns]
 
 
 def _application_raw(doc: Mapping[str, Any], raw: RawStore) -> CaseRaw | None:

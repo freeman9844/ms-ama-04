@@ -155,7 +155,6 @@
   "거부된 결정 시도 %(n)s건": "Rejected decision attempts (%(n)s)",
   "정책 결과상 거절입니다. 승인하면 정책 예외 승인으로 기록되며 사유가 필요합니다(상품 최대 1,000만 원).": "The policy result is decline. Approving records an override approval and requires a reason (product maximum ₩10,000,000).",
   "결정": "Decision",
-  "승인 금액(원, 한도 %(v)s)": "Approved amount (KRW, limit %(v)s)",
   "감사자 권한은 결정할 수 없습니다.": "The auditor role cannot make decisions.",
   "심사역 결정 단계가 아닙니다.": "This application is not at the officer decision step.",
   "표시할 데이터가 없습니다.": "No data to show.",

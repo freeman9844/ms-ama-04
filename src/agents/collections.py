@@ -23,7 +23,7 @@ from agents.runtime import AgentSpec, ToolHandler
 from agents.underwriting import AgentRunner, TargetCheckpoint, _fn, _Session
 from shared.contracts import HardshipCategory, UsdProduct
 from shared.money import format_usd
-from shared.product_context import product_of
+from shared.product_context import has_foreign_money, is_usd, require_product
 from shared.pseudonymize import has_token
 
 COLLECTIONS_AGENT = "collections-agent"
@@ -139,8 +139,7 @@ class RepaymentCase:
     @classmethod
     def from_doc(cls, doc: Mapping[str, Any]) -> "RepaymentCase":
         inst = doc["installment"]
-        product = product_of(doc)
-        if not product or "amount_krw" in inst or type(inst.get("amount_cents")) is not int:
+        if not is_usd(doc) or has_foreign_money(inst) or type(inst.get("amount_cents")) is not int:
             raise ValueError("Invalid USD installment")
         return cls(
             case_id=doc["case_id"],
@@ -148,7 +147,7 @@ class RepaymentCase:
             installment_no=inst["no"],
             due_on=date.fromisoformat(inst["due_on"]),
             amount_cents=inst["amount_cents"],
-            product=product,
+            product=require_product(doc),
             missed_count=doc["missed_count"],
             recent_alert=doc.get("recent_alert"),
             as_of=date.fromisoformat(doc.get("as_of") or inst["due_on"]),

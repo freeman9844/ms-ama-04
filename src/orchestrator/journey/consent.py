@@ -29,7 +29,7 @@ from journey.models import (
 )
 from journey.orchestration import Steps, _json, _now
 from shared.deletion import proof_is_current
-from shared.product_context import product_of
+from shared.product_context import product_tags
 
 log = logging.getLogger("journey.consent")
 LIFECYCLE_ORCHESTRATOR = "consent_lifecycle"
@@ -39,11 +39,6 @@ ACTIVE = ("Running", "Pending")
 # 끝낸 동작 → (삭제 사유, 계기)
 _END = {"revoke": ("revoked", "revoke"), "expire_now": ("expired", "expire_now"), "timer": ("expired", "timer")}
 _EVENTS = {"expired": "consent.expired", "revoked": "consent.revoked"}
-
-
-def _tags(doc):
-    product = product_of(doc)
-    return product.model_dump() if product else {}
 
 
 class IncompleteDeletion(RuntimeError):
@@ -235,7 +230,7 @@ def _publish_ended(deps: Deps, proof: dict[str, Any]) -> None:
             or proof.get("raw_repair_generation", 0) != consent.get("raw_repair_generation", 0)):
         return
     message = {
-        **_tags(consent),
+        **product_tags(consent),
         "type": kind,
         "consent_id": proof["consent_id"],
         "application_id": proof["application_id"],
@@ -254,7 +249,7 @@ def delete_consent_data(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     consent_id = payload["consent_id"]
     existing = deps.store.read(PROOFS_CONTAINER, consent_id, consent_id)
     current = deps.store.read("consents", consent_id, consent_id)
-    if _tags(payload) and (not current or _tags(current) != _tags(payload)):
+    if product_tags(payload) and (not current or product_tags(current) != product_tags(payload)):
         raise ValueError("Deletion request does not match consent")
     if existing and current and current.get("raw_repair_pending"):
         if not _repair_raw(deps, current, current.get("raw_container") or raw_container(consent_id)):
@@ -271,7 +266,7 @@ def delete_consent_data(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
             consent["status"], consent["ended_at"] = payload["reason"], now
         consent["deletion_proof_id"] = consent_id
         if consent.get("raw_write_count") or consent.get("assessment_runs") or consent.get("foundry_repair_pending"):
-            consent.setdefault("deletion_request", {**_tags(consent), **{
+            consent.setdefault("deletion_request", {**product_tags(consent), **{
                 k: payload[k] for k in ("consent_id", "reason", "trigger", "requested_by")}})
 
     consent = update_doc(deps.store, "consents", consent_id, consent_id, mark)
@@ -290,7 +285,7 @@ def delete_consent_data(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
         pending = [_item("raw_container", container, "pending", False)]
         pending.extend(_item(kind, target, "pending", False) for kind, target, _ in steps)
         deps.store.create_if_absent(PROOFS_CONTAINER, {
-            **_tags(consent),
+            **product_tags(consent),
             "id": consent_id, "consent_id": consent_id, "application_id": application_id,
             "applicant_id": consent.get("applicant_id"), "reason": consent["status"],
             "trigger": payload["trigger"], "requested_by": payload["requested_by"], "deleted_at": now,
@@ -355,7 +350,7 @@ def send_consent_notice(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     def sent_deletion(doc: dict[str, Any]) -> dict[str, Any] | None:
         return next((n for n in doc.get("notices", []) if n["kind"] == "deletion"), None)
 
-    if _tags(payload) and _tags(consent) != _tags(payload):
+    if product_tags(payload) and product_tags(consent) != product_tags(payload):
         raise ValueError("Notice request does not match consent")
     proof = prior = None
     if kind == "deletion":
@@ -392,7 +387,7 @@ CONSENT_ACTIVITIES: dict[str, Callable[[Deps, Any], Any]] = {
 def consent_lifecycle(ctx: Any, retry: Any) -> Steps:
     """만료(또는 철회·지금 만료)까지 기다린 뒤 삭제한다. 갱신 시점(만료 7일 전)에 안내를 한 번 보낸다."""
     start = UsdLifecycleStart.model_validate(_json(ctx.get_input()))
-    tags = _tags(start.model_dump())
+    tags = product_tags(start.model_dump())
     consent_id, expires = start.consent_id, start.expires_at
     renewal = renewal_at(expires)
     action, by = start.initial, start.requested_by
@@ -457,7 +452,7 @@ async def handle_lifecycle_start(client: Any, body: str, store: Any) -> str | No
         return None
     instance = lifecycle_instance(msg.consent_id)
     grant = store.read("consents", msg.consent_id, msg.consent_id)
-    if not grant or _tags(grant) != _tags(msg.model_dump()) or datetime.fromisoformat(grant["expires_at"]) != msg.expires_at:
+    if not grant or product_tags(grant) != product_tags(msg.model_dump()) or datetime.fromisoformat(grant["expires_at"]) != msg.expires_at:
         return None
     status = _status(await client.get_status(instance))
     if not should_start(status):
@@ -478,8 +473,8 @@ async def handle_consent_command(client: Any, body: str, store: Any) -> str:
     consent = store.read("consents", cmd.consent_id, cmd.consent_id)
     if consent is None:
         return "ignored" if status and status not in ACTIVE and not should_start(status) else "unknown"
-    tags = _tags(consent)
-    if tags != _tags(cmd.model_dump()) or cmd.application_id and cmd.application_id != consent.get("application_id"):
+    tags = product_tags(consent)
+    if tags != product_tags(cmd.model_dump()) or cmd.application_id and cmd.application_id != consent.get("application_id"):
         return "invalid"
     if status in ACTIVE:
         await client.raise_event(instance, cmd.action, {**tags, "requested_by": cmd.requested_by})

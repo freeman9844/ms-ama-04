@@ -117,10 +117,10 @@ def test_usage_uses_last_assess_step_by_model(make_doc):
     assert p["kpi"]["tokens"] == "2,150" and p["kpi"]["tokens_sub"] == "에이전트 단계 28.5초"
 
 
-def test_officer_checks_states(make_doc, key):
-    view = detail_view(make_doc(), None, key, restore=False)  # 평가서에 officer_checks 키 없음
+def test_officer_checks_states(make_usd_doc, key):
+    view = detail_view(make_usd_doc(), None, key, restore=False)  # 평가서에 officer_checks 키 없음
     assert opinion_panel(view)["officer_checks"]["state"] == "empty"
-    doc = make_doc()
+    doc = make_usd_doc()
     doc["assessment"]["officer_checks"] = [
         {"text": "선정산 계약서를 확인한다.", "metric_ids": ["M:pg_reconciliation_ratio"], "supported": True},
         {"text": "정산계좌 변경을 확인한다.", "metric_ids": ["P:R108:threshold"], "supported": None}]

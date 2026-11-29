@@ -96,7 +96,7 @@ USD_SELLERS = {
     "seller-mugshop-21": UsdSeller("Yeonnam Mug Shop", "Byeon Jaemin", "Seoul", "Home and living",
                                    "Hanyang Ceramics", 325_000, _GENERAL, risk="assigned",
                                    inventory_percent=65),
-    # USD-only scene sellers (no KRW persona). Each one isolates one alt-data policy scene.
+    # USD-only scene sellers (no won-denominated persona). Each one isolates one alt-data policy scene.
     "seller-snackbox-22": UsdSeller("Mapo Snack Box", "Han Seoyeon", "Seoul", "Food", "Mapo Confectionery",
                                     300_000, (("naver_smart_store", 60), ("own_store", 40)),
                                     owner_floor_percent=40),

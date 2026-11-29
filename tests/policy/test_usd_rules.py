@@ -115,8 +115,7 @@ def test_usd_v2_loads_with_new_rules_and_one_substitution_per_target():
     assert subs == {"S001": ("R001", "refer"), "S002": ("R104", "pass"), "S003": ("R103", "pass"),
                     "S004": ("R102", "pass"), "S005": ("R004", "refer")}
     assert r.limit_boost.substituted_max_amount_cents == 500_000
-    assert set(r.alt_data_features) == {*(k for k in MKT_FEATURES if k != "mkt_pending_settlement_krw"),
-        "mkt_pending_settlement_cents", "pg_reconciliation_ratio", "pg_top_platform_share",
+    assert set(r.alt_data_features) == {*MKT_FEATURES, "pg_reconciliation_ratio", "pg_top_platform_share",
         "pg_cash_conversion_days", "pg_advance_suspected_count", "pg_offset_rate_trend_pp"}
     assert all(c.message.isascii() for c in (*r.knockouts, *r.refers, *r.substitutions))
 

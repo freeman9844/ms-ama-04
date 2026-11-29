@@ -120,7 +120,7 @@ from journey.models import (
 from journey.validation import REREVIEW_ERRORS, usd_rereview_error, validate_officer_decision
 from shared.opinions import archived_reply, opinion_state, published_opinion
 from shared.pseudonymize import Pseudonymizer
-from shared.product_context import product_of
+from shared.product_context import has_foreign_money, is_usd, product_tags, require_product
 from shared.money import format_usd, parse_usd_cents
 from shared.sellers import USD_CHANNEL_NAMES, USD_SCENE_SELLER_IDS, USD_SELLERS
 from shared.contracts import USD_V1
@@ -545,12 +545,9 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
                 del decision_marks[application_id]
 
     def usd_or_404(doc: dict[str, Any] | None, what: str) -> dict[str, Any]:
-        """화면은 USD 기록만 보여 준다. 태그 없는 KRW 기록과 통화가 섞인 기록은 없는 것으로 다룬다."""
-        try:
-            if doc is not None and product_of(doc) is not None:
-                return doc
-        except ValueError:
-            pass
+        """화면은 USD 기록만 보여 준다. 태그 없는 기록과 통화가 섞인 기록은 없는 것으로 다룬다."""
+        if doc is not None and is_usd(doc):
+            return doc
         raise HTTPException(404, f"{what} not found")
 
     def detail(user: Principal, doc: dict[str, Any], status_code: int = 200, **ctx: Any) -> HTMLResponse:
@@ -719,7 +716,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         doc = usd_or_404(deps.store.get(application_id), "application")
         if doc.get("status") not in DECIDABLE:
             raise HTTPException(409, "application is not awaiting an officer decision")
-        product = product_of(doc)
+        product = require_product(doc)
         state = state_tag(doc)
         if form.get("state", state) != state:
             return detail(user, doc, 409, error=_("신청 상태가 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 결정해 주세요."),
@@ -742,8 +739,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             "reason": form.get("reason", "").strip(),
             "policy_override": form.get("policy_override", "") == "1",
         }
-        unexpected = {"currency", "product_version", "language", "amount_cents", "amount_krw"}
-        if unexpected.intersection(form) or (amount is None and amount_text and kind != "decline"):
+        unexpected = {*product.model_dump(), "amount_cents"}
+        if unexpected.intersection(form) or has_foreign_money(form) or (amount is None and amount_text and kind != "decline"):
             decision, error = None, "invalid_payload"
         else:
             decision, error = validate_officer_decision(raw_decision, doc.get("policy"))
@@ -769,7 +766,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         except _BadBody:
             return _chat_error("bad_request")
         doc = await run_in_threadpool(deps.store.get, application_id)
-        usd = bool(product_of(doc or {}))
+        usd = is_usd(doc)
         if deps.chat is None:
             return _chat_error("disabled", usd)
         if doc is None or not usd:
@@ -912,8 +909,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
 
     def queue_servicing(queue, loan, message, **options):
         data = message.model_dump(mode="json", **options)
-        if product := product_of(loan):
-            data.update(product.model_dump())
+        data.update(product_tags(loan))
         deps.queue.send(queue, data)
 
     @app.post("/loans/{loan_id}/replay", response_class=HTMLResponse)
@@ -1099,7 +1095,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             return []
         loans = (deps.monitoring.get_loan(doc["application_id"]) for doc in applications)
         return [loan for doc, loan in zip(applications, loans, strict=True)
-                if loan is not None and loan.get("applicant_id") == applicant_id and product_of(doc) == product_of(loan)]
+                if loan is not None and loan.get("applicant_id") == applicant_id and is_usd(doc) and is_usd(loan)]
 
     def borrower_plans(loans: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """대출별 셀프 플랜 제안과 받은 안내."""
@@ -1286,15 +1282,15 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         outcome = form.get("outcome", "")
         rereview = outcome == "rereview"
         new_decision = form.get("new_decision", "") if rereview else ""
-        product = product_of(doc)
+        product = require_product(doc)
 
         def invalid(message: str, code: str | None = None) -> HTMLResponse:
             return grievance_page(user, doc, 422, error=message, error_code=code, form=form)
 
         record = doc.get("record") or {}
-        if product != product_of(record):
+        if not is_usd(record):
             return invalid("Grievance record product mismatch.")
-        if "amount_krw" in form or "amount_cents" in form:
+        if has_foreign_money(form) or "amount_cents" in form:
             return invalid("Enter the amount in USD.")
         amount_text = form.get("amount_usd", "").strip()
         try:

@@ -3,8 +3,7 @@ from fastapi.testclient import TestClient
 
 from console.app import create_app
 from consolepreview.fixtures import build_deps
-from shared.contracts import USD_V1
-from shared.product_context import product_of
+from shared.product_context import is_usd
 
 
 @pytest.fixture(scope="module")
@@ -50,5 +49,5 @@ def test_every_preview_document_is_usd():
     deps = build_deps()
     docs = [*deps.store.docs.values(), *deps.monitoring.loans.values(), *deps.monitoring.alerts,
             *(d for run in deps.ops.data.values() for d in run)]
-    assert [d.get("id") or d.get("application_id") for d in docs if product_of(d) != USD_V1] == []
+    assert [d.get("id") or d.get("application_id") for d in docs if not is_usd(d)] == []
     assert _krw_keys(docs) == []

@@ -37,7 +37,7 @@ from agents.usd_monitoring import UsdObservation, observe_usd
 from shared.contracts import UsdProduct, UsdTransaction
 from shared.money import format_usd
 from shared.usd_source import UsdMarketFlow, UsdPgFlow, UsdProfile
-from shared.product_context import product_of
+from shared.product_context import is_usd, product_tags, require_product
 from agents.escalation import auto_contact, next_stage, plan_link, sim_now, stage_message
 from agents.monitoring import WEEKS, week_window
 from agents.repayment import current_quoted_installment, early_reminder_on, item_amount, item_key, reminder_on, usd_schedule, week_events
@@ -83,8 +83,7 @@ class OutOfOrder(RuntimeError):
 
 
 def _meta(record):
-    product = product_of(record)
-    return product.model_dump() if product else {}
+    return product_tags(record)
 
 
 def _installment(ledger):
@@ -95,14 +94,13 @@ def _command(deps, body, model):
     raw = json.loads(body)
     if not isinstance(raw, dict):
         raise ValueError("Expected command object")
-    product = product_of(raw)
     fields = {k: v for k, v in raw.items() if k not in UsdProduct.model_fields}
     if model is UsdRepaymentUpdated:
         msg = UsdRepaymentUpdated.model_validate(raw)
     else:
         msg = model.validate_python(fields) if model is OFFICER_MESSAGE else model.model_validate(fields)
     loan = deps.store.read(LOANS, msg.loan_id, msg.loan_id)
-    if loan and product != product_of(loan):
+    if loan and not (is_usd(raw) and is_usd(loan)):
         raise ValueError("Command does not match loan product")
     return msg
 
@@ -201,10 +199,10 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
     if replay_held(loan.get("monitoring")):
         log.warning("대기 항목으로 멈춘 재생이 있어 새 재생 요청 무시: %s", loan_id)
         return None
-    product = product_of(loan)
-    if product is None:
+    if not is_usd(loan):
         log.warning("USD 상품이 아닌 대출이라 재생 요청 무시: %s", loan_id)
         return None
+    product = require_product(loan)
     ended = _underwriting_consent_ended(deps, loan)
     if ended:
         log.warning("심사 동의가 끝나 재생할 수 없음: %s (%s)", loan_id, ended)
@@ -246,7 +244,7 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
         scopes = list(USD_MONITORING_SCOPES)
         purpose = "Post-loan monitoring"
         grant = deps.mock.create_consent(loan["applicant_id"], scopes, purpose, CONSENT_TTL_DAYS, product=product)
-        if product != product_of(grant):
+        if not is_usd(grant):
             raise ValueError("Monitoring consent product mismatch")
         consent_id = grant["consent_id"]
         schedule_lifecycle(
@@ -691,7 +689,7 @@ def _investigate_usd_week(
     incident = mon["watch"]["open"]
     journal = [{**w["watch"], "week": w["week"], "called": w["investigation"] is not None}
                for w in mon["weeks"] if w.get("watch")][-JOURNAL_LINES:]
-    product = product_of(loan)
+    product = require_product(loan)
     ctx = EwContext(
         alert_id=alert_id,
         loan_id=loan_id,
@@ -1187,8 +1185,7 @@ def run_collections(deps: Deps, loan_id: str, case_id: str, *, replay_id: str | 
     if doc.get("status") in ("paid", "superseded"):
         return None
     contacts = _contacts_doc(deps, loan_id, doc["replay_id"])["contacts"]
-    product = product_of(loan)
-    if product is None or product != product_of(doc):
+    if not (is_usd(loan) and is_usd(doc)):
         raise ValueError("Collection case does not match loan product")
     raw = load_case_raw("loans", loan, deps.raw, lambda *_: None)
     if raw is None:

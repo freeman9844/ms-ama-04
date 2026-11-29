@@ -4,7 +4,7 @@ from datetime import date
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model_serializer, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, model_serializer, model_validator
 
 from shared.money import RequestedUsdCents
 
@@ -54,17 +54,6 @@ class ConsentGrant(Contract):
         return self
 
 
-class ApplicantProfile(Contract):
-    schema_version: SchemaV1 = "1"
-    applicant_id: str = Field(min_length=1)
-    business_name: str = Field(min_length=1)
-    business_reg_no: str = Field(pattern=r"^\d{3}-\d{2}-\d{5}$")
-    representative_name: str = Field(min_length=1)
-    industry: str
-    region: str
-    business_age_months: int = Field(ge=0)
-
-
 class UsdConsentGrant(ConsentGrant, UsdProduct):
     pass
 
@@ -72,12 +61,17 @@ class UsdConsentGrant(ConsentGrant, UsdProduct):
 TxnTypeCode = Literal["CARD_SETTLE", "PG_SETTLE", "TRANSFER_IN", "TRANSFER_OUT", "AUTO_DEBIT", "TAX"]
 
 
-class _Transaction(Contract):
+class UsdTransaction(UsdProduct):
     schema_version: SchemaV1 = "1"
     txn_id: str = Field(min_length=1)
     loan_id: str | None = None  # Legacy synthetic post-loan feeds are already loan-scoped.
     scheduled_item_key: str | None = None  # Only synthetic scheduled debits are replaceable by a plan.
     booked_on: date
+    platform_code: PlatformCode | None = None
+    amount_cents: StrictInt
+    balance_after_cents: StrictInt
+    description: str
+    txn_type_code: TxnTypeCode
 
     @model_serializer(mode="wrap")
     def _omit_absent_repayment_metadata(self, serialize):
@@ -88,114 +82,10 @@ class _Transaction(Contract):
             data.pop("scheduled_item_key", None)
         return data
 
-
-class Transaction(_Transaction):
-    """계좌 거래 1건. amount_krw > 0 이면 입금."""
-
-    amount_krw: int
-    balance_after_krw: int
-    description: str
-    txn_type_code: TxnTypeCode
-
-    @model_validator(mode="after")
-    def _nonzero(self) -> "Transaction":
-        if self.amount_krw == 0:
-            raise ValueError("amount_krw는 0일 수 없다")
-        return self
-
-
-class UsdTransaction(_Transaction, UsdProduct):
-    platform_code: PlatformCode | None = None
-    amount_cents: StrictInt
-    balance_after_cents: StrictInt
-    description: str
-    txn_type_code: TxnTypeCode
-
     @model_validator(mode="after")
     def _nonzero(self) -> "UsdTransaction":
         if self.amount_cents == 0:
             raise ValueError("Transaction amount must be nonzero")
-        return self
-
-
-class TaxFiling(Contract):
-    schema_version: SchemaV1 = "1"
-    period_start: date
-    period_end: date
-    declared_revenue_krw: int = Field(ge=0)
-
-    @model_validator(mode="after")
-    def _period_order(self) -> "TaxFiling":
-        if self.period_start >= self.period_end:
-            raise ValueError("period_start < period_end 이어야 한다")
-        return self
-
-
-class PgSettlement(Contract):
-    schema_version: SchemaV1 = "1"
-    settled_on: date
-    platform: str = Field(min_length=1)
-    gross_krw: int = Field(ge=0)
-    fee_krw: int = Field(ge=0)
-    deduction_krw: int = Field(default=0, ge=0)  # 광고비·물류비 상계(2026-11-08). 옛 JSON은 0.
-    # 정산 보류·보류 해제(2026-11-11). 옛 JSON은 0.
-    held_krw: int = Field(default=0, ge=0)
-    released_krw: int = Field(default=0, ge=0)
-    net_krw: int
-
-    @model_validator(mode="after")
-    def _net(self) -> "PgSettlement":
-        expected = self.gross_krw - self.fee_krw - self.deduction_krw - self.held_krw + self.released_krw
-        if self.net_krw != expected:
-            raise ValueError("net_krw == gross_krw - fee_krw - deduction_krw - held_krw + released_krw 이어야 한다")
-        return self
-
-
-class PgOrderDay(Contract):
-    """플랫폼·일자별 주문 총액과 반품액(사후 원장, 2026-11-11)."""
-
-    schema_version: SchemaV1 = "1"
-    order_on: date
-    platform: str = Field(min_length=1)
-    gross_krw: int = Field(ge=0)
-    returns_krw: int = Field(ge=0)
-
-    @model_validator(mode="after")
-    def _returns(self) -> "PgOrderDay":
-        if self.returns_krw > self.gross_krw:
-            raise ValueError("returns_krw는 gross_krw 이하여야 한다")
-        return self
-
-
-class PgFlow(Contract):
-    """사후 PG 원장(정산)과 주문 묶음. Mock `/pg/flow` 응답."""
-
-    schema_version: SchemaV1 = "1"
-    settlements: tuple[PgSettlement, ...] = ()
-    orders: tuple[PgOrderDay, ...] = ()
-
-
-class StorePlatform(Contract):
-    """마켓 플랫폼 1곳의 셀러 성과 요약(최근 90일)."""
-
-    platform: str = Field(min_length=1)
-    opened_on: date
-    rating: float = Field(ge=1.0, le=5.0, allow_inf_nan=False)
-    review_count: int = Field(ge=0)
-    orders_90d: int = Field(ge=0)
-    gross_90d_krw: int = Field(ge=0)
-    cancel_90d_krw: int = Field(ge=0)
-    return_90d_krw: int = Field(ge=0)
-    seller_grade: str
-    pending_settlement_krw: int = Field(ge=0)
-    assigned_pending_krw: int = Field(ge=0)
-
-    @model_validator(mode="after")
-    def _amounts(self) -> "StorePlatform":
-        if self.cancel_90d_krw + self.return_90d_krw > self.gross_90d_krw:
-            raise ValueError("cancel_90d_krw + return_90d_krw는 gross_90d_krw 이하여야 한다")
-        if self.assigned_pending_krw > self.pending_settlement_krw:
-            raise ValueError("assigned_pending_krw는 pending_settlement_krw 이하여야 한다")
         return self
 
 
@@ -205,13 +95,6 @@ class StorePenalty(Contract):
     platform: str
     occurred_on: date
     kind: Literal["suspension", "warning"]
-
-
-class MarketplaceStore(Contract):
-    schema_version: SchemaV1 = "1"
-    as_of: date
-    platforms: tuple[StorePlatform, ...] = ()
-    penalties: tuple[StorePenalty, ...] = ()
 
 
 class _CommonFeatures(Contract):
@@ -247,12 +130,6 @@ class _CommonFeatures(Contract):
     mkt_days_since_suspension: int | None = Field(default=None, ge=0)
 
 
-class CashFlowFeatures(_CommonFeatures):
-    avg_monthly_inflow_krw: int = Field(ge=0)
-    requested_amount_krw: int = Field(gt=0)
-    mkt_pending_settlement_krw: int | None = Field(default=None, ge=0)
-
-
 class UsdCashFlowFeatures(_CommonFeatures, UsdProduct):
     avg_monthly_inflow_cents: Cents
     requested_amount_cents: RequestedUsdCents
@@ -271,7 +148,7 @@ MKT_FEATURES: tuple[str, ...] = (
     "mkt_return_rate_90d",
     "mkt_cancel_rate_90d",
     "mkt_days_since_suspension",
-    "mkt_pending_settlement_krw",
+    "mkt_pending_settlement_cents",
 )
 
 
@@ -287,37 +164,6 @@ class ReasonCode(Contract):
     field: str | None = None
     observed: float | None = None
     threshold: float | None = None
-
-
-class CashOnlyDecision(Contract):
-    """마켓 자료를 빼고 현금흐름만으로 낸 비교 판정."""
-
-    decision: Decision
-    max_amount_krw: int = Field(ge=0)
-    reason_codes: tuple[ReasonCode, ...]
-
-
-class PolicyDecision(Contract):
-    schema_version: SchemaV1 = "1"
-    application_id: str = Field(min_length=1)
-    decision: Decision
-    max_amount_krw: int = Field(ge=0)
-    rate_band: str | None
-    reason_codes: tuple[ReasonCode, ...]
-    rules_version: str = Field(min_length=1)
-    cash_only: CashOnlyDecision | None = None
-
-    @model_validator(mode="after")
-    def _invariants(self) -> "PolicyDecision":
-        if self.decision is Decision.INELIGIBLE:
-            if self.max_amount_krw != 0 or self.rate_band is not None:
-                raise ValueError("INELIGIBLE은 한도 0, 밴드 없음이어야 한다")
-        else:
-            if self.max_amount_krw <= 0 or self.rate_band is None:
-                raise ValueError("ELIGIBLE/REFER는 한도>0, 밴드가 있어야 한다")
-        if self.decision is not Decision.ELIGIBLE and not self.reason_codes:
-            raise ValueError("ELIGIBLE이 아닌 결정은 사유 코드가 필요하다")
-        return self
 
 
 class UsdCashOnlyDecision(UsdProduct):
@@ -375,20 +221,6 @@ class Claim(Contract):
         return self
 
 
-class ProposedStructure(Contract):
-    amount_krw: int = Field(gt=0)
-    tenor_months: int = Field(ge=1, le=12)
-    schedule: Literal["level", "seasonal"]
-    reduced_payment_months: tuple[Annotated[int, Field(ge=1, le=12)], ...] = ()
-    rationale: str
-
-    @model_validator(mode="after")
-    def _schedule(self) -> "ProposedStructure":
-        if (self.schedule == "seasonal") != bool(self.reduced_payment_months):
-            raise ValueError("seasonal이면 감액 월이 있어야 하고, level이면 없어야 한다")
-        return self
-
-
 class Counterfactual(Contract):
     metric_id: EvidenceId
     current: float
@@ -441,23 +273,6 @@ class CreditAssessment(_Assessment):
 
 class UsdCreditAssessment(CreditAssessment, UsdProduct):
     pass
-
-
-class LegacyCreditAssessment(_Assessment):
-    """과거 감사 자료 읽기 전용. 기존 금액과 조건을 전액 권고로 해석하지 않는다."""
-
-    schema_version: SchemaV1 = "1"
-    recommendation: Literal["approve", "conditional", "refer", "decline"]
-    proposed_structure: ProposedStructure | None
-
-    @model_validator(mode="after")
-    def _structure(self) -> "LegacyCreditAssessment":
-        if self.recommendation in ("approve", "conditional") and not self.proposed_structure:
-            raise ValueError("승인·조건부 추천에는 제안 구조가 필요하다")
-        return self
-
-
-stored_credit_assessment = TypeAdapter(CreditAssessment | LegacyCreditAssessment)
 
 
 class AlertSeverity(StrEnum):

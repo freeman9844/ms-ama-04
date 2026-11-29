@@ -27,7 +27,7 @@ FAILURE_ACTIONS = {
 }
 
 
-# 예전(KRW) 지표 → USD 지표. 같은 개념이면 이름을 그대로 두고(대상 사유 코드만 usd-v2로 바뀜),
+# 예전(원화 상품) 지표 → USD 지표. 같은 개념이면 이름을 그대로 두고(대상 사유 코드만 usd-v2로 바뀜),
 # 대응하는 USD 지표가 없으면 None이다.
 METRIC_MAP: dict[str, str | None] = {
     "underwriting.tax_mismatch_detection_rate": "underwriting.tax_mismatch_detection_rate",

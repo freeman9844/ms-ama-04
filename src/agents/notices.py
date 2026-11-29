@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 
 from agents import usd_language
 from shared.money import format_usd
-from shared.product_context import product_of
+from shared.product_context import has_foreign_money, is_usd, require_product
 from agents.runtime import AgentSpec
 from agents.underwriting import AgentRunner, _Session
 from shared.pseudonymize import has_token
@@ -79,9 +79,9 @@ class Notice:
 
 
 def _product(facts: Mapping[str, Any]):
-    if not (product := product_of(facts)):
+    if not is_usd(facts):
         raise ValueError("Notices require a USD product")
-    return product
+    return require_product(facts)
 
 
 def consent_facts(
@@ -168,7 +168,7 @@ def grievance_facts(application: Mapping[str, Any], decision: Mapping[str, Any])
     """판단 기록(정책 사유)과 심사역 결정만 쓴다. 차주가 쓴 이의 내용은 넣지 않는다."""
     policy = application.get("policy") or {}
     product = _product(application)
-    if policy and product != product_of(policy):
+    if policy and not is_usd(policy):
         raise ValueError("Grievance policy product mismatch")
     labels = {"approve": "approved", "conditional": "conditionally approved", "decline": "declined"}
     original = application.get("officer_decision") or {}
@@ -177,8 +177,8 @@ def grievance_facts(application: Mapping[str, Any], decision: Mapping[str, Any])
              "officer_reason": decision["reason"],
              "reasons": [{k: r.get(k) for k in ("message", "observed", "threshold")} for r in policy.get("reason_codes") or ()]}
     if decision["outcome"] == "rereview":
-        if decision.get("amount_krw") is not None:
-            raise ValueError("USD review cannot use a KRW decision amount")
+        if has_foreign_money(k for k, v in decision.items() if v is not None):
+            raise ValueError("USD review cannot use a non-USD decision amount")
         facts.update(new_decision=labels[decision["new_decision"]], amount_cents=decision.get("amount_cents"))
     elif original.get("decision") == "approve":
         facts["amount_cents"] = original.get("amount_cents")

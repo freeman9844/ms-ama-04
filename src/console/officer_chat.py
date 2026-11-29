@@ -17,7 +17,7 @@ from agents.officer_topics import TOPICS, available_topics
 from policy.engine import explain
 from policy.rules import UsdRuleSet, is_usd_rules, rules_for_version
 from shared.contracts import UsdCashFlowFeatures, UsdPolicyDecision
-from shared.product_context import product_of, validate_usd_evidence
+from shared.product_context import is_usd, require_product, validate_usd_evidence
 
 SNAPSHOT_MAX_CHARS = 24_000
 QUESTION_MAX = 500
@@ -121,9 +121,9 @@ def _trace(rules: UsdRuleSet, policy: Mapping[str, Any], features: Any) -> tuple
 
 def verified_policy(doc: Mapping[str, Any], policy: Any, features: Any) -> dict[str, Any] | None:
     """One policy projection for the detail panel and chat; conflicting requests cannot share evidence."""
-    product = product_of(doc)
-    if not isinstance(policy, Mapping) or product is None:
+    if not isinstance(policy, Mapping) or not is_usd(doc):
         return None
+    product = require_product(doc)
     requested = "requested_amount_cents"
     if isinstance(features, Mapping) and requested in features and features[requested] != doc.get(requested):
         return None
@@ -219,13 +219,13 @@ def _fit(snapshot: dict[str, Any]) -> dict[str, Any]:
 
 def build_snapshot(view: Mapping[str, Any]) -> dict[str, Any]:
     doc = view["doc"]
-    product = product_of(doc)
-    if product is None:
+    if not is_usd(doc):
         raise ValueError("Chat needs a USD application")
+    product = require_product(doc)
     uw = doc.get("underwriting") or {}
     features = uw.get("features") or {}
     policy = view.get("policy")
-    if ((features and product_of(features) != product) or (policy and product_of(policy) != product)):
+    if (features and not is_usd(features)) or (policy and not is_usd(policy)):
         raise ValueError("Chat evidence does not match the application product")
     checked = policy_for_view(view)
     if policy is not None and checked is None:

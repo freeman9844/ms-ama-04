@@ -12,7 +12,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from journey.models import UsdGrievanceDecision, UsdOfficerDecision, UsdStartRequest
-from shared.product_context import product_of
+from shared.product_context import is_usd
 
 REREVIEW_ERRORS = {
     "rereview_outside_policy": "정책 결과가 거절이거나 없는 건은 이의 재심사로 승인할 수 없습니다. 예외 승인은 원 심사 결정에서만 할 수 있습니다.",
@@ -28,7 +28,7 @@ def validate_officer_decision(
 ) -> tuple[UsdOfficerDecision | None, str | None]:
     try:
         d = UsdOfficerDecision.model_validate(raw)
-        if policy is not None and product_of(policy) != product_of(d.model_dump()):
+        if policy is not None and not is_usd(policy):
             return None, "invalid_payload"
     except ValidationError:
         return None, "invalid_payload"
@@ -57,7 +57,7 @@ def usd_rereview_error(msg: UsdGrievanceDecision, policy: dict[str, Any]) -> str
         return "conditional_retired"
     if msg.new_decision == "decline":
         return "invalid_payload" if msg.amount_cents is not None else None
-    if policy.get("decision") not in ("eligible", "refer") or product_of(policy) != product_of(msg.model_dump()):
+    if policy.get("decision") not in ("eligible", "refer") or not is_usd(policy) or not is_usd(msg.model_dump()):
         return "rereview_outside_policy"
     if msg.amount_cents is None:
         return "amount_required"

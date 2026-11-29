@@ -20,7 +20,7 @@ _MONEY = re.compile(r"(?:[₩$]|\b(?:krw|usd)\b|\d[\d,.]*\s*(?:[억만천백]*\s
 _IMPLICIT = re.compile(r"(?:이면|라면|수준이면).{0,16}(?:적절|충분|진행|적당)|정도가\s*적당|"
                        r"\b(?:would work|would (?:be|make) (?:a |the )?(?:prudent|safer|suitable)|"
                        r"(?:suitable|prudent|recommended|appropriate) loan size)\b", re.I)
-_EN_AMOUNT = r"(?:KRW|₩|USD|\$)\s*\d[\d,]*(?:\.\d{1,2})?"
+_EN_AMOUNT = r"(?:krw|₩|usd|\$)\s*\d[\d,]*(?:\.\d{1,2})?"
 _KO_AMOUNT = r"\d[\d,]*\s*(?:억|천만|백만|만|천)?\s*원"
 _DEPOSIT_CHECK = re.compile(
     rf"\b(?:match|compare|reconcile|verify|check)\s+(?:the\s+)?(?:{_EN_AMOUNT}\s+deposit\b|deposit of\s+{_EN_AMOUNT}\b)|"
@@ -32,7 +32,7 @@ _VERDICT = re.compile(r"승인|거절|비권고|판단\s*보류|감액|조건부
 
 
 def counteroffer(text: str, requested: int | None, *, usd: bool = False) -> bool:
-    # Field labels describe facts, not imperative verbs ("policy limit KRW …").
+    # Field labels describe facts, not imperative verbs ("policy limit $ …").
     clauses = re.sub(r"\bpolicy (?:limit|cap)\b|(?:실제\s*)?승인액(?:은|는)?", "field", text, flags=re.I)
     return bool(_OFFER.search(text) or has_proposal(clauses, requested, usd=usd) or (_MONEY.search(text) and _IMPLICIT.search(text)))
 

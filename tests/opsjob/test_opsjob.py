@@ -44,7 +44,7 @@ class FakeStore:
             if reached:
                 timeline.append({"status": "awaiting_officer", "at": m["submitted_at"]})
             usage = [{"model": self.model, "input_tokens": self.tokens, "output_tokens": 0, "calls": 1}]
-            out.append({"application_id": m["application_id"], "applicant_id": m["applicant_id"],
+            out.append({**USD_V1.model_dump(), "application_id": m["application_id"], "applicant_id": m["applicant_id"],
                         "status": "awaiting_officer" if reached else "underwritten", "run_id": run_id,
                         "submitted_at": m["submitted_at"], "timeline": timeline,
                         "business_name": "원문상호", "narrative": "에이전트서술",

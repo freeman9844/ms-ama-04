@@ -16,7 +16,7 @@ from journey.metering import METER_KEY, TAGS_KEY, failed_record, step_records
 from journey.models import KST, WITHDRAWN_EVENT, Status, UsdStartRequest
 from journey.validation import parse_start_request, validate_officer_decision
 from shared.segments import segment_of
-from shared.product_context import product_of
+from shared.product_context import require_product
 
 ORCHESTRATOR = "application_journey"
 EVENT_OFFICER_DECISION = "officer_decision"
@@ -89,7 +89,7 @@ def _metered(doc: dict[str, Any], step: str, result: Any, started: datetime, end
 
 
 def _principal(req: UsdStartRequest) -> dict[str, Any]:
-    return {**product_of(req.model_dump()).model_dump(), "requested_amount_cents": req.requested_amount_cents}
+    return {**require_product(req.model_dump()).model_dump(), "requested_amount_cents": req.requested_amount_cents}
 
 
 def _new_document(req: UsdStartRequest, received: datetime) -> dict[str, Any]:
@@ -127,7 +127,7 @@ def _new_document(req: UsdStartRequest, received: datetime) -> dict[str, Any]:
 
 def journey(ctx: Any, retry: Any) -> Steps:
     req = parse_start_request(_json(ctx.get_input()))
-    meta = product_of(req.model_dump()).model_dump()
+    meta = require_product(req.model_dump()).model_dump()
     doc = _new_document(req, _now(ctx))
     yield from _advance(ctx, retry, doc, Status.RECEIVED)
 
@@ -233,7 +233,7 @@ def _assess(
                         "consent_id": consent_id,
                         "underwriting": underwriting,
                         "policy": doc["policy"],
-                        **product_of(doc).model_dump(),
+                        **require_product(doc).model_dump(),
                     },
                     tags,
                 ),
@@ -319,7 +319,7 @@ def _register_monitoring(ctx: Any, retry: Any, doc: dict[str, Any]) -> Steps:
                 "applicant_id": doc["applicant_id"],
                 "consent_id": doc["consent"]["consent_id"],
                 "decision": decision["decision"],
-                **product_of(doc).model_dump(),
+                **require_product(doc).model_dump(),
                 "amount_cents": decision["amount_cents"],
                 "tenor_months": doc["requested_tenor_months"],
                 "decided_at": decision["at"],

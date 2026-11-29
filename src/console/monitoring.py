@@ -14,7 +14,7 @@ from agents.repayment import item_amount, item_key
 from console import i18n
 from console.i18n import _
 from console.views import RawData, RawStore, _map_strings, _text_functions
-from shared.product_context import product_of
+from shared.product_context import is_usd
 
 SEVERITY_LABELS = {"low": "낮음", "medium": "중간", "high": "높음"}
 ACTION_LABELS = {
@@ -225,7 +225,7 @@ def loan_view(
     mon = loan.get("monitoring") or {}
     weeks = mon.get("weeks") or []
     rows = [w["row"] for w in weeks]
-    usd = bool(product_of(loan))
+    usd = is_usd(loan)
     catalog = {f"{'F' if k.startswith(('projected_', 'due_balance', 'shortfall_date', 'next_due_on')) else 'W'}:{r['week']}:{k}": v
                for r in rows for k, v in r.items()}
     catalog.update({f"B:{k}": v for k, v in (loan.get("baseline") or {}).items()})
@@ -244,7 +244,7 @@ def loan_view(
             proposal = doc.get("proposal")
             if proposal:
                 proposal = {**proposal, **_map_strings({k: proposal.get(k) for k in _PROPOSAL_FIELDS}, model_text)}
-                if _pending(proposal) and product_of(doc):
+                if _pending(proposal) and is_usd(doc):
                     proposal["text_choices"] = usd_text_choices(proposal.get("script_id", ""), "modify", RepaymentCase.from_doc(doc))
             cases.append(
                 {
@@ -313,7 +313,7 @@ def loan_view(
 
 
 def _journal_view(weeks: list[dict[str, Any]], catalog: Mapping[str, Any]) -> dict[str, Any] | None:
-    """USD 감시 일지: 주별 일지 줄(최신 주가 먼저)과 열린 사건. 일지 줄이 하나도 없는 옛·KRW 재생은 None."""
+    """USD 감시 일지: 주별 일지 줄(최신 주가 먼저)과 열린 사건. 일지 줄이 하나도 없는 옛 재생은 None."""
     entries = [(w["week"], w["watch"], w.get("row") or {}) for w in weeks if w.get("watch")]
     if not entries:
         return None

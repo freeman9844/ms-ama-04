@@ -21,7 +21,7 @@ from agents.features import WATCH_METRICS
 from agents.grounding import close
 from agents.runtime import AgentError, AgentRun, AgentSpec, ToolHandler
 from agents import usd_language
-from shared.product_context import product_of
+from shared.product_context import is_usd, require_product
 from shared.money import format_usd
 from shared.amount_advice import has_proposal
 from shared.contracts import (
@@ -293,10 +293,9 @@ class UnderwritingContext:
     product: UsdProduct = field(init=False)
 
     def __post_init__(self) -> None:
-        product = product_of(self.features)
-        if not product or any(not isinstance(t, UsdTransaction) for t in self.transactions):
+        if not is_usd(self.features) or any(not isinstance(t, UsdTransaction) for t in self.transactions):
             raise ValueError("Underwriting requires USD features and transactions")
-        object.__setattr__(self, "product", product)
+        object.__setattr__(self, "product", require_product(self.features))
         object.__setattr__(self, "catalog", build_catalog(self.features, self.signals, self.monthly, self.policy))
         object.__setattr__(self, "by_id", {t.txn_id: t for t in self.transactions})
 

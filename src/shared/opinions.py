@@ -44,6 +44,5 @@ def published_opinion(assessment: Any, requested: int | None = None) -> dict[str
             result[key] = [row for row in assessment[key] or () if isinstance(row, Mapping)
                            and isinstance(row.get(field), str) and not has_proposal(row[field], requested, usd=usd)
                            and not (key == "counterfactuals" and row.get("metric_id") in
-                                    ("M:requested_amount_krw", "P:max_amount_krw", "M:requested_amount_cents",
-                                     "P:max_amount_cents", "M:requested_tenor_months"))]
+                                    ("M:requested_amount_cents", "P:max_amount_cents", "M:requested_tenor_months"))]
     return result

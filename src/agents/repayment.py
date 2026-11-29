@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from shared.contracts import USD_V1, UsdTransaction
-from shared.product_context import product_of
+from shared.product_context import is_usd
 from shared.repayment import REMINDER_DAYS, USD_DEBIT, usd_installments
 
 EARLY_REMINDER_DAYS = 5  # 조기경보 1단계 뒤 상환일 5일 전 추가 안내
@@ -48,8 +48,7 @@ def current_quoted_installment(loan: Mapping[str, Any], case: Mapping[str, Any])
     item = next((s for s in ledger.get("schedule", ()) if s.get("case_id") == case["case_id"]), None)
     if not item or item["status"] == "paid":
         return None
-    product = product_of(case)
-    if product is None or product != product_of(loan):
+    if not (is_usd(case) and is_usd(loan)):
         return None
     balance = item.get("balance_cents")
     quotes = (case["proposal"]["evidence"].get("amount_cents"), case["installment"].get("amount_cents"),

@@ -13,7 +13,7 @@ from typing import Any, Protocol
 
 from pydantic import TypeAdapter, ValidationError
 
-from shared.contracts import ApplicantProfile, Transaction, UsdProduct, UsdTransaction
+from shared.contracts import UsdProduct, UsdTransaction
 from shared.usd_source import UsdMarketplace, UsdProfile, UsdSettlement, UsdTaxFiling
 from shared.pseudonymize import Pseudonymizer
 
@@ -52,7 +52,7 @@ class SourceApi(Protocol):
     def fetch(self, source: str, token: str) -> Any: ...
 
 
-def case_entities(profile: ApplicantProfile | None, transactions: Sequence[Transaction | UsdTransaction]) -> dict[str, str]:
+def case_entities(profile: UsdProfile | None, transactions: Sequence[UsdTransaction]) -> dict[str, str]:
     """상호·대표자·사업자번호와 적요 속 직원·대표자 이름을 가명 대상(값 → 종류)으로 모은다."""
     entities: dict[str, str] = {}
     if profile is not None:
@@ -71,7 +71,7 @@ def case_entities(profile: ApplicantProfile | None, transactions: Sequence[Trans
 
 
 def build_pseudonymizer(
-    key: bytes, profile: ApplicantProfile | None, transactions: Sequence[Transaction | UsdTransaction]
+    key: bytes, profile: UsdProfile | None, transactions: Sequence[UsdTransaction]
 ) -> Pseudonymizer:
     return Pseudonymizer(key, case_entities(profile, transactions))
 

@@ -21,7 +21,7 @@ from agents.underwriting import FLAG_ASSESSMENT_UNAVAILABLE, AgentRunner, Underw
 from agents.usd_monitoring import approval_basis, usd_baseline
 from journey.models import CONSENT_SCOPES, CONSENT_TTL_DAYS, UsdLifecycleStart
 from shared.contracts import UsdProduct, UsdTransaction
-from shared.product_context import product_of, validate_usd_evidence
+from shared.product_context import has_foreign_money, is_usd, validate_usd_evidence
 from shared.repayment import usd_installments
 from shared.usd_source import UsdMarketplace, UsdProfile, UsdSettlement, UsdTaxFiling
 
@@ -195,7 +195,7 @@ def request_consent(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     scopes = list(CONSENT_SCOPES)
     purpose = "Working capital loan assessment"
     grant = deps.mock.create_consent(payload["applicant_id"], scopes, purpose, CONSENT_TTL_DAYS, product=product)
-    if product_of(grant) != product:
+    if not is_usd(grant):
         raise ValueError("Origination consent product mismatch")
     consent_id = grant["consent_id"]
     doc = {
@@ -426,7 +426,8 @@ def assess_credit(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     product = _product(uw)
     if product != _product(uw["features"]) or product != _product(payload["policy"]):
         raise ValueError("Mismatched assessment evidence")
-    if product_of(payload) not in (None, product):
+    # 태그 없는 요청은 받되, 태그가 있으면 USD여야 한다.
+    if has_foreign_money(payload) or (UsdProduct.model_fields.keys() & payload.keys() and not is_usd(payload)):
         raise ValueError("Mismatched assessment request")
     container = raw_container(payload["consent_id"])
     profile = UsdProfile.model_validate(deps.raw.get_json(container, "profile.json"))
@@ -463,12 +464,12 @@ def register_monitoring(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
         raise RuntimeError(f"원천 프로필 없음: {payload['consent_id']}")
     product = _product(payload)
     uw = payload["underwriting"]
-    if product != product_of(profile) or product != product_of(uw["features"]):
+    if not is_usd(profile) or not is_usd(uw["features"]):
         raise ValueError("Registration sources do not match the loan product")
     application = deps.store.read("applications", loan_id, loan_id) or {}
     decision = application.get("officer_decision") or {}
-    if (application.get("status") != "approved" or product_of(application) != product
-            or product_of(decision) != product or decision.get("decision") != "approve"
+    if (application.get("status") != "approved" or not is_usd(application)
+            or not is_usd(decision) or decision.get("decision") != "approve"
             or not decision.get("officer_id") or decision.get("at") != payload["decided_at"]
             or decision.get("amount_cents") != payload["amount_cents"]
             or application["applicant_id"] != payload["applicant_id"]
@@ -504,7 +505,7 @@ def register_monitoring(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
         },
     )
     saved = deps.store.read(LOANS_CONTAINER, loan_id, loan_id)
-    if not saved or product != product_of(saved) or any((
+    if not saved or not is_usd(saved) or any((
         saved["amount_cents"] != payload["amount_cents"], saved["tenor_months"] != payload["tenor_months"],
         saved["applicant_id"] != payload["applicant_id"], saved["underwriting_consent_id"] != payload["consent_id"],
         saved["approved_at"] != payload["decided_at"],

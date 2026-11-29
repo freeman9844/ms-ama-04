@@ -8,6 +8,7 @@ from pydantic import TypeAdapter
 from console.i18n import _
 from shared.contracts import MAX_TENOR_MONTHS, MIN_TENOR_MONTHS
 from shared.money import RequestedUsdCents, parse_usd_cents
+from shared.product_context import has_foreign_money
 
 _USD_PRINCIPAL = TypeAdapter(RequestedUsdCents)
 CONSENT_FIELDS = ("consent_account", "consent_tax", "consent_pg")
@@ -90,7 +91,7 @@ def validate_request(form: dict[str, str], applicants: tuple[str, ...]) -> str |
     """신청인·금액·기간 오류 코드. 고객 신청(/apply)과 콘솔 신규 신청이 같은 기준을 쓴다."""
     if form.get("applicant_id", "").strip() not in applicants:
         return "applicant_invalid"
-    if {"product_version", "currency", "language", "requested_amount_cents", "requested_amount_krw"} & form.keys():
+    if {"product_version", "currency", "language", "requested_amount_cents"} & form.keys() or has_foreign_money(form):
         return "amount_invalid"
     try:
         parse_requested_usd_cents(form.get("requested_amount_usd", ""))

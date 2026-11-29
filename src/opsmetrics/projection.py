@@ -4,7 +4,7 @@ import re
 from typing import Any
 
 from shared.opinions import CURRENT, opinion_state
-from shared.product_context import product_of
+from shared.product_context import require_product
 
 _LOAD_ID = re.compile(r"^load-(healthy|mismatch|stress|thin)-\d+$")
 _STEP_KEYS = ("step", "outcome", "started_at", "ended_at", "duration_ms", "agent", "usage", "detail")
@@ -22,9 +22,8 @@ def _reason(r: Any) -> Any:
 def project(doc: dict[str, Any]) -> dict[str, Any]:
     policy, assessment, officer = doc.get("policy"), doc.get("assessment"), doc.get("officer_decision")
     rec = opinion_state(assessment)
-    product = product_of(doc)
     return {
-        **(product.model_dump() if product else {}),
+        **require_product(doc).model_dump(),
         "application_id": doc.get("application_id"),
         "applicant_id": doc.get("applicant_id"),
         "status": doc.get("status"),

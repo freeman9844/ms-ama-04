@@ -17,8 +17,11 @@ from agents.pretranslate import (
     translation_doc,
     translation_id,
 )
+from shared.contracts import USD_V1
 
+USD = USD_V1.model_dump()
 PROFILE = {
+    **USD,
     "applicant_id": "ap1",
     "business_name": "성수커피랩",
     "business_reg_no": "123-45-67890",
@@ -28,10 +31,11 @@ PROFILE = {
     "business_age_months": 30,
 }
 TXN = {
+    **USD,
     "txn_id": "t1",
     "booked_on": "2026-10-01",
-    "amount_krw": -1_000_000,
-    "balance_after_krw": 5_000_000,
+    "amount_cents": -100_000,
+    "balance_after_cents": 500_000,
     "description": "급여 이서연",
     "txn_type_code": "TRANSFER_OUT",
 }
@@ -102,7 +106,7 @@ def test_tokens_kept_detects_dropped_or_changed_token():
 
 def test_load_case_raw_application_reads_profile_and_transactions():
     raw = FakeRaw({("consent-c1", "profile.json"): PROFILE, ("consent-c1", "transactions.json"): [TXN]})
-    profile, txns = load_case_raw("applications", {"consent": {"consent_id": "c1"}}, raw, lambda c, i: None)
+    profile, txns = load_case_raw("applications", {**USD, "consent": {"consent_id": "c1"}}, raw, lambda c, i: None)
     assert profile.business_name == "성수커피랩" and [t.txn_id for t in txns] == ["t1"]
 
 
@@ -112,7 +116,7 @@ def test_load_case_raw_grievance_reads_application_first():
 
     def read(container, ident):
         reads.append((container, ident))
-        return {"consent": {"consent_id": "c1"}}
+        return {**USD, "consent": {"consent_id": "c1"}}
 
     profile, _ = load_case_raw("grievances", {"application_id": "A1"}, raw, read)
     assert reads == [("applications", "A1")] and profile.applicant_id == "ap1"
@@ -120,7 +124,7 @@ def test_load_case_raw_grievance_reads_application_first():
 
 def test_load_case_raw_alert_reads_loan_then_flow():
     raw = FakeRaw({("consent-u1", "profile.json"): PROFILE, ("consent-m1", "flow.json"): [TXN]})
-    loan = {"underwriting_consent_id": "u1", "monitoring": {"consent_id": "m1"}}
+    loan = {**USD, "underwriting_consent_id": "u1", "monitoring": {"consent_id": "m1"}}
     reads = []
 
     def read(container, ident):
@@ -134,7 +138,7 @@ def test_load_case_raw_alert_reads_loan_then_flow():
 
 def test_load_case_raw_loan_reads_profile_and_flow_directly():
     raw = FakeRaw({("consent-u1", "profile.json"): PROFILE, ("consent-m1", "flow.json"): [TXN]})
-    loan = {"underwriting_consent_id": "u1", "monitoring": {"consent_id": "m1"}}
+    loan = {**USD, "underwriting_consent_id": "u1", "monitoring": {"consent_id": "m1"}}
     assert load_case_raw("loans", loan, raw, lambda c, i: pytest.fail("읽으면 안 된다")) is not None
 
 
@@ -155,14 +159,14 @@ def test_load_case_raw_returns_none_when_blob_or_doc_missing(source, doc, linked
 
 def test_load_case_raw_returns_none_when_flow_blob_missing():
     raw = FakeRaw({("consent-u1", "profile.json"): PROFILE})
-    loan = {"underwriting_consent_id": "u1", "monitoring": {"consent_id": "m1"}}
+    loan = {**USD, "underwriting_consent_id": "u1", "monitoring": {"consent_id": "m1"}}
     assert load_case_raw("loans", loan, raw, lambda c, i: None) is None
 
 
 def test_load_case_raw_propagates_store_errors():
     raw = FakeRaw(error=OSError("blob down"))
     with pytest.raises(OSError):
-        load_case_raw("applications", {"consent": {"consent_id": "c1"}}, raw, lambda c, i: None)
+        load_case_raw("applications", {**USD, "consent": {"consent_id": "c1"}}, raw, lambda c, i: None)
 
 
 def test_raw_container_matches_console():

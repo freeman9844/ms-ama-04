@@ -185,6 +185,7 @@ def test_cosmos_translations_queries_single_partition():
 
 def test_cosmos_ops_lists_runs_and_projects_docs():
     from console.adapters import CosmosOps
+    from shared.contracts import USD_V1
 
     class Container:
         def __init__(self):
@@ -194,8 +195,8 @@ def test_cosmos_ops_lists_runs_and_projects_docs():
             self.queries.append((query, parameters, enable_cross_partition_query))
             if "DISTINCT" in query:
                 return iter(["load-20261102010000", "fault-20261102030000"])
-            return iter([{"id": "a", "application_id": "a", "run_id": "load-20261102010000",
-                          "assembly": {"secret": "x"}, "policy": {"decision": "eligible", "max_amount_krw": 1}}])
+            return iter([{"id": "a", "application_id": "a", "run_id": "load-20261102010000", **USD_V1.model_dump(),
+                          "assembly": {"secret": "x"}, "policy": {"decision": "eligible", "max_amount_cents": 1}}])
 
     c = Container()
     ops = CosmosOps(c)
