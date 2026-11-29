@@ -16,145 +16,145 @@ from console.i18n import _
 from console.views import RawData, RawStore, _map_strings, _text_functions
 from shared.product_context import is_usd
 
-SEVERITY_LABELS = {"low": "낮음", "medium": "중간", "high": "높음"}
+SEVERITY_LABELS = {"low": "Low", "medium": "Medium", "high": "High"}
 ACTION_LABELS = {
-    "monitor": "관찰",
-    "contact_borrower": "차주 연락",
-    "hardship_review": "상환 곤란 검토",
-    "officer_review": "심사역 확인",
+    "monitor": "Monitor",
+    "contact_borrower": "Contact borrower",
+    "hardship_review": "Hardship review",
+    "officer_review": "Officer review",
 }
 MONITORING_LABELS = {
-    "replaying": "재생 중",
-    "paused": "심사역 결정 대기",
-    "awaiting_customer": "고객 응답 대기",
-    "awaiting_resume": "재개 확인 대기",
-    "stopped": "재생 종료",
-    "completed": "재생 완료",
-    "failed": "재생 실패",
+    "replaying": "Replaying",
+    "paused": "Awaiting officer decision",
+    "awaiting_customer": "Awaiting customer response",
+    "awaiting_resume": "Awaiting resume confirmation",
+    "stopped": "Replay stopped",
+    "completed": "Replay completed",
+    "failed": "Replay failed",
 }
 TRIGGER_LABELS = {
-    "inflow_drop": "매출 급감",
-    "buffer_drop": "현금 버퍼 감소",
-    "volatility_spike": "변동성 급증",
-    "new_debt": "신규 차입",
-    "projected_shortfall": "잔고 부족 전망",
-    "sales_slump": "주문 감소",
-    "settlement_hold": "정산 보류",
-    "return_spike": "반품 급증",
-    "cost_surge": "공제 증가",
-    "due_shortfall": "상환일 잔고 부족",
-    "basis_breach": "승인 근거 훼손",
+    "inflow_drop": "Revenue drop",
+    "buffer_drop": "Cash buffer decline",
+    "volatility_spike": "Volatility spike",
+    "new_debt": "New borrowing",
+    "projected_shortfall": "Projected shortfall",
+    "sales_slump": "Order decline",
+    "settlement_hold": "Settlement hold",
+    "return_spike": "Return spike",
+    "cost_surge": "Deduction increase",
+    "due_shortfall": "Due-date balance shortfall",
+    "basis_breach": "Approval basis broken",
 }
-REPAYMENT_LABELS = {"scheduled": "예정", "paid": "납부", "partial": "부분납", "missed": "미납"}
+REPAYMENT_LABELS = {"scheduled": "Scheduled", "paid": "Paid", "partial": "Partially paid", "missed": "Missed"}
 # USD 감시 일지(단계형 조기경보).
-STAGE_LABELS = {"normal": "정상", "watch": "관찰", "medium": "중간", "high": "높음", "resolved": "해소"}
-SOURCE_LABELS = {"bank": "은행", "settlement": "정산", "market": "마켓"}
+STAGE_LABELS = {"normal": "Normal", "watch": "Watch", "medium": "Medium", "high": "High", "resolved": "Resolved"}
+SOURCE_LABELS = {"bank": "Bank", "settlement": "Settlement", "market": "Market"}
 SIGNAL_LABELS = TRIGGER_LABELS | {
-    "orders_dip": "주문 일시 감소",
-    "returns_rising": "반품률 상승",
-    "deductions_rising": "공제율 상승",
-    "cancel_rise": "취소율 상승",
-    "cancel_spike": "취소율 급등",
-    "rating_drop": "평점 하락",
-    "grade_down": "등급 강등",
-    "account_warning": "판매 경고·정지",
-    "market_score_drop": "마켓 점수 하락",
-    "market_score_crash": "마켓 점수 급락",
+    "orders_dip": "Orders dipped",
+    "returns_rising": "Return rate rising",
+    "deductions_rising": "Deduction rate rising",
+    "cancel_rise": "Cancel rate up",
+    "cancel_spike": "Cancel rate spike",
+    "rating_drop": "Rating drop",
+    "grade_down": "Grade downgrade",
+    "account_warning": "Seller warning/suspension",
+    "market_score_drop": "Market score drop",
+    "market_score_crash": "Market score crash",
 }
 # 일지 줄의 설명. 키는 incident.py의 kind(explained·suppressed·hold·quiet·resolved_quiet·resolved_agent)와
 # 줄의 에이전트(fallback)·경보 처리(updated). normal·call은 신호와 판단이 줄을 채워 따로 설명하지 않는다.
 JOURNAL_LABELS = {
-    "explained": "정상 · 은행 입금 감소는 정산 예정표로 설명됨",
-    "suppressed": "정상 · 해소된 신호가 이어짐",
-    "hold": "변화 없음 · 단계 유지",
-    "quiet": "신호 없음 %(n)s주째",
-    "resolved_quiet": "해소 · 2주 연속 신호 없음",
-    "resolved_agent": "해소 · 에이전트 판단",
-    "fallback": "에이전트 미응답 · 규칙 단계",
-    "updated": "원인 갱신",
+    "explained": "Normal · bank inflow dip explained by the payout schedule",
+    "suppressed": "Normal · resolved signal continues",
+    "hold": "No change · stage kept",
+    "quiet": "No signals for %(n)s week(s)",
+    "resolved_quiet": "Resolved · no signals for 2 weeks in a row",
+    "resolved_agent": "Resolved · agent decision",
+    "fallback": "Agent unavailable · rule stage",
+    "updated": "Cause updated",
 }
 # 승인 근거 코드(USD 정산·마켓 신호) → 승인 당시 근거 설명.
 BASIS_LABELS = {
-    "S003": "빠르고 정확한 정산",
-    "S005": "정산 원장으로 매출 실재 확인",
-    "S004": "계절 매출 패턴",
+    "S003": "Fast, accurate settlements",
+    "S005": "Ledger proves sales",
+    "S004": "Seasonal sales pattern",
 }
 # 승인 근거 지표 id(usd_monitoring.BASIS_METRICS) → 표시 이름.
 BASIS_METRIC_LABELS = {
-    "recon_ratio": "정산 대사율",
-    "orders_vs_prior_year": "작년 대비 주문",
+    "recon_ratio": "Reconciliation ratio",
+    "orders_vs_prior_year": "Orders vs last year",
 }
 # 감시 일지 증거 칩: 지표 이름(근거 ID의 마지막 조각) → (라벨, 단위). 단위는 pct·usd·text·rating·count.
 # USD 신호가 인용하는 지표 전부다(usd_monitoring._EVIDENCE·BASIS_METRICS). 표에 없는 지표는 ID와 값 그대로 보인다.
 EVIDENCE_LABELS = {
-    "orders_vs_expected": ("정산 주문 기대 대비", "pct"),
-    "revenue_vs_expected": ("은행 매출 기대 대비", "pct"),
-    "projected_min_balance_cents": ("예상 최저 잔액", "usd"),
-    "due_balance_cents": ("상환일 잔액", "usd"),
-    "order_gross_cents": ("주문액", "usd"),
-    "expected_orders_cents": ("기대 주문액", "usd"),
-    "held_cents": ("보류액", "usd"),
-    "mkt_grade": ("마켓 등급", "text"),
-    "mkt_cancel_rate": ("취소율", "pct"),
-    "return_rate": ("반품률", "pct"),
-    "deduction_rate": ("공제율", "pct"),
-    "mkt_rating": ("평점", "rating"),
-    "mkt_penalties": ("계정 경고", "count"),
-    "mkt_score": ("마켓 점수", "count"),
-    "mkt_worst_score": ("주요 마켓 최저 점수", "count"),
+    "orders_vs_expected": ("Settlement orders vs expected", "pct"),
+    "revenue_vs_expected": ("Bank revenue vs expected", "pct"),
+    "projected_min_balance_cents": ("Projected min balance", "usd"),
+    "due_balance_cents": ("Balance on due date", "usd"),
+    "order_gross_cents": ("Orders", "usd"),
+    "expected_orders_cents": ("Expected orders", "usd"),
+    "held_cents": ("Held", "usd"),
+    "mkt_grade": ("Market grade", "text"),
+    "mkt_cancel_rate": ("Cancel rate", "pct"),
+    "return_rate": ("Return rate", "pct"),
+    "deduction_rate": ("Deduction rate", "pct"),
+    "mkt_rating": ("Rating", "rating"),
+    "mkt_penalties": ("Account warnings", "count"),
+    "mkt_score": ("Market score", "count"),
+    "mkt_worst_score": ("Lowest major market score", "count"),
     "recon_ratio": (BASIS_METRIC_LABELS["recon_ratio"], "pct"),
     "orders_vs_prior_year": (BASIS_METRIC_LABELS["orders_vs_prior_year"], "pct"),
 }
 # 감시 그래프 점수 칩 툴팁: 마켓 플랫폼 코드(usd_market_score 주차 행) → 이름, 감점 지표 → 문장 속 이름.
-PLATFORM_LABELS = {"coupang": "쿠팡", "naver_smart_store": "네이버 스마트스토어", "own_store": "자사몰", "11st": "11번가"}
-METRIC_LABELS = {"cancel": "취소율", "returns": "반품률", "rating": "평점", "grade": "등급", "penalty": "판매 경고"}
+PLATFORM_LABELS = {"coupang": "Coupang", "naver_smart_store": "Naver Smart Store", "own_store": "Own store", "11st": "11st"}
+METRIC_LABELS = {"cancel": "cancel rate", "returns": "return rate", "rating": "rating", "grade": "grade", "penalty": "seller warning"}
 # 재생을 멈춘 대기 항목(2026-11-11). 이 순서대로 멈춤 배너에 보인다(journey.holds.HOLD_ORDER와 같은 순서).
 HOLD_LABELS = {
-    "collections_proposal": "추심 승인 대기",
-    "customer_response": "고객 응답 대기",
-    "plan_change": "플랜 변경 승인 대기",
-    "restructure": "재조정 결정 대기",
+    "collections_proposal": "Awaiting collections approval",
+    "customer_response": "Awaiting customer response",
+    "plan_change": "Awaiting plan change approval",
+    "restructure": "Awaiting restructuring decision",
 }
 # 추심 제안서의 정책 확인 항목(agents.collections.build_proposal의 checks[].id).
 CHECK_LABELS = {
-    "approved_script": "승인 스크립트",
-    "contact_hours": "연락 시간",
-    "weekly_limit": "7일 7회",
-    "banned_words": "금지 표현 없음",
-    "pii_tokens": "가명 토큰 없음",
-    "hardship_grounds": "재조정 근거",
+    "approved_script": "Approved script",
+    "contact_hours": "Contact hours",
+    "weekly_limit": "7 contacts in 7 days",
+    "banned_words": "No banned phrases",
+    "pii_tokens": "No pseudonym tokens",
+    "hardship_grounds": "Restructuring grounds",
 }
 SCRIPT_LABELS = {
-    "check_in": "안부 확인",
-    "payment_reminder": "상환일 안내",
-    "missed_payment": "미납 안내",
-    "hardship_offer": "상환 곤란 상담 안내",
-    "officer_callback": "담당자 연락 예고",
-    "balance_warning": "잔고 부족 예상 알림",
-    "early_reminder": "5일 전 추가 안내",
-    "self_plan_offer": "상환 플랜 제안",
+    "check_in": "Check-in",
+    "payment_reminder": "Due-date reminder",
+    "missed_payment": "Missed-payment notice",
+    "hardship_offer": "Hardship consultation offer",
+    "officer_callback": "Callback notice",
+    "balance_warning": "Low-balance warning",
+    "early_reminder": "5-day early reminder",
+    "self_plan_offer": "Repayment plan offer",
 }
-CONTACT_STATUS_LABELS = {"sent": "발송", "deferred": "보류", "skipped": "건너뜀"}
-CONTACT_REASON_LABELS = {"contact_hours": "연락 시간 밖", "weekly_limit": "7일 7회 초과", "no_options": "고를 옵션 없음"}
+CONTACT_STATUS_LABELS = {"sent": "Sent", "deferred": "Deferred", "skipped": "Skipped"}
+CONTACT_REASON_LABELS = {"contact_hours": "Outside contact hours", "weekly_limit": "Over 7 contacts in 7 days", "no_options": "No options to choose"}
 PROPOSAL_LABELS = {
-    "paid": "완납으로 종료",
-    "superseded": "잔액 변경으로 종료",
-    "pending_officer": "심사역 승인 대기",
-    "approved": "승인",
-    "modified": "수정 후 승인",
-    "rejected": "반려",
+    "paid": "Closed: paid in full",
+    "superseded": "Closed: balance changed",
+    "pending_officer": "Awaiting officer approval",
+    "approved": "Approved",
+    "modified": "Approved with edits",
+    "rejected": "Rejected",
 }
-PLAN_OPTION_LABELS = {"move": "상환일 이동", "split": "분할납부", "keep": "지금 일정 유지"}
-OFFER_LABELS = {"open": "고객 응답 대기", "chosen": "고객 선택", "kept": "유지 선택", "expired": "만료(고객 응답 없이 계속)"}
-PLAN_CHANGE_LABELS = {"pending_officer": "심사역 승인 대기", "approved": "승인", "declined": "반려"}
+PLAN_OPTION_LABELS = {"move": "Due-date move", "split": "Installment split", "keep": "Keep current schedule"}
+OFFER_LABELS = {"open": "Awaiting customer response", "chosen": "Customer choice", "kept": "Chose to keep", "expired": "Expired (continued without customer response)"}
+PLAN_CHANGE_LABELS = {"pending_officer": "Awaiting officer approval", "approved": "Approved", "declined": "Rejected"}
 # 차주 화면의 셀프 플랜 상태(borrower_plan의 status). 심사역 ID·결정 사유는 차주에게 보이지 않는다.
 BORROWER_PLAN_LABELS = {
-    "open": "플랜을 골라 주세요",
-    "reviewing": "심사역 확인 중",
-    "approved": "승인(상환 일정 변경)",
-    "declined": "반려(지금 일정대로 상환)",
-    "kept": "지금 일정 유지",
-    "expired": "만료",
+    "open": "Please choose a plan",
+    "reviewing": "Under officer review",
+    "approved": "Approved (schedule changed)",
+    "declined": "Rejected (repay on current schedule)",
+    "kept": "Keep current schedule",
+    "expired": "Expired",
 }
 # 차주 화면 "받은 안내"에 싣는 연락(3일 전 기본 안내·조기경보 단계 안내·5일 전 추가 안내·심사역 승인 추심 문구).
 # 기본 안내는 문구가 기록되지 않아 스크립트 라벨로 보인다.
@@ -179,15 +179,15 @@ MONITORING_FILTERS = {
 }
 # 조기경보 원인 라벨(2026-11-11). 경보 문서 primary_cause·secondary_causes 값(str)을 그대로 키로 쓴다.
 CAUSE_LABELS = {
-    "sales_slump": "매출 부진",
-    "settlement_hold": "정산 보류",
-    "return_spike": "반품 급증",
-    "cost_surge": "비용 증가",
-    "high_cost_borrowing": "고금리 차입",
-    "settlement_assigned": "정산 양도",
+    "sales_slump": "Sales slump",
+    "settlement_hold": "Settlement hold",
+    "return_spike": "Return spike",
+    "cost_surge": "Cost increase",
+    "high_cost_borrowing": "High-cost borrowing",
+    "settlement_assigned": "Settlement assignment",
 }
 NO_CAUSE_LABEL = "—"
-NO_LEDGER_LABEL = "정산 원장 없음"
+NO_LEDGER_LABEL = "No settlement ledger"
 # collections·restructure는 미납 추심 전환 전에 경보 문서에 붙던 필드다(옛 문서 표시용).
 _SHOWN_FIELDS = ("summary", "check_action", "signals", "collections", "restructure", "why_now", "outlook", "adjust_reason")
 _JOURNAL_TEXT = ("why_now", "outlook", "adjust_reason")
@@ -304,7 +304,7 @@ def loan_view(
         "ledger_note": ledger_note,
         "journal": journal,
         "market_rows": market_rows,
-        "market_note": _("마켓 자료 없음") if usd and weeks and not market_rows else None,
+        "market_note": _("No marketplace data") if usd and weeks and not market_rows else None,
         "basis_cards": _basis_cards(loan, weeks),
         **({"signal_hits": signal_metrics(weeks)} if usd else {}),
         **_plan_view(loan.get("repayment") or {}),
@@ -381,15 +381,14 @@ def signal_metrics(weeks: list[dict[str, Any]]) -> dict[int, set[str]]:
 
 
 def stage_label(stage: str | None) -> str:
-    text = STAGE_LABELS.get(stage or "", stage or "-")
-    # "관찰"은 조치 라벨(Monitor)과 영어가 달라 문맥을 둔다.
-    return i18n.pgettext("stage", text) if stage == "watch" else _(text)
+    # 단계 "Watch"(관찰)는 조치 라벨 "Monitor"와 다른 영어다.
+    return _(STAGE_LABELS.get(stage or "", stage or "-"))
 
 
 def metric_label(metric: str | None) -> str:
-    """점수 감점 지표 이름. 문장 속에 들어가 영어가 소문자인 문맥("Coupang cancel rate −9.0")을 둔다."""
+    """점수 감점 지표 이름. 문장 속에 들어가 영어는 소문자다("Coupang cancel rate −9.0")."""
     text = METRIC_LABELS.get(metric or "")
-    return i18n.pgettext("metric", text) if text else metric or "-"
+    return _(text) if text else metric or "-"
 
 
 def _basis_cards(loan: Mapping[str, Any], weeks: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -415,7 +414,7 @@ def _basis_cards(loan: Mapping[str, Any], weeks: list[dict[str, Any]]) -> list[d
 def installment_label(item: Mapping[str, Any]) -> str:
     """회차 표시: 분할 회차는 "2-1회차"처럼."""
     part = item.get("part")
-    return _("%(no)s-%(part)s회차", no=item["no"], part=part) if part else _("%(no)s회차", no=item["no"])
+    return _("Installment %(no)s-%(part)s", no=item["no"], part=part) if part else _("Installment %(no)s", no=item["no"])
 
 
 def _key_label(key: str) -> str:

@@ -92,6 +92,7 @@ from console.ops import (
     ops_view,
     run_options,
     scope_docs,
+    segment_value,
     sorted_runs,
 )
 from console.privacy import DEMO_ACTIONS, LABEL_FILTERS, PrivacyStore
@@ -183,12 +184,12 @@ CSP = (
     "img-src 'self' data:; frame-ancestors 'none'"
 )
 DECISION_ERRORS = {
-    "invalid_payload": "입력 형식이 올바르지 않습니다.",
-    "reason_required": "사유를 입력해야 합니다.",
-    "override_required": "정책 결과상 거절입니다. 승인하려면 예외 승인 확인이 필요합니다.",
-    "amount_required": "승인 금액을 입력해야 합니다.",
-    "amount_exceeds_policy": "승인 금액이 정책 한도를 넘습니다.",
-    "conditional_retired": "조건부 승인은 더 이상 쓰지 않습니다. 승인 또는 거절을 고르세요.",
+    "invalid_payload": "The input format is invalid.",
+    "reason_required": "Enter a reason.",
+    "override_required": "The policy result is decline. Approving requires override confirmation.",
+    "amount_required": "Enter the approved amount.",
+    "amount_exceeds_policy": "The approved amount exceeds the policy limit.",
+    "conditional_retired": "Conditional approval is no longer used. Choose approve or decline.",
     **REREVIEW_ERRORS,
 }
 
@@ -298,7 +299,7 @@ def _templates() -> Environment:
     env.filters["kst"] = _kst
     env.filters["status_label"] = lambda s: i18n.label(STATUS_LABELS, s)
     env.filters["path"] = lambda s: quote(str(s), safe="")
-    env.filters["monitoring_label"] = lambda s: i18n.label(MONITORING_LABELS, s, "재생 전")
+    env.filters["monitoring_label"] = lambda s: i18n.label(MONITORING_LABELS, s, "Not started")
     env.filters["severity_label"] = lambda s: i18n.label(SEVERITY_LABELS, s)
     env.filters["action_label"] = lambda s: i18n.label(ACTION_LABELS, s)
     env.filters["trigger_label"] = lambda s: i18n.label(TRIGGER_LABELS, s)
@@ -314,6 +315,7 @@ def _templates() -> Environment:
     for name, labels in (LABEL_FILTERS | MONITORING_FILTERS).items():
         env.filters[name] = lambda s, labels=labels: i18n.label(labels, s)
     env.filters["installment_label"] = installment_label
+    env.filters["segment_value"] = segment_value
     env.filters["pct"] = lambda v: f"{v * 100:.1f}%" if isinstance(v, int | float) else "-"
     env.filters["usd"] = lambda v: f"${v:,.4f}" if isinstance(v, int | float) else "-"
     env.filters["num"] = lambda v, d=1: f"{v:.{d}f}" if isinstance(v, int | float) else "-"
@@ -377,20 +379,24 @@ async def _json_body(request: Request) -> dict[str, Any]:
 
 def _chat_error(code: str, usd: bool = False) -> JSONResponse:
     status, message = CHAT_ERRORS[code]
-    return JSONResponse({"error": i18n.CATALOGS["en"][message] if usd else i18n.gettext(message)}, status_code=status)
+    return JSONResponse({"error": message if usd else i18n.gettext(message)}, status_code=status)
 
 
 _TOO_LONG = re.compile(r"문구가 (\d+)자를 넘습니다\((\d+)자\)\.")
 _BANNED = re.compile(r"금지 표현 '(.+)'이\(가\) 들어 있습니다\.")
 
 
+# 값이 없는 사유는 영어 원문 메시지 키로 바꿔 번역한다.
+_ISSUES = {"문구가 비어 있습니다.": "The message is empty.", "가명 토큰이 들어 있습니다.": "The message contains a pseudonym token."}
+
+
 def _issue_text(issue: str) -> str:
     """agents.collections.message_issues의 한국어 사유를 화면 언어로. 금지 표현 자체는 고객 문구라 그대로 둔다."""
     if m := _TOO_LONG.fullmatch(issue):
-        return _("문구가 %(max)s자를 넘습니다(%(n)s자).", max=m.group(1), n=m.group(2))
+        return _("The message exceeds %(max)s characters (%(n)s).", max=m.group(1), n=m.group(2))
     if m := _BANNED.fullmatch(issue):
-        return _("금지 표현 '%(phrase)s'이(가) 들어 있습니다.", phrase=m.group(1))
-    return _(issue)
+        return _("Contains the banned phrase '%(phrase)s'.", phrase=m.group(1))
+    return _(_ISSUES.get(issue, issue))
 
 
 def _grant_script(grant: dict[str, Any]) -> str:
@@ -433,7 +439,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
                                                        demo_login=login_on,
                                                        origination_open=deps.usd_origination_enabled, **ctx)
 
-        if i18n.current() == i18n.SOURCE:
+        if not translate.translating():
             return HTMLResponse(draw(), status_code=status_code)
         page = texts or PageTexts(Pseudonymizer(deps.pseudonym_key), allow_pending=False)
         with page_scope(page):
@@ -462,7 +468,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             return False
 
     def page_texts(raw: Any, owner: str, scope: RawScope) -> PageTexts | None:
-        if i18n.current() == i18n.SOURCE:
+        if not translate.translating():
             return None
         stored = stored_translations(owner)
         if raw is None:
@@ -591,7 +597,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         else:
             password_ok = bool(password)
         if form.get("username", "").strip() != DEMO_LOGIN_ID or not password_ok:
-            return login_page(target, 422, error=_("아이디 또는 비밀번호가 올바르지 않습니다."))
+            return login_page(target, 422, error=_("Incorrect user ID or password."))
         response = RedirectResponse(target, status_code=303)
         response.set_cookie(DEMO_SESSION_COOKIE, demo_session_token(login_key, int(deps.clock().timestamp())),
                             max_age=DEMO_SESSION_TTL_S, path="/", secure=True, httponly=True, samesite="lax")
@@ -634,7 +640,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         if code := validate_request(form, DEMO_APPLICANTS):
             return render("new.html", user, 422, error=_(APPLY_ERRORS[code]), form=form)
         if not deps.usd_origination_enabled:
-            return render("new.html", user, 503, error=_("신규 USD 신청 접수가 아직 열리지 않았습니다."), form=form)
+            return render("new.html", user, 503, error=_("New USD applications are not open yet."), form=form)
         req = start(form, "console")
         return RedirectResponse(f"/applications/{quote(req.application_id, safe='')}", status_code=303)
 
@@ -674,7 +680,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             return apply_form(user, 422, error=_(APPLY_ERRORS[code]), error_code=code, form=form,
                               applicant_id=chosen)
         if not deps.usd_origination_enabled:
-            return apply_form(user, 503, error=_("신규 USD 신청 접수가 아직 열리지 않았습니다."), applicant_id=chosen, form=form)
+            return apply_form(user, 503, error=_("New USD applications are not open yet."), applicant_id=chosen, form=form)
         req = start(form, "customer")
         return RedirectResponse(f"/apply/{quote(req.application_id, safe='')}?applicant_id={quote(req.applicant_id, safe='')}",
                                 status_code=303)
@@ -719,9 +725,9 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         product = require_product(doc)
         state = state_tag(doc)
         if form.get("state", state) != state:
-            return detail(user, doc, 409, error=_("신청 상태가 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 결정해 주세요."),
+            return detail(user, doc, 409, error=_("The application has changed. Review the changes and decide again."),
                           form=form)
-        taken = _("이미 다른 결정이 접수되었습니다. 반영될 때까지 기다려 주세요.")
+        taken = _("Another decision has already been submitted. Please wait until it is applied.")
         if decision_pending(application_id, state):
             return detail(user, doc, 409, error=taken)
         kind = form.get("decision", "")
@@ -887,7 +893,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             ctx["watch_url"] = f"{url}&ledger=open" if url and ledger_open else url
         toggle = query if ledger_open else [*query, ("ledger", "open")]
         ctx.update(ledger_open=ledger_open, ledger_toggle_url=f"{path}?{urlencode(toggle)}" if toggle else path)
-        raw = (read_raw(lambda: load_monitoring_raw(deps.raw, loan), loan["id"])[0] if i18n.current() != i18n.SOURCE
+        raw = (read_raw(lambda: load_monitoring_raw(deps.raw, loan), loan["id"])[0] if translate.translating()
                else load_monitoring_raw(deps.raw, loan))
         contacts = monitoring_store().get_contacts(loan["id"], mon["replay_id"]) if mon.get("replay_id") else None
         view = loan_view(loan, alerts, raw, deps.pseudonym_key, restore=user.can_restore, contacts=contacts)
@@ -917,12 +923,12 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         user = posted.user
         loan = loan_or_404(loan_id)
         if replay_in_progress(loan.get("monitoring"), deps.clock()):
-            return loan_page(user, loan, 409, error=_("이미 재생이 진행 중입니다."))
+            return loan_page(user, loan, 409, error=_("A replay is already in progress."))
         if replay_held(loan.get("monitoring")):
-            return loan_page(user, loan, 409, error=_("대기 중인 결정과 재개 확인이 끝나야 새 재생을 시작할 수 있습니다."))
+            return loan_page(user, loan, 409, error=_("A new replay can start only after pending decisions and the resume check are done."))
         # 기본값(action=start)은 빼서 보낸다: 배포 순서와 관계없이 이전 오케스트레이터(extra=forbid)도 받는다.
         queue_servicing(REPLAY_QUEUE, loan, ReplayRequest(loan_id=loan["id"]), exclude_defaults=True)
-        return loan_sent(user, loan, _("사후 13주 재생 요청을 큐에 보냈습니다. 주차별 처리가 끝나면 경보가 표시됩니다."))
+        return loan_sent(user, loan, _("Sent the 13-week post-loan replay request to the queue. Alerts appear as each week is processed."))
 
     @app.post("/loans/{loan_id}/replay/{action}", response_class=HTMLResponse)
     def replay_resume_or_stop(loan_id: str, action: str, posted: Posted = Depends(decider_form)) -> HTMLResponse:
@@ -932,13 +938,13 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         loan = loan_or_404(loan_id)
         mon = loan.get("monitoring") or {}
         if mon.get("status") != "awaiting_resume":
-            return loan_page(user, loan, 409, error=_("재개 확인을 기다리는 재생이 없습니다."))
+            return loan_page(user, loan, 409, error=_("No replay is awaiting a resume check."))
         message = ReplayRequest(loan_id=loan["id"], action=action, replay_id=mon["replay_id"],
                                 paused_week=mon["paused_week"] if action == "resume" else None)
         queue_servicing(REPLAY_QUEUE, loan, message, exclude_none=True)
         weeks_left = WEEKS - (mon.get("paused_week") or 0)
-        text = (_("남은 %(n)s주 재생을 이어서 요청했습니다.", n=weeks_left) if action == "resume"
-                else _("남은 재생을 종료하도록 요청했습니다."))
+        text = (_("Requested to continue replaying the remaining %(n)s weeks.", n=weeks_left) if action == "resume"
+                else _("Requested to end the remaining replay."))
         return loan_sent(user, loan, text)
 
     @app.post("/loans/{loan_id}/alerts/{alert_id}/restructure", response_class=HTMLResponse)
@@ -951,7 +957,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         if alert is None:
             raise HTTPException(404, "alert not found")
         if (alert.get("restructure") or {}).get("status") != "pending_officer":
-            return loan_page(user, loan, 409, alerts=alerts, error=_("심사역 결정을 기다리는 재조정 요청이 없습니다."))
+            return loan_page(user, loan, 409, alerts=alerts, error=_("No restructure request is awaiting an officer decision."))
         reason = form.get("reason", "").strip()
         try:
             # 심사역 ID는 폼이 아니라 로그인 주체에서만 가져온다.
@@ -960,20 +966,20 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
                 officer_id=user.user_id, reason=reason,
             )
         except ValidationError:
-            return loan_page(user, loan, 422, alerts=alerts, error=_("재조정 결정 형식이 올바르지 않습니다."))
+            return loan_page(user, loan, 422, alerts=alerts, error=_("The restructuring decision format is invalid."))
         if not reason:
-            return loan_page(user, loan, 422, alerts=alerts, error=_("사유를 입력해야 합니다."))
+            return loan_page(user, loan, 422, alerts=alerts, error=_("Enter a reason."))
         # kind(기본값 restructure)는 빼서 보낸다: 배포 순서와 관계없이 이전 오케스트레이터(extra=forbid)도 받는다.
         queue_servicing(RESTRUCTURE_QUEUE, loan, message, exclude_defaults=True)
         return loan_sent(
-            user, loan, _("재조정 결정(%(decision)s)을 큐에 보냈습니다.", decision=message.decision),
-            note=_("결정이 반영되면 대출 화면에서 재생을 이어갈지 선택하세요.") if replay_held(loan.get("monitoring")) else None,
+            user, loan, _("Sent the restructuring decision (%(decision)s) to the queue.", decision=message.decision),
+            note=_("Once the decision is applied, choose on the loan page whether to continue the replay.") if replay_held(loan.get("monitoring")) else None,
             alerts=alerts,
         )
 
     def held_note(loan: dict[str, Any]) -> str | None:
         if replay_held(loan.get("monitoring")):
-            return _("다른 대기 항목이 없으면 대출 화면에서 재생을 이어갈지 선택하세요.")
+            return _("If nothing else is pending, choose on the loan page whether to continue the replay.")
         return None
 
     @app.post("/loans/{loan_id}/cases/{case_id}/proposal", response_class=HTMLResponse)
@@ -988,7 +994,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             raise HTTPException(404, "case not found")
         proposal = case.get("proposal") or {}
         if proposal.get("status") != "pending_officer":
-            return loan_page(user, loan, 409, alerts=alerts, error=_("심사역 승인을 기다리는 추심 제안이 없습니다."))
+            return loan_page(user, loan, 409, alerts=alerts, error=_("No collections proposal is awaiting officer approval."))
         if current_quoted_installment(loan, case) is None:
             return loan_page(user, loan, 409, alerts=alerts,
                              error="This quote is no longer current. Refresh the loan and review the outstanding balance.")
@@ -999,9 +1005,9 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             send_text = str(proposal.get("text") or "") if text is None else text
             issues = proposal_text_issues(send_text, str(proposal.get("script_id")), decision, RepaymentCase.from_doc(case))
             if issues:
-                return loan_page(user, loan, 422, alerts=alerts, error=_("고객 문구를 보낼 수 없습니다: ") + " ".join(_issue_text(i) for i in issues))
+                return loan_page(user, loan, 422, alerts=alerts, error=_("Cannot send the customer message: ") + " ".join(_issue_text(i) for i in issues))
         if decision == "reject" and not reason:
-            return loan_page(user, loan, 422, alerts=alerts, error=_("반려 사유를 입력해야 합니다."))
+            return loan_page(user, loan, 422, alerts=alerts, error=_("Enter a reason for rejection."))
         include = form.get("include_hardship") == "1" if decision in ("approve", "modify") and proposal.get("hardship") else None
         try:
             message = CollectionsDecision(
@@ -1009,9 +1015,9 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
                 officer_id=user.user_id, text=text, include_hardship=include, reason=reason,
             )
         except ValidationError:
-            return loan_page(user, loan, 422, alerts=alerts, error=_("추심 결정 형식이 올바르지 않습니다."))
+            return loan_page(user, loan, 422, alerts=alerts, error=_("The collections decision format is invalid."))
         queue_servicing(RESTRUCTURE_QUEUE, loan, message)
-        return loan_sent(user, loan, _("추심 제안 결정(%(decision)s)을 큐에 보냈습니다.", decision=message.decision),
+        return loan_sent(user, loan, _("Sent the collections proposal decision (%(decision)s) to the queue.", decision=message.decision),
                          note=held_note(loan), alerts=alerts)
 
     @app.post("/loans/{loan_id}/plan/{change_id}", response_class=HTMLResponse)
@@ -1022,7 +1028,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         if not change or change.get("change_id") != change_id:
             raise HTTPException(404, "plan change not found")
         if change.get("status") != "pending_officer":
-            return loan_page(user, loan, 409, error=_("심사역 승인을 기다리는 플랜 변경 요청이 없습니다."))
+            return loan_page(user, loan, 409, error=_("No plan change request is awaiting officer approval."))
         reason = form.get("reason", "").strip()
         try:
             message = PlanDecision(
@@ -1030,11 +1036,11 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
                 officer_id=user.user_id, reason=reason,
             )
         except ValidationError:
-            return loan_page(user, loan, 422, error=_("플랜 변경 결정 형식이 올바르지 않습니다."))
+            return loan_page(user, loan, 422, error=_("The plan change decision format is invalid."))
         if message.decision == "decline" and not reason:
-            return loan_page(user, loan, 422, error=_("반려 사유를 입력해야 합니다."))
+            return loan_page(user, loan, 422, error=_("Enter a reason for rejection."))
         queue_servicing(RESTRUCTURE_QUEUE, loan, message)
-        return loan_sent(user, loan, _("플랜 변경 결정(%(decision)s)을 큐에 보냈습니다.", decision=message.decision), note=held_note(loan))
+        return loan_sent(user, loan, _("Sent the plan change decision (%(decision)s) to the queue.", decision=message.decision), note=held_note(loan))
 
     @app.post("/loans/{loan_id}/offer/expire", response_class=HTMLResponse)
     def offer_expire(loan_id: str, posted: Posted = Depends(decider_form)) -> HTMLResponse:
@@ -1043,11 +1049,11 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         loan = loan_or_404(loan_id)
         offer = (loan.get("repayment") or {}).get("offer")
         if not offer or offer.get("status") != "open":
-            return loan_page(user, loan, 409, error=_("고객 응답을 기다리는 플랜 제안이 없습니다."))
+            return loan_page(user, loan, 409, error=_("No plan offer is awaiting a customer response."))
         message = OfferExpire(kind="offer_expire", loan_id=loan["id"], offer_id=offer["offer_id"],
                               officer_id=user.user_id)
         queue_servicing(RESTRUCTURE_QUEUE, loan, message)
-        return loan_sent(user, loan, _("고객 응답 없이 계속하도록 플랜 제안 만료를 큐에 보냈습니다."), note=held_note(loan))
+        return loan_sent(user, loan, _("Sent plan-offer expiry to the queue to continue without a customer response."), note=held_note(loan))
 
     # ── 동의 수명주기·이의제기(P5b) ──
 
@@ -1060,7 +1066,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         return render("privacy_sent.html", user, 202, message=message, back_url=back_url, back_label=back_label, **ctx)
 
     def customer_sent(user: Principal, applicant_id: str, page: str, message: str) -> HTMLResponse:
-        back = {"plans": _("상환 플랜으로"), "consents": _("동의 관리로"), "grievances": _("이의제기로")}[page]
+        back = {"plans": _("Back to repayment plan"), "consents": _("Back to consents"), "grievances": _("Back to grievance")}[page]
         return sent(user, message, borrower_url(applicant_id, page), back,
                     layout="customer_base.html", applicant_id=applicant_id, nav=page)
 
@@ -1133,7 +1139,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         if doc is None:
             raise HTTPException(404, "deletion proof not found")
         return render("proof.html", user, p=doc, layout="customer_base.html", applicant_id=applicant_id,
-                      nav="consents", back_url=borrower_url(applicant_id, "consents"), back_label=_("동의 관리로"))
+                      nav="consents", back_url=borrower_url(applicant_id, "consents"), back_label=_("Back to consents"))
 
     @app.post("/borrower/{applicant_id}/consents/{consent_id}/revoke", response_class=HTMLResponse)
     def borrower_revoke(applicant_id: str, consent_id: str, posted: Posted = Depends(customer_form)) -> HTMLResponse:
@@ -1149,7 +1155,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         )
         queue_servicing(CONSENT_COMMAND_QUEUE, doc, command)
         return customer_sent(user, applicant_id, "consents", _(
-            "동의 %(id)s 철회를 요청했습니다. 원천 데이터 삭제가 끝나면 삭제 증명이 표시됩니다.", id=consent_id))
+            "Requested revocation of consent %(id)s. A deletion proof appears once the source data is deleted.", id=consent_id))
 
     @app.post("/borrower/{applicant_id}/grievances", response_class=HTMLResponse)
     def borrower_grievance(applicant_id: str, posted: Posted = Depends(customer_form)) -> HTMLResponse:
@@ -1169,10 +1175,10 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             )
         except ValidationError:
             return borrower_page(user, applicant_id, "grievances", 422,
-                                 error=_("이의 내용은 1~1000자로 입력해야 합니다."), form=form)
+                                 error=_("Grievance details must be 1 to 1,000 characters."), form=form)
         deps.queue.send(GRIEVANCE_QUEUE, message.model_dump(mode="json"))
         return customer_sent(user, applicant_id, "grievances", _(
-            "이의제기 %(id)s를 접수했습니다. 심사역이 처리하면 회신이 표시됩니다.", id=message.grievance_id))
+            "Grievance %(id)s received. A reply appears once an officer handles it.", id=message.grievance_id))
 
     @app.post("/borrower/{applicant_id}/plan", response_class=HTMLResponse)
     def borrower_plan_choice(applicant_id: str, posted: Posted = Depends(customer_form)) -> HTMLResponse:
@@ -1183,18 +1189,18 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             raise HTTPException(404, "loan not found")
         offer = (loan.get("repayment") or {}).get("offer")
         if not offer or offer.get("status") != "open" or offer.get("offer_id") != form.get("offer_id"):
-            return borrower_page(user, applicant_id, "plans", 409, error=_("이미 마감된 상환 플랜 제안입니다."))
+            return borrower_page(user, applicant_id, "plans", 409, error=_("This repayment plan offer is already closed."))
         option = form.get("option", "")
         if option not in {o.get("option") for o in offer.get("options") or ()}:
-            return borrower_page(user, applicant_id, "plans", 422, error=_("제안에 없는 플랜입니다."))
+            return borrower_page(user, applicant_id, "plans", 422, error=_("That plan is not part of the offer."))
         try:
             message = PlanChoice(kind="plan_choice", loan_id=loan["id"], offer_id=offer["offer_id"], option=option)
         except ValidationError:
-            return borrower_page(user, applicant_id, "plans", 422, error=_("제안에 없는 플랜입니다."))
+            return borrower_page(user, applicant_id, "plans", 422, error=_("That plan is not part of the offer."))
         queue_servicing(RESTRUCTURE_QUEUE, loan, message)
         label = i18n.label(PLAN_OPTION_LABELS, message.option)
-        text = (_("플랜(%(label)s)을 선택했습니다. 지금 일정대로 상환합니다.", label=label) if message.option == "keep"
-                else _("플랜(%(label)s)을 선택했습니다. 심사역이 확인하면 결과가 상환 플랜 메뉴에 표시됩니다.", label=label))
+        text = (_("Plan (%(label)s) selected. Repayment continues on the current schedule.", label=label) if message.option == "keep"
+                else _("Plan (%(label)s) selected. The result appears in the Repayment plan menu once an officer confirms.", label=label))
         return customer_sent(user, applicant_id, "plans", text)
 
     @app.post("/applications/{application_id}/consents/{consent_id}/{action}", response_class=HTMLResponse)
@@ -1212,8 +1218,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             consent_id=consent_id, action=action, requested_by=user.user_id, application_id=application_id
         )
         queue_servicing(CONSENT_COMMAND_QUEUE, doc, command)
-        return sent(user, _("동의 %(id)s에 '%(action)s' 명령을 보냈습니다.", id=consent_id, action=i18n.label(DEMO_ACTIONS, action)),
-                    f"/applications/{quote(application_id, safe='')}", _("신청 상세로"))
+        return sent(user, _("Sent the '%(action)s' command to consent %(id)s.", id=consent_id, action=i18n.label(DEMO_ACTIONS, action)),
+                    f"/applications/{quote(application_id, safe='')}", _("Back to application details"))
 
     @app.get("/consents/{consent_id}/proof", response_class=HTMLResponse)
     def proof(consent_id: str, request: Request) -> HTMLResponse:
@@ -1258,7 +1264,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         decision = record.get("officer_decision")
         mask_decision = decision and not user.can_restore
         texts = None
-        if mask_decision or i18n.current() != i18n.SOURCE:
+        if mask_decision or translate.translating():
             application, _ = read_raw(lambda: deps.store.get(owner), owner)
             raw = read_raw(lambda: load_raw(deps.raw, application), owner)[0] if application else None
             texts = page_texts(raw, owner, translation_scope("applications", application or {}))
@@ -1307,12 +1313,12 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
                 **product.model_dump(), amount_cents=amount,
             )
         except ValidationError:
-            return invalid(_("처리 결과와 사유를 확인하세요(재심사에는 새 결정이 필요합니다)."))
+            return invalid(_("Check the outcome and reason (a re-review needs a new decision)."))
         if rereview:
             if error := usd_rereview_error(message, record.get("policy") or {}):
                 return invalid(_(DECISION_ERRORS.get(error, error)), error)
         deps.queue.send(GRIEVANCE_DECISION_QUEUE, message.model_dump(mode="json"))
-        return sent(user, _("이의제기 %(id)s 처리(%(outcome)s)를 보냈습니다. 회신 초안이 곧 기록됩니다.", id=grievance_id, outcome=outcome),
-                    f"/grievances/{quote(application_id, safe='')}/{quote(grievance_id, safe='')}", _("이의제기로"))
+        return sent(user, _("Sent the resolution (%(outcome)s) for grievance %(id)s. A reply draft will be recorded shortly.", id=grievance_id, outcome=outcome),
+                    f"/grievances/{quote(application_id, safe='')}/{quote(grievance_id, safe='')}", _("Back to grievance"))
 
     return app

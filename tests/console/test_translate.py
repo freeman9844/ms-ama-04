@@ -15,15 +15,13 @@ from console import i18n, translate
 from console.translate import PageTexts, page_scope
 from console.app import create_app
 from console.auth import csrf_token
+from console.ops import segment_value
 from consolepreview import fixtures
 from shared.pseudonymize import tokens
 from shared.pseudonymize import tokens
 from shared.segments import AGE_BANDS
 from tests.console.conftest import KEY, PROFILE, make_usd_raw
 from tests.console.test_i18n import CUSTOMER_PAGES, EN_PAGES, HANGUL
-
-EN = i18n.CATALOGS["en"]
-
 
 class FakeTranslator:
     def __init__(self, error=None):
@@ -92,21 +90,19 @@ def english():
     i18n._locale.reset(token)
 
 
-def test_every_age_band_has_english():
-    assert sorted(v for v in AGE_BANDS if v not in EN) == []
-
-
-def test_data_label_translates_each_part(english):
-    assert translate.data_label("성수데일리룩 · 스마트스토어·쿠팡 · 도서·문구") == \
-        "Seongsu Daily Look · Smart Store·Coupang · Books & stationery"
-    assert translate.data("모르는 값") == "모르는 값"
+def test_age_band_shows_label_in_each_language():
+    with i18n.use("en"):
+        assert [segment_value(v) for v in AGE_BANDS] == ["<1 yr", "1–3 yrs", "3+ yrs"]
+        assert segment_value("Food") == "Food"
+    with i18n.use("ko"):
+        assert [segment_value(v) for v in AGE_BANDS] == list(AGE_BANDS)
 
 
 def test_mt_filter_marks_by_source(english):
     machine = translate.MachineTranslation(FakeTranslator())
     machine.cache.put("캐시된 문장", "Cached sentence")
     f = translate.mt_filters(machine, KEY)
-    assert f["mt"]("식품") == "Food"
+    assert str(f["mt"]("식품")) == '<span class="mt" data-mt="식품">식품</span>'  # 영어 데이터 카탈로그는 없다
     assert f["mt"]("ABC 123") == "ABC 123"
     cached = str(f["mt"]("캐시된 문장"))
     assert 'class="mt mt-done"' in cached and "Cached sentence" in cached and 'title="Machine translation' in cached
@@ -118,7 +114,8 @@ def test_mt_filter_marks_by_source(english):
 def test_mt_ref_keeps_sent_korean():
     machine = translate.MachineTranslation(FakeTranslator())
     f = translate.mt_filters(machine, KEY)
-    assert f["mt_ref"]("보낸 문구") == "보낸 문구"  # 한국어 화면
+    with i18n.use("ko"):
+        assert f["mt_ref"]("보낸 문구") == "보낸 문구"  # 한국어 화면
     token = i18n._locale.set("en")
     try:
         assert str(f["mt_ref"]("보낸 문구")) == '보낸 문구<span class="mt-ref" data-mt="보낸 문구"></span>'
@@ -138,8 +135,9 @@ def test_stored_translation_restores_only_visible_values(english):
     with page_scope(page):
         officer = str(translate.mt_filters(None, KEY)["mt"]("성수데일리룩 매출 감소"))
         auditor = str(translate.mt_filters(None, KEY)["mt"](masked))  # 감사자 화면은 원래 토큰
-    assert "Seongsu Daily Look sales fell" in officer and 'class="mt mt-done"' in officer
-    assert "[[BIZNAME_" in auditor and "Seongsu" not in auditor
+    # 가명 토큰은 원래 상호로 되돌린다(한국어 데이터를 영어로 옮기는 카탈로그는 없다).
+    assert "성수데일리룩 sales fell" in officer and 'class="mt mt-done"' in officer
+    assert "[[BIZNAME_" in auditor and "성수데일리룩" not in auditor
 
 
 def test_stored_translation_with_missing_token_is_ignored(english):

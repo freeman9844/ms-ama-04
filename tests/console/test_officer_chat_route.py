@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from agents.officer_chat import ChatAnswer, OfficerChat
 from agents.officer_facts import evidence_menu
 from agents.runtime import AgentError, GatewayBlocked, GatewayThrottled
+from console import i18n
 from console.app import ConsoleDeps, create_app
 from console.auth import csrf_token
 from console.officer_chat import CHAT_TOPICS
@@ -76,16 +77,16 @@ def test_chat_sends_no_pii_and_masks_officer_text_with_case_entities(make_usd_do
 
 @pytest.mark.parametrize("lang", ["ko", "en"])
 def test_chat_model_masks_only_this_cases_display_alias(make_usd_doc, usd_raw, key, lang):
-    usd_raw.blobs["consent-c-1", "profile.json"]["business_name"] = "대전밀빵공방"
+    usd_raw.blobs["consent-c-1", "profile.json"]["business_name"] = "해운대뷰티랩"
     runner = FakeRunner(result=_run())
     client = _client(make_usd_doc, usd_raw, key, OfficerChat(runner, "offline"))
     client.cookies.set("ama_locale_v2", lang)
-    history = [{"role": "user", "text": "Compare Daejeon Wheat Bakery."},
-               {"role": "assistant", "text": "Checked DAEJEON WHEAT BAKERY."}]
-    response = _post(client, key, {"question": "Daejeon Wheat Bakery or Yeonnam Candle Works?", "history": history})
+    history = [{"role": "user", "text": "Compare Haeundae Beauty Lab."},
+               {"role": "assistant", "text": "Checked HAEUNDAE BEAUTY LAB."}]
+    response = _post(client, key, {"question": "Haeundae Beauty Lab or Yeonnam Candle Works?", "history": history})
     assert response.status_code == 200
     payload = runner.calls[0][1]
-    assert "daejeon wheat bakery" not in json.dumps(payload).casefold()
+    assert "haeundae beauty lab" not in json.dumps(payload).casefold()
     assert "[[BIZNAME_" in payload["question"] and "Yeonnam Candle Works" in payload["question"]
     assert len(payload["history"]) == 2 and all("[[BIZNAME_" in t["text"] for t in payload["history"])
 
@@ -253,8 +254,10 @@ def test_decision_tab_renders_chat_panel(make_usd_doc, usd_raw, key):
     assert re.search(r'data-csrf="([0-9a-f]{64})"', page).group(1) == _token(key)
     assert '<script src="/static/officer_chat.js" defer></script>' in page
     chips = re.findall(r'data-chat-topic="([a-z_]+)">([^<]+)</button>', page)
-    assert chips and all(CHAT_TOPICS[t] == q for t, q in chips)
-    assert ("policy", CHAT_TOPICS["policy"]) in chips
+    with i18n.use("ko"):
+        topics = {t: i18n.gettext(q) for t, q in CHAT_TOPICS.items()}
+    assert chips and all(topics[t] == q for t, q in chips)
+    assert ("policy", topics["policy"]) in chips
     assert 'maxlength="500"' in page
     assert 'name="decision"' in page  # 결정 폼은 그대로
 

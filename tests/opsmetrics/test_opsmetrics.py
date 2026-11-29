@@ -190,7 +190,7 @@ def test_controlled_gap_is_per_archetype():
 
 def test_summary_has_basis_and_sections():
     s = summarize([project(doc())], PRICES, fixed_monthly_usd=None, fixed_source="측정 불가(권한)")
-    assert s["basis"] == "합성 데이터 기준"
+    assert s["basis"] == "Synthetic data"
     assert {"latency", "agent_success", "ai_cost", "unit_economics", "fairness", "fixed", "funnel", "step_latency",
             "reason_codes", "flags", "throughput", "sla"} <= set(s)
 

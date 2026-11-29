@@ -492,7 +492,7 @@ def test_grievance_original_reason_respects_case_visibility(env, raw, lang, sour
     app = deps.store.get("app-2")
     app["consent"] = {"consent_id": "c-2"}
     deps.privacy.consents["c-2"] = consent("c-2", "app-2")
-    profile = dict(raw.blobs["consent-c-1", "profile.json"], business_name="대전밀빵공방")
+    profile = dict(raw.blobs["consent-c-1", "profile.json"], business_name="해운대뷰티랩")
     raw.blobs["consent-c-2", "profile.json"] = profile
     raw.blobs["consent-c-2", "transactions.json"] = []
     g["record"].update(USD)
@@ -500,7 +500,7 @@ def test_grievance_original_reason_respects_case_visibility(env, raw, lang, sour
     g["record"]["policy"] = dict(USD, decision="eligible", max_amount_cents=410000, reason_codes=[],
                                  rules_version="usd-v1", rate_band="B")
     g["record"]["officer_decision"] = dict(USD, decision="approve", amount_cents=400000, officer_id="oid-officer")
-    reason = "원결정 메모: 대전밀빵공방 / DAEJEON WHEAT BAKERY / 김대표 / 010-1234-5678"
+    reason = "원결정 메모: 해운대뷰티랩 / HAEUNDAE BEAUTY LAB / 김대표 / 010-1234-5678"
     g["record"]["officer_decision"].update(reason=reason, conditions=["비공개 조건"])
     stored = deepcopy(g)
     if source == "missing":
@@ -510,7 +510,7 @@ def test_grievance_original_reason_respects_case_visibility(env, raw, lang, sour
     url = f"/grievances/app-2/grv-abc123?lang={lang}"
     response = client.get(url, headers=AUDITOR_H)
     assert response.status_code == 200
-    for private in ("대전밀빵공방", "daejeon wheat bakery", "김대표", "010-1234-5678", "비공개 조건"):
+    for private in ("해운대뷰티랩", "haeundae beauty lab", "김대표", "010-1234-5678", "비공개 조건"):
         assert private not in response.text.casefold()
     if source == "available":
         assert re.search(r"원결정 메모: \[\[BIZNAME_\w+\]\] / \[\[BIZNAME_\w+\]\] / "
@@ -763,7 +763,7 @@ def test_expired_offer_is_shown_as_expired(plan_env):
 
 
 @pytest.mark.parametrize("offer_status, change_status, text", [
-    ("chosen", "pending_officer", "심사역 확인 중"),
+    ("chosen", "pending_officer", "심사역 검토 중"),
     ("chosen", "approved", "승인"),
     ("chosen", "declined", "반려"),
     ("kept", None, "지금 일정 유지"),

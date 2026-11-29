@@ -32,7 +32,7 @@ KST = timezone(timedelta(hours=9))
 NOW = datetime(2026, 11, 3, 10, 0, tzinfo=KST)
 DAY = NOW.replace(hour=9, minute=0)
 RUN_ID = "load-20261103090000"
-PRINCIPAL = Principal(user_id="preview-officer", name="미리보기 심사역", roles=frozenset({CREDIT_OFFICER}))
+PRINCIPAL = Principal(user_id="preview-officer", name="Preview officer", roles=frozenset({CREDIT_OFFICER}))
 FLOW = ("received", "consent_granted", "data_assembled", "underwritten", "assessed", "awaiting_officer")
 OFFSETS = (0, 20, 65, 100, 190, 195)
 AS_OF = date(2026, 11, 2)

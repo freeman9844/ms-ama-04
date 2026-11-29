@@ -30,13 +30,13 @@ SETTLEMENT_KEYS = ("available", "pg_reconciliation_ratio", "pg_top_platform_shar
 # 제안 칩·오류 문구는 화면에 낼 때 번역한다(템플릿 `_()`, app의 `_chat_error`). TRACE_NOTES는 모델 입력이라 번역하지 않는다.
 # 칩은 신청에 근거가 있을 때만 보이고, 누르면 서버가 정해진 근거로 바로 답한다(agents.officer_topics).
 CHAT_TOPICS: dict[str, str] = {
-    "policy": "정책 판정과 사유는?",
-    "limit": "한도와 금리 구간 계산은?",
-    "capacity": "상환 여력이 부족한 달과 이유는?",
-    "opinion": "에이전트 권고의 근거는?",
-    "checks": "결정 전에 확인할 사항은?",
-    "market": "마켓·정산 위험 신호는?",
-    "cash_only": "마켓·정산 자료 없이 보면 판정은?",
+    "policy": "What is the policy decision and why?",
+    "limit": "How were the limit and rate band calculated?",
+    "capacity": "Which months lack repayment capacity, and why?",
+    "opinion": "What evidence supports the agent's recommendation?",
+    "checks": "What should I check before deciding?",
+    "market": "What are the marketplace and settlement risk signals?",
+    "cash_only": "What would the decision be without marketplace and settlement data?",
 }
 assert tuple(CHAT_TOPICS) == TOPICS
 TRACE_NOTES = {
@@ -45,13 +45,13 @@ TRACE_NOTES = {
     "mismatch": "다시 계산한 결과가 저장된 판정과 달라 계산 과정을 싣지 않았습니다.",
 }
 CHAT_ERRORS: dict[str, tuple[int, str]] = {
-    "bad_request": (400, "요청 형식이 올바르지 않습니다."),
-    "not_found": (404, "신청을 찾을 수 없습니다."),
-    "invalid_question": (422, "질문은 1~500자로 입력해 주세요."),
-    "blocked": (422, "이 질문에는 답할 수 없습니다."),
-    "throttled": (429, "요청이 많습니다. 잠시 후 다시 질문해 주세요."),
-    "failed": (502, "답변을 받지 못했습니다."),
-    "disabled": (503, "채팅을 쓸 수 없습니다."),
+    "bad_request": (400, "The request format is invalid."),
+    "not_found": (404, "Application not found."),
+    "invalid_question": (422, "Enter a question of 1 to 500 characters."),
+    "blocked": (422, "This question cannot be answered."),
+    "throttled": (429, "Too many requests. Please ask again shortly."),
+    "failed": (502, "Could not get an answer."),
+    "disabled": (503, "Chat is unavailable."),
 }
 
 

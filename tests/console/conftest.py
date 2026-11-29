@@ -138,6 +138,15 @@ def key():
     return KEY
 
 
+@pytest.fixture
+def korean():
+    # 원문이 영어이므로 한국어 라벨을 단언하는 단위 테스트는 한국어 로케일에서 돌린다.
+    from console import i18n
+
+    with i18n.use("ko"):
+        yield
+
+
 @pytest.fixture(name="make_doc")
 def make_doc_fixture():
     return make_doc

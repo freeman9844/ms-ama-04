@@ -1,20 +1,20 @@
 {% extends "customer_base.html" %}
 {% set nav = "notices" %}
-{% block title %}{{ _("받은 안내") }} · AMA Lending {{ _("고객 콘솔") }}{% endblock %}
+{% block title %}{{ _("Notices received") }} · AMA Lending {{ _("Customer console") }}{% endblock %}
 {% block main %}
-<h1>{{ _("받은 안내") }}</h1>
+<h1>{{ _("Notices received") }}</h1>
 <section id="notices">
 {% set notices = plans|map(attribute="notices")|sum(start=[]) %}
 {% if notices %}
 <table>
-  <thead><tr><th>{{ _("날짜") }}</th><th>{{ _("안내") }}</th><th>{{ _("상태") }}</th></tr></thead>
+  <thead><tr><th>{{ _("Date") }}</th><th>{{ _("Notice") }}</th><th>{{ _("Status") }}</th></tr></thead>
   <tbody>{% for n in notices|sort(attribute="on") %}
 <tr><td>{{ n.on }}</td><td>{{ n.text|mt_ref(n.loan_id) if n.text else n.script_id|script_label }}</td>
 <td>{{ n.status|contact_status_label }}{% if n.reason %} · {{ n.reason|contact_reason_label }}{% endif %}</td></tr>
 {% endfor %}</tbody>
 </table>
 {% else %}
-<p>{{ _("받은 안내가 없습니다.") }}</p>
+<p>{{ _("No notices received.") }}</p>
 {% endif %}
 </section>
 {% endblock %}

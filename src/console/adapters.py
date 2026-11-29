@@ -338,7 +338,7 @@ def demo_principal(env: Mapping[str, str]) -> Principal | None:
     role = env.get("CONSOLE_DEMO_ROLE", CREDIT_OFFICER)
     if role not in CONSOLE_ROLES:
         raise ValueError(f"CONSOLE_DEMO_ROLE은 {', '.join(CONSOLE_ROLES)} 중 하나입니다: {role}")
-    return Principal(user_id="demo-operator", name="데모 사용자", roles=frozenset({role}))
+    return Principal(user_id="demo-operator", name="Demo operator", roles=frozenset({role}))
 
 
 def build_deps(env: Mapping[str, str] = os.environ) -> ConsoleDeps:

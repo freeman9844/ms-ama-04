@@ -39,14 +39,14 @@ OPERATING_OUT = (
 DEBT_SERVICE = (Category.LOAN_REPAYMENT, Category.HIGH_COST_LENDER)
 FLAG_HIGH_COST_LENDER = "high_cost_lender_detected"
 EXPENSE_GROUPS: tuple[tuple[str, str], ...] = (
-    ("supplier", "거래처·물류"),
-    ("rent", "임대료"),
-    ("payroll", "인건비"),
-    ("tax_insurance", "세금·4대보험"),
-    ("other_operating", "기타 운영비"),
-    ("debt_service", "기존 상환"),
-    ("owner_draw", "대표자 인출"),
-    ("unclassified", "미분류"),
+    ("supplier", "Suppliers & logistics"),
+    ("rent", "Rent"),
+    ("payroll", "Labor"),
+    ("tax_insurance", "Taxes & social insurance"),
+    ("other_operating", "Other operating costs"),
+    ("debt_service", "Existing debt payments"),
+    ("owner_draw", "Owner draw"),
+    ("unclassified", "Unclassified"),
 )
 _RULE_GROUP = {
     Category.RENT: "rent",

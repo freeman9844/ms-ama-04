@@ -206,10 +206,13 @@ def test_ops_view_reads_fairness_gap_override(monkeypatch):
 
 
 def test_ops_page_and_report_use_timeline_step_terms():
+    from console import i18n
     from console.app import STATUS_LABELS
     from console.ops import AXIS_LABELS, STEP_LABELS
-    from ops.opsreport import AXIS_LABELS as REPORT_AXES, STEP_LABELS as REPORT_STEPS
+    from ops.opsreport import AXIS_NAMES, STEP_NAMES
 
-    assert (STEP_LABELS, AXIS_LABELS) == (REPORT_STEPS, REPORT_AXES)
-    assert STEP_LABELS["assemble"] == STATUS_LABELS["data_assembled"]  # "데이터 수집"
-    assert STEP_LABELS["underwrite"] == STATUS_LABELS["underwritten"]  # "심사 지표 산출"
+    with i18n.use("ko"):
+        assert {k: i18n.gettext(v) for k, v in STEP_LABELS.items()} == STEP_NAMES
+        assert {k: i18n.gettext(v) for k, v in AXIS_LABELS.items()} == AXIS_NAMES
+    assert STEP_LABELS["assemble"] == STATUS_LABELS["data_assembled"]  # "Data collection"
+    assert STEP_LABELS["underwrite"] == STATUS_LABELS["underwritten"]  # "Underwriting metrics"

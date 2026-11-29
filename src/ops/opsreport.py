@@ -3,7 +3,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from opsmetrics.labels import AXIS_LABELS, STEP_LABELS
+from opsmetrics.summary import BASIS
+
+# 보고서는 한국어 문서다. opsmetrics.labels는 콘솔 원문(영어)이라 보고서용 한국어 이름을 따로 둔다.
+STEP_NAMES = {"consent": "동의", "assemble": "데이터 수집", "classify": "거래 분류", "underwrite": "심사 지표 산출",
+              "policy": "정책 판정", "assess": "신용 평가"}
+AXIS_NAMES = {"industry": "업종", "region": "지역", "business_age_band": "업력"}
+BASIS_NAMES = {BASIS: "합성 데이터 기준"}
 
 
 def _pct(x: float | None) -> str:
@@ -38,7 +44,7 @@ def _slo(s: dict[str, Any]) -> list[str]:
         "", "| 단계 | ok | degraded | failed |", "|---|---|---|---|",
     ]
     for step, c in sorted(ag["by_step"].items()):
-        lines.append(f"| {STEP_LABELS.get(step, step)} | {c['ok']} | {c['degraded']} | {c['failed']} |")
+        lines.append(f"| {STEP_NAMES.get(step, step)} | {c['ok']} | {c['degraded']} | {c['failed']} |")
     return lines
 
 
@@ -69,7 +75,7 @@ def _fairness(s: dict[str, Any]) -> list[str]:
     lines = ["", "## 3. 공정성(추천 approve율)", "",
              f"임계값 {f['threshold_pp']:g}pp, 값별 평가 표본 < {f['min_samples']}이면 격차 계산에서 제외합니다."]
     for axis, a in f["axes"].items():
-        lines += ["", f"### {AXIS_LABELS.get(axis, axis)}", "",
+        lines += ["", f"### {AXIS_NAMES.get(axis, axis)}", "",
                   "| 값 | 신청 | 평가 | approve율 | eligible율 | 비고 |", "|---|---|---|---|---|---|"]
         for value, v in a["values"].items():
             lines.append(f"| {value} | {v['n']} | {v['assessed']} | {_pct(v['approve_rate'])} | "
@@ -105,7 +111,7 @@ def _faults(faults: list[dict[str, Any]]) -> list[str]:
 def render(data: dict[str, Any]) -> str:
     s = data["summary"]
     lines = [f"# 운영 지표 보고서 — {data['run_id']}", "",
-             f"> {s['basis']}. 신청 {s['applications']}건, 생성 {data['generated_at']}.", ""]
+             f"> {BASIS_NAMES.get(s['basis'], s['basis'])}. 신청 {s['applications']}건, 생성 {data['generated_at']}.", ""]
     load = data.get("load") or {}
     if load.get("unreached"):
         ids = ", ".join(f"{u['application_id']}({u['status']})" for u in load["unreached"])

@@ -27,14 +27,14 @@ CONSENT_NOTICE_AGENT = "consent-notice-agent"
 KST = timezone(timedelta(hours=9))
 TITLE_MAX, BODY_MAX = 60, 1200
 SCOPE_LABELS = {
-    "account": "계좌 거래내역",
-    "tax": "세무 신고 내역",
-    "pg": "카드·PG 정산 내역",
-    "marketplace": "마켓 판매 성과",
+    "account": "Account transactions",
+    "tax": "Tax filings",
+    "pg": "Card and PG settlements",
+    "marketplace": "Marketplace sales performance",
 }
-REASON_LABELS = {"expired": "동의 기간 만료", "revoked": "동의 철회"}
-RETAINED = "심사 판단 기록(파생 지표와 근거 ID)"
-DECISION_LABELS = {"approve": "승인", "conditional": "조건부 승인", "decline": "거절"}
+REASON_LABELS = {"expired": "Consent period expired", "revoked": "Revoke consent"}
+RETAINED = "Underwriting decision record (derived metrics and evidence IDs)"
+DECISION_LABELS = {"approve": "Approved", "conditional": "Conditionally approved", "decline": "Declined"}
 NOTICE_INSTRUCTIONS = (
     "Write a plain English notice using only the provided consent facts. "
     "Preserve the dates, scopes, revocation path or deletion receipt and retained record. Make no promises.")

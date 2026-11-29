@@ -1,7 +1,11 @@
+import pytest
+
 from console import dashboard, i18n
 from console.app import STATUS_LABELS
 from opsmetrics.labels import STEP_LABELS
 from shared.contracts import USD_V1
+
+pytestmark = pytest.mark.usefixtures("korean")
 
 T = "2026-10-31T09:{:02d}:00+09:00"
 

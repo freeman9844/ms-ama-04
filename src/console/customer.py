@@ -12,18 +12,18 @@ from shared.product_context import has_foreign_money
 
 _USD_PRINCIPAL = TypeAdapter(RequestedUsdCents)
 CONSENT_FIELDS = ("consent_account", "consent_tax", "consent_pg")
-# 항목명·설명과 APPLY_ERRORS는 한국어 원문이다. 화면(apply.html)에서 _()로 번역한다.
+# 항목명·설명과 APPLY_ERRORS는 영어 원문이다. 화면(apply.html)에서 _()로 번역한다.
 CONSENT_ITEMS = (
-    ("consent_account", "은행 계좌 거래내역", "입출금 내역과 잔액(최근 12개월)"),
-    ("consent_tax", "홈택스 세금 신고 자료", "부가가치세·종합소득세 신고 내역"),
-    ("consent_pg", "PG·마켓플레이스 정산 내역",
-     "스마트스토어·쿠팡 등 채널별 매출·정산, 평점·리뷰 수·판매자 등급·판매정지 이력"),
+    ("consent_account", "bank account transaction history", "Deposits, withdrawals and balances (last 12 months)"),
+    ("consent_tax", "Hometax tax filing records", "Value-added tax and comprehensive income tax returns"),
+    ("consent_pg", "PG and marketplace settlement records",
+     "Sales and settlements by channel, such as Smart Store and Coupang, plus ratings, review counts, seller grade and suspension history"),
 )
 APPLY_ERRORS = {
-    "consent_required": "데이터 3종에 모두 동의해야 신청할 수 있습니다.",
-    "applicant_invalid": "신청 사업자를 목록에서 골라야 합니다.",
-    "amount_invalid": "신청 금액은 USD 100~10,000 범위에서 소수 둘째 자리까지 입력하세요.",
-    "tenor_invalid": f"대출 기간은 {MIN_TENOR_MONTHS}~{MAX_TENOR_MONTHS}개월로 입력해야 합니다.",
+    "consent_required": "You must consent to all three data types to apply.",
+    "applicant_invalid": "Choose the applying business from the list.",
+    "amount_invalid": "Enter $100–$10,000 USD with at most two decimal places.",
+    "tenor_invalid": f"Enter a loan term of {MIN_TENOR_MONTHS} to {MAX_TENOR_MONTHS} months.",
 }
 
 _REVIEWING = frozenset(
@@ -58,22 +58,22 @@ def _interrupted_step(doc: dict[str, Any]) -> int | None:
 
 def customer_status(doc: dict[str, Any] | None) -> CustomerStatus:
     if doc is None:
-        return CustomerStatus(_("접수 대기"), "pending", _("신청을 접수하고 있습니다. 잠시 후 자동으로 새로 고칩니다."), True, 0)
+        return CustomerStatus(_("Awaiting receipt"), "pending", _("We are receiving your application. This page will refresh shortly."), True, 0)
     status = doc.get("status")
     if status in _OFFICER:
-        return CustomerStatus(_("심사역 검토 중"), "pending", _("심사역이 신청 내용을 검토하고 있습니다."), True, 2)
+        return CustomerStatus(_("Under officer review"), "pending", _("A credit officer is reviewing your application."), True, 2)
     if status in {"approved", "conditionally_approved"}:
         decision = doc.get("officer_decision") or {}
-        return CustomerStatus(_("승인"), "good", _("대출이 승인되었습니다."), False, 3,
+        return CustomerStatus(_("Approved"), "good", _("Your loan has been approved."), False, 3,
                               amount_cents=decision.get("amount_cents"), approved=True)
     if status == "declined":
-        return CustomerStatus(_("거절"), "bad", _("이번 신청은 승인되지 않았습니다. 결정에 이의가 있으면 내 대출 관리의 이의제기 메뉴에서 제기해 주세요."), False, 3)
+        return CustomerStatus(_("Declined"), "bad", _("This application was not approved. If you disagree with the decision, you can file a grievance from the Grievances menu under My loans."), False, 3)
     if status in _REVIEWING or status is None:
-        return CustomerStatus(_("심사 중"), "pending", _("제출하신 데이터로 심사를 진행하고 있습니다."), True, 1)
+        return CustomerStatus(_("Under review"), "pending", _("We are reviewing your application with the data you provided."), True, 1)
     step = _interrupted_step(doc)
     if status == "withdrawn":
-        return CustomerStatus(_("동의 철회로 종료"), "bad", _("데이터 이용 동의가 철회되어 심사를 마쳤습니다."), False, step, stopped=True)
-    return CustomerStatus(_("처리 종료"), "bad", _("신청 처리가 끝났습니다. 자세한 내용은 고객센터로 문의해 주세요."), False, step, stopped=True)
+        return CustomerStatus(_("Closed: consent revoked"), "bad", _("The review has ended because your consent to data use was revoked."), False, step, stopped=True)
+    return CustomerStatus(_("Closed"), "bad", _("Processing of your application has ended. Please contact customer service for details."), False, step, stopped=True)
 
 
 def parse_requested_usd_cents(text: str) -> int:

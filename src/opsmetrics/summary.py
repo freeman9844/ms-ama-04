@@ -7,7 +7,7 @@ from opsmetrics.fairness import DEFAULT_GAP_PP, fairness
 from opsmetrics.insights import decision_funnel, flag_counts, reason_code_counts, sla_status, step_latency, throughput
 from opsmetrics.slo import agent_success, latency
 
-BASIS = "합성 데이터 기준"
+BASIS = "Synthetic data"
 
 
 def summarize(

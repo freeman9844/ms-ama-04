@@ -82,7 +82,7 @@ def detail_panels(html):
 @pytest.mark.parametrize("lang", ["ko", "en"])
 def test_auditor_masks_case_display_alias_in_officer_text(lang, make_usd_doc, fake_raw, raw_profile):
     deps = fixtures.build_deps()
-    source, alias = "대전밀빵공방", "Daejeon Wheat Bakery"
+    source, alias = "해운대뷰티랩", "Haeundae Beauty Lab"
     decision = {"decision": "approve", "reason": f"Checked {source} and {alias}.",
                 "conditions": [f"Contact {alias.upper()}."]}
     doc = make_usd_doc("approved", officer_decision=decision, applicant_id="seller-bakery-20")
@@ -258,7 +258,7 @@ def test_monthly_expense_readouts_use_average_not_sum_and_handle_missing_install
     donut = re.search(r'<svg class="chart donut".*?</svg>', cash, re.S)[0]
     assert re.search(r"<title>[^<]+\$121 \(100(?:\.0)?%\)</title>", donut) and ">$121</text>" in donut
     assert "$21" in cash and "0/0" not in cash and "₩" not in cash
-    assert ("Insufficient data" if lang == "en" else "자료 부족") in cash
+    assert ("Insufficient data" if lang == "en" else "데이터 부족") in cash
     assert ("could not be verified" if lang == "en" else "산출 근거를 확인할 수 없습니다") in html
 
 
@@ -1048,7 +1048,9 @@ def test_reason_text_formats_ratio_and_day_features():
     assert reason_text("pg_reconciliation_ratio", 0.857) == "85.7%"
     assert reason_text("mkt_return_rate_90d", 0.18) == "18.0%"
     assert reason_text("tax_bank_match_ratio", 0.4) == "40.0%"
-    assert reason_text("mkt_days_since_suspension", 30) == "30일"
+    assert reason_text("mkt_days_since_suspension", 30) == "30 days"
+    with console.i18n.use("ko"):
+        assert reason_text("mkt_days_since_suspension", 30) == "30일"
     assert reason_text("mkt_rating", 3.9) is None
 
 

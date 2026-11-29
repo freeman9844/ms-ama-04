@@ -15,7 +15,7 @@ from journey.models import UsdGrievanceDecision, UsdOfficerDecision, UsdStartReq
 from shared.product_context import is_usd
 
 REREVIEW_ERRORS = {
-    "rereview_outside_policy": "정책 결과가 거절이거나 없는 건은 이의 재심사로 승인할 수 없습니다. 예외 승인은 원 심사 결정에서만 할 수 있습니다.",
+    "rereview_outside_policy": "A case whose policy result is decline or missing cannot be approved through a grievance re-review. Overrides are only possible in the original review decision.",
 }
 
 

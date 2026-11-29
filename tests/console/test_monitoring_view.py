@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from console import i18n
 from console.app import ConsoleDeps, create_app
 from console.auth import CREDIT_OFFICER
 from console.monitoring import loan_view
@@ -192,7 +193,8 @@ def client(loan_with_ledger, alert_with_cause, legacy_loan, legacy_alert):
 
 
 def test_alert_cause_chip(loan_with_ledger, alert_with_cause):
-    v = loan_view(loan_with_ledger, [alert_with_cause], None, KEY, restore=False)
+    with i18n.use("ko"):
+        v = loan_view(loan_with_ledger, [alert_with_cause], None, KEY, restore=False)
     assert v["alerts"][0]["cause_label"] == "정산 보류" and v["alerts"][0]["secondary_labels"] == ["고금리 차입"]
     assert v["ledger_rows"][2]["held_cents"] > 0 and v["ledger_note"] is None
 
@@ -210,7 +212,7 @@ def test_ledger_table_renders(client, loan_with_ledger):
 def test_alert_card_shows_reason_and_check_action(client, loan_with_ledger):
     html = client.get(f"/loans/{loan_with_ledger['id']}", headers=OFFICER).text
     card = html[html.index('id="ew-rp-l1-w03"'):]
-    assert "이유" in card and "확인할 조치" in card
+    assert "사유" in card and "확인할 조치" in card
     assert "정산 보류 해제 예정일과 다른 계좌 가용자금을 확인하세요." in card
     # 이 경보로 나간 단계 자동 안내(1단계 발송, 2단계는 고를 옵션이 없어 건너뜀)
     assert "이 경보로 자동 발송된 안내" in card and "잔고 부족 예상 알림" in card

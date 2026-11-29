@@ -13,37 +13,37 @@ from console.dashboard import POLICY_DECISIONS, RECOMMENDATION_LABELS, usd_tick
 from console.i18n import _
 
 RECOMMENDATION_MEANINGS = {
-    "approve": "현재 근거는 신청액 전액 승인을 지지합니다. 최종 결정은 심사역이 합니다.",
-    "refer": "자료가 부족하거나 상충합니다. 근거를 확인한 뒤 신청액 전액을 재심사하세요.",
-    "decline": "현재 정책 또는 확인된 근거가 신청액 전액 승인을 지지하지 않습니다.",
+    "approve": "Current evidence supports approving the full request. The officer makes the final decision.",
+    "refer": "Evidence is missing or conflicting. Verify it and reassess the full request.",
+    "decline": "Current policy or verified evidence does not support approving the full request.",
 }
 ALIGNED = {"eligible": {"approve"}, "refer": {"refer"}, "ineligible": {"decline"}}
 METRIC_LABELS = {
-    "dscr": "DSCR", "cash_buffer_days": "현금 완충일수", "revenue_volatility": "매출 변동성",
-    "tax_bank_match_ratio": "세금·계좌 일치율", "business_age_months": "업력(개월)",
-    "months_of_history": "거래 이력(개월)", "avg_monthly_inflow_cents": "월평균 입금",
-    "requested_amount_cents": "신청액", "requested_tenor_months": "신청 기간(개월)", "months_used": "사용 개월",
-    "avg_monthly_noi_cents": "월평균 순영업이익", "avg_monthly_debt_service_cents": "월평균 기존 상환",
-    "new_installment_cents": "이번 대출 월 상환액", "avg_monthly_owner_draw_cents": "월평균 대표자 인출",
-    "dscr_after_owner_draw": "대표자 인출 후 DSCR", "unclassified_count": "미분류 거래 수",
-    "high_cost_lender_count": "고비용 대출 상환 거래 수", "loan_proceeds_count": "대출금 입금 수",
-    "max_amount_cents": "정책 한도",
-    "pg_reconciliation_ratio": "정산금 계좌 입금 비율", "pg_top_platform_share": "최대 채널 비중",
-    "pg_hhi": "채널 집중도(HHI)", "pg_take_rate_trend_pp": "공제율 변화(%p)",
-    "pg_cash_conversion_days": "현금화 일수", "pg_offset_rate_trend_pp": "광고비 상계율 변화(%p)",
-    "pg_advance_share": "선지급 추정 비중", "pg_advance_suspected_count": "선정산 추정 건수",
-    "pg_unmatched_count": "미입금 정산 건수",
-    "revenue_trend_ratio": "최근 매출 추세",
+    "dscr": "DSCR", "cash_buffer_days": "Cash buffer days", "revenue_volatility": "Revenue volatility",
+    "tax_bank_match_ratio": "Tax-to-bank match rate", "business_age_months": "Business age (months)",
+    "months_of_history": "Transaction history (months)", "avg_monthly_inflow_cents": "Avg. monthly deposits",
+    "requested_amount_cents": "Requested amount", "requested_tenor_months": "Requested term (months)", "months_used": "Months used",
+    "avg_monthly_noi_cents": "Avg. monthly net operating income", "avg_monthly_debt_service_cents": "Avg. monthly existing repayments",
+    "new_installment_cents": "This loan's monthly installment", "avg_monthly_owner_draw_cents": "Avg. monthly owner draw",
+    "dscr_after_owner_draw": "DSCR after owner draw", "unclassified_count": "Unclassified transactions",
+    "high_cost_lender_count": "High-cost loan repayment transactions", "loan_proceeds_count": "Loan proceeds deposits",
+    "max_amount_cents": "Policy limit",
+    "pg_reconciliation_ratio": "Settlement deposit ratio", "pg_top_platform_share": "Largest channel share",
+    "pg_hhi": "Channel concentration (HHI)", "pg_take_rate_trend_pp": "Deduction rate change (pp)",
+    "pg_cash_conversion_days": "Days to cash", "pg_offset_rate_trend_pp": "Ad-cost offset rate change (pp)",
+    "pg_advance_share": "Estimated early-payout share", "pg_advance_suspected_count": "Estimated early settlements",
+    "pg_unmatched_count": "Undeposited settlements",
+    "revenue_trend_ratio": "Recent revenue trend",
 }
-MONTHLY_LABELS = {"revenue": "매출", "operating_out": "운영비", "debt_service": "상환", "owner_draw": "대표자 인출",
-                  "index": "매출 지수"}
-METRIC_LABELS["mkt_pending_settlement_cents"] = "순정산 예정금"
+MONTHLY_LABELS = {"revenue": "Revenue", "operating_out": "Operating costs", "debt_service": "Repayments", "owner_draw": "Owner draw",
+                  "index": "Revenue index"}
+METRIC_LABELS["mkt_pending_settlement_cents"] = "Net pending settlement"
 # 근거 출처: (키, 이름, 색). 표·도넛·범례가 같은 순서를 쓴다. 이름은 화면에 낼 때 번역한다.
-SOURCES = (("M", "현금흐름 지표", "blue"), ("S", "월별 흐름", "teal"), ("P", "정책 결과", "purple"),
-           ("txn", "근거 거래", "orange"), ("missing", "확인 안 됨", "red"))
-TOOL_LABELS = {"get_metrics": "지표 조회", "get_monthly_series": "월별 흐름 조회",
-               "get_settlement_summary": "정산 원장 대사 조회",
-               "query_transactions": "거래 조회", "code_interpreter": "코드 계산"}
+SOURCES = (("M", "Cash-flow metrics", "blue"), ("S", "Monthly flows", "teal"), ("P", "Policy result", "purple"),
+           ("txn", "Evidence transactions", "orange"), ("missing", "Not verified", "red"))
+TOOL_LABELS = {"get_metrics": "Metric lookup", "get_monthly_series": "Monthly flow lookup",
+               "get_settlement_summary": "Settlement ledger reconciliation lookup",
+               "query_transactions": "Transaction lookup", "code_interpreter": "Code calculation"}
 ISSUES_CHART = {"width": 480, "height": 200}
 
 
@@ -62,14 +62,14 @@ def evidence_label(metric_id: str) -> str:
         return i18n.label(METRIC_LABELS, parts[1])
     if parts[0] == "P" and len(parts) == 3:
         if parts[2] == "observed":
-            return _("정책 %(code)s 관측값", code=parts[1])
-        return _("정책 %(code)s 기준값", code=parts[1])
+            return _("Policy %(code)s observed", code=parts[1])
+        return _("Policy %(code)s threshold", code=parts[1])
     return metric_id
 
 
 def evidence_value(metric_id: str, value: Any, cents_ids: frozenset[str] = frozenset()) -> str:
     if not charts.is_num(value):
-        return _("없음")
+        return _("None")
     field = metric_id.split(":")[-1]
     if field.endswith("_cents") or metric_id in cents_ids:
         return usd_tick(value)
@@ -84,21 +84,21 @@ def _source(metric_id: str) -> str:
 def _recommendation(assessment: Mapping[str, Any], policy: Mapping[str, Any], requested: Any, limit: Any) -> dict[str, Any]:
     rec = assessment.get("recommendation") or ""
     decision = policy.get("decision")
-    decision_label, decision_tone = POLICY_DECISIONS.get(decision, (decision or "판정 없음", "neutral"))
+    decision_label, decision_tone = POLICY_DECISIONS.get(decision, (decision or "No decision", "neutral"))
     aligned = rec in ALIGNED.get(decision, set())
     if decision != "ineligible" and charts.is_num(requested) and charts.is_num(limit) and requested > limit:
         aligned = rec == "decline"
-        relation = _("신청액이 정책 한도를 초과하므로 전액 승인이 불가능합니다.")
+        relation = _("The request exceeds the policy limit, so full approval is not possible.")
     elif not decision:
-        relation = _("정책 판정이 없어 권고만 참고합니다.")
+        relation = _("There is no policy decision, so use the recommendation for reference only.")
     elif aligned:
-        relation = _("정책 판정과 에이전트 권고가 같은 방향입니다.")
+        relation = _("The policy decision and agent recommendation agree.")
     elif decision == "eligible":
-        relation = _("정책상 적격은 전액 승인을 뜻하지 않습니다. 권고의 근거와 확인 사항을 살펴보세요.")
+        relation = _("Policy eligibility does not establish full approval. Review the evidence and next checks.")
     else:
-        relation = _("정책 판정과 에이전트 권고가 엇갈립니다. 근거 표와 근거 거래를 먼저 확인하세요.")
+        relation = _("The policy decision and agent recommendation disagree. Check the evidence table and evidence transactions first.")
     return {
-        "label": i18n.label(RECOMMENDATION_LABELS, rec, "의견 없음"),
+        "label": i18n.label(RECOMMENDATION_LABELS, rec, "No opinion"),
         "tone": RECOMMENDATION_TONES.get(rec, "neutral"),
         "meaning": _(RECOMMENDATION_MEANINGS[rec]) if rec in RECOMMENDATION_MEANINGS else "",
         "policy": _(decision_label), "policy_tone": decision_tone,
@@ -130,7 +130,7 @@ def _evidence_mix(counts: Mapping[str, int]) -> dict[str, Any] | None:
     if not any(v for _label, v, _color in segments):
         return None
     return {"donut": charts.donut(segments),
-            "legend": [(label, color, _("%(n)s건", n=v)) for label, v, color in segments if v]}
+            "legend": [(label, color, _("%(n)s", n=v)) for label, v, color in segments if v]}
 
 
 def _counterfactuals(items: Sequence[Mapping[str, Any]], cents_ids: frozenset[str]) -> list[dict[str, Any]]:
@@ -148,7 +148,7 @@ def _counterfactuals(items: Sequence[Mapping[str, Any]], cents_ids: frozenset[st
             "change": ("+" if delta and delta > 0 else "") + evidence_value(metric_id, delta, cents_ids) if delta is not None
             else "-",
             "pct": f"{pct:+.0f}%" if pct is not None else "-",
-            "direction": _("올리기") if delta and delta > 0 else _("낮추기") if delta and delta < 0 else _("유지"),
+            "direction": _("Raise") if delta and delta > 0 else _("Lower") if delta and delta < 0 else _("Keep"),
             "explanation": cf.get("explanation") or "",
         })
     return rows
@@ -163,21 +163,21 @@ def _round(entry: Mapping[str, Any]) -> dict[str, Any]:
     grounding = _issue_count(entry, "grounding_issues")
     review = _issue_count(entry, "review_issues")
     if entry.get("analyst_error"):
-        outcome, tone = _("분석 실패"), "red"
+        outcome, tone = _("Analysis failed"), "red"
     elif grounding:
-        outcome, tone = _("근거 보완 요청"), "amber"
+        outcome, tone = _("Evidence fix requested"), "amber"
     elif entry.get("reviewer_error"):
-        outcome, tone = _("검토 실패"), "red"
+        outcome, tone = _("Review failed"), "red"
     elif review:
-        outcome, tone = _("검토 지적"), "amber"
+        outcome, tone = _("Review issues"), "amber"
     elif entry.get("contract_issues"):
-        outcome, tone = _("형식 검증 실패"), "red"
+        outcome, tone = _("Validation failed"), "red"
     elif review == 0 and isinstance(entry.get("reviewer"), Mapping) and grounding == 0:
-        outcome, tone = _("통과"), "green"
+        outcome, tone = _("Passed"), "green"
     else:
         outcome, tone = "-", "neutral"
-    reviewer_text = (_("건너뜀(근거 검사 미통과)") if grounding else _("실패") if entry.get("reviewer_error")
-                     else _("지적 %(n)s건", n=review) if review is not None else "-")
+    reviewer_text = (_("Skipped (evidence check not passed)") if grounding else _("Failed") if entry.get("reviewer_error")
+                     else _("Issues: %(n)s", n=review) if review is not None else "-")
     return {
         "n": entry["round"], "grounding": grounding, "review": review, "reviewer": reviewer_text,
         "outcome": outcome, "tone": tone,
@@ -218,10 +218,10 @@ def review_history(doc: Mapping[str, Any], *, published: bool) -> dict[str, Any]
             if isinstance(call, Mapping) and isinstance(name := call.get("name"), str) and name in TOOL_LABELS:
                 tools[name] = tools.get(name, 0) + 1
     tool_bars = [(i18n.label(TOOL_LABELS, n), c, "blue") for n, c in sorted(tools.items(), key=lambda kv: -kv[1])]
-    groups = [(_("%(n)s라운드", n=r["n"]),
+    groups = [(_("Round %(n)s", n=r["n"]),
                [[("grounding", r["grounding"], "amber",
-                  _("%(n)s라운드 근거 검사 %(count)s건", n=r["n"], count=r["grounding"] if r["grounding"] is not None else "—")),
-                 ("review", r["review"], "red", _("%(n)s라운드 검토 지적 %(count)s건", n=r["n"], count=r["review"] if r["review"] is not None else "—"))]])
+                  _("Round %(n)s evidence check: %(count)s", n=r["n"], count=r["grounding"] if r["grounding"] is not None else "—")),
+                 ("review", r["review"], "red", _("Round %(n)s review issues: %(count)s", n=r["n"], count=r["review"] if r["review"] is not None else "—"))]])
               for r in rows]
     return {
         "rows": rows,
@@ -243,7 +243,7 @@ def _usage(doc: Mapping[str, Any], models: Mapping[str, str]) -> dict[str, Any] 
         agg["calls"] += int(u.get("calls") or 0)
         agg["input"] += int(u.get("input_tokens") or 0)
         agg["output"] += int(u.get("output_tokens") or 0)
-    roles = {"analyst": _("분석"), "reviewer": _("검토")}
+    roles = {"analyst": _("Analysis"), "reviewer": _("Review")}
     rows = [{"model": m, "role": roles.get(role_of.get(m, ""), "-"), **v} for m, v in by_model.items()]
     colors = ("blue", "purple", "teal", "orange")
     bars = [(r["model"], r["input"] + r["output"], colors[i % len(colors)]) for i, r in enumerate(rows)]
@@ -255,7 +255,7 @@ def _usage(doc: Mapping[str, Any], models: Mapping[str, str]) -> dict[str, Any] 
     }
 
 
-OFFICER_CHECK_STATUS = {True: ("ok", "검토 통과"), False: ("failed", "검토 미통과")}  # 문구는 화면에 낼 때 번역
+OFFICER_CHECK_STATUS = {True: ("ok", "Review passed"), False: ("failed", "Review not passed")}  # 문구는 화면에 낼 때 번역
 
 
 def _officer_checks(view: Mapping[str, Any], cents_ids: frozenset[str]) -> dict[str, Any]:
@@ -265,7 +265,7 @@ def _officer_checks(view: Mapping[str, Any], cents_ids: frozenset[str]) -> dict[
         return {"state": "empty", "items": [], "verified": 0, "total": 0}
     items = []
     for i, c in enumerate(checks, start=1):
-        status, status_text = OFFICER_CHECK_STATUS.get(c.get("supported"), ("unknown", "검토 결과 없음"))
+        status, status_text = OFFICER_CHECK_STATUS.get(c.get("supported"), ("unknown", "No review result"))
         status_text = _(status_text)
         evidence = [{"id": m, "label": evidence_label(m), "value": evidence_value(m, val, cents_ids), "missing": val is None}
                     for m, val in c.get("evidence") or ()]
@@ -295,11 +295,11 @@ def opinion_panel(view: Mapping[str, Any]) -> dict[str, Any] | None:
         "recommendation": _recommendation(assessment, policy, doc.get("requested_amount_cents"), policy.get("max_amount_cents")),
         "kpi": {
             "grounded": f"{ok}/{len(claims)}", "grounded_tone": "green" if claims and ok == len(claims) else "amber",
-            "review": (_("통과") if review.get("passed") else _("미통과")) if review else "-",
-            "review_sub": _("%(n)s라운드", n=review["rounds"]) if charts.is_num(review.get("rounds")) else "",
+            "review": (_("Passed") if review.get("passed") else _("Not passed")) if review else "-",
+            "review_sub": _("Round %(n)s", n=review["rounds"]) if charts.is_num(review.get("rounds")) else "",
             "review_tone": "green" if review.get("passed") else ("red" if review else "neutral"),
             "tokens": f"{usage['tokens']:,}" if usage else "-",
-            "tokens_sub": _("에이전트 단계 %(s)s초", s=usage["seconds"]) if usage and usage["seconds"] is not None
+            "tokens_sub": _("Agent step %(s)ss", s=usage["seconds"]) if usage and usage["seconds"] is not None
             else "",
         },
         "claims": claims,

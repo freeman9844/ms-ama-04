@@ -6,6 +6,8 @@ from console.views import detail_view
 from policy.rules import load_rules
 from shared.contracts import USD_V1
 
+pytestmark = pytest.mark.usefixtures("korean")
+
 STRONG = {"dscr": 1.8, "cash_buffer_days": 45.0, "revenue_volatility": 0.2, "tax_bank_match_ratio": 0.95,
           "business_age_months": 30, "months_of_history": 12, "avg_monthly_inflow_krw": 4_123_456}
 

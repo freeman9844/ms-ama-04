@@ -1,7 +1,11 @@
 import json
 
+import pytest
+
 from console.opinion import evidence_label, evidence_value, opinion_panel, review_history
 from console.views import detail_view
+
+pytestmark = pytest.mark.usefixtures("korean")
 
 
 def view(make_doc, claims=(), run=None, steps=None, **assessment):

@@ -1,7 +1,8 @@
 """영문 화면의 데이터 문구 번역.
 
 화면 문구(_())와 달리 데이터(셀러 상호·정책 사유·에이전트 의견·차주 문구)는 두 단계로 옮긴다.
-1) 카탈로그(locales/en/*.json)에 원문이 그대로 있으면 그 영문을 쓴다(상호·채널·업종·지역·정책 규칙·고정 안내 문구).
+1) 화면 언어 카탈로그(locales/<언어>/*.json)에 원문이 그대로 있으면 그 번역을 쓴다. 화면 문구의 원문 언어(영어)는
+   카탈로그가 없으므로, 한국어 데이터를 영문 화면에 옮길 때는 바로 2)로 간다.
 2) 없으면 번역 에이전트(agents.translator)로 기계 번역한다. 페이지는 원문으로 먼저 그리고, 브라우저(static/mt.js)가
    /i18n/translate로 한 번에 받아 바꾼다. 결과는 프로세스 메모리에 캐시해 다음 렌더부터는 서버가 바로 그린다.
 원문이 근거·감사 기준이다. 기계 번역은 항상 표시(mt-done, 원문 툴팁)하고, 차주에게 가는 문구는 원문을 지우지 않는다.
@@ -28,15 +29,22 @@ MAX_ITEMS = 80
 MAX_CHARS = 2000
 MAX_TOTAL_CHARS = 30000  # 한글 3바이트 기준으로 본문 상한(app.MAX_CHAT_BYTES 128KB) 안에 들어간다
 CACHE_SIZE = 5000
+# 데이터(셀러 상호·사유·의견·차주 문구)의 원문 언어. 화면 문구의 원문 언어(i18n.SOURCE = 영어)와 따로 둔다.
+DATA_SOURCE = "ko"
 
 
 def has_korean(text: Any) -> bool:
     return isinstance(text, str) and any("가" <= ch <= "힣" for ch in text)
 
 
+def translating() -> bool:
+    """화면 언어가 데이터 원문 언어(DATA_SOURCE)와 달라 데이터를 옮겨야 하는지."""
+    return i18n.current() != DATA_SOURCE
+
+
 def catalog(text: str) -> str | None:
-    """원문 그대로(앞뒤 공백 무시) 카탈로그에 있으면 영문."""
-    return i18n.CATALOGS.get(i18n.current(), {}).get(text.strip()) if i18n.current() != i18n.SOURCE else None
+    """원문 그대로(앞뒤 공백 무시) 화면 언어 카탈로그에 있으면 그 번역."""
+    return i18n.CATALOGS.get(i18n.current(), {}).get(text.strip()) if translating() else None
 
 
 def data(text: Any) -> Any:
@@ -48,7 +56,7 @@ def data(text: Any) -> Any:
 
 def data_label(text: Any) -> Any:
     """'상호 · 채널·채널 · 업종'처럼 가운뎃점으로 이어 붙인 데이터 라벨을 조각마다 옮긴다."""
-    if not has_korean(text) or i18n.current() == i18n.SOURCE:
+    if not has_korean(text) or not translating():
         return text
     return " · ".join(catalog(part) or "·".join(str(data(p)) for p in part.split("·")) for part in text.split(" · "))
 
@@ -226,7 +234,7 @@ def _cached_en(text: str, page: PageTexts, translator: MachineTranslation | None
 
 
 def _mark(text: str, mode: str, translator: MachineTranslation | None, key: bytes, owner: str | None) -> Markup | str:
-    if i18n.current() == i18n.SOURCE or not has_korean(text):
+    if not translating() or not has_korean(text):
         return text
     fixed = catalog(text)
     if mode == "ref":
@@ -245,7 +253,7 @@ def _mark(text: str, mode: str, translator: MachineTranslation | None, key: byte
     page = current_page() or PageTexts(Pseudonymizer(key))
     cached = _cached_en(text, page, translator, owner)
     if cached:
-        return Markup('<span class="mt mt-done" title="{}">{}</span>').format(i18n.gettext("기계 번역 · 원문: %(t)s", t=text), cached)
+        return Markup('<span class="mt mt-done" title="{}">{}</span>').format(i18n.gettext("Machine translation · original: %(t)s", t=text), cached)
     if translator is None or not page.allow_pending:
         return text
     return Markup('<span class="mt" {}>{}</span>').format(page.pending_attrs(text), text)
