@@ -30,7 +30,7 @@
 1. **폴더:** `locales/ja/`를 만들고 영역별 JSON에 영어 원문 → 일본어를 둔다. `pgettext` 키(`"문맥|English"`)와 `%(name)s`·`%%` 자리표시자는 원문 그대로 둔다. 원문 언어(`en`) 폴더는 두지 않고, 이 폴더 아래에는 언어 카탈로그 말고 다른 폴더를 두지 않는다(언어로 읽힌다).
 2. **`languages.json`:** `"ja": "日本語"`를 더한다. 이것만으로 언어 전환·`?lang=ja`·쿠키가 동작하고 화면 문구가 바뀐다.
 3. **데이터 번역 대상(`TRANSLATION_TARGETS`):** 사전 번역(Functions) 설정 `TRANSLATION_TARGETS`(기본 `ko`, `infra/resources.bicep`)에 `ja`를 더한다. 그래야 에이전트 의견·경보 요약 같은 데이터 문구가 미리 일본어로 번역돼 `translations`에 저장된다. 더하지 않아도 화면의 즉시 번역(`data-mt`)은 화면 언어로 동작한다.
-4. **용어집 파일:** 번역기(`console-translator`)는 언어 쌍별 용어집 `src/agents/glossary/<원문>-<대상>.json`(원문 용어 → 대상 용어 JSON 객체)을 쓴다. `en-ja.json`을 더하고, 일본어로 쓴 데이터를 영어 화면에서 보여야 하면 `ja-en.json`도 더한다. 아래 표가 `en-ko.json`의 기준이고, 용어집과 화면 카탈로그는 같은 말을 쓴다(`tests/agents/test_translator.py`가 확인).
+4. **용어집 파일:** 번역기(`console-translator`)는 언어 쌍별 용어집 `src/agents/glossary/<원문>-<대상>.json`(원문 용어 → 대상 용어 JSON 객체)을 쓴다. `en-ja.json`을 더하고, 일본어로 쓴 데이터를 영어 화면에서 보여야 하면 `ja-en.json`도 더한다. 단 새 언어가 데이터의 **원문** 언어가 되면(예: 일본어로 쓴 데이터) 용어집만으로는 부족하다. 원문 언어 판별 `shared.lang.detect_lang`(`src/shared/lang.py`)이 지금은 `ko`·`en`·`None`만 돌려주므로 일본어를 판별하도록 넓혀야 한다(그 전에는 일본어 문구가 판별 불가(`None`, 번역 안 함)로 보이고, 알파벳 단어가 섞이면 `en`으로 잘못 판별된다). 아래 표가 `en-ko.json`의 기준이고, 용어집과 화면 카탈로그는 같은 말을 쓴다(`tests/agents/test_translator.py`가 확인).
 
 ## 용어집 (English → 한국어)
 
