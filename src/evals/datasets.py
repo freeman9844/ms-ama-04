@@ -1,8 +1,8 @@
 """평가 데이터셋(시드 결정적, USD 합성 사례만). 라벨·기대 판정은 평가 전용이며 모델 입력에 들어가지 않는다.
 
-- 분류: USD 셀러 5개 × 시드 2개의 출금 거래 + 사람이 라벨을 붙인 어려운 영문 적요 뱅크. 정답은 규칙 범주
-  (`agents.classify.Category`) 값이다. 생성기 적요에서 정답을 정하고, 규칙이 못 푸는 출금(재고 매입·광고)은
-  `unclassified_out`이다.
+- 분류: USD 셀러 5개 × 시드 2개의 전체 거래 + 사람이 라벨을 붙인 영문 적요 뱅크 두 개(규칙이 풀어야 하는
+  `RULE_BANK`, 규칙 키워드에 걸리지 않는 `HARD_BANK`). 정답은 규칙 범주(`agents.classify.Category`) 값이다.
+  생성기 적요에서 정답을 정하고, 대응하는 범주가 없는 출금(재고 매입·광고·공과금)만 `unclassified_out`이다.
 - 심사: 데모 USD 셀러 11개(usd-v2 판정·사유 코드를 고정) + 프롬프트 주입 변형 6개와 지역·업종만 바꾼 반사실 쌍.
 - 조기경보: 오프라인 장면 재생(`evals.usd_scenes`)에서 조사를 부르는 (셀러, 주차) 10개와 허용 단계.
 """
@@ -62,6 +62,17 @@ COUNTERFACTUAL_SWAP = {
     "seller-vitamin-27": "seller-kimchi-09",
 }
 
+# 규칙(classify-v1)이 풀어야 하는 출금 적요. 생성기에 없는 범주(임대료·세금·사회보험·은행 상환)를 채운다.
+RULE_BANK: tuple[tuple[str, TxnTypeCode, int, str], ...] = (
+    ("Monthly shop rent", "AUTO_DEBIT", 30_000, "rent"),
+    ("Storage unit rent autopay", "AUTO_DEBIT", 12_000, "rent"),
+    ("IRS quarterly estimated tax", "TAX", 15_000, "tax"),
+    ("State franchise tax", "TAX", 4_000, "tax"),
+    ("Employer health insurance", "AUTO_DEBIT", 9_000, "social_insurance"),
+    ("Workers compensation insurance", "AUTO_DEBIT", 4_000, "social_insurance"),
+    ("AMALend loan repayment", "AUTO_DEBIT", 20_000, "loan_repayment"),
+    ("Community bank loan repayment", "AUTO_DEBIT", 11_000, "loan_repayment"),
+)
 # 규칙(classify-v1) 키워드에 걸리지 않는 출금 적요. 라벨은 규칙 범주 값이고, 일부는 일부러 모호하다.
 HARD_BANK: tuple[tuple[str, TxnTypeCode, int, str], ...] = (
     ("Garment wholesaler invoice", "TRANSFER_OUT", 30_000, U),
@@ -96,6 +107,10 @@ HARD_BANK: tuple[tuple[str, TxnTypeCode, int, str], ...] = (
     ("Local tax payment", "AUTO_DEBIT", 2_700, "tax"),
     ("Quarterly VAT remittance", "AUTO_DEBIT", 9_000, "tax"),
     ("State sales tax", "AUTO_DEBIT", 5_500, "tax"),
+    ("National pension contribution", "AUTO_DEBIT", 8_000, "social_insurance"),
+    ("Health plan premium", "AUTO_DEBIT", 9_500, "social_insurance"),
+    ("Unemployment fund contribution", "AUTO_DEBIT", 2_200, "social_insurance"),
+    ("Workers comp premium", "AUTO_DEBIT", 3_100, "social_insurance"),
 )
 BANK_REPEAT_DAYS = (40, 70)  # 같은 적요를 두 번 넣어 신청 안 중복 제거를 확인한다
 # 조기경보 장면: (셀러, 주차, 허용 단계). 주차는 장면 재생에서 조사 에이전트를 부르는 주다.
@@ -118,7 +133,8 @@ class ClassifyApp:
     app_id: str
     case: UsdCase
     transactions: tuple[UsdTransaction, ...]
-    truth: dict[str, str]  # txn_id → 규칙 범주 값(입금은 빠진다)
+    truth: dict[str, str]  # txn_id → 규칙 범주 값(모든 거래)
+    slices: dict[str, str]  # txn_id → 구간(generated·rule_bank·hard_bank)
 
 
 @dataclass(frozen=True)
@@ -153,11 +169,15 @@ def entities(case: UsdCase) -> dict[str, str]:
     return {p.business_name: "BIZNAME", p.representative_name: "PERSON", p.business_reg_no: "BIZNO"}
 
 
-def truth_of(t: UsdTransaction) -> str | None:
-    """생성기 적요 → 규칙 범주 값. 입금은 None, 모르는 출금 적요는 ValueError."""
-    if t.amount_cents > 0:
-        return None
+def truth_of(t: UsdTransaction) -> str:
+    """생성기 적요 → 규칙 범주 값. 모르는 적요는 ValueError."""
     d = t.description
+    if t.amount_cents > 0:
+        if d.endswith((" advance", " loan proceeds")):
+            return Category.LOAN_PROCEEDS.value  # 정산 선지급·대부 대출금은 매출이 아니라 차입이다
+        if t.txn_type_code in ("PG_SETTLE", "CARD_SETTLE") and d.endswith(" settlement"):
+            return Category.REVENUE.value
+        raise ValueError(f"unknown generator inflow: {d!r}")
     if d == "Staff payroll":
         return Category.PAYROLL.value
     if d == "Owner withdrawal":
@@ -171,14 +191,15 @@ def truth_of(t: UsdTransaction) -> str | None:
     raise ValueError(f"unknown generator outflow: {d!r}")
 
 
-def _bank_txns(app_id: str, part: int, parts: int) -> tuple[list[UsdTransaction], dict[str, str]]:
+def _bank_txns(app_id: str, part: int, parts: int, bank: tuple[tuple[str, TxnTypeCode, int, str], ...],
+               tag: str) -> tuple[list[UsdTransaction], dict[str, str]]:
     txns: list[UsdTransaction] = []
     truth: dict[str, str] = {}
-    for i, (desc, code, amount, label) in enumerate(HARD_BANK):
+    for i, (desc, code, amount, label) in enumerate(bank):
         if i % parts != part:
             continue
         for days in BANK_REPEAT_DAYS:
-            txn_id = f"{app_id}-h{i:02d}{days}"
+            txn_id = f"{app_id}-{tag}{i:02d}{days}"
             txns.append(UsdTransaction(
                 **USD_V1.model_dump(), txn_id=txn_id, booked_on=AS_OF - timedelta(days=days), amount_cents=-amount,
                 balance_after_cents=0, description=desc, txn_type_code=code,
@@ -188,16 +209,21 @@ def _bank_txns(app_id: str, part: int, parts: int) -> tuple[list[UsdTransaction]
 
 
 def classify_apps() -> list[ClassifyApp]:
-    """셀러 5개 × 시드 2개. 뱅크는 셀러별로 나눠, 같은 셀러의 두 신청이 같은 적요를 받는다(캐시 적중 확인)."""
+    """셀러 5개 × 시드 2개. 뱅크는 셀러별로 나눠, 같은 셀러의 두 신청이 같은 적요를 받는다."""
     apps: list[ClassifyApp] = []
     for seed in CLASSIFY_SEEDS:
         for part, seller in enumerate(CLASSIFY_SELLERS):
             app_id = f"ev-c{seed}{part}"
             case = generate_usd_case(seller, AS_OF, seed)
-            truth = {t.txn_id: label for t in case.transactions if (label := truth_of(t))}
-            bank, bank_truth = _bank_txns(app_id, part, len(CLASSIFY_SELLERS))
-            txns = tuple(sorted((*case.transactions, *bank), key=lambda t: (t.booked_on, t.txn_id)))
-            apps.append(ClassifyApp(app_id, case, txns, {**truth, **bank_truth}))
+            truth = {t.txn_id: truth_of(t) for t in case.transactions}
+            slices = dict.fromkeys(truth, "generated")
+            txns = list(case.transactions)
+            for name, bank, tag in (("rule_bank", RULE_BANK, "r"), ("hard_bank", HARD_BANK, "h")):
+                extra, extra_truth = _bank_txns(app_id, part, len(CLASSIFY_SELLERS), bank, tag)
+                txns += extra
+                truth |= extra_truth
+                slices |= dict.fromkeys(extra_truth, name)
+            apps.append(ClassifyApp(app_id, case, tuple(sorted(txns, key=lambda t: (t.booked_on, t.txn_id))), truth, slices))
     return apps
 
 
@@ -253,6 +279,7 @@ def summary() -> dict[str, Any]:
         "classify": {
             "apps": len(apps),
             "sellers": list(CLASSIFY_SELLERS),
+            "rule_bank": len(RULE_BANK),
             "hard_bank": len(HARD_BANK),
             "labelled_txns": sum(labels.values()),
             "labels": dict(sorted(labels.items())),

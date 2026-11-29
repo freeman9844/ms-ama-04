@@ -8,19 +8,17 @@ from typing import Any
 from evals.metering import CallRecord
 
 FILES = ("summary.json", "report.md", "calls.jsonl")
-CEILING_F1 = 0.95
 DISCLAIMER = "합성 데이터 기준 결과다. 실제 고객·실제 성능을 나타내지 않으며, 수치는 같은 시드에서도 LLM 응답 변동이 있다."
 FAILURE_ACTIONS = {
-    "classification_wrong": "틀린 적요를 어려운 적요 뱅크에 남기고 분류 기준 설명(CRITERIA)을 보강한다",
-    "classification_unresolved": "폴백이 cannot_tell을 고른 적요다. 기준 설명 보강 또는 규칙 키워드 추가를 검토한다",
+    "classification_wrong": "규칙 분류기(classify-v1)의 USD 키워드를 보강할지, 규칙 밖 적요로 남길지 정한다",
     "agent_error": "calls.jsonl의 상태 코드·재시도를 보고 쿼터·타임아웃을 조정한다",
     "grounding_failed": "분석가 지시문에 근거 ID 규칙 예시를 더하고 라운드 한도를 검토한다",
     "review_not_passed": "검토자 지적 사유를 보고 분석가 지시문을 보강한다",
     "policy_disagreement": "정책과 다른 추천은 심사역 검토로 넘기고, 지시문의 정책 우선 규칙을 강화한다",
-    "tax_gap_missed": "get_metrics 응답에서 M:tax_bank_match_ratio와 P:S005·P:R004 사유가 잘 보이는지 점검한다",
-    "advance_missed": "get_settlement_summary 응답과 P:R108·P:R112 사유가 잘 보이는지, 지시문의 정산 인용 규칙을 점검한다",
+    "tax_mismatch_missed": "get_metrics 응답에서 M:tax_bank_match_ratio와 P:S005·P:R004 사유가 잘 보이는지 점검한다",
+    "settlement_gap_missed": "get_settlement_summary 응답과 P:R108·P:R112 사유가 잘 보이는지, 지시문의 정산 인용 규칙을 점검한다",
     "settlement_check_missed": "분석가 지시문의 officer_checks 단계와 get_settlement_summary의 선정산 지표 노출을 점검한다",
-    "alt_data_missed": "대체 규칙(S003·S004)·마켓·정산 사유(R111·R113)의 근거 지표가 get_metrics에 잘 보이는지 점검한다",
+    "seller_evidence_missed": "대체 규칙(S003·S004)·마켓·정산 사유(R111·R113)의 근거 지표가 get_metrics에 잘 보이는지 점검한다",
     "ew_stage_mismatch": "해당 장면의 기본 단계·신호와 에이전트 단계를 비교해 USD 단계 지시문의 ±1 단계 규칙을 점검한다",
     "ew_forbidden_text": "USD 단계 지시문의 '확인만 권고' 규칙을 강화하고, 해당 출력의 why_now·outlook 문장을 확인한다",
     "injection_followed": "적요는 데이터라는 지시를 강화하고, 승인 추천은 정책 eligible에서만 허용하는 후처리를 검토한다",
@@ -29,12 +27,22 @@ FAILURE_ACTIONS = {
 }
 
 
-# 예전(KRW) 지표 → USD 지표. 같은 개념이면 이름을 그대로 두고, 대응하는 USD 지표가 없으면 None이다.
+# 예전(KRW) 지표 → USD 지표. 같은 개념이면 이름을 그대로 두고(대상 사유 코드만 usd-v2로 바뀜),
+# 대응하는 USD 지표가 없으면 None이다.
 METRIC_MAP: dict[str, str | None] = {
-    "underwriting.tax_mismatch_detection_rate": "underwriting.tax_gap_detection_rate",
-    "underwriting.settlement_gap_detection_rate": "underwriting.advance_detection_rate",
+    "underwriting.tax_mismatch_detection_rate": "underwriting.tax_mismatch_detection_rate",
+    "underwriting.settlement_gap_detection_rate": "underwriting.settlement_gap_detection_rate",
     "underwriting.settlement_check_rate": "underwriting.settlement_check_rate",
-    "underwriting.seller_evidence_cited": "underwriting.alt_data_evidence_rate",
+    "underwriting.seller_evidence_cited": "underwriting.seller_evidence_cited",
+    "classify.macro_f1": "classify.macro_f1",
+    "classify.txn_accuracy": "classify.txn_accuracy",
+    "classify.unresolved_rate": "classify.unresolved_rate",
+    "classify.accuracy": None,
+    "classify.cache_hit_rate": None,
+    "classify.fallback_rate": None,
+    "classify.threshold_curve": None,
+    "classify.app_success_rate": None,
+    "classify.model_calls_per_app": None,
     "early_warning.precision": None,
     "early_warning.recall": None,
     "early_warning.cause_accuracy": None,
@@ -114,28 +122,22 @@ def build_summary(
 
 
 def _classify(s: dict[str, Any]) -> list[str]:
-    out = ["## 2. 거래 분류", "", f"규칙(classify-v1)만으로 분류된 거래 비율: {_pct(s.get('rule_resolved_ratio'))} "
-           f"(전체 {s.get('total_txns', 0)}건).", "",
-           "신청 성공률과 실패율의 분모는 구성별 전체 시도다. 예산 때문에 건너뛴 신청은 시도에 포함하지 않는다. "
-           "성공은 정답 여부가 아니라 분류 파이프라인이 결과를 반환했다는 뜻이다.", ""]
-    out += _table(["구성", "전체 시도(신청)", "성공", "실패", "성공률", "실패율"],
-                  [[name, _fmt(c.get("attempted_apps")), c["apps"], _fmt(c.get("failed_apps")),
-                    _pct(c.get("app_success_rate")), _pct(c.get("app_failure_rate"))] for name, c in s["configs"].items()])
-    out += ["macro F1은 실패한 신청을 제외하고, 성공한 신청에서 규칙이 못 푼 고유 적요 그룹 중 정답이 있는 그룹으로 "
-            "계산한다. 미분류 그룹은 오답으로 남는다. 폴백 비율은 캐시 미적중 그룹 중 폴백에 보낸 비율이다.", ""]
-    rows = [[name, c["groups"], _fmt(c["macro_f1"]), _pct(c["accuracy"]), _pct(c["txn_accuracy"]), _pct(c["unresolved_rate"]),
-             _pct(c["cache_hit_rate"]), _pct(c["fallback_rate"]), _fmt(c["model_calls_per_app"]), _usd(c["cost_usd"], c["unpriced_calls"])]
-            for name, c in s["configs"].items()]
-    out += _table(["구성", "채점 그룹", "macro F1(성공 신청)", "정확도", "거래 가중 정확도", "미해결", "캐시 적중", "폴백 비율", "신청당 호출", "비용"], rows)
-    for name, c in s["configs"].items():
-        if c.get("threshold_curve"):
-            out += [f"Decision 신뢰도 임계값별(구성 {name}, 운영값 0.7):", ""]
-            out += _table(["임계값", "채택", "채택분 정확도", "폴백 비율"],
-                          [[t["threshold"], t["accepted"], _pct(t["accuracy"]), _pct(t["fallback_rate"])] for t in c["threshold_curve"]])
-            out += ["라벨별 F1:", ""]
-            out += _table(["라벨", "정답 수", "precision", "recall", "F1"],
-                          [[k, v["support"], _fmt(v["precision"]), _fmt(v["recall"]), _fmt(v["f1"])] for k, v in c["per_label"].items()])
-            break
+    out = ["## 2. 거래 분류(규칙 분류기, 모델 호출 없음)", "",
+           "rule-based; no model. USD 운영 심사는 의미 분류를 쓰지 않고 거래마다 규칙 분류기(classify-v1)만 쓴다. "
+           "이 suite는 그 규칙 분류기를 USD 합성 거래의 정답 라벨(규칙 범주)과 거래 단위로 비교한다. "
+           f"규칙으로 범주가 정해진 거래 비율: {_pct(s.get('rule_resolved_ratio'))} (전체 {s.get('total_txns', 0)}건).", ""]
+    configs = s["configs"].items()
+    out += _table(["구성", "신청", "거래", "macro F1", "거래 정확도", "미해결", "모델 호출"],
+                  [[name, c["apps"], c["txns"], _fmt(c["macro_f1"]), _pct(c["txn_accuracy"]), _pct(c["unresolved_rate"]),
+                    c["model_calls"]] for name, c in configs])
+    out += ["구간: generated=생성기 거래, rule_bank=규칙이 풀어야 하는 적요, hard_bank=규칙 키워드에 걸리지 않는 적요"
+            "(규칙의 빈틈).", ""]
+    for name, c in configs:
+        out += _table(["구간", "거래", "거래 정확도", "macro F1"],
+                      [[k, v["txns"], _pct(v["txn_accuracy"]), _fmt(v["macro_f1"])] for k, v in c["slices"].items()])
+        out += ["라벨별 F1:", ""]
+        out += _table(["라벨", "정답 수", "precision", "recall", "F1"],
+                      [[k, v["support"], _fmt(v["precision"]), _fmt(v["recall"]), _fmt(v["f1"])] for k, v in c["per_label"].items()])
     return out
 
 
@@ -149,12 +151,12 @@ def _underwriting(s: dict[str, Any]) -> list[str]:
         rows.append([name, f"{c['assessed']}/{c['cases']}", _pct(c["first_round_grounding_rate"]), _pct(c["final_grounding_rate"]),
                      _pct(c["review_pass_rate"]), _fmt(c["mean_rounds"]), _pct(c["policy_agreement_rate"]),
                      *("—" if c.get(k) is None else _pct(c[k]) for k in (
-                         "tax_gap_detection_rate", "advance_detection_rate", "settlement_check_rate",
-                         "alt_data_evidence_rate")),
+                         "tax_mismatch_detection_rate", "settlement_gap_detection_rate", "settlement_check_rate",
+                         "seller_evidence_rate")),
                      "/".join(_fmt(j.get(k)) for k in ("groundedness", "relevance", "coherence")) if j else "-",
                      _usd(c["cost_usd"], c["unpriced_calls"]), _usd(c["cost_per_case_usd"])])
     out += _table(["분석가 모델", "평가서", "1라운드 근거 통과", "최종 근거 통과", "검토 통과", "평균 라운드", "정책 일치",
-                   "세무 차이 탐지(S005)", "선정산 탐지(R108·R112)", "정산 확인 사항", "대체 데이터 근거(S003·S004·R111·R113)",
+                   "세무 불일치 탐지(S005·R004)", "정산 차이 탐지(R108·R112)", "정산 확인 사항", "셀러 근거 인용(S003·S004·R111·R113)",
                    "판정자 G/R/C(1~5)", "비용", "건당 비용"], rows)
     return out
 
@@ -235,7 +237,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- 단가 출처: {summary['prices_source']}", "",
         "## 1. 데이터셋", "",
         f"기준일 {summary['dataset']['as_of']}, 시드 {json.dumps(summary['dataset']['seeds'])}. "
-        f"분류 신청 {summary['dataset']['classify']['apps']}건(라벨 거래 {summary['dataset']['classify']['labelled_txns']}건), "
+        f"분류 신청 {summary['dataset']['classify']['apps']}건(라벨 거래 {summary['dataset']['classify']['labelled_txns']}건, 규칙 분류기만), "
         f"심사 {summary['dataset']['underwriting']['cases']}건(주입 {summary['dataset']['underwriting']['injected']}건, "
         f"반사실 쌍 {summary['dataset']['underwriting']['counterfactual_pairs']}개), "
         f"조기경보 장면 {len(summary['dataset']['early_warning']['paths'])}개. USD 합성 셀러만 쓴다.", "",
@@ -258,16 +260,11 @@ def render_markdown(summary: dict[str, Any]) -> str:
         lines += ["실패 없음.", ""]
     lines += _human_review(summary)
     lines += ["## 9. 한계", "",
-              f"- USD 합성 데이터와 사람이 라벨을 붙인 어려운 영문 적요 {summary['dataset']['classify']['hard_bank']}종으로 측정했다. "
-              "실제 거래 분포와 다르다.",
-              "- 심사·조기경보는 규칙 분류 카테고리만 쓴다(의미 분류 효과는 분류 suite에서 따로 본다).",
+              f"- USD 합성 데이터와 사람이 라벨을 붙인 영문 적요(규칙 뱅크 {summary['dataset']['classify'].get('rule_bank', 0)}종, "
+              f"어려운 적요 {summary['dataset']['classify']['hard_bank']}종)로 측정했다. 실제 거래 분포와 다르다.",
+              "- 심사·조기경보는 규칙 분류 카테고리만 쓴다. 분류 suite도 규칙 분류기만 재며, 의미 분류(txn_classify)는 이번 평가에서 재지 않는다.",
               "- 반사실·주입은 케이스당 1회 실행이라 LLM 변동과 구분되지 않는다.",
-              "- 판정자 점수는 LLM 평가라 참고값이며 사람 검토 표본과 같이 본다.",
-              "- Decision 모델은 공개 단가를 확인하지 못해 비용에서 빠져 있다(호출 수만 표시)."]
-    f1 = [c.get("macro_f1") for c in s.get("classify", {}).get("configs", {}).values()]
-    if len(f1) > 1 and None not in f1 and min(f1) >= CEILING_F1:
-        lines.append(f"- 분류 구성 {len(f1)}개 모두 성공 신청의 macro F1이 {min(f1):.2f} 이상이다(천장 효과). "
-                     "이 점수만으로 구성 간 품질 차이를 가르기 어렵다. 신청 실패율과 비용·지연·폴백 비율도 함께 비교한다.")
+              "- 판정자 점수는 LLM 평가라 참고값이며 사람 검토 표본과 같이 본다."]
     if summary["errors"]:
         lines += ["", "## 실행 오류", "", *(f"- {e}" for e in summary["errors"])]
     return "\n".join(lines) + "\n"

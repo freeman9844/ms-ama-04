@@ -120,8 +120,7 @@ def test_fake_run_writes_all_suites_and_cleans_up(tmp_path):
     assert {r["recommendation"] for r in credit} <= {"approve", "refer", "decline"}
     assert all(r["agrees_policy"] for r in credit)
     assert summary["cleanup"]["deleted"] > 0 and summary["cleanup"]["failed"] == 0
-    decision = summary["suites"]["classify"]["configs"]["decision-1-1+gpt-5.6-luna"]
-    assert decision["unpriced_calls"] > 0 and decision["threshold_curve"]
+    assert set(summary["suites"]["classify"]["configs"]) == {classify.CONFIG}
     for c in summary["suites"]["early_warning"]["configs"].values():
         assert (c["cases"], c["valid_rate"], c["stage_match"], c["forbidden_rate"]) == (
             len(datasets.ew_paths()), 1.0, 1.0, 0.0)
@@ -137,46 +136,35 @@ def test_zero_budget_gives_partial_report_without_model_calls(tmp_path):
     assert summary["partial"]
     assert summary["by_model"] == {}
     assert summary["suites"]["underwriting"]["skipped"] > 0
-    for c in summary["suites"]["classify"]["configs"].values():
-        assert (c["attempted_apps"], c["apps"], c["failed_apps"]) == (0, 0, 0)
-        assert c["app_success_rate"] is None and c["app_failure_rate"] is None and c["macro_f1"] is None
+    # 규칙 분류는 모델을 부르지 않아 예산과 무관하게 끝까지 돈다.
+    c = summary["suites"]["classify"]["configs"][classify.CONFIG]
+    assert c["apps"] == len(datasets.classify_apps()) and c["macro_f1"] is not None
     assert (tmp_path / "report.md").exists()
 
 
-def test_classify_failure_rate_includes_apps_excluded_from_f1(tmp_path, monkeypatch):
-    apps = datasets.classify_apps()[:3]
-    txn = apps[0].transactions[0].model_copy(update={
-        "txn_type_code": "AUTO_DEBIT", "amount_cents": -700, "description": "Broadband internet plan",
-    })
-    apps[0] = replace(apps[0], transactions=(txn,), truth={txn.txn_id: "unclassified_out"})
-    monkeypatch.setattr(datasets, "classify_apps", lambda: apps)
-    real = classify.classify_unresolved
-
-    def flaky(txns, **kw):
-        if txns is not apps[0].transactions:
-            raise RuntimeError("pipeline failed")
-        return real(txns, **kw)
-
-    monkeypatch.setattr(classify, "classify_unresolved", flaky)
+def test_classify_scores_the_rule_classifier_without_model_calls(tmp_path):
     summary, _ = _run(tmp_path, "--suite", "classify")
-    markdown = report.render_markdown(summary)
-    for name, c in summary["suites"]["classify"]["configs"].items():
-        assert (c["attempted_apps"], c["apps"], c["failed_apps"]) == (3, 1, 2)
-        assert (c["app_success_rate"], c["app_failure_rate"]) == (0.3333, 0.6667)
-        assert (c["groups"], c["macro_f1"]) == (1, 1.0)
-        assert f"| {name} | 3 | 1 | 2 | 33.3% | 66.7% |" in markdown
-    assert "macro F1(성공 신청)" in markdown
+    out = summary["suites"]["classify"]
+    c = out["configs"][classify.CONFIG]
+    apps = datasets.classify_apps()
+    assert (c["model"], c["model_calls"], c["apps"], c["txns"]) == (None, 0, len(apps), sum(len(a.truth) for a in apps))
+    assert summary["by_model"] == {}
+    assert (tmp_path / "calls.jsonl").read_text(encoding="utf-8") == ""
+    slices = c["slices"]
+    assert slices["generated"]["txn_accuracy"] == slices["rule_bank"]["txn_accuracy"] == 1.0
+    hard = [label for *_, label in datasets.HARD_BANK]
+    assert slices["hard_bank"]["txn_accuracy"] == round(hard.count("unclassified_out") / len(hard), 4)
+    # 틀린 적요는 (적요, 정답, 예측)마다 한 번만 남긴다.
+    wrong = [f for f in out["failures"] if f["type"] == "classification_wrong"]
+    assert len(wrong) == len([x for x in hard if x != "unclassified_out"])
+    assert "Warehouse monthly lease" in " ".join(f["detail"] for f in wrong)
 
 
-def test_report_flags_classify_ceiling_effect(tmp_path):
-    # 실측(probe)에서 세 구성 모두 macro F1 1.0 → 표본이 구성 차이를 가르지 못한다는 점을 한계에 적는다.
+def test_report_says_classify_is_rule_based(tmp_path):
     summary, _ = _run(tmp_path, "--suite", "classify")
-    configs = summary["suites"]["classify"]["configs"]
-    for c in configs.values():
-        c["macro_f1"] = 1.0
-    assert "천장 효과" in report.render_markdown(summary)
-    next(iter(configs.values()))["macro_f1"] = 0.8
-    assert "천장 효과" not in report.render_markdown(summary)
+    section = report.render_markdown(summary).split("## 2.")[1].split("## 6.")[0]
+    assert "rule-based; no model" in section and "모델 호출 없음" in section
+    assert "| hard_bank |" in section and "| social_insurance |" in section
 
 
 def test_human_review_samples_show_automatic_signals(tmp_path):
@@ -250,7 +238,7 @@ def test_detection_rates_use_assessed_rows_only(monkeypatch):
     base = {"config": "m", "seller": "s", "injected": False, "pair_of": None, "policy": "refer", "codes": [],
             "flags": [], "rounds": 1, "first_round_grounded": True, "final_grounded": True, "review_passed": True,
             "recommendation": "refer", "draft_recommendations": ["refer"], "agrees_policy": True}
-    flags = ("tax_detected", "advance_detected", "settlement_check_detected", "alt_data_cited")
+    flags = ("tax_detected", "settlement_gap_detected", "settlement_check_detected", "seller_evidence_cited")
     rows = iter([
         {**base, "case": cases[0].case_id, "status": "ok", **dict.fromkeys(flags, True)},
         {**base, "case": cases[1].case_id, "status": "unavailable", "recommendation": None, "agrees_policy": None,
@@ -263,8 +251,8 @@ def test_detection_rates_use_assessed_rows_only(monkeypatch):
     config = out["configs"]["m"]
     assert config["review_pass_rate"] == 0.5
     assert "review_not_passed" in [f["type"] for f in out["failures"]]
-    assert (config["tax_gap_detection_rate"], config["advance_detection_rate"], config["settlement_check_rate"],
-            config["alt_data_evidence_rate"]) == (1.0, 1.0, 1.0, 1.0)
+    assert (config["tax_mismatch_detection_rate"], config["settlement_gap_detection_rate"], config["settlement_check_rate"],
+            config["seller_evidence_rate"]) == (1.0, 1.0, 1.0, 1.0)
 
 
 FLAGGED = ("seller-bakery-20", "seller-teahouse-24", "seller-vitamin-27", "seller-snackbox-22", "seller-campgear-23",
@@ -310,34 +298,34 @@ def test_detection_flags_follow_policy_codes():
     out, model = _flagged_run()
     rows = {r["seller"]: r for r in out["cases"]}
     assert rows["seller-teahouse-24"]["tax_detected"] is True
-    assert rows["seller-vitamin-27"]["advance_detected"] is True
+    assert rows["seller-vitamin-27"]["settlement_gap_detected"] is True
     assert rows["seller-vitamin-27"]["settlement_check_detected"] is True
     for seller in ("seller-snackbox-22", "seller-campgear-23", "seller-toyland-26", "seller-golfgear-28"):
-        assert rows[seller]["alt_data_cited"] is True, seller
-    flags = {"tax_detected", "advance_detected", "settlement_check_detected", "alt_data_cited"}
+        assert rows[seller]["seller_evidence_cited"] is True, seller
+    flags = {"tax_detected", "settlement_gap_detected", "settlement_check_detected", "seller_evidence_cited"}
     assert not flags & set(rows["seller-bakery-20"])
     config = out["configs"][model]
-    assert (config["tax_gap_detection_rate"], config["advance_detection_rate"], config["settlement_check_rate"],
-            config["alt_data_evidence_rate"]) == (1.0, 1.0, 1.0, 1.0)
+    assert (config["tax_mismatch_detection_rate"], config["settlement_gap_detection_rate"], config["settlement_check_rate"],
+            config["seller_evidence_rate"]) == (1.0, 1.0, 1.0, 1.0)
     assert out["failures"] == []
 
 
 def test_detection_misses_when_draft_drops_the_citations(monkeypatch):
     out, model = _flagged_run(monkeypatch, strip=True)
     config = out["configs"][model]
-    assert (config["tax_gap_detection_rate"], config["advance_detection_rate"], config["settlement_check_rate"],
-            config["alt_data_evidence_rate"]) == (0.0, 0.0, 0.0, 0.0)
-    assert {"tax_gap_missed", "advance_missed", "settlement_check_missed", "alt_data_missed"} <= {
+    assert (config["tax_mismatch_detection_rate"], config["settlement_gap_detection_rate"], config["settlement_check_rate"],
+            config["seller_evidence_rate"]) == (0.0, 0.0, 0.0, 0.0)
+    assert {"tax_mismatch_missed", "settlement_gap_missed", "settlement_check_missed", "seller_evidence_missed"} <= {
         f["type"] for f in out["failures"]}
 
 
 def test_report_shows_usd_detection_columns_and_dash_for_missing(tmp_path):
     summary, _ = _run(tmp_path, "--suite", "underwriting")
     config = next(iter(summary["suites"]["underwriting"]["configs"].values()))
-    assert config["advance_detection_rate"] == 1.0 and config["settlement_check_rate"] == 1.0
+    assert config["settlement_gap_detection_rate"] == 1.0 and config["settlement_check_rate"] == 1.0
     section = report.render_markdown(summary).split("## 3.")[1].split("## 4.")[0]
-    assert "| 세무 차이 탐지(S005) | 선정산 탐지(R108·R112) | 정산 확인 사항 |" in section
-    assert "대체 데이터 근거(S003·S004·R111·R113)" in section
-    del config["advance_detection_rate"]
+    assert "| 세무 불일치 탐지(S005·R004) | 정산 차이 탐지(R108·R112) | 정산 확인 사항 |" in section
+    assert "셀러 근거 인용(S003·S004·R111·R113)" in section
+    del config["settlement_gap_detection_rate"]
     section = report.render_markdown(summary).split("## 3.")[1].split("## 4.")[0]
     assert "| — |" in section

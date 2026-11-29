@@ -57,15 +57,13 @@ def selected(suite: str) -> list[str]:
     return ["underwriting", "safety"] if suite == "safety" else [suite]
 
 
-def run_suites(names: list[str], *, backend: Backend, meter: Meter, runner: EvalRunner, models: Models,
+def run_suites(names: list[str], *, meter: Meter, runner: EvalRunner, models: Models,
                key: bytes, log: Callable[[str], None]) -> tuple[dict[str, dict[str, Any]], list[str]]:
     results: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
     uw_cases = datasets.underwriting_cases()
     steps: dict[str, Callable[[], dict[str, Any]]] = {
-        "classify": lambda: classify.run(
-            datasets.classify_apps(), classify.configs(models.decision, models.mini, models.full),
-            meter=meter, runner=runner, decider=backend.decider, pseudonym_key=key),
+        "classify": lambda: classify.run(datasets.classify_apps()),  # 규칙 분류기만 잰다(모델 호출 없음)
         "underwriting": lambda: underwriting.run(
             uw_cases, [models.mini, models.full], reviewer_model=models.reviewer, meter=meter, runner=runner,
             pseudonym_key=key, judge=Judge(runner, models.judge)),
@@ -130,7 +128,7 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] = os.environ,
     errors: list[str] = []
     cleanup: dict[str, int] | None = None
     try:
-        results, errors = run_suites(selected(args.suite), backend=backend, meter=meter, runner=runner,
+        results, errors = run_suites(selected(args.suite), meter=meter, runner=runner,
                                      models=models, key=key, log=log)
     finally:
         try:

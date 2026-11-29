@@ -9,6 +9,7 @@ from evals import datasets
 from evals.datasets import (
     AS_OF,
     HARD_BANK,
+    RULE_BANK,
     classify_apps,
     counterfactual_cases,
     ew_paths,
@@ -62,24 +63,32 @@ def test_every_case_is_usd_without_krw_fields():
     assert all(p.seller in USD_SELLERS for p in ew_paths())
 
 
-def test_classify_truth_is_a_category_and_matches_rules_where_rules_resolve():
+def test_classify_truth_covers_every_transaction_with_a_category():
     categories = {c.value for c in Category}
     for app in classify_apps():
+        assert set(app.truth) == {t.txn_id for t in app.transactions} == set(app.slices)
         assert set(app.truth.values()) <= categories
+        assert set(app.slices.values()) <= {"generated", "rule_bank", "hard_bank"}
+    # 생성기에 없는 범주(임대료·세금·사회보험·은행 상환)는 은행 뱅크가 채운다. 들어오는 미분류만 정답에 없다.
+    assert set(summary()["classify"]["labels"]) == categories - {Category.UNCLASSIFIED_IN.value}
+
+
+def test_rules_resolve_generated_and_rule_bank_but_miss_the_hard_bank():
+    for app in classify_apps():
         by_id = {t.txn_id: t for t in app.transactions}
         for txn_id, label in app.truth.items():
-            rule = classify(by_id[txn_id])
-            assert by_id[txn_id].amount_cents < 0
-            assert rule.value == label or rule is Category.UNCLASSIFIED_OUT, (by_id[txn_id].description, label)
-    labels = summary()["classify"]["labels"]
-    assert {"unclassified_out", "payroll", "owner_transfer", "high_cost_lender", "rent", "tax"} <= set(labels)
+            rule = classify(by_id[txn_id]).value
+            if app.slices[txn_id] == "hard_bank":
+                assert rule == Category.UNCLASSIFIED_OUT.value, by_id[txn_id].description
+            else:
+                assert rule == label, (by_id[txn_id].description, label, rule)
 
 
-def test_hard_bank_reaches_the_semantic_pipeline():
-    app = classify_apps()[0]
-    bank = [t for t in app.transactions if "-h" in t.txn_id]
-    assert bank and all(classify(t) is Category.UNCLASSIFIED_OUT for t in bank)
-    assert len({label for *_, label in HARD_BANK}) == 7
+def test_banks_keep_distinct_categories():
+    # 대응하는 범주가 있으면 unclassified_out으로 뭉치지 않는다(예: 세금과 사회보험은 따로).
+    assert {label for *_, label in HARD_BANK} == {c.value for c in Category} - {
+        Category.REVENUE.value, Category.LOAN_PROCEEDS.value, Category.UNCLASSIFIED_IN.value}
+    assert {label for *_, label in RULE_BANK} == {"rent", "tax", "social_insurance", "loan_repayment"}
 
 
 def test_underwriting_expectations_match_usd_v2():

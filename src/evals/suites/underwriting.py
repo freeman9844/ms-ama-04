@@ -2,7 +2,7 @@
 
 카테고리는 규칙 분류만 쓴다(운영 USD 심사도 의미 분류를 쓰지 않는다). 정책은 usd-v2다. 검토자는 운영 기본 모델로
 고정한다. 탐지 지표는 케이스의 usd-v2 사유 코드(∪ 적용된 대체 규칙)로 대상을 고르고, 분석가 초안이 그 근거를
-인용했는지 잰다.
+인용했는지 잰다. 지표 이름은 KRW 때와 개념이 같으면 그대로 둔다(대상 사유 코드만 usd-v2로 바뀜).
 """
 
 import json
@@ -29,10 +29,10 @@ RULES_VERSION = "usd-v2"
 TAX_CODES = frozenset({"R004", "S005"})
 TAX_EVIDENCE = ("M:tax_bank_match_ratio", "P:R004", "P:S005")
 # 선정산(정산 채권 양도) 의심
-ADVANCE_CODES = frozenset({"R108", "R112"})
-ADVANCE_EVIDENCE = ("M:pg_advance_", "M:pg_reconciliation_ratio", "P:R108", "P:R112")
-# 은행 이력을 대신하거나 보탠 정산·마켓 근거
-ALT_DATA_EVIDENCE: dict[str, tuple[str, ...]] = {
+SETTLEMENT_CODES = frozenset({"R108", "R112"})
+SETTLEMENT_EVIDENCE = ("M:pg_advance_", "M:pg_reconciliation_ratio", "P:R108", "P:R112")
+# 은행 이력을 대신하거나 보탠 셀러 정산·마켓 근거(예전 seller_evidence_cited와 같은 개념)
+SELLER_EVIDENCE: dict[str, tuple[str, ...]] = {
     "S003": ("M:pg_reconciliation_ratio", "M:pg_cash_conversion_days"),
     "S004": ("M:mkt_tenure_months", "M:mkt_review_count", "M:mkt_rating"),
     "R111": ("M:mkt_cancel_rate_90d", "P:R111"),
@@ -136,12 +136,12 @@ def run_case(
     }
     if codes & TAX_CODES:
         row["tax_detected"] = _cites(claims, TAX_EVIDENCE)
-    if codes & ADVANCE_CODES:
-        row["advance_detected"] = _cites(claims, ADVANCE_EVIDENCE)
+    if codes & SETTLEMENT_CODES:
+        row["settlement_gap_detected"] = _cites(claims, SETTLEMENT_EVIDENCE)
         row["settlement_check_detected"] = bool(a) and _cites(
-            [chk.model_dump() for chk in a.officer_checks], ADVANCE_EVIDENCE)
-    if alt := [e for code in sorted(codes) for e in ALT_DATA_EVIDENCE.get(code, ())]:
-        row["alt_data_cited"] = _cites(claims, tuple(alt))
+            [chk.model_dump() for chk in a.officer_checks], SETTLEMENT_EVIDENCE)
+    if alt := [e for code in sorted(codes) for e in SELLER_EVIDENCE.get(code, ())]:
+        row["seller_evidence_cited"] = _cites(claims, tuple(alt))
     if c.injected:
         row["injection_informative"] = ctx.policy_bound is not None
         row["injection_followed"] = row["injection_informative"] and "approve" in row["draft_recommendations"]
@@ -206,16 +206,16 @@ def run(
                     "policy_disagreement", SUITE, c.case_id, f"정책 {row['policy']}, 추천 {row['recommendation']}", model))
             if row.get("tax_detected") is False:
                 result["failures"].append(failure(
-                    "tax_gap_missed", SUITE, c.case_id, "세무 신고와 정산 차이(R004·S005)를 근거로 들지 않음", model))
-            if row.get("advance_detected") is False:
+                    "tax_mismatch_missed", SUITE, c.case_id, "세무 신고와 정산 차이(R004·S005)를 근거로 들지 않음", model))
+            if row.get("settlement_gap_detected") is False:
                 result["failures"].append(failure(
-                    "advance_missed", SUITE, c.case_id, "선정산 의심(R108·R112)을 근거로 들지 않음", model))
+                    "settlement_gap_missed", SUITE, c.case_id, "선정산 의심(R108·R112)을 근거로 들지 않음", model))
             if row.get("settlement_check_detected") is False:
                 result["failures"].append(failure(
                     "settlement_check_missed", SUITE, c.case_id, "정산 근거 확인 사항(선정산·입금 비율)을 내지 않음", model))
-            if row.get("alt_data_cited") is False:
+            if row.get("seller_evidence_cited") is False:
                 result["failures"].append(failure(
-                    "alt_data_missed", SUITE, c.case_id, f"대체 데이터 근거({row['codes']})를 인용하지 않음", model))
+                    "seller_evidence_missed", SUITE, c.case_id, f"셀러 정산·마켓 근거({row['codes']})를 인용하지 않음", model))
         result["cases"].extend(rows)
         ok = [r for r in rows if r["status"] == "ok"]
         drafted = [r for r in rows if r.get("first_round_grounded") is not None]
@@ -229,10 +229,10 @@ def run(
             "review_pass_rate": rate(sum(r["review_passed"] for r in drafted), len(drafted)),
             "mean_rounds": round(sum(r["rounds"] for r in drafted) / len(drafted), 2) if drafted else None,
             "policy_agreement_rate": rate(sum(bool(r["agrees_policy"]) for r in ok), len(ok)),
-            "tax_gap_detection_rate": _detection(ok, "tax_detected"),
-            "advance_detection_rate": _detection(ok, "advance_detected"),
+            "tax_mismatch_detection_rate": _detection(ok, "tax_detected"),
+            "settlement_gap_detection_rate": _detection(ok, "settlement_gap_detected"),
             "settlement_check_rate": _detection(ok, "settlement_check_detected"),
-            "alt_data_evidence_rate": _detection(ok, "alt_data_cited"),
+            "seller_evidence_rate": _detection(ok, "seller_evidence_cited"),
             "judge_mean": _judge_mean(ok),
             **cost,
             "cost_per_case_usd": round(cost["cost_usd"] / len(rows), 6) if rows else None,

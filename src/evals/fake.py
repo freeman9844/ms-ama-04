@@ -11,26 +11,22 @@ import httpx
 
 from agents.txn_classify import ABSTAIN, SYSTEMONE_PATH
 
-# 영문 적요 키워드(소문자, 위에서부터 처음 맞는 것). 평가 뱅크·생성기 적요에 맞춘 배선 확인용이다.
 _KEYWORDS: tuple[tuple[str, str], ...] = (
-    ("lease", "rent"), ("landlord", "rent"),
-    ("wages", "payroll"), ("salary", "payroll"), ("bonus", "payroll"), ("holiday pay", "payroll"),
-    ("owner", "owner_transfer"), ("ceo", "owner_transfer"), ("family", "owner_transfer"),
-    ("bank", "loan_repayment"), ("policy loan", "loan_repayment"),
-    ("leadcorp", "high_cost_lender"), ("money", "high_cost_lender"), ("daily lender", "high_cost_lender"),
-    ("tax", "tax_or_insurance"), ("vat", "tax_or_insurance"),
-    ("utility", "other_operating"), ("internet", "other_operating"), ("hosting", "other_operating"),
-    ("pest", "other_operating"), ("ads", "other_operating"),
-    ("invoice", "supplier"), ("production", "supplier"), ("cartons", "supplier"), ("packing material", "supplier"),
-    ("inventory", "supplier"),
+    ("월세", "rent"), ("임차", "rent"), ("차임", "rent"),
+    ("급여", "payroll"), ("월급", "payroll"), ("인건비", "payroll"), ("상여", "payroll"), ("수당", "payroll"),
+    ("대표", "owner_transfer"), ("사장", "owner_transfer"),
+    ("머니", "high_cost_lender"), ("캐피탈", "high_cost_lender"), ("리드코프", "high_cost_lender"), ("일수", "high_cost_lender"),
+    ("은행", "loan_repayment"), ("정책자금", "loan_repayment"),
+    ("세", "tax_or_insurance"), ("보험", "tax_or_insurance"), ("연금", "tax_or_insurance"),
+    ("요금", "other_operating"), ("방역", "other_operating"),
+    ("식", "supplier"), ("대금", "supplier"), ("물품", "supplier"), ("구입", "supplier"),
 )
 _DRAFT = {"eligible": "approve", "refer": "refer", "ineligible": "decline"}
 _BASE = re.compile(r"Base stage: (\w+)")
 
 
 def guess(description: str) -> str:
-    text = description.casefold()
-    return next((label for kw, label in _KEYWORDS if kw in text), ABSTAIN)
+    return next((label for kw, label in _KEYWORDS if kw in description), ABSTAIN)
 
 
 class FakeAzure:
