@@ -129,7 +129,6 @@ def capture_cases() -> dict[str, Any]:
     from mockapis.synth import generate_usd_case
     built = demo.build_usd_cases(usd_scenes.AS_OF)
     out = {"seeds": seeds(), "build_usd_cases_keys": sorted(built), "sellers": {},
-           "usd_load_grid": [jsonable(a) for a in demo.LOAD_GRID if a.applicant_id in USD_SELLERS],
            "scene_request_cents": jsonable(getattr(demo, "SCENE_REQUEST_CENTS", None))}
     for seller, seed in seeds():
         case = built[seller]
@@ -442,26 +441,8 @@ def grievance_reply(app_doc: dict[str, Any], decision: dict[str, Any], rec: Reco
     from agents.notices import grievance_facts, write_grievance_reply
     return jsonable(write_grievance_reply(grievance_facts(app_doc, decision), runner=rec, model=LUNA).as_dict())
 
-
-def spec_only() -> dict[str, Any]:
-    from agents import notices
-    from agents.data_assembly import DEFAULT_MODEL, data_assembly_spec
-    from agents.officer_chat import officer_spec
-    from agents.translator import TRANSLATE_MODEL, translator_spec
-    from agents.txn_classify import LlmFallback
-    return {
-        "data-assembly": {"reason": "activities.assemble_data passes runner=None for USD (deterministic collection).",
-                          "spec": _spec_doc(data_assembly_spec(DEFAULT_MODEL))},
-        "txn-classifier-fallback": {"reason": "USD underwrite skips the semantic classifier (_semantic).",
-                                    "spec": _spec_doc(LlmFallback(Recorder(), LUNA).spec())},
-        "grievance-reply": {"reason": "write_grievance_reply returns the USD template without calling the runner.",
-                            "spec": _spec_doc(notices._spec(notices.GRIEVANCE_AGENT, LUNA,
-                                                            notices.GRIEVANCE_INSTRUCTIONS))},
-        "console-translator": {"reason": "USD screens carry no Korean data text, so the translator is not asked.",
-                               "spec": _spec_doc(translator_spec(TRANSLATE_MODEL))},
-        "officer-chat-base": {"reason": "Base spec; the USD chat call itself is recorded under agents.calls.",
-                              "spec": _spec_doc(officer_spec(LUNA))},
-    }
+# USD 경로가 러너를 부르지 않는 에이전트(기록용 이름만; KRW 전용 스펙은 import하지 않는다)
+NOT_CALLED_ON_USD = ("data-assembly", "txn-classifier-fallback", "grievance-reply", "console-translator")
 
 
 # --- 콘솔 HTML ---
@@ -764,7 +745,6 @@ HTML_TEXT: dict[str, str] = {}  # slug -> 정규화된 HTML (--out 옆 <stem>-ht
 
 def build_console(rec: Recorder, assessments: dict[str, Any]):
     from agents.officer_chat import OfficerChat
-    from agents.translator import TRANSLATE_MODEL, Translator
     from console.app import ConsoleDeps
     from console.auth import CREDIT_OFFICER, Principal
     from opsmetrics.projection import project
@@ -807,8 +787,17 @@ def build_console(rec: Recorder, assessments: dict[str, Any]):
                                  roles=frozenset({CREDIT_OFFICER})),
         monitoring=Monitoring(loans, alerts), clock=lambda: NOW, privacy=Privacy(consents, proofs, grievances),
         ops=Ops({"usd-baseline": [project(d) for d in docs]}), chat=OfficerChat(rec, LUNA),
-        translator=Translator(rec, TRANSLATE_MODEL))
+        translator=_translator(rec))
     return deps, docs, grievances, bakery
+
+
+def _translator(rec: Recorder):
+    """번역기는 USD 화면에서 불리지 않는다. 후속 태스크가 지우면 없이 돌린다(불리면 agents.calls에 남는다)."""
+    try:
+        from agents.translator import TRANSLATE_MODEL, Translator
+    except ImportError:
+        return None
+    return Translator(rec, TRANSLATE_MODEL)
 
 
 def capture_html(rec: Recorder, assessments: dict[str, Any]) -> dict[str, Any]:
@@ -857,10 +846,12 @@ def capture_agents_and_html(want: set[str]) -> dict[str, Any]:
         results["collections"] = run_collections(rec)
         results["notices"] = run_notices(rec)
     out: dict[str, Any] = {}
+    # 담당자 채팅 호출은 콘솔 경로로만 닿으므로 agents만 골라도 콘솔을 돌린다
+    html = capture_html(rec, assessments)
     if "html" in want:
-        out["html"] = capture_html(rec, assessments)
+        out["html"] = html
     if "agents" in want:
-        out["agents"] = {"calls": rec.agents, "results": results, "spec_only": spec_only(),
+        out["agents"] = {"calls": rec.agents, "results": results, "not_called_on_usd": list(NOT_CALLED_ON_USD),
                          "call_counts": {k: len(v["calls"]) for k, v in rec.agents.items()},
                          "responder_errors": sum("responder_error" in c for v in rec.agents.values()
                                                  for c in v["calls"])}
@@ -907,7 +898,7 @@ def main(argv: list[str] | None = None) -> int:
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(dumps(data, indent=1) + "\n", encoding="utf-8")
-        if HTML_TEXT:
+        if HTML_TEXT and "html" in keys:
             html_dir = out.parent / f"{out.stem}-html"
             html_dir.mkdir(exist_ok=True)
             for old in html_dir.glob("*.html"):
