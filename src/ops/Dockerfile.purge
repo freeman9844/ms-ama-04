@@ -1,0 +1,12 @@
+# 일회성 KRW 삭제 Job(docs/runbook/krw-purge.md). 빌드 컨텍스트는 저장소 루트입니다:
+# az acr build -f src/ops/Dockerfile.purge .
+FROM mcr.microsoft.com/azurelinux/base/python:3.12
+RUN python3 -m venv /opt/venv
+RUN /opt/venv/bin/pip install --no-cache-dir pydantic==2.14.1 azure-identity==1.27.0 azure-cosmos==4.17.1 azure-storage-blob==12.31.1
+COPY src/shared /app/shared
+COPY src/ops/__init__.py src/ops/purge_krw.py /app/ops/
+ENV PYTHONPATH=/app PYTHONUNBUFFERED=1
+WORKDIR /app
+USER 65532
+ENTRYPOINT ["/opt/venv/bin/python", "-m", "ops.purge_krw"]
+CMD ["--dry-run"]
