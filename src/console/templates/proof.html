@@ -27,6 +27,6 @@
 </section>
 <section>
 <h2>{{ _("Retained items") }}</h2>
-<ul>{% for r in p.retained %}<li>{{ r.target }} — {{ _(r.note) }}</li>{% else %}<li>{{ _("None") }}</li>{% endfor %}</ul>
+<ul>{% for r in p.retained %}<li>{{ r.target }} — {{ r.note|retained_note }}</li>{% else %}<li>{{ _("None") }}</li>{% endfor %}</ul>
 </section>
 {% endblock %}

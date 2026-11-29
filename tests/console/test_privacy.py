@@ -8,6 +8,7 @@ from datetime import datetime
 import pytest
 from fastapi.testclient import TestClient
 
+from agents.notices import RETAINED
 from console.app import ConsoleDeps, create_app
 from console.auth import AUDITOR, CREDIT_MANAGER, CREDIT_OFFICER
 from tests.console.conftest import USD
@@ -425,6 +426,16 @@ def test_proof_page_lists_verified_items_manifest_and_retained_record(env):
     assert "transactions.json" in text and "4567" in text and "f" * 64 in text
     assert "applications/app-2" in text and "심사 판단 기록" in text
     assert 'href="/applications/app-2"' in text
+
+
+@pytest.mark.parametrize("note", ["심사 판단 기록(파생 지표와 근거 ID)", RETAINED])
+def test_proof_retained_note_renders_in_page_language(env, note):
+    client, _, privacy = env
+    privacy.proofs["c-0"] = dict(PROOF, retained=[dict(PROOF["retained"][0], note=note)])
+    en = client.get("/consents/c-0/proof?lang=en", headers=AUDITOR_H).text
+    ko = client.get("/consents/c-0/proof?lang=ko", headers=AUDITOR_H).text
+    assert f"applications/app-2 — {RETAINED}" in en and "심사 판단 기록" not in en
+    assert "applications/app-2 — 심사 판단 기록(파생 지표와 근거 ID)" in ko and RETAINED not in ko
 
 
 def test_proof_explains_pending_inventory_even_when_known_items_are_verified(env):
