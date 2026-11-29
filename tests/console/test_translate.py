@@ -25,13 +25,14 @@ from tests.console.test_i18n import CUSTOMER_PAGES, EN_PAGES, HANGUL
 
 class FakeTranslator:
     def __init__(self, error=None):
-        self.error, self.calls = error, []
+        self.error, self.calls, self.pairs = error, [], []
 
-    def translate(self, texts):
+    def translate(self, texts, source, target):
         self.calls.append(list(texts))
+        self.pairs.append((source, target))
         if self.error:
             raise self.error
-        return SimpleNamespace(translations=[f"EN({t})" for t in texts], input_tokens=50, output_tokens=20)
+        return SimpleNamespace(translations=[f"{target.upper()}({t})" for t in texts], input_tokens=50, output_tokens=20)
 
 
 @pytest.fixture
@@ -167,7 +168,7 @@ def test_pending_without_page_masks_patterns_only(english):
 
 def test_machine_translation_rejects_token_loss():
     class Lossy(FakeTranslator):
-        def translate(self, texts):
+        def translate(self, texts, source, target):
             return SimpleNamespace(translations=[t.split("]]")[-1] for t in texts], input_tokens=1, output_tokens=1)
 
     machine = translate.MachineTranslation(Lossy())
@@ -213,10 +214,23 @@ def test_machine_translation_translates_toward_target_only():
     machine = translate.MachineTranslation(agent)
     out, _, _ = machine.translate(["정산 확인", "Verify the deposit", "R104"], "en")
     assert out == ["EN(정산 확인)", "Verify the deposit", "R104"] and agent.calls == [["정산 확인"]]
+    assert agent.pairs == [("ko", "en")]
     assert machine.lookup("정산 확인", "en") == "EN(정산 확인)" and machine.lookup("정산 확인", "ko") is None
-    # 지금 번역 에이전트는 영어로만 옮긴다. 다른 대상 언어는 모델에 보내지 않고 원문을 둔다("").
     out, _, _ = machine.translate(["Verify the deposit", "정산 확인"], "ko")
-    assert out == ["", "정산 확인"] and agent.calls == [["정산 확인"]]
+    assert out == ["KO(Verify the deposit)", "정산 확인"] and agent.calls[1:] == [["Verify the deposit"]]
+    assert agent.pairs[1:] == [("en", "ko")]
+
+
+def test_machine_translation_batches_by_source_language_and_keeps_order():
+    agent = FakeTranslator()
+    machine = translate.MachineTranslation(agent)
+    texts = ["정산 확인", "Sales fell", "R104", "매출 감소", "Verify the deposit", "정산 확인"]
+    out, tokens_in, _ = machine.translate(texts, "ja")
+    assert out == ["JA(정산 확인)", "JA(Sales fell)", "R104", "JA(매출 감소)", "JA(Verify the deposit)", "JA(정산 확인)"]
+    # 한 배치에는 한 원문 언어만, 언어마다 한 번 부른다.
+    assert sorted(zip(agent.pairs, agent.calls)) == [
+        (("en", "ja"), ["Sales fell", "Verify the deposit"]), (("ko", "ja"), ["정산 확인", "매출 감소"])]
+    assert tokens_in == 100
 
 
 def test_stored_translations_are_english_only(english):
@@ -273,7 +287,8 @@ def test_korean_page_marks_english_data_and_binds_ticket_to_korean(mt):
     assert _post(client, deps, body | {"lang": "ko"}).status_code == 403
     r = client.post("/i18n/translate", json=body | {"lang": "en"},
                     headers={"X-CSRF-Token": _token(deps), "Cookie": "ama_locale_v2=ko"})
-    assert r.status_code == 200 and r.json()["translations"] == [""] and deps.translator.calls == []
+    assert r.status_code == 200 and r.json()["translations"] == [f"KO({pending[0]})"]
+    assert deps.translator.calls == [pending[:1]] and deps.translator.pairs == [("en", "ko")]
 
 
 def test_translate_endpoint_fills_cache_for_next_render(mt, caplog):
@@ -305,7 +320,7 @@ def test_translate_endpoint_blanks_token_loss(mt):
     client, deps = mt
 
     class Lossy(FakeTranslator):
-        def translate(self, texts):
+        def translate(self, texts, source, target):
             return SimpleNamespace(translations=[t.split("]]")[-1] for t in texts], input_tokens=1, output_tokens=1)
 
     deps.translator = Lossy()

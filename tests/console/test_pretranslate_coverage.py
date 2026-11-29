@@ -42,7 +42,7 @@ class FixtureStore:
 
 
 class FakeTranslator:
-    def translate(self, texts):
+    def translate(self, texts, source, target):
         return TranslationResult([f"EN({t})" for t in texts], 1, 1)
 
 

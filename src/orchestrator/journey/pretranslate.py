@@ -96,7 +96,7 @@ def _owner(deps: Deps, source: str, owner: str, docs: Sequence[Mapping[str, Any]
 
 def _translate_batch(deps: Deps, source: str, owner: str, batch: list[str], report: dict[str, int]) -> None:
     try:
-        result = deps.translator.translate(batch)
+        result = deps.translator.translate(batch, source="ko", target="en")
         if len(result.translations) != len(batch):
             raise ValueError("translation count mismatch")
     except Exception as e:  # noqa: BLE001 - 한도·차단·오류는 그 배치만 건너뛴다(오류 본문은 남기지 않는다)

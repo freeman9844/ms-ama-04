@@ -25,15 +25,13 @@ from markupsafe import Markup
 from agents.data_assembly import case_entities
 from agents.pretranslate import BATCH_CHARS, BATCH_ITEMS, RawScope, batches, tokens_kept, translation_id  # noqa: F401 - 배치 상수 재수출
 from console import i18n
-from shared.lang import needs_translation
+from shared.lang import detect_lang, needs_translation
 from shared.pseudonymize import Pseudonymizer, tokens
 
 MAX_ITEMS = 80
 MAX_CHARS = 2000
 MAX_TOTAL_CHARS = 30000  # 한글 3바이트 기준으로 본문 상한(app.MAX_CHAT_BYTES 128KB) 안에 들어간다
 CACHE_SIZE = 5000
-# 지금 번역 에이전트가 옮길 수 있는 대상 언어. 다른 대상 언어는 모델에 보내지 않고 원문을 둔다.
-AGENT_TARGETS = frozenset({"en"})
 # 오케스트레이터가 미리 저장한 번역(Cosmos translations)의 대상 언어.
 STORED_TARGET = "en"
 
@@ -86,7 +84,7 @@ class TranslationCache:
 
 
 class MachineTranslation:
-    """agent.translate(texts) -> 결과(.translations, .input_tokens, .output_tokens)를 감싼 캐시."""
+    """agent.translate(texts, source, target) -> 결과(.translations, .input_tokens, .output_tokens)를 감싼 캐시."""
 
     def __init__(self, agent: Any, cache: TranslationCache | None = None) -> None:
         self._agent = agent
@@ -112,29 +110,30 @@ class MachineTranslation:
     def translate(self, texts: Sequence[str], target: str) -> tuple[list[str], int, int]:
         """가명처리한 문구 순서대로 대상 언어 번역. (번역, 입력 토큰, 출력 토큰).
 
-        원문 언어가 대상 언어와 다르고 카탈로그·캐시에 없는 문구만 에이전트로 보낸다. 에이전트가 옮기지 못하는
-        대상 언어(AGENT_TARGETS 밖)이거나, 토큰이 빠지거나 바뀐 결과는 캐시하지 않고 그 항목에 ""를 돌려준다
-        (호출자는 번역 없음으로 보고 원문을 둔다).
+        원문 언어가 대상 언어와 다르고 카탈로그·캐시에 없는 문구만 에이전트로 보낸다. 문구마다 detect_lang으로
+        원문 언어를 정해 언어별로 묶고, 한 배치에는 한 원문 언어만 넣는다. 토큰이 빠지거나 바뀐 결과는 캐시하지 않고
+        그 항목에 ""를 돌려준다(호출자는 번역 없음으로 보고 원문을 둔다).
         """
-        def pending(t: str) -> bool:
-            return needs_translation(t, target) and not catalog(t, target) and self.cache.get(target, t) is None
-
-        missing = list(dict.fromkeys(t for t in texts if pending(t)))
+        by_source: dict[str, list[str]] = {}
+        for t in dict.fromkeys(texts):
+            source = detect_lang(t)
+            if source is None or source == target or catalog(t, target) or self.cache.get(target, t) is not None:
+                continue
+            by_source.setdefault(source, []).append(t)
         tokens_in = tokens_out = 0
         rejected: set[str] = set()
-        if target not in AGENT_TARGETS:
-            rejected, missing = set(missing), []
-        for batch in batches(missing):
-            result = self._agent.translate(batch)
-            tokens_in += result.input_tokens
-            tokens_out += result.output_tokens
-            for src, dst in zip(batch, result.translations, strict=True):
-                if not dst:
-                    continue
-                if tokens_kept(src, dst):
-                    self.cache.put(target, src, dst)
-                else:
-                    rejected.add(src)
+        for source, group in by_source.items():
+            for batch in batches(group):
+                result = self._agent.translate(batch, source, target)
+                tokens_in += result.input_tokens
+                tokens_out += result.output_tokens
+                for src, dst in zip(batch, result.translations, strict=True):
+                    if not dst:
+                        continue
+                    if tokens_kept(src, dst):
+                        self.cache.put(target, src, dst)
+                    else:
+                        rejected.add(src)
         out = [
             t if not needs_translation(t, target)
             else (catalog(t, target) or self.cache.get(target, t) or ("" if t in rejected else t))

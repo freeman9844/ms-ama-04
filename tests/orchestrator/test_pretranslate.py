@@ -80,7 +80,8 @@ class FakeTranslator:
     def __init__(self, drop_tokens=False, throttle_first=False):
         self.calls, self.drop_tokens, self.throttle_first = [], drop_tokens, throttle_first
 
-    def translate(self, texts):
+    def translate(self, texts, source, target):
+        assert (source, target) == ("ko", "en")  # 사전 번역은 아직 한국어 → 영어만(Task 16)
         self.calls.append(list(texts))
         if self.throttle_first and len(self.calls) == 1:
             raise GatewayThrottled("rate_limited: 429")
@@ -135,7 +136,7 @@ def test_dropped_token_is_not_stored():
 
 def test_empty_translation_is_rejected():
     translator = FakeTranslator()
-    translator.translate = lambda texts: TranslationResult([""] * len(texts), 1, 1)
+    translator.translate = lambda texts, source, target: TranslationResult([""] * len(texts), 1, 1)
     deps = make_deps(translator)
     assert handle_changes(deps, "applications", [app_doc(summary="매출 안정")])["rejected"] == 1
     assert not any(c == TRANSLATIONS for c, _ in deps.store.docs)
