@@ -4,6 +4,7 @@ data-mt 문구가 남지 않는지 본다. USD 원문은 영문이라 사전 번
 
 import html
 import re
+from copy import deepcopy
 from datetime import datetime
 
 import pytest
