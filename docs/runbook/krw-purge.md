@@ -66,3 +66,28 @@ KRW 상품을 지운 뒤 Cosmos DB `lending`과 Blob에 남은 KRW 시대 기록
 unknown 확인 결과:
 - alerts 405건은 모두 `cap-` 알림이다. 남긴다.
 - deletion_proofs 71건은 동의 문서와 신청서가 이미 없는 증명이다. 신청 번호 앞자리는 `smok` 63건, `app-` 7건, `load` 1건이고, 원인은 `expire_now` 69건, `revoke` 2건이다. KRW인지 확정할 수 없으므로 남긴다.
+
+### 2026-11-29 execute
+
+Durable 정리(Functions 실행 중, VNet 안 Job에서 Durable HTTP API 호출):
+- 대상은 Cosmos의 KRW 신청·동의 ID와 Durable 입력 표식(신청: `_krw` 있고 `product_version` 없음, 동의 수명주기: `product_version`·`_cents` 없음)이 둘 다 맞는 인스턴스만 골랐다. 어긋나면 중단하게 했다.
+- KRW 인스턴스 292개(여정 146, 수명주기 146) 중 실행 중이던 268개를 종료했다(202). 이어서 292개의 기록을 지웠다(200).
+- USD 인스턴스(여정 Running 12·Completed 38, 수명주기 Running 102)는 건드리지 않았다.
+- Durable 시스템 키는 Job 비밀로 잠시 넣었다가 바로 지웠다. Table 조회에는 `stfn…`의 Storage Table Data Reader를 잠시 썼다.
+- `python`이 아니라 `/opt/venv/bin/python`으로 실행해야 한다(이미지에 `python`이 없다).
+
+삭제: Functions를 멈춘 뒤 `--execute`를 실행했다.
+
+| 컨테이너 | 삭제 |
+|---|---:|
+| applications | 146 |
+| loans | 12 |
+| consents | 146 |
+| classifications | 118 |
+| deletion_proofs | 12 |
+| translations | 1767 |
+| Blob `consent-*` | 134 |
+
+확인 dry-run: krw 0건. usd는 applications 50, loans 26, consents 102, alerts 97, Blob 102로 그대로다. unknown은 `cap-` 알림 405건과 고아 증명 71건만 남았다.
+
+정리: 임시 권한(Cosmos 데이터 기여자, Blob 기여자·판독기, Table 판독기)을 모두 회수했다. Functions를 다시 시작했고 Job을 지웠다. ACR 이미지 `purge-krw:9b9ccbb`는 남겨 두었다.
