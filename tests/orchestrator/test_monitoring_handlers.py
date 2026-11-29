@@ -2640,6 +2640,22 @@ def expire_offer(deps):
     return plan_message(deps, "offer_expire", offer_id=offer_id, officer_id="officer-1")
 
 
+@pytest.mark.parametrize("balance, shown", [(10_000, True), (-5, False), (AMOUNT_CENTS, False)])
+def test_stage_one_shows_balance_only_when_short_and_not_negative(mock_app, monkeypatch, balance, shown):
+    real = monitoring_module._escalate
+
+    def escalate(deps, loan_id, replay_id, doc, alert_id, history, row, *rest):
+        return real(deps, loan_id, replay_id, doc, alert_id, history, {**row, "due_balance_cents": balance}, *rest)
+
+    monkeypatch.setattr(monitoring_module, "_escalate", escalate)
+    deps, replay_id = high_replay(mock_app)
+    s1 = next(c for c in by_kind(deps, replay_id, "early_warning") if c["ref"].endswith("-s1"))
+    assert s1["script_id"] == "balance_warning"
+    assert ("(projected balance: $100.00)" in s1["text"]) is shown
+    assert ("projected balance" in s1["text"]) is shown
+    assert "-$0.05" not in s1["text"] and "$5,000.00" not in s1["text"]
+
+
 def test_consecutive_high_alerts_open_offer_and_wait_for_customer(mock_app):
     deps, replay_id = high_replay(mock_app)
     doc = loan(deps)
@@ -2892,3 +2908,30 @@ def test_moved_installment_gets_reminders_for_new_due_date(mock_app):
     remind_on = (date.fromisoformat(new_due) - timedelta(days=3)).isoformat()
     assert (item["reminded_on"], item["reminder_status"]) == (remind_on, "sent")
     assert any(c["on"] == remind_on and new_due in c.get("text", "") for c in contacts(deps, replay_id))
+
+
+class LateHigh(HoldMedium):
+    """9주차 전에는 높음을 중간으로 묶고 그 뒤에는 기본 단계를 쓴다. 1·2단계가 3회차(1/29) 직전으로 밀린다."""
+
+    def stage(self, base):
+        return super().stage(base) if base["current_week"] < 9 else base["base_stage"]
+
+
+class LateHighAgents(ScriptedAgents):
+    def stage_agent(self):
+        return LateHigh()
+
+
+def test_stage_two_without_plan_options_is_skipped(mock_app):
+    # 10주차 1단계, 11주차 2단계: 다음 회차(3회차 1/29)는 옮기거나 나눌 지급일이 흐름 안에 없다.
+    deps = make_deps(mock_app, agents=LateHighAgents())
+    approved_loan(deps, "seller-dailylook-01")
+    replay_id = replay(deps)["replay_id"]
+    resume_until_done(deps, replay_id)
+    doc = loan(deps)
+    mon = doc["monitoring"]
+    assert mon["status"] == "completed" and doc["repayment"].get("offer") is None
+    assert mon["escalation"]["stage2"] == {"alert_id": mon["weeks"][9]["alert_id"], "on": week_end(11).isoformat(),
+                                           "status": "skipped", "reason": "no_options"}
+    assert mon["escalation"]["stage1"]["on"] == week_end(10).isoformat()
+    assert [c["ref"] for c in by_kind(deps, replay_id, "early_warning")] == [f"{replay_id}-s1"]
