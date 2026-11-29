@@ -97,7 +97,7 @@ from console.ops import (
 from console.privacy import DEMO_ACTIONS, LABEL_FILTERS, PrivacyStore
 from console.statuses import STATUS_LABELS, TERMINAL
 from console import translate
-from console.translate import MachineTranslation, PageTexts, data_label, mt_filters, page_scope, validate_texts
+from console.translate import MachineTranslation, PageTexts, mt_filters, page_scope, validate_texts
 from console.views import DECIDABLE, RawStore, case_masker, decision_for_display, detail_view, load_raw, reason_text
 from journey.models import (
     CONSENT_PURPOSE,
@@ -122,7 +122,7 @@ from shared.opinions import archived_reply, opinion_state, published_opinion
 from shared.pseudonymize import Pseudonymizer
 from shared.product_context import product_of
 from shared.money import format_usd, parse_usd_cents
-from shared.sellers import DEMO_SELLERS, USD_CHANNEL_NAMES, USD_ONLY_SELLER_IDS, USD_SELLERS, seller_label, seller_name
+from shared.sellers import USD_CHANNEL_NAMES, USD_SCENE_SELLER_IDS, USD_SELLERS
 from shared.contracts import USD_V1
 
 HERE = Path(__file__).parent
@@ -141,7 +141,7 @@ mt_log = logging.getLogger("console.translate")
 LIST_LIMIT = 50
 # 홈 신청 목록 건수(테스트 신청 제외). 홈 통계는 건수 제한 없이 모든 신청을 집계한다.
 HOME_LIST_LIMIT = 20
-DEMO_APPLICANTS = (*(s.applicant_id for s in DEMO_SELLERS), *USD_ONLY_SELLER_IDS)
+DEMO_APPLICANTS = USD_SCENE_SELLER_IDS
 # 업체 선택·새 신청 목록에는 심사·사후 시연 장면이 있는 업체만 보인다. 나머지도 직접 주소와 신청 검증에서는 받는다.
 SCENE_APPLICANTS = tuple(a for a in DEMO_APPLICANTS if a in {
     "seller-snackbox-22", "seller-campgear-23", "seller-teahouse-24", "seller-knitroom-04", "seller-leather-14",
@@ -305,9 +305,7 @@ def _templates() -> Environment:
     env.filters["stage_label"] = stage_label
     env.filters["metric_label"] = metric_label
     env.filters["repayment_label"] = lambda s: i18n.label(REPAYMENT_LABELS, s)
-    env.filters["seller_name"] = lambda s: translate.data(seller_name(s))
-    env.filters["seller_initial"] = lambda s: str(translate.data(seller_name(s) or (
-        USD_SELLERS[s].business_name if s in USD_SELLERS else None)) or s)[:1]
+    env.filters["seller_initial"] = lambda s: str(USD_SELLERS[s].business_name if s in USD_SELLERS else s)[:1]
     env.filters["recommendation_label"] = lambda s: i18n.label(RECOMMENDATION_LABELS, s)
     env.filters["opinion_state"] = opinion_state
     env.filters["archived_reply"] = archived_reply
@@ -698,8 +696,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         if wait_url and chosen:
             wait_url += f"&applicant_id={quote(chosen, safe='')}"
         return render("apply_status.html", user, application_id=application_id, s=customer_status(doc),
-                      seller=(USD_SELLERS[chosen].business_name if doc and chosen in USD_SELLERS
-                              else data_label(seller_label(chosen)) if chosen else None), waiting=doc is None,
+                      seller=(USD_SELLERS[chosen].business_name if chosen in USD_SELLERS else chosen),
+                      waiting=doc is None,
                       wait_url=wait_url, applicant_id=chosen,
                       requested=doc.get("requested_amount_cents") if doc else None,
                       tenor=doc.get("requested_tenor_months") if doc else None)

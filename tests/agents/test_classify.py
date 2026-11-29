@@ -3,8 +3,6 @@ from datetime import date
 import pytest
 
 from agents.classify import RULES_VERSION, Category, classify
-from mockapis.demo import build_demo_cases
-from mockapis.synth import TxnCategory
 from shared.contracts import Transaction
 
 
@@ -17,19 +15,6 @@ def _txn(amount: int, description: str, code: str) -> Transaction:
         description=description,
         txn_type_code=code,
     )
-
-
-def test_matches_synthetic_labels_for_every_demo_case():
-    # 합성 정답과 같아야 한다. 공급처·택배·광고·카드대금·솔루션 이용료와 건강보험 외 4대보험은
-    # 규칙이 없으므로 unclassified_out이 정답이다(의미 분류기 몫).
-    no_rule = {TxnCategory.SUPPLIER, TxnCategory.SHIPPING, TxnCategory.ADVERTISING, TxnCategory.CARD_PAYMENT,
-               TxnCategory.SOLUTION_FEE}
-    for case in build_demo_cases(date(2026, 11, 2)).values():
-        for t in case.transactions:
-            label = case.labels[t.txn_id]
-            pension = label is TxnCategory.SOCIAL_INSURANCE and "국민건강보험" not in t.description
-            want = Category.UNCLASSIFIED_OUT if label in no_rule or pension else Category(label.value)
-            assert classify(t) == want, (t.description, t.txn_type_code)
 
 
 @pytest.mark.parametrize(

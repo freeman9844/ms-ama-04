@@ -30,7 +30,7 @@ from agents.txn_classify import DecisionClient
 from journey.adapters import HttpMockApi, HttpPolicyApi, PolicyUnavailable, agent_settings
 from journey.models import KST
 from mockapis.app import create_app as create_mock_app
-from mockapis.demo import FlowStore, build_demo_cases
+from mockapis.demo import FlowStore
 from policy.app import create_app as create_policy_app
 from shared.contracts import USD_V1
 
@@ -117,8 +117,7 @@ class FailingRunner:
 
 @pytest.fixture
 def mock_client():
-    cases = build_demo_cases(AS_OF)
-    return TestClient(create_mock_app(cases, SECRET, lambda: NOW, flows=FlowStore(cases, AS_OF)))
+    return TestClient(create_mock_app(FlowStore(AS_OF), SECRET, lambda: NOW))
 
 
 @pytest.fixture
@@ -170,8 +169,7 @@ def test_explicit_usd_inputs_through_source_and_decision_activities(deps):
     from mockapis.demo import FlowStore
     from shared.contracts import USD_V1
 
-    cases = build_demo_cases(AS_OF)
-    app = create_mock_app(cases, SECRET, lambda: NOW, flows=FlowStore(cases, AS_OF))
+    app = create_mock_app(FlowStore(AS_OF), SECRET, lambda: NOW)
     deps = replace(deps, mock=HttpMockApi(client=TestClient(app)))
     meta = USD_V1.model_dump()
     common = {**meta, "application_id": "app-usd", "applicant_id": "seller-bakery-20"}

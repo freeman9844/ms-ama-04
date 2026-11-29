@@ -32,7 +32,7 @@ from journey.monitoring import (
     process_week,
 )
 from mockapis.app import create_app as create_mock_app
-from mockapis.demo import FlowStore, build_demo_cases
+from mockapis.demo import FlowStore
 from shared.contracts import USD_V1
 from shared.repayment import USD_DEBIT, due_dates
 from shared.usd_source import UsdMarketFlow
@@ -156,8 +156,7 @@ class HighAgents(ScriptedAgents):
 
 @pytest.fixture(scope="module")
 def mock_app():
-    cases = build_demo_cases(AS_OF)
-    return create_mock_app(cases, SECRET, lambda: NOW, flows=FlowStore(cases, AS_OF))
+    return create_mock_app(FlowStore(AS_OF), SECRET, lambda: NOW)
 
 
 class RegistrationStore(MemoryStore):
@@ -691,10 +690,9 @@ def test_usd_officer_to_servicing(run_journey, seller, stress, high):
     from shared.product_context import validate_usd_evidence
 
     day = date(2026, 11, 24)
-    sellers = build_demo_cases(day)
     outbox = Outbox()
     now = NOW.replace(day=day.day)
-    deps = make_deps(create_mock_app(sellers, SECRET, lambda: now, flows=FlowStore(sellers, day)), outbox)
+    deps = make_deps(create_mock_app(FlowStore(day), SECRET, lambda: now), outbox)
     deps = replace(deps, policy=HttpPolicyApi(client=TestClient(create_app())), clock=lambda: now)
     meta = USD_V1.model_dump()
     acts = {k: partial(f, deps) for k, f in ACTIVITIES.items()}
@@ -804,10 +802,9 @@ def usd_registration(run_journey, substitutions=None, ratio=None, seller="seller
     from shared.contracts import USD_V1
 
     day = date(2026, 11, 24)
-    sellers = build_demo_cases(day)
     outbox = Outbox()
     now = NOW.replace(day=day.day)
-    deps = make_deps(create_mock_app(sellers, SECRET, lambda: now, flows=FlowStore(sellers, day)), outbox)
+    deps = make_deps(create_mock_app(FlowStore(day), SECRET, lambda: now), outbox)
     deps = replace(deps, policy=HttpPolicyApi(client=TestClient(create_app())), clock=lambda: now)
     meta = USD_V1.model_dump()
     acts = {k: partial(f, deps) for k, f in ACTIVITIES.items()}

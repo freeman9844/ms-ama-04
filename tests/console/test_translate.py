@@ -18,8 +18,7 @@ from console.auth import csrf_token
 from consolepreview import fixtures
 from shared.pseudonymize import tokens
 from shared.pseudonymize import tokens
-from shared.segments import AGE_BANDS, SELLER_INDUSTRIES
-from shared.sellers import DEMO_SELLERS, LOAD_BUSINESS_NAMES
+from shared.segments import AGE_BANDS
 from tests.console.conftest import KEY, PROFILE, make_usd_raw
 from tests.console.test_i18n import CUSTOMER_PAGES, EN_PAGES, HANGUL
 
@@ -93,10 +92,8 @@ def english():
     i18n._locale.reset(token)
 
 
-def test_every_seller_vocabulary_has_english():
-    vocab = ({s.business_name for s in DEMO_SELLERS} | {c for s in DEMO_SELLERS for c in s.channels}
-             | {n for names in LOAD_BUSINESS_NAMES.values() for n in names} | set(SELLER_INDUSTRIES) | set(AGE_BANDS))
-    assert sorted(v for v in vocab if v not in EN) == []
+def test_every_age_band_has_english():
+    assert sorted(v for v in AGE_BANDS if v not in EN) == []
 
 
 def test_data_label_translates_each_part(english):

@@ -1,7 +1,6 @@
 from datetime import date, timedelta
 
 from agents.monitoring import week_window
-from mockapis.demo import build_demo_cases
 
 AS_OF = date(2026, 11, 2)
 
@@ -18,7 +17,7 @@ def test_usd_forecast_does_not_repeat_initial_stock_purchase_or_surplus_sweeps()
     from mockapis.demo import FlowStore
 
     start = date(2026, 11, 24)
-    store = FlowStore(build_demo_cases(start), start)
+    store = FlowStore(start)
     flow = store.usd_flow("seller-bakery-20", "loan-bakery", 500000, 83333, 6)
     first_week = [t for t in flow.transactions if t.booked_on <= date(2026, 11, 30)]
     due = date(2026, 12, 24)

@@ -28,10 +28,9 @@ def segment_of(features: Any) -> dict[str, str] | None:
 
 
 LOAD_ARCHETYPES = ("healthy", "mismatch", "stress", "thin")
-# 온라인 마켓플레이스 셀러 업종. 부하 격자는 앞 6개를 쓴다.
-SELLER_INDUSTRIES = ("패션의류", "뷰티", "식품", "리빙", "디지털", "반려동물", "유아동", "스포츠", "핸드메이드", "도서·문구")
-LOAD_INDUSTRIES = SELLER_INDUSTRIES[:6]
-LOAD_REGIONS = ("서울 성동구", "부산 해운대구", "경기 성남시")
+# 부하 격자의 업종·지역. USD 장면 셀러(shared.sellers.USD_SELLERS)와 같은 영어 값을 쓴다.
+LOAD_INDUSTRIES = ("Apparel", "Beauty", "Food", "Home and living", "Electronics", "Pet supplies")
+LOAD_REGIONS = ("Seoul", "Busan", "Seongnam")
 LOAD_AGES = (8, 24, 38)
 LOAD_PER_ARCHETYPE = 12
 LOAD_SEED_BASE = 5000

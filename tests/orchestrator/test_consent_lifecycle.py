@@ -30,7 +30,7 @@ from journey.consent import (
     sweep_raw_repairs,
 )
 from mockapis.app import create_app as create_mock_app
-from mockapis.demo import FlowStore, build_demo_cases
+from mockapis.demo import FlowStore
 from policy.app import create_app as create_policy_app
 from shared.contracts import USD_V1
 
@@ -145,8 +145,7 @@ def mock_client():
 
 
 def usd_mock_client():
-    cases = build_demo_cases(AS_OF)
-    return TestClient(create_mock_app(cases, SECRET, lambda: NOW, flows=FlowStore(cases, AS_OF)))
+    return TestClient(create_mock_app(FlowStore(AS_OF), SECRET, lambda: NOW))
 
 
 def make_deps(mock_client, agents=None):
@@ -253,8 +252,7 @@ def test_cutover_revoke_and_prove_usd_consent(run_orchestrator, enabled):
     from tests.console.test_privacy import FakePrivacy
     from tests.console.test_usd_views import token
 
-    cases = build_demo_cases(AS_OF)
-    mock_client = TestClient(create_mock_app(cases, SECRET, lambda: NOW, flows=FlowStore(cases, AS_OF)))
+    mock_client = TestClient(create_mock_app(FlowStore(AS_OF), SECRET, lambda: NOW))
     worker = make_deps(mock_client)
     ui = build_deps()
     ui.usd_origination_enabled = enabled
@@ -344,8 +342,10 @@ def test_origination_does_not_use_wrong_product_grant(mock_client, monkeypatch):
     from shared.contracts import USD_V1
     deps = make_deps(mock_client)
     create = deps.mock.create_consent
-    monkeypatch.setattr(deps.mock, "create_consent", lambda *a, **kw: create(*a))
-    with pytest.raises(ValueError):
+    # Mock은 상품 없는 동의를 받지 않는다. 상품 필드를 빼고 답하는 Mock을 흉내 내 오케스트레이터 검사를 확인한다.
+    monkeypatch.setattr(deps.mock, "create_consent", lambda *a, **kw: {
+        k: v for k, v in create(*a, **kw).items() if k not in USD_V1.model_dump()})
+    with pytest.raises(ValueError, match="product mismatch"):
         request_consent(deps, dict(USD_V1.model_dump(), application_id="app-1", applicant_id="seller-bakery-20"))
     assert not deps.store.docs and not deps.queue.sent and not deps.events.sent
 

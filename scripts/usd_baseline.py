@@ -173,7 +173,7 @@ def capture_postloan() -> dict[str, Any]:
     from shared.krcalendar import next_business_day
     from shared.repayment import usd_installments
     offset = getattr(demo, "POSTLOAN_SEED_OFFSET", 1000)
-    store = demo.FlowStore({}, usd_scenes.AS_OF)
+    store = demo.FlowStore(usd_scenes.AS_OF)
     seed_of = {s: n for s, n in seeds()}
     start = next_business_day(usd_scenes.AS_OF)
     installment = usd_installments(start, usd_scenes.AMOUNT_CENTS, usd_scenes.TENOR_MONTHS)[0][1]

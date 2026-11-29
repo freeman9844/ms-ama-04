@@ -255,7 +255,7 @@ def test_borrower_index_shows_seller_cards_with_initial_avatar(env):
     client, _, _ = env
     page = client.get("/borrower", headers=CUSTOMER).text
     assert '<ul class="seller-grid">' in page and 'class="seller-card" href="/apply?applicant_id=seller-dailylook-01"' in page
-    assert re.search(r'<span class="avatar av-\d" aria-hidden="true">성</span>', page)
+    assert re.search(r'<span class="avatar av-\d" aria-hidden="true">S</span>', page)
 
 
 def test_consents_page_shows_own_consents_notices_proof_and_revoke(env):

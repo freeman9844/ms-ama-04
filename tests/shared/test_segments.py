@@ -7,7 +7,6 @@ from shared.segments import (
     LOAD_GRID,
     LOAD_INDUSTRIES,
     LOAD_PER_ARCHETYPE,
-    SELLER_INDUSTRIES,
     age_band,
     region_of,
     segment_of,
@@ -66,7 +65,9 @@ def test_load_amounts_do_not_skew_industry_comparison():
 
 
 def test_load_grid_uses_seller_industries():
-    assert len(SELLER_INDUSTRIES) == 10 and set(LOAD_INDUSTRIES) <= set(SELLER_INDUSTRIES)
+    from shared.sellers import USD_SELLERS
+
+    assert len(LOAD_INDUSTRIES) == 6 and set(LOAD_INDUSTRIES) <= {s.industry for s in USD_SELLERS.values()}
     assert set(Counter(a.industry for a in LOAD_GRID).values()) == {8}
     assert set(Counter(a.region for a in LOAD_GRID).values()) == {16}
     assert set(Counter(age_band(a.business_age_months) for a in LOAD_GRID).values()) == {16}

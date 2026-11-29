@@ -19,7 +19,7 @@ from journey.entry import handle_decision, handle_start
 from journey.metering import STEPS, run_metered
 from journey.monitoring import handle_replay, handle_restructure_decision
 from mockapis.app import create_app as mock_app
-from mockapis.demo import FlowStore, build_demo_cases
+from mockapis.demo import FlowStore
 from policy.app import create_app as policy_app
 from shared.contracts import USD_V1
 from tests.console.test_usd_views import token
@@ -67,9 +67,8 @@ def test_native_decline_with_principal_rejected_at_queue_and_projection():
 ])
 def test_four_seller_cutover(seller, policy, codes, decision):
     now = NOW.replace(day=24)
-    sellers = build_demo_cases(now.date())
     outbox = Outbox()
-    worker = make_deps(mock_app(sellers, SECRET, lambda: now, flows=FlowStore(sellers, now.date())), outbox)
+    worker = make_deps(mock_app(FlowStore(now.date()), SECRET, lambda: now), outbox)
     worker = replace(worker, policy=HttpPolicyApi(client=TestClient(policy_app())), clock=lambda: now)
     app_id = "rehearsal-" + seller
     ui = build_deps()
