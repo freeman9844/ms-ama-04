@@ -5,21 +5,22 @@ from datetime import date
 import pytest
 
 from agents.features import compute_underwriting
-from evals.datasets import AS_OF as EVAL_AS_OF
-from evals.datasets import underwriting_cases
 from mockapis.demo import build_demo_cases
-from mockapis.synth import Archetype
+from mockapis.synth import Archetype, generate_case
 
 AS_OFS = (date(2026, 10, 1), date(2026, 11, 2), date(2026, 11, 9))
 HEALTHY = {Archetype.HEALTHY_SEASONAL, Archetype.TAX_MISMATCH}
+# 예전 KRW 평가 심사 케이스(유형별 1건)와 같은 생성 인자. 평가가 USD로 옮겨 여기서 직접 만든다.
+KRW_EVAL_AS_OF, KRW_EVAL_SEED = date(2026, 11, 1), 201
 
 
 def _cases():
     for as_of in AS_OFS:
         for applicant_id, case in build_demo_cases(as_of).items():
             yield applicant_id, case, as_of
-    for c in underwriting_cases():
-        yield c.case_id, c.case, EVAL_AS_OF
+    for a in Archetype:
+        case_id = f"ev-u{a.value[:4]}n"
+        yield case_id, generate_case(case_id, a, KRW_EVAL_AS_OF, KRW_EVAL_SEED), KRW_EVAL_AS_OF
 
 
 @pytest.fixture(scope="module")

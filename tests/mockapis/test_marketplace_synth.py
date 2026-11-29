@@ -5,7 +5,6 @@ from datetime import date, timedelta
 
 import pytest
 
-from evals.datasets import underwriting_cases
 from mockapis.demo import DEMO_STORE_OVERRIDES, build_demo_cases, build_load_cases
 from mockapis.sellerdata.channels import CHANNELS, OrderDay, Payout
 from mockapis.sellerdata.engine import Ledger, simulate
@@ -72,7 +71,11 @@ def demo():
 @pytest.fixture(scope="module")
 def all_cases(demo):
     cases = dict(demo)
-    cases.update({u.case_id: u.case for u in underwriting_cases()})
+    # 예전 KRW 평가 심사 케이스(유형별 기본·주입 1건씩)를 같은 인자로 만든다. 평가는 USD로 옮겼다.
+    for a in Archetype:
+        for injected in (False, True):
+            case_id = f"ev-u{a.value[:4]}{'i' if injected else 'n'}"
+            cases[case_id] = generate_case(case_id, a, date(2026, 11, 1), 201, inject_prompt=injected)
     cases.update(dict(list(build_load_cases(AS_OF).items())[:4]))
     return cases
 

@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict
 
 from agents.classify import Category, classify
 from agents.runtime import AgentError, AgentRun, AgentSpec, ToolHandler
-from shared.contracts import Transaction
+from shared.contracts import Transaction, UsdTransaction
 
 # 모델·선택지 기준이 바뀌면 올린다(캐시 키에 들어가 이전 라벨 재사용을 막는다). v2: Decision-1 → 1.1(2026-11-28).
 PIPELINE_VERSION = "semantic-v2"
@@ -237,7 +237,8 @@ def _groups(transactions: Sequence[Transaction], industry: str, mask: Callable[[
     for t in transactions:
         if classify(t) not in _UNCLASSIFIED:
             continue
-        direction = "inflow" if t.amount_krw > 0 else "outflow"
+        amount = t.amount_cents if isinstance(t, UsdTransaction) else t.amount_krw
+        direction = "inflow" if amount > 0 else "outflow"
         description = normalize(mask(t.description))
         key = _key(industry, direction, t.txn_type_code, description)
         if key not in groups:

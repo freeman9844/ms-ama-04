@@ -1,6 +1,7 @@
 """분류 suite: classify_unresolved를 구성별(Decision+mini 폴백 / mini만 / gpt-5.4만)로 돌려 정답과 비교한다.
 
-macro F1은 파이프라인이 완료된 신청(apps)의 정답 있는 고유 적요 그룹만 채점한다.
+정답은 규칙 범주(`Category`) 값이다. 분류기 라벨은 `LABEL_CATEGORY`로 규칙 범주에 맞춰 채점한다
+(거래처·기타 영업비 → unclassified_out, 세금·보험 → tax). macro F1은 파이프라인이 완료된 신청(apps)의 정답 있는 고유 적요 그룹만 채점한다.
 완료된 신청의 미분류는 오답이다. 신청 실패율의 분모는 예산으로 건너뛴 신청을 제외한 전체 시도다.
 """
 
@@ -12,7 +13,7 @@ from typing import Any
 from agents.classify import Category, classify
 from agents.data_assembly import build_pseudonymizer
 from agents.txn_classify import ABSTAIN, Decider, LlmFallback, _groups, classify_unresolved
-from evals.datasets import ClassifyApp
+from evals.datasets import ClassifyApp, entities
 from evals.metering import Meter
 from evals.metrics import accuracy, macro_f1, per_label, rate
 from evals.runner import EvalRunner
@@ -21,6 +22,16 @@ from evals.suites import budget_left, cost_of, failure
 SUITE = "classify"
 THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.9)
 PRODUCTION_THRESHOLD = 0.7
+# 분류기 라벨 → 규칙 범주 값. 규칙 범주에 없는 라벨만 적는다(나머지는 이름이 같다).
+LABEL_CATEGORY = {
+    "supplier": Category.UNCLASSIFIED_OUT.value,
+    "other_operating": Category.UNCLASSIFIED_OUT.value,
+    "tax_or_insurance": Category.TAX.value,
+}
+
+
+def to_category(label: str | None) -> str | None:
+    return LABEL_CATEGORY.get(label, label) if label else label
 
 
 @dataclass(frozen=True)
@@ -93,7 +104,7 @@ def threshold_curve(answers: dict[tuple[str, ...], tuple[str, float] | None], tr
         curve.append({
             "threshold": t,
             "accepted": len(accepted),
-            "accuracy": rate(sum(a[0] == y for a, y in accepted), len(accepted)),
+            "accuracy": rate(sum(to_category(a[0]) == y for a, y in accepted), len(accepted)),
             "fallback_rate": rate(len(scored) - len(accepted), len(scored)),
         })
     return curve
@@ -125,8 +136,7 @@ def run(
             attempted += 1
             mask = build_pseudonymizer(pseudonym_key, app.case.profile, app.transactions).mask
             fallback = LlmFallback(runner, cfg.fallback_model)
-            entities = {**app.case.known_entities, app.case.profile.business_reg_no: "BIZNO"}
-            with meter.scope(suite=SUITE, config=cfg.name, case=app.app_id, entities=entities):
+            with meter.scope(suite=SUITE, config=cfg.name, case=app.app_id, entities=entities(app.case)):
                 try:
                     out = classify_unresolved(
                         app.transactions,
@@ -147,7 +157,7 @@ def run(
             correct = 0
             for key, (label, state) in _truth_groups(app, mask).items():
                 item = items[key]
-                pred = item["label"]
+                pred = to_category(item["label"])
                 truth_all.append(label)
                 pred_all.append(pred)
                 weights.append(item["count"])

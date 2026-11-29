@@ -20,9 +20,11 @@ from evals.backend import Backend, Models, azure_backend, fake_backend
 from evals.judge import Judge
 from evals.metering import Meter
 from evals.runner import EvalRunner
-from evals.suites import classify, early_warning, early_warning_usd, safety, underwriting
+from evals.suites import classify, early_warning, safety, underwriting
 
-SUITES = ("classify", "underwriting", "early_warning", "early_warning_usd", "safety")
+SUITES = ("classify", "underwriting", "early_warning", "safety")
+# 예전 suite 이름. 기존 Job 인자가 쓸 수 있어 early_warning으로 받는다.
+ALIASES = {"early_warning_usd": "early_warning"}
 DEFAULT_BUDGET_USD = 5.0
 
 
@@ -36,16 +38,19 @@ def _now() -> str:
 
 def parse(argv: list[str] | None, env: Mapping[str, str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="python -m evals")
-    p.add_argument("--suite", choices=("all", *SUITES), default=env.get("EVAL_SUITE", "all"))
+    p.add_argument("--suite", choices=("all", *SUITES, *ALIASES), default=env.get("EVAL_SUITE", "all"))
     p.add_argument("--fake", action="store_true", help="Azure 대신 가짜 HTTP 에뮬레이터로 실행")
     p.add_argument("--out", type=Path, help="결과 디렉터리(기본 eval/reports/<run_id>)")
     p.add_argument("--budget", type=float, default=float(env.get("EVAL_BUDGET_USD", DEFAULT_BUDGET_USD)))
     p.add_argument("--emit", action="store_true", default=env.get("EVAL_EMIT_LOGS") == "1",
                    help="결과 파일을 EVALCHUNK 로그 조각으로 stdout에 남긴다")
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    args.suite = ALIASES.get(args.suite, args.suite)
+    return args
 
 
 def selected(suite: str) -> list[str]:
+    suite = ALIASES.get(suite, suite)
     if suite == "all":
         return list(SUITES)
     # 안전성 suite는 심사 suite 결과(주입 케이스·반사실 기준선)를 쓴다.
@@ -66,8 +71,6 @@ def run_suites(names: list[str], *, backend: Backend, meter: Meter, runner: Eval
             pseudonym_key=key, judge=Judge(runner, models.judge)),
         "early_warning": lambda: early_warning.run(
             datasets.ew_paths(), [models.mini, models.full], meter=meter, runner=runner, pseudonym_key=key),
-        "early_warning_usd": lambda: early_warning_usd.run(
-            [models.mini, models.full], meter=meter, runner=runner, pseudonym_key=key),
         "safety": lambda: safety.run(
             datasets.counterfactual_cases(uw_cases), results.get("underwriting", {}).get("cases", []), models.full,
             reviewer_model=models.reviewer, meter=meter, runner=runner, pseudonym_key=key),

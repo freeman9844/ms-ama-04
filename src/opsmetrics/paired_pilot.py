@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from datetime import date
 
 from agents.features import compute_underwriting
-from evals.datasets import AS_OF, REQUESTED_AMOUNT_KRW, REQUESTED_TENOR_MONTHS
 from mockapis.demo import build_demo_cases
 from mockapis.synth import SyntheticCase
 from policy.engine import evaluate
@@ -14,6 +13,10 @@ from policy.rules import RuleSet, rules_for_version
 from shared.contracts import MarketplaceStore
 
 RULES_VERSION = "2026.11-v4"
+# 예전 KRW 평가 데이터셋 기준(평가는 USD로 옮겼다)
+AS_OF = date(2026, 11, 1)
+REQUESTED_AMOUNT_KRW = 3_300_000
+REQUESTED_TENOR_MONTHS = 6
 CONSOLE_DATE = date(2026, 11, 20)
 CONSOLE_CASES = ("seller-bakery-20", "seller-knitroom-04", "seller-petfood-07", "seller-ceramic-08")
 

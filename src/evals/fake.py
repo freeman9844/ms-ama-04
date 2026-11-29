@@ -11,29 +11,26 @@ import httpx
 
 from agents.txn_classify import ABSTAIN, SYSTEMONE_PATH
 
+# 영문 적요 키워드(소문자, 위에서부터 처음 맞는 것). 평가 뱅크·생성기 적요에 맞춘 배선 확인용이다.
 _KEYWORDS: tuple[tuple[str, str], ...] = (
-    ("월세", "rent"), ("임차", "rent"), ("차임", "rent"),
-    ("급여", "payroll"), ("월급", "payroll"), ("인건비", "payroll"), ("상여", "payroll"), ("수당", "payroll"),
-    ("대표", "owner_transfer"), ("사장", "owner_transfer"),
-    ("머니", "high_cost_lender"), ("캐피탈", "high_cost_lender"), ("리드코프", "high_cost_lender"), ("일수", "high_cost_lender"),
-    ("은행", "loan_repayment"), ("정책자금", "loan_repayment"),
-    ("세", "tax_or_insurance"), ("보험", "tax_or_insurance"), ("연금", "tax_or_insurance"),
-    ("요금", "other_operating"), ("방역", "other_operating"),
-    ("식", "supplier"), ("대금", "supplier"), ("물품", "supplier"), ("구입", "supplier"),
+    ("lease", "rent"), ("landlord", "rent"),
+    ("wages", "payroll"), ("salary", "payroll"), ("bonus", "payroll"), ("holiday pay", "payroll"),
+    ("owner", "owner_transfer"), ("ceo", "owner_transfer"), ("family", "owner_transfer"),
+    ("bank", "loan_repayment"), ("policy loan", "loan_repayment"),
+    ("leadcorp", "high_cost_lender"), ("money", "high_cost_lender"), ("daily lender", "high_cost_lender"),
+    ("tax", "tax_or_insurance"), ("vat", "tax_or_insurance"),
+    ("utility", "other_operating"), ("internet", "other_operating"), ("hosting", "other_operating"),
+    ("pest", "other_operating"), ("ads", "other_operating"),
+    ("invoice", "supplier"), ("production", "supplier"), ("cartons", "supplier"), ("packing material", "supplier"),
+    ("inventory", "supplier"),
 )
 _DRAFT = {"eligible": "approve", "refer": "refer", "ineligible": "decline"}
-_EW_SIGNAL_KIND = {
-    "sales_slump": "inflow_drop",
-    "settlement_hold": "settlement_hold",
-    "return_spike": "return_spike",
-    "cost_surge": "cost_surge",
-    "high_cost_borrowing": "loan_stacking",
-    "settlement_assigned": "settlement_assigned",
-}
+_BASE = re.compile(r"Base stage: (\w+)")
 
 
 def guess(description: str) -> str:
-    return next((label for kw, label in _KEYWORDS if kw in description), ABSTAIN)
+    text = description.casefold()
+    return next((label for kw, label in _KEYWORDS if kw in text), ABSTAIN)
 
 
 class FakeAzure:
@@ -108,18 +105,25 @@ class FakeAzure:
         if not results:
             return ("get_metrics", {})
         metrics = results[0]["metrics"]
-        decision = results[0]["policy"]["decision"]
+        policy = results[0]["policy"]
         cited = [next(k for k in metrics if k.startswith("M:"))]
-        claims = [{"text": "핵심 현금흐름 지표를 확인했다.", "metric_ids": cited, "txn_ids": []}]
-        if "M:pg_reconciliation_ratio" in metrics and any(
-                r["code"] == "R108" for r in results[0]["policy"]["reason_codes"]):
-            claims.append({"text": "정산금 계좌 입금 비율이 기준에 못 미친다.", "metric_ids": ["M:pg_reconciliation_ratio"], "txn_ids": []})
-        rec = "decline" if metrics["M:requested_amount_krw"] > metrics["P:max_amount_krw"] else _DRAFT[decision]
-        officer_checks = [{"text": "정산금 계좌 미입금 원인과 선정산 계약 여부를 확인한다.",
-                           "metric_ids": ["M:pg_reconciliation_ratio"]}] if "M:pg_reconciliation_ratio" in metrics else []
+        claims = [{"text": "The core cash flow metrics were reviewed.", "metric_ids": cited, "txn_ids": []}]
+        codes = [r["code"] for r in policy["reason_codes"]]
+        for r in policy["reason_codes"]:
+            ids = [m for m in (f"M:{r.get('field')}", f"P:{r['code']}:observed") if m in metrics]
+            if ids:
+                claims.append({"text": "The policy reason is reflected in this evidence.", "metric_ids": ids,
+                               "txn_ids": []})
+        if alt := [m for m in ("M:pg_reconciliation_ratio", "M:mkt_tenure_months") if m in metrics]:
+            claims.append({"text": "Settlement and marketplace records add context to the bank history.",
+                           "metric_ids": alt, "txn_ids": []})
+        rec = "decline" if metrics["M:requested_amount_cents"] > metrics["P:max_amount_cents"] else _DRAFT[policy["decision"]]
+        advance = [m for m in ("M:pg_reconciliation_ratio", "M:pg_advance_share") if m in metrics]
+        officer_checks = [{"text": "Confirm whether settlement payouts were advanced to another party.",
+                           "metric_ids": advance}] if advance and {"R108", "R112"} & set(codes) else []
         return {
             "recommendation": rec,
-            "summary": "정책 판정과 현금흐름 지표를 근거로 작성한 초안이다.",
+            "summary": "This draft follows the policy decision and the cash flow evidence.",
             "claims": claims,
             "counterfactuals": [],
             "officer_checks": officer_checks,
@@ -130,39 +134,42 @@ class FakeAzure:
         claims = payload["claims"]
         checks = payload.get("officer_checks", [])
         return {
-            "verdicts": [{"claim_index": c["claim_index"], "supported": True, "reason": "근거와 일치"} for c in claims],
+            "verdicts": [{"claim_index": c["claim_index"], "supported": True, "reason": "Matches the evidence."}
+                         for c in claims],
             "feedback": "",
             "summary_supported": True,
             "check_verdicts": [
-                {"check_index": c["check_index"], "supported": True, "reason": "근거와 일치"} for c in checks
+                {"check_index": c["check_index"], "supported": True, "reason": "Matches the evidence."} for c in checks
             ],
         }
 
-    def ew_cause(self, candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
-        """주원인으로 고를 후보. 테스트에서 덮어써 '원인 오답' 흐름을 만든다. None이면 경보하지 않는다."""
-        return candidates[0] if candidates else None
-
-    def _ew_decision(self, state: dict[str, Any], text: str, results: list[Any]) -> Any:
-        if not results:
-            return ("get_baseline", {})
-        r = results[0]
-        if "cause_candidates" in r:
-            candidates = r["cause_candidates"]
-            chosen = self.ew_cause(candidates)
-            if chosen is None:
-                return {"decision": "no_alert", "reason": "계절 변동 범위로 본다."}
-            cause = chosen["cause"]
-            others = [c["cause"] for c in candidates if c["cause"] != cause][:2]
+    def _ew_stage(self, state: dict[str, Any], text: str, results: list[Any]) -> Any:
+        """기본 단계를 그대로 고른다. medium·high는 기준선을 읽고 같은 단계로 raise_alert를 먼저 올린다."""
+        if text:
+            state["base"] = _BASE.search(text).group(1)  # type: ignore[union-attr]
+            state["step"] = 0
+        base = state["base"]
+        if base in ("medium", "high") and state["step"] < 2:
+            state["step"] += 1
+            if state["step"] == 1:
+                return ("get_baseline", {})
+            baseline = results[0]
+            causes = baseline.get("cause_candidates") or []
+            cited = [m for s in baseline.get("signals", ()) for m in s["metric_ids"]]
+            cited += [m for c in causes[:1] for m in c["evidence_ids"]]
             return ("raise_alert", {
-                "severity": "medium", "summary": "탐지기가 지목한 원인 후보를 근거로 경보를 올린다.",
-                "check_action": "원인 후보의 정산·지출 추이 확인이 필요합니다.",
-                "recommended_action": "contact_borrower",
-                "signals": [{"kind": _EW_SIGNAL_KIND[cause], "text": "원인 후보의 주차 지표가 기준선에서 벗어났다.",
-                             "metric_ids": list(chosen["evidence_ids"]), "txn_ids": []}],
-                "primary_cause": cause,
-                "secondary_causes": others,
+                "severity": base,
+                "summary": "The weekly evidence changed.",
+                "check_action": "Verify the evidence with the borrower.",
+                "recommended_action": "officer_review",
+                "signals": [{"kind": "other", "text": "The detector flagged a change.",
+                             "metric_ids": list(dict.fromkeys(cited)), "txn_ids": []}],
+                "primary_cause": causes[0]["cause"] if causes else "",
+                "secondary_causes": [],
             })
-        return {"decision": "alert" if r.get("accepted") else "no_alert", "reason": "탐지 신호를 확인했다."}
+        return {"stage": base, "why_now": "Settlement data moved first and bank data followed.",
+                "outlook": "Cash may stay tight for a few weeks.", "adjust_reason": "",
+                "reason": "Evidence supports the stage."}
 
     def _judge_scores(self, state: dict[str, Any], text: str, results: list[Any]) -> Any:
         return {"groundedness": 4, "relevance": 4, "coherence": 4, "reason": "가짜 판정"}

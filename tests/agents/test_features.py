@@ -4,8 +4,8 @@ import pytest
 
 from agents.classify import Category, classify
 from agents.features import EXPENSE_GROUPS, FLAG_HIGH_COST_LENDER, compute_underwriting, data_end, monthly_installment
-from evals.datasets import TRUTH_LABEL
 from mockapis.demo import build_demo_cases
+from mockapis.synth import TxnCategory
 from policy.engine import evaluate
 from policy.rules import DEFAULT_RULES_PATH, load_rules
 from shared.contracts import MKT_FEATURES, CashFlowFeatures
@@ -13,6 +13,23 @@ from shared.contracts import MKT_FEATURES, CashFlowFeatures
 AS_OF = date(2026, 11, 2)
 AMOUNT = 3_300_000
 TENOR = 12
+# KRW 합성 카테고리 → 분류 라벨(예전 KRW 평가 데이터셋의 정답표). 평가가 USD로 옮겨 여기에만 남긴다.
+TRUTH_LABEL: dict[TxnCategory, str | None] = {
+    TxnCategory.SUPPLIER: "supplier",
+    TxnCategory.PAYROLL: "payroll",
+    TxnCategory.RENT: "rent",
+    TxnCategory.OWNER_TRANSFER: "owner_transfer",
+    TxnCategory.LOAN_REPAYMENT: "loan_repayment",
+    TxnCategory.HIGH_COST_LENDER: "high_cost_lender",
+    TxnCategory.TAX: "tax_or_insurance",
+    TxnCategory.SOCIAL_INSURANCE: "tax_or_insurance",
+    TxnCategory.SHIPPING: "supplier",
+    TxnCategory.ADVERTISING: "other_operating",
+    TxnCategory.CARD_PAYMENT: "other_operating",
+    TxnCategory.SOLUTION_FEE: "other_operating",
+    TxnCategory.REVENUE: None,
+    TxnCategory.LOAN_PROCEEDS: None,
+}
 
 
 @pytest.fixture(scope="module")

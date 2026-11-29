@@ -3,7 +3,6 @@ from datetime import date, timedelta
 
 import pytest
 
-from evals.datasets import TRUTH_LABEL
 from mockapis.demo import DEMO_APPLICANTS, build_load_cases
 from shared.krcalendar import add_business_days, is_business_day, next_business_day
 from mockapis.sellerdata.channels import COUPANG, ELEVENST, OWNMALL, SMARTSTORE, Payout, payout_schedule, payouts
@@ -90,10 +89,6 @@ def test_load_sellers_have_unique_names():
     demo_people = {n for p in DEMO_PERSONAS.values() for n in (p.representative, *p.employees)}
     assert len(set(businesses)) == len(businesses) == 48
     assert len(set(people)) == len(people) and not set(people) & demo_people
-
-
-def test_truth_label_covers_every_synthetic_category():
-    assert set(TRUTH_LABEL) == set(TxnCategory)
 
 
 def test_demo_sellers_have_unique_names_apart_from_load_sellers():

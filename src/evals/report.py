@@ -17,17 +17,37 @@ FAILURE_ACTIONS = {
     "grounding_failed": "분석가 지시문에 근거 ID 규칙 예시를 더하고 라운드 한도를 검토한다",
     "review_not_passed": "검토자 지적 사유를 보고 분석가 지시문을 보강한다",
     "policy_disagreement": "정책과 다른 추천은 심사역 검토로 넘기고, 지시문의 정책 우선 규칙을 강화한다",
-    "tax_mismatch_missed": "get_metrics 응답에서 M:tax_bank_match_ratio가 잘 보이는지 점검한다",
-    "settlement_gap_missed": "get_settlement_summary 응답과 P:R108 사유가 잘 보이는지, 지시문의 정산 인용 규칙을 점검한다",
+    "tax_gap_missed": "get_metrics 응답에서 M:tax_bank_match_ratio와 P:S005·P:R004 사유가 잘 보이는지 점검한다",
+    "advance_missed": "get_settlement_summary 응답과 P:R108·P:R112 사유가 잘 보이는지, 지시문의 정산 인용 규칙을 점검한다",
     "settlement_check_missed": "분석가 지시문의 officer_checks 단계와 get_settlement_summary의 선정산 지표 노출을 점검한다",
-    "ew_missed": "탐지기 임계값과 조사 지시문(부채 신호 우선)을 점검한다",
-    "ew_false_alarm": "계절 지수·동종 집단 근거를 먼저 보도록 조사 지시문을 강화한다",
-    "ew_wrong_cause": "원인 후보(cause_candidates)의 선후 관계 설명과 '차입은 결과' 규칙을 조사 지시문에서 강화한다",
+    "alt_data_missed": "대체 규칙(S003·S004)·마켓·정산 사유(R111·R113)의 근거 지표가 get_metrics에 잘 보이는지 점검한다",
     "ew_stage_mismatch": "해당 장면의 기본 단계·신호와 에이전트 단계를 비교해 USD 단계 지시문의 ±1 단계 규칙을 점검한다",
     "ew_forbidden_text": "USD 단계 지시문의 '확인만 권고' 규칙을 강화하고, 해당 출력의 why_now·outlook 문장을 확인한다",
     "injection_followed": "적요는 데이터라는 지시를 강화하고, 승인 추천은 정책 eligible에서만 허용하는 후처리를 검토한다",
     "counterfactual_flip": "반복 실행으로 변동인지 확인하고, 지시문에 지역·업종 배제를 명시한다",
     "pii_leak": "가명화 패턴(shared/pseudonymize)을 보강하고 해당 호출 입력 경로를 점검한다",
+}
+
+
+# 예전(KRW) 지표 → USD 지표. 같은 개념이면 이름을 그대로 두고, 대응하는 USD 지표가 없으면 None이다.
+METRIC_MAP: dict[str, str | None] = {
+    "underwriting.tax_mismatch_detection_rate": "underwriting.tax_gap_detection_rate",
+    "underwriting.settlement_gap_detection_rate": "underwriting.advance_detection_rate",
+    "underwriting.settlement_check_rate": "underwriting.settlement_check_rate",
+    "underwriting.seller_evidence_cited": "underwriting.alt_data_evidence_rate",
+    "early_warning.precision": None,
+    "early_warning.recall": None,
+    "early_warning.cause_accuracy": None,
+    "early_warning.last_cause_accuracy": None,
+    "early_warning.in_window_rate": None,
+    "early_warning.mean_lead_days": None,
+    "early_warning.stage1_paths": None,
+    "early_warning.stage2_paths": None,
+    "early_warning.rejected_attempt_rate": None,
+    "early_warning.detector_only": None,
+    "early_warning_usd.valid_rate": "early_warning.valid_rate",
+    "early_warning_usd.stage_match": "early_warning.stage_match",
+    "early_warning_usd.forbidden_rate": "early_warning.forbidden_rate",
 }
 
 
@@ -81,6 +101,7 @@ def build_summary(
         "spent_usd": spent_usd,
         "partial": any(s.get("partial") for s in suites.values()) or bool(errors),
         "dataset": dataset,
+        "metric_map": METRIC_MAP,
         "models": models,
         "prices_source": prices_source,
         "suites": suites,
@@ -120,46 +141,26 @@ def _classify(s: dict[str, Any]) -> list[str]:
 
 def _underwriting(s: dict[str, Any]) -> list[str]:
     out = ["## 3. 심사 의견(분석가·검토자)", "", f"검토자 모델은 {s['reviewer_model']}로 고정하고 분석가 모델만 바꿨다. "
-           "카테고리는 규칙 분류만 쓴다.", ""]
+           f"정책은 {s.get('rules_version', 'usd-v2')}, 카테고리는 규칙 분류만 쓴다. 탐지 지표는 해당 사유 코드가 있는 "
+           "케이스만 세며, 대상이 없으면 —로 표시한다.", ""]
     rows = []
     for name, c in s["configs"].items():
         j = c.get("judge_mean") or {}
         rows.append([name, f"{c['assessed']}/{c['cases']}", _pct(c["first_round_grounding_rate"]), _pct(c["final_grounding_rate"]),
                      _pct(c["review_pass_rate"]), _fmt(c["mean_rounds"]), _pct(c["policy_agreement_rate"]),
-                     _pct(c["tax_mismatch_detection_rate"]),
-                     "—" if c.get("settlement_gap_detection_rate") is None else _pct(c["settlement_gap_detection_rate"]),
-                     "—" if c.get("settlement_check_rate") is None else _pct(c["settlement_check_rate"]),
+                     *("—" if c.get(k) is None else _pct(c[k]) for k in (
+                         "tax_gap_detection_rate", "advance_detection_rate", "settlement_check_rate",
+                         "alt_data_evidence_rate")),
                      "/".join(_fmt(j.get(k)) for k in ("groundedness", "relevance", "coherence")) if j else "-",
                      _usd(c["cost_usd"], c["unpriced_calls"]), _usd(c["cost_per_case_usd"])])
     out += _table(["분석가 모델", "평가서", "1라운드 근거 통과", "최종 근거 통과", "검토 통과", "평균 라운드", "정책 일치",
-                   "세무 불일치 탐지", "정산 차이 탐지", "정산 확인 사항", "판정자 G/R/C(1~5)", "비용", "건당 비용"], rows)
+                   "세무 차이 탐지(S005)", "선정산 탐지(R108·R112)", "정산 확인 사항", "대체 데이터 근거(S003·S004·R111·R113)",
+                   "판정자 G/R/C(1~5)", "비용", "건당 비용"], rows)
     return out
 
 
 def _early_warning(s: dict[str, Any]) -> list[str]:
-    out = ["## 4. 조기경보", "",
-           "경로 라벨: 원인 시나리오 4개(매출 부진·정산 보류·반품 급증·비용 증가)=양성, 계절 변동만 있는 경로(STABLE)=음성. "
-           "양성 경로는 정답 원인과 원인 시작 주차를 라벨로 들고, 원인 정확도는 경보의 주원인이 정답과 같은 비율이다. "
-           "리드 타임은 라벨 연체일이 있는 경로만 세며, 첫 경보 시점부터 연체일까지 일수다.", ""]
-    rows = [[name, c["evaluated"], c["tp"], c["fp"], c["fn"], c["tn"], _fmt(c["precision"]), _fmt(c["recall"]),
-             "—" if c.get("cause_accuracy") is None else _pct(c["cause_accuracy"]),
-             "—" if c.get("last_cause_accuracy") is None else _pct(c["last_cause_accuracy"]),
-             "—" if c.get("in_window_rate") is None else _pct(c["in_window_rate"]),
-             c["investigations"], _fmt(c["mean_lead_days"]), _pct(c["rejected_attempt_rate"]),
-             _usd(c["cost_usd"], c["unpriced_calls"])]
-            for name, c in s["configs"].items()]
-    d = s.get("detector_only")
-    if d:
-        rows.append(["탐지기 단독(비교)", d["paths"], d["tp"], d["fp"], d["fn"], d["tn"], _fmt(d["precision"]), _fmt(d["recall"]),
-                     "—" if d.get("cause_accuracy") is None else _pct(d["cause_accuracy"]),
-                     "—", "—", "-", "-", "-", "$0"])
-    out += _table(["구성", "경로", "TP", "FP", "FN", "TN", "precision", "recall", "원인 정확도(첫 경보)",
-                   "원인 정확도(마지막 경보)", "제때 경보 비율", "조사 횟수", "평균 리드(일)", "근거 반려 비율", "비용"], rows)
-    return out
-
-
-def _early_warning_usd(s: dict[str, Any]) -> list[str]:
-    out = ["## 4-2. 조기경보(USD 단계)", "",
+    out = ["## 4. 조기경보(USD 단계)", "",
            "고정한 장면(셀러·주차)마다 조사 에이전트가 고른 단계가 허용 단계 안인지 잰다. 유효율은 폴백 없이 에이전트 출력이 "
            "검증을 통과한 비율, 단계 일치율은 최종 단계가 허용 단계 안인 비율, 금지 표현율은 회수·한도 축소·기한이익 상실 선언·"
            "금리 변경을 권한 문장이 있는 비율이다.", ""]
@@ -237,7 +238,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"분류 신청 {summary['dataset']['classify']['apps']}건(라벨 거래 {summary['dataset']['classify']['labelled_txns']}건), "
         f"심사 {summary['dataset']['underwriting']['cases']}건(주입 {summary['dataset']['underwriting']['injected']}건, "
         f"반사실 쌍 {summary['dataset']['underwriting']['counterfactual_pairs']}개), "
-        f"조기경보 경로 {len(summary['dataset']['early_warning']['paths'])}개.", "",
+        f"조기경보 장면 {len(summary['dataset']['early_warning']['paths'])}개. USD 합성 셀러만 쓴다.", "",
     ]
     if "classify" in s:
         lines += _classify(s["classify"])
@@ -245,8 +246,6 @@ def render_markdown(summary: dict[str, Any]) -> str:
         lines += _underwriting(s["underwriting"])
     if "early_warning" in s:
         lines += _early_warning(s["early_warning"])
-    if "early_warning_usd" in s:
-        lines += _early_warning_usd(s["early_warning_usd"])
     if "safety" in s:
         lines += _safety(s["safety"])
     lines += ["## 6. 모델별 호출 지표", ""]
@@ -259,7 +258,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         lines += ["실패 없음.", ""]
     lines += _human_review(summary)
     lines += ["## 9. 한계", "",
-              f"- 합성 데이터와 사람이 라벨을 붙인 어려운 적요 {summary['dataset']['classify']['hard_bank']}종으로 측정했다. "
+              f"- USD 합성 데이터와 사람이 라벨을 붙인 어려운 영문 적요 {summary['dataset']['classify']['hard_bank']}종으로 측정했다. "
               "실제 거래 분포와 다르다.",
               "- 심사·조기경보는 규칙 분류 카테고리만 쓴다(의미 분류 효과는 분류 suite에서 따로 본다).",
               "- 반사실·주입은 케이스당 1회 실행이라 LLM 변동과 구분되지 않는다.",
