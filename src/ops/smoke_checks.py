@@ -299,7 +299,7 @@ def check_consent_deletion(cfg: dict, http: Http, token: TokenProvider, sleep: C
     consent_id = (doc.get("consent") or {}).get("consent_id")
     if not consent_id:
         raise CheckFailed(f"신청에 consent가 없습니다: {application_id}")
-    enqueue(cfg, http, token, cfg["consent_command_queue"], {
+    enqueue(cfg, http, token, cfg["consent_command_queue"], {**E2E_PRODUCT,
         "consent_id": consent_id, "action": "expire_now", "requested_by": "smoke", "application_id": application_id})
     proof = None
     for _ in range(attempts):

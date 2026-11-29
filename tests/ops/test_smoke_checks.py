@@ -336,8 +336,9 @@ def test_consent_check_expires_underwriting_consent_and_waits_for_complete_proof
     assert detail == "c-smoke expired; proof complete (3 items verified, 2 files in manifest); application retained"
     [command] = http.find("POST", "/consent-commands/messages")
     assert command["url"] == "https://stfnx.queue.core.windows.net/consent-commands/messages"
-    assert queue_text(command) == {"consent_id": "c-smoke", "action": "expire_now", "requested_by": "smoke",
-                                   "application_id": "smoke-e2e-test"}
+    # 오케스트레이터(UsdConsentCommand)는 상품 태그가 없는 명령을 버린다.
+    assert queue_text(command) == {**USD_V1.model_dump(), "consent_id": "c-smoke", "action": "expire_now",
+                                   "requested_by": "smoke", "application_id": "smoke-e2e-test"}
     proof = http.find("GET", "/colls/deletion_proofs/docs/")[0]
     assert proof["url"].endswith("/dbs/lending/colls/deletion_proofs/docs/c-smoke")
     assert proof["headers"]["x-ms-documentdb-partitionkey"] == '["c-smoke"]'
