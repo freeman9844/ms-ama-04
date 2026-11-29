@@ -804,10 +804,15 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
 
         async def chat_reply(text: str) -> JSONResponse:
             # 답(answer)과 대화 기록은 영어 그대로 둔다. html은 화면 언어로 그린다: 라벨은 카탈로그, 인용 근거 문구는 |mt 경로.
-            page = await run_in_threadpool(page_texts, raw, application_id, translation_scope("applications", doc))
-            with page_scope(page):
-                html = answer_markup(text, templates.filters["mt"])
-            return JSONResponse({"answer": text, "html": str(html) + grant_script(page, user)})
+            # html을 그리다 실패하면 이미 만든 답을 버리지 않고 html 없이 보낸다(화면은 textContent로 보인다).
+            try:
+                page = await run_in_threadpool(page_texts, raw, application_id, translation_scope("applications", doc))
+                with page_scope(page):
+                    html = str(answer_markup(text, templates.filters["mt"])) + grant_script(page, user)
+            except Exception as e:  # noqa: BLE001
+                chat_log.warning("officer_chat application_id=%s markup=failed error=%s", application_id, type(e).__name__)
+                return JSONResponse({"answer": text})
+            return JSONResponse({"answer": text, "html": html})
 
         if topic is not None:
             chat_log.info("officer_chat application_id=%s result=ok topic=%s latency_ms=0 input_tokens=0 output_tokens=0",

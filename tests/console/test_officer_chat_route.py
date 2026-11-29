@@ -331,6 +331,18 @@ def test_korean_chat_quotes_evidence_through_stored_translation(make_usd_doc, us
     assert body["html"] == f'<p class="chat-line">{EVIDENCE}</p>'
 
 
+def test_chat_keeps_answer_without_html_when_markup_fails(make_usd_doc, usd_raw, key, monkeypatch, caplog):
+    def broken(text, mark):
+        raise RuntimeError("markup broke")
+
+    monkeypatch.setattr("console.app.answer_markup", broken)
+    caplog.set_level(logging.WARNING, logger="console.chat")
+    r = _post(_client(make_usd_doc, usd_raw, key, FakeChat()), key, {"question": "q"})
+    assert r.status_code == 200
+    assert r.json() == {"answer": "정책 판정은 eligible입니다(정책 R101)."}
+    assert "markup=failed" in caplog.text and "error=RuntimeError" in caplog.text
+
+
 def test_chat_answer_markup_sends_only_quoted_detail_to_translation():
     sent = []
 
