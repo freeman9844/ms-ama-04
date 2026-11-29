@@ -177,7 +177,7 @@ def test_chat_pricing_uses_verified_application_request(usd_chat_case, key):
     assert normal.status_code == 200 and "$5,000.51" in normal.json()["answer"]
     snap = runner.calls[0][1]["snapshot"]
     assert snap["policy"]["trace"]["limit"]["limit_cents"] == 410000
-    assert "policy.trace.limit.requested_amount_cents" in evidence_menu(snap, "en")
+    assert "policy.trace.limit.requested_amount_cents" in evidence_menu(snap)
     # The inflow cap still binds, but the stored pricing inputs belong to a different request.
     doc["requested_amount_cents"] = 499949
     response = _post(client, key, body, path=path)

@@ -13,10 +13,10 @@ from uuid import uuid4
 from pydantic import TypeAdapter
 
 from agents.classify import classify
-from agents.data_assembly import DEFAULT_MODEL, assemble, build_pseudonymizer
+from agents.data_assembly import assemble, build_pseudonymizer
 from agents.features import compute_usd_underwriting
 from agents.translator import TRANSLATE_MODEL
-from agents.txn_classify import ClassificationCache, Decider
+from agents.txn_classify import Decider
 from agents.underwriting import FLAG_ASSESSMENT_UNAVAILABLE, AgentRunner, UnderwritingContext, assess
 from agents.usd_monitoring import approval_basis, usd_baseline
 from journey.models import CONSENT_SCOPES, CONSENT_TTL_DAYS, UsdLifecycleStart
@@ -26,10 +26,8 @@ from shared.repayment import usd_installments
 from shared.usd_source import UsdMarketplace, UsdProfile, UsdSettlement, UsdTaxFiling
 
 CONTAINERS = ("applications", "consents")
-CLASSIFICATION_CONTAINER = "classifications"
 ANALYST_MODEL = "gpt-5.6-sol"
 REVIEWER_MODEL = "gpt-5.6-luna"
-CLASSIFIER_MODEL = "gpt-5.6-luna"
 EW_MODEL = "gpt-5.6-luna"
 COLLECTIONS_MODEL = "gpt-5.6-luna"
 NOTICE_MODEL = "gpt-5.6-luna"
@@ -111,12 +109,9 @@ class Deps:
     pseudonym_key: bytes
     clock: Callable[[], datetime]
     agents: AgentRunner | None = None
-    model: str = DEFAULT_MODEL
     decider: Decider | None = None
-    cache: ClassificationCache | None = None
     analyst_model: str = ANALYST_MODEL
     reviewer_model: str = REVIEWER_MODEL
-    classifier_model: str = CLASSIFIER_MODEL
     ew_model: str = EW_MODEL
     collections_model: str = COLLECTIONS_MODEL
     queue: QueueSender | None = None
@@ -151,19 +146,6 @@ def update_doc(
         if store.replace(container, doc, doc.get("_etag")):
             return doc
     raise Conflict(f"{container}/{item_id}: 동시 수정 충돌")
-
-
-class StoreCache:
-    """의미 분류 캐시(Cosmos classifications, pk=/id). 키는 가명·정규화 적요의 해시다."""
-
-    def __init__(self, store: DocumentStore, container: str = CLASSIFICATION_CONTAINER) -> None:
-        self._store, self._container = store, container
-
-    def get(self, key: str) -> dict[str, Any] | None:
-        return self._store.read(self._container, key, key)
-
-    def put(self, key: str, entry: dict[str, Any]) -> None:
-        self._store.upsert(self._container, {**entry, "id": key})
 
 
 def raw_container(consent_id: str) -> str:
@@ -292,13 +274,9 @@ def assemble_data(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
         scopes=payload["scopes"],
         token=payload["token"],
         api=deps.mock,
-        pseudonym_key=deps.pseudonym_key,
-        runner=None,
-        model=deps.model,
         product=product,
     )
     container = raw_container(consent_id)
-    _remember_foundry(deps, consent_id, [result.conversation_id] if result.conversation_id else [], [])
     for source, raw in result.data.items():
         put_consent_raw(deps, consent_id, f"{source}.json", raw)
     _drop_if_consent_ended(deps, consent_id, container)

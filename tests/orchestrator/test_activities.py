@@ -16,7 +16,6 @@ from journey import activities
 from journey.activities import (
     ACTIVITIES,
     Deps,
-    StoreCache,
     assemble_data,
     assess_credit,
     evaluate_policy,
@@ -442,14 +441,6 @@ def test_unreported_assessment_result_is_not_evidence_of_empty_inventory(deps, m
     assert {"id": "cntr_returned", "deleted": False} in doc["foundry_containers"]
 
 
-def test_store_cache_round_trip(deps):
-    cache = StoreCache(deps.store)
-    assert cache.get("k1") is None
-    cache.put("k1", {"label": "supplier", "confidence": 0.9})
-    assert cache.get("k1")["label"] == "supplier"
-    assert deps.store.read("classifications", "k1", "k1")["id"] == "k1"
-
-
 def test_agent_settings_disabled_without_endpoints():
     assert agent_settings({}, lambda scope: "t") == {}
 
@@ -466,7 +457,6 @@ def test_agent_settings_builds_agents_decider_and_models():
     assert isinstance(settings["decider"], DecisionClient)
     assert settings["agents"] is not None
     assert (settings["analyst_model"], settings["reviewer_model"]) == ("gpt-x", "gpt-5.6-luna")
-    assert settings["classifier_model"] == "gpt-5.6-luna"
     assert (settings["notice_model"], settings["grievance_model"]) == ("gpt-5.6-luna", "gpt-5.6-luna")
     assert settings["translate_model"] == "gpt-6-luna" and settings["translator"] is not None
     assert agent_settings({**env, "TRANSLATE_MODEL": "gpt-y"}, lambda scope: "t")["translate_model"] == "gpt-y"

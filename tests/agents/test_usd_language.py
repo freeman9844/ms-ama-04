@@ -169,7 +169,7 @@ def test_snapshot_to_evidence_uses_native_amounts():
                     reason_codes=[], max_amount_cents=500000),
         officer_decision=dict(META, decision="approve", amount_cents=490001, reason="Private officer note."))
     snapshot = build_snapshot(detail_view(doc, None, b"test-key", restore=False))
-    menu = evidence_menu(snapshot, "en")
+    menu = evidence_menu(snapshot)
     assert "$5,000.00" in menu["application.requested_amount_cents"]
     assert "$4,900.01" in menu["officer_decision.amount_cents"]
     assert "_krw" not in json.dumps(snapshot) and "Private officer note." not in json.dumps(snapshot)

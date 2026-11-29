@@ -114,14 +114,12 @@ def detail_view(doc: Mapping[str, Any], raw: RawData | None, key: bytes, *, rest
     uw = doc.get("underwriting") or {}
     policy = doc.get("policy")
     product = product_of(doc)
-    catalog_policy = _usd_policy_evidence(policy, product) if product and policy else policy
-    if not product and policy and policy.get("reason_codes") is None:
-        # The lookup has no reason values to index; keep the original policy for trace verification.
-        catalog_policy = {**policy, "reason_codes": []}
+    catalog_policy = _usd_policy_evidence(policy, product) if product and policy else None
+    # 근거 카탈로그는 USD 문서만 만든다. 레거시 문서는 근거 값 없이 읽기만 한다.
     catalog = (
         build_catalog(uw.get("features") or {}, uw.get("signals") or {}, uw.get("monthly") or [], catalog_policy,
-                      partial_usd=bool(product))
-        if uw and policy
+                      partial_usd=True)
+        if uw and catalog_policy is not None
         else {}
     )
     state = opinion_state(doc.get("assessment"))

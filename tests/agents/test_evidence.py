@@ -1,71 +1,70 @@
+import re
 from datetime import date
 
 import pytest
 
 from agents.evidence import build_catalog
-from agents.features import compute_underwriting
-from mockapis.demo import build_demo_cases
-from policy.engine import evaluate
-from policy.rules import DEFAULT_RULES_PATH, load_rules
-from shared.contracts import EVIDENCE_ID_PATTERN
+from agents.features import compute_usd_underwriting
+from mockapis.demo import build_usd_cases
+from policy.engine import decision_payload, evaluate
+from policy.rules import rules_for_version
+from shared.contracts import EVIDENCE_ID_PATTERN, USD_V1
 
 AS_OF = date(2026, 11, 2)
+USD = USD_V1.model_dump()
+
+
+def _inputs(applicant_id):
+    case = build_usd_cases(AS_OF)[applicant_id]
+    uw = compute_usd_underwriting(
+        f"app-{applicant_id}", case.profile, case.transactions, case.tax_filings, as_of=AS_OF,
+        requested_amount_cents=500_000, requested_tenor_months=6,
+        pg_settlements=case.pg_settlements, marketplace=case.marketplace,
+    )
+    policy = decision_payload(evaluate(uw.features, rules_for_version("usd-v2")))
+    return uw.features.model_dump(mode="json"), uw.signals, uw.monthly, policy
 
 
 @pytest.fixture(scope="module")
 def catalogs():
-    cases = build_demo_cases(AS_OF)
-    out = {}
-    for applicant_id in ("seller-dailylook-01", "seller-knitroom-04"):
-        case = cases[applicant_id]
-        uw = compute_underwriting(
-            f"app-{applicant_id}", case.profile, case.transactions, case.tax_filings,
-            as_of=AS_OF, requested_amount_krw=3_300_000, requested_tenor_months=12,
-        )
-        policy = evaluate(uw.features, load_rules(DEFAULT_RULES_PATH))
-        out[applicant_id] = build_catalog(
-            uw.features.model_dump(mode="json"), uw.signals, uw.monthly, policy.model_dump(mode="json")
-        )
-    return out
+    return {a: build_catalog(*_inputs(a)) for a in ("seller-dailylook-01", "seller-mugshop-21")}
 
 
 def test_catalog_exposes_features_signals_and_policy(catalogs):
     c = catalogs["seller-dailylook-01"]
-    assert c["M:dscr"] == 4.074
-    assert c["M:cash_buffer_days"] == 23.3
-    assert c["M:requested_amount_krw"] == 3_300_000
-    assert c["M:avg_monthly_noi_krw"] == 2_653_409
-    assert c["M:new_installment_krw"] == 287_061
-    assert c["P:max_amount_krw"] == 3_300_000
-    assert "M:classification_rules" not in c
+    assert c["M:dscr"] == 7.95
+    assert c["M:requested_amount_cents"] == 500_000
+    assert c["M:avg_monthly_noi_cents"] == 678_051
+    assert c["M:new_installment_cents"] == 85_289
+    assert c["P:max_amount_cents"] == 500_000
+    assert not [k for k in c if k.endswith("_krw")]
 
 
 def test_catalog_monthly_series_and_seasonality_index(catalogs):
     c = catalogs["seller-dailylook-01"]
-    revenues = [v for k, v in c.items() if k.startswith("S:") and k.endswith(":revenue")]
-    assert len(revenues) == 12
-    assert c["S:2025-11:revenue"] > 0 and "S:2026-10:debt_service" in c
+    revenues = [v for k, v in c.items() if k.startswith("S:") and k.endswith(":revenue_cents")]
+    assert len(revenues) == 12 and c["S:2025-11:revenue_cents"] > 0
+    assert "S:2026-10:debt_service_cents" in c
     indexes = [v for k, v in c.items() if k.endswith(":index")]
     assert abs(sum(indexes) / len(indexes) - 1) < 0.01
 
 
 def test_catalog_includes_reason_code_observations(catalogs):
-    c = catalogs["seller-knitroom-04"]
-    assert c["P:R001:observed"] == 4
-    assert c["P:R001:threshold"] > 4
-    assert c["P:max_amount_krw"] == 0
+    c = catalogs["seller-mugshop-21"]
+    assert (c["P:R002:observed"], c["P:R002:threshold"]) == (0.225, 1.0)
+    assert c["P:R112:observed"] == 56
+    assert c["P:max_amount_cents"] == 0
 
 
-def test_catalog_includes_mkt_and_s001():
-    reason = {"code": "S001", "message": "판매정지", "field": "mkt_suspension_days", "observed": 24, "threshold": 18}
-    c = build_catalog({"mkt_rating": 4.7}, {}, [], {"max_amount_krw": 0, "reason_codes": [reason]})
-    assert c["M:mkt_rating"] == 4.7
-    assert c["P:S001:observed"] == 24 and c["P:S001:threshold"] == 18
+def test_catalog_requires_matching_usd_products():
+    features, signals, monthly, policy = _inputs("seller-dailylook-01")
+    with pytest.raises(ValueError, match="USD product"):
+        build_catalog({"dscr": 1.2}, {}, [], policy)
+    with pytest.raises(ValueError, match="differ"):
+        build_catalog(features, signals, monthly, {"decision": "eligible", "reason_codes": []})
 
 
 def test_all_catalog_ids_are_valid_evidence_ids(catalogs):
-    import re
-
     for c in catalogs.values():
         assert all(re.fullmatch(EVIDENCE_ID_PATTERN, k) for k in c)
         assert all(isinstance(v, int | float) and not isinstance(v, bool) for v in c.values())

@@ -58,10 +58,9 @@ def test_restore_without_raw_data_keeps_tokens(make_doc, key):
     assert view["transactions"] == []
 
 
-def test_claim_evidence_values_come_from_catalog(raw, make_doc, key):
+def test_legacy_document_reads_without_evidence_values(raw, make_doc, key):
     view = detail_view(make_doc(), load_raw(raw, make_doc()), key, restore=False)
-    assert view["claims"][0]["evidence"] == [("M:dscr", 1.8), ("M:unknown", None)]
-    assert view["claims"][1]["evidence"] == [("S:2026-09:index", 1.0), ("P:R101:threshold", 1.25)]
+    assert view["claims"][0]["evidence"] == [("M:dscr", None), ("M:unknown", None)]
     assert view["claims"][0]["txn_ids"] == ["t2"]
 
 
