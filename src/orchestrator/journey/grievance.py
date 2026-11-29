@@ -2,25 +2,21 @@
 
 접수 시점의 판단 기록(정책 사유, 분석 요약·counterfactual, 심사역 결정)을 스냅숏으로 남기고,
 처리 결과(원결정 유지 또는 재심사)와 회신 초안을 grievances 문서에 기록한다. 신청 문서는 바꾸지 않는다
-(재심사 결과의 실행은 별도 절차). 회신 에이전트에는 판단 기록만 주고 차주가 쓴 내용은 주지 않는다.
-심사역 사유는 자유 문장이라 그 신청의 가명처리기로 가려 보내고, 원천을 읽지 못하면 보내지 않는다.
+(재심사 결과의 실행은 별도 절차). 회신은 판단 기록으로 만든 템플릿이며 차주가 쓴 내용은 넣지 않는다.
 재심사로는 정책 밖 예외 승인을 할 수 없다(`rereview_outside_policy`).
 """
 
 import logging
-from collections.abc import Callable
 from copy import deepcopy
 from typing import Any
 
-from pydantic import ValidationError, TypeAdapter
+from pydantic import ValidationError
 
-from agents.data_assembly import build_pseudonymizer
 from agents.notices import grievance_facts, write_grievance_reply
-from agents.pretranslate import load_case_raw
 from journey.activities import Deps, update_doc
-from journey.models import GrievanceDecision, GrievanceSubmission, UsdGrievanceDecision, UsdGrievanceSubmission
+from journey.models import UsdGrievanceDecision, UsdGrievanceSubmission
 from shared.product_context import product_of
-from journey.validation import validate_rereview_decision, usd_rereview_error
+from journey.validation import usd_rereview_error
 from shared.opinions import opinion_state, published_opinion
 
 log = logging.getLogger("journey.grievance")
@@ -29,18 +25,14 @@ TOPIC_GRIEVANCE = "grievance"
 EVENT_GRIEVANCE_SUBMITTED = "grievance.submitted"
 PENDING = "pending_officer"
 RESOLVED = {"uphold": "resolved_upheld", "rereview": "resolved_rereviewed"}
-_SUBMISSION = TypeAdapter(GrievanceSubmission | UsdGrievanceSubmission)
-_DECISION = TypeAdapter(GrievanceDecision | UsdGrievanceDecision)
 
 
 def _snapshot(application: dict[str, Any]) -> dict[str, Any]:
     policy, assessment = application.get("policy"), application.get("assessment")
-    product = product_of(application)
-    meta = product.model_dump() if product else {}
-    if policy and product_of(policy) != product:
+    meta = product_of(application).model_dump()
+    if policy and product_of(policy) != product_of(application):
         raise ValueError("Grievance and policy products differ")
-    unit = "cents" if product else "krw"
-    published = published_opinion(assessment, application.get(f"requested_amount_{unit}"))
+    published = published_opinion(assessment, application.get("requested_amount_cents"))
     if published is not None:
         visible = {k: published[k] for k in ("schema_version", "recommendation", "review", "summary", "counterfactuals")
                    if k in published}
@@ -50,7 +42,7 @@ def _snapshot(application: dict[str, Any]) -> dict[str, Any]:
         **meta,
         "status": application.get("status"),
         "policy": (
-            {**meta, **{k: policy.get(k) for k in ("decision", f"max_amount_{unit}", "rate_band", "reason_codes", "rules_version")}}
+            {**meta, **{k: policy.get(k) for k in ("decision", "max_amount_cents", "rate_band", "reason_codes", "rules_version")}}
             if policy
             else None
         ),
@@ -60,24 +52,10 @@ def _snapshot(application: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _reason_mask(deps: Deps, grievance: dict[str, Any]) -> Callable[[str], str] | None:
-    """심사역 사유를 가릴 그 신청의 가명처리기. 원천이 없으면 패턴만, 읽다 예외가 나면 None(사유를 보내지 않는다)."""
-    try:
-        case = load_case_raw(
-            GRIEVANCES_CONTAINER, grievance, deps.raw, lambda container, ident: deps.store.read(container, ident, ident)
-        )
-    except Exception as e:  # noqa: BLE001 - 엔티티 없이 가린 사유가 상호·이름을 그대로 보낼 수 있다
-        # 검증 오류 메시지에 원천 값이 들어가므로 종류만 남긴다.
-        log.warning("이의 회신 원천 읽기 실패로 심사역 사유를 빼고 보냄: %s %s", grievance.get("grievance_id"), type(e).__name__)
-        return None
-    profile, transactions = case if case else (None, ())
-    return build_pseudonymizer(deps.pseudonym_key, profile, transactions).mask
-
-
 def handle_grievance(deps: Deps, body: str) -> str:
     """created | duplicate | unknown(신청·차주 불일치) | not_decided(결정 전) | invalid."""
     try:
-        msg = _SUBMISSION.validate_json(body)
+        msg = UsdGrievanceSubmission.model_validate_json(body)
     except ValidationError as e:
         log.warning("잘못된 이의제기 메시지 폐기: %s", e.errors(include_input=False)[:3])
         return "invalid"
@@ -90,9 +68,9 @@ def handle_grievance(deps: Deps, body: str) -> str:
     if not application.get("officer_decision"):
         return "not_decided"
     product = product_of(application)
-    if product != product_of(msg.model_dump()):
+    if product is None or product != product_of(msg.model_dump()):
         return "invalid"
-    meta = product.model_dump() if product else {}
+    meta = product.model_dump()
     doc: dict[str, Any] = {
         **meta,
         "id": msg.grievance_id,
@@ -127,7 +105,7 @@ def handle_grievance(deps: Deps, body: str) -> str:
 def handle_grievance_decision(deps: Deps, body: str) -> str:
     """resolved | rejected(정책 밖 재심사) | ignored(이미 처리됨) | unknown | invalid."""
     try:
-        msg = _DECISION.validate_json(body)
+        msg = UsdGrievanceDecision.model_validate_json(body)
     except ValidationError as e:
         log.warning("잘못된 이의 처리 메시지 폐기: %s", e.errors(include_input=False)[:3])
         return "invalid"
@@ -139,15 +117,10 @@ def handle_grievance_decision(deps: Deps, body: str) -> str:
     at = deps.clock().isoformat()
     record = current["record"]
     product = product_of(current)
-    if product != product_of(msg.model_dump()) or product != product_of(record):
+    if product is None or product != product_of(msg.model_dump()) or product != product_of(record):
         return "invalid"
     if msg.outcome == "rereview":
-        if isinstance(msg, UsdGrievanceDecision):
-            error = usd_rereview_error(msg, record.get("policy") or {})
-        else:
-            proposed = {"decision": msg.new_decision, "officer_id": msg.officer_id, "amount_krw": msg.amount_krw,
-                        "conditions": msg.conditions, "reason": msg.reason}
-            _, error = validate_rereview_decision(proposed, record["policy"])
+        error = usd_rereview_error(msg, record.get("policy") or {})
         if error:
             attempt = {"at": at, "error": error, "payload": msg.model_dump(mode="json")}
 
@@ -160,8 +133,7 @@ def handle_grievance_decision(deps: Deps, body: str) -> str:
             update_doc(deps.store, GRIEVANCES_CONTAINER, msg.grievance_id, msg.application_id, reject)
             return "rejected"
     decision = {**msg.model_dump(mode="json", exclude={"grievance_id", "application_id"}), "at": at}
-    mask = _reason_mask(deps, current) if not product and deps.agents is not None else None
-    reply = write_grievance_reply(grievance_facts(record, decision), runner=deps.agents, model=deps.grievance_model, mask=mask)
+    reply = write_grievance_reply(grievance_facts(record, decision), runner=deps.agents, model=deps.grievance_model)
     resolved = False
 
     def resolve(doc: dict[str, Any]) -> bool | None:

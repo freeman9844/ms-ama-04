@@ -3,9 +3,10 @@ import pytest
 
 from journey.adapters import HttpPolicyApi, PolicyUnavailable
 from journey.circuit import CircuitBreaker
+from shared.contracts import USD_V1
 
-DECISION = {"application_id": "a", "decision": "eligible", "max_amount_krw": 1, "rate_band": "A",
-            "reason_codes": [], "rules_version": "v1"}
+DECISION = {**USD_V1.model_dump(), "application_id": "a", "decision": "eligible", "max_amount_cents": 1,
+            "rate_band": "A", "reason_codes": [], "rules_version": "usd-v1"}
 
 
 class Clock:

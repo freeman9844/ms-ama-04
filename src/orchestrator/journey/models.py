@@ -25,9 +25,7 @@ APPLICATION_ID_PATTERN = r"^[a-z0-9][a-z0-9-]{2,62}$"
 CONSENT_SCOPES = ("account", "tax", "pg", "marketplace")
 CONSENT_PURPOSE = "운전자금 대출 심사"
 CONSENT_TTL_DAYS = 90
-MONITORING_SCOPES = ("account", "pg")
 USD_MONITORING_SCOPES = ("account", "pg", "marketplace")
-MONITORING_PURPOSE = "대출 사후 모니터링"
 LOAN_ID_PATTERN = APPLICATION_ID_PATTERN
 # 진행 중인 재생을 새 재생이 덮어쓰지 못하게 막는 시간. 멈춘 재생은 이 시간이 지나면 다시 시작할 수 있다.
 REPLAY_GUARD = timedelta(minutes=30)
@@ -114,11 +112,6 @@ class _StartRequest(BaseModel):
         return self
 
 
-class StartRequest(_StartRequest):
-    requested_amount_krw: int = Field(gt=0, le=10_000_000)
-    requested_tenor_months: int = Field(ge=1, le=12)
-
-
 class UsdStartRequest(_StartRequest, UsdProduct):
     requested_amount_cents: RequestedUsdCents
     requested_tenor_months: int = Field(strict=True, ge=MIN_TENOR_MONTHS, le=MAX_TENOR_MONTHS)
@@ -133,10 +126,6 @@ class _Decision(BaseModel):
     reason: str = ""
     # 정책 판정이 거절이거나 결과가 없는 건을 심사역이 확인 후 승인할 때만 True(감사 기록용).
     policy_override: bool = False
-
-
-class OfficerDecision(_Decision):
-    amount_krw: int | None = Field(default=None, gt=0)
 
 
 class UsdOfficerDecision(_Decision, UsdProduct):
@@ -205,10 +194,6 @@ class _RepaymentUpdated(BaseModel):
     type: Literal["repayment.updated"]
     loan_id: str = Field(pattern=LOAN_ID_PATTERN)
     case_id: str = Field(min_length=1, max_length=128)
-
-
-class RepaymentUpdated(_RepaymentUpdated):
-    balance_krw: int | None = Field(default=None, ge=0)
 
 
 class UsdRepaymentUpdated(_RepaymentUpdated, UsdProduct):
@@ -364,17 +349,13 @@ class _GrievanceDecision(BaseModel):
     conditions: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def _outcome(self) -> "GrievanceDecision":
+    def _outcome(self) -> "_GrievanceDecision":
         if self.outcome == "rereview" and self.new_decision is None:
             raise ValueError("재심사에는 새 결정이 필요하다")
-        amount = getattr(self, "amount_cents", None) or getattr(self, "amount_krw", None)
+        amount = getattr(self, "amount_cents", None)
         if self.outcome == "uphold" and (self.new_decision or amount or self.conditions):
             raise ValueError("원결정 유지에는 새 결정을 둘 수 없다")
         return self
-
-
-class GrievanceDecision(_GrievanceDecision):
-    amount_krw: int | None = Field(default=None, gt=0)
 
 
 class UsdGrievanceDecision(_GrievanceDecision, UsdProduct):

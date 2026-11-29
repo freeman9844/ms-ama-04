@@ -28,7 +28,7 @@ from journey.activities import (
 )
 from journey.circuit import CircuitBreaker
 from journey.models import KST
-from shared.contracts import PolicyDecision, UsdPolicyDecision, UsdProduct
+from shared.contracts import UsdPolicyDecision, UsdProduct
 
 FOUNDRY_SCOPE = "https://ai.azure.com/.default"
 COGNITIVE_SCOPE = "https://cognitiveservices.azure.com/.default"
@@ -118,8 +118,7 @@ class HttpPolicyApi:
             b.failure() if r.status_code >= 500 else b.success()
         if r.status_code != 200:
             raise PolicyUnavailable(f"HTTP {r.status_code} {r.text[:200]}")
-        model = UsdPolicyDecision if features.get("product_version") == "usd-v1" else PolicyDecision
-        return model.model_validate(r.json()).model_dump(mode="json")
+        return UsdPolicyDecision.model_validate(r.json()).model_dump(mode="json")
 
 
 class CosmosStore:

@@ -30,9 +30,10 @@ from journey.consent import (
     sweep_raw_repairs,
 )
 from mockapis.app import create_app as create_mock_app
-from mockapis.demo import build_demo_cases
+from mockapis.demo import FlowStore, build_demo_cases
 from policy.app import create_app as create_policy_app
 from policy.rules import load_rules
+from shared.contracts import USD_V1
 
 
 AS_OF = date(2026, 11, 2)
@@ -41,6 +42,7 @@ KEY = b"k" * 32
 NOW = datetime(2026, 11, 2, 9, 0, tzinfo=KST)
 START = datetime(2026, 11, 1, 15, 0, tzinfo=UTC)  # conftest의 오케스트레이션 시작 시각
 RETRY = "RETRY"  # conftest가 오케스트레이터에 넘기는 재시도 정책 자리표시
+USD = USD_V1.model_dump()
 
 
 class MemoryStore:
@@ -140,7 +142,12 @@ class FoundryRunner:
 
 @pytest.fixture
 def mock_client():
-    return TestClient(create_mock_app(build_demo_cases(AS_OF), SECRET, lambda: NOW))
+    return usd_mock_client()
+
+
+def usd_mock_client():
+    cases = build_demo_cases(AS_OF)
+    return TestClient(create_mock_app(cases, SECRET, lambda: NOW, flows=FlowStore(cases, AS_OF)))
 
 
 def make_deps(mock_client, agents=None):
@@ -166,7 +173,7 @@ def granted(deps, conversations=("conv_a",)):
 
 
 def consent_for(deps, applicant_id="seller-dailylook-01", application_id="app-1"):
-    return request_consent(deps, {"application_id": application_id, "applicant_id": applicant_id})
+    return request_consent(deps, {**USD, "application_id": application_id, "applicant_id": applicant_id})
 
 
 def assembled(deps, applicant_id="seller-dailylook-01"):
@@ -174,6 +181,7 @@ def assembled(deps, applicant_id="seller-dailylook-01"):
     report = assemble_data(
         deps,
         {
+            **USD,
             "application_id": "app-1",
             "consent_id": consent["consent_id"],
             "token": consent["token"],
@@ -242,7 +250,6 @@ def test_cutover_revoke_and_prove_usd_consent(run_orchestrator, enabled):
 
     from console.app import create_app
     from consolepreview.fixtures import build_deps
-    from mockapis.demo import FlowStore
     from shared.contracts import USD_V1
     from tests.console.test_privacy import FakePrivacy
     from tests.console.test_usd_views import token
@@ -359,7 +366,7 @@ def test_deletion_without_agents_is_incomplete_only_when_foundry_items_exist(moc
 def test_revoke_after_mock_restart_is_recorded_and_verified(mock_client):
     deps = make_deps(mock_client, FoundryRunner())
     cid = granted(deps)["consent_id"]
-    restarted = TestClient(create_mock_app(build_demo_cases(AS_OF), SECRET, lambda: NOW))
+    restarted = usd_mock_client()
     fresh = replace(deps, mock=HttpMockApi(client=restarted))
     delete_consent_data(fresh, end(cid))
     item = next(i for i in deps.store.read(PROOFS_CONTAINER, cid, cid)["items"] if i["kind"] == "consent_registry")
@@ -491,7 +498,7 @@ def test_renewal_notice_is_appended_to_consent(mock_client):
     assert result == {"kind": "renewal", "source": "template", "title": result["title"]}
     (notice,) = deps.store.read("consents", cid, cid)["notices"]
     assert (notice["kind"], notice["source"], notice["at"]) == ("renewal", "template", NOW.isoformat())
-    assert "동의 철회" in notice["body"] and notice["record"] == {"error": "agents_disabled"}
+    assert "Revoke consent" in notice["body"] and notice["record"] == {"error": "agents_disabled"}
 
 
 def test_deletion_notice_needs_complete_proof_and_is_sent_once(mock_client):
@@ -529,7 +536,7 @@ def lifecycle_acts(**overrides):
 @pytest.fixture
 def run_lifecycle(run_orchestrator):
     def run(outcomes=(), acts=None, **start):
-        payload = {"consent_id": "c-1", "expires_at": EXPIRES.isoformat(), **start}
+        payload = {**USD, "consent_id": "c-1", "expires_at": EXPIRES.isoformat(), **start}
         return run_orchestrator(consent_lifecycle, json.dumps(payload), acts or lifecycle_acts(), outcomes)
 
     return run
@@ -555,7 +562,7 @@ def test_lifecycle_waits_in_chunks_reminds_then_expires(run_lifecycle):
     ]
     delete = ctx.called("delete_consent_data")[0]
     assert delete.retry == RETRY and delete.input == {
-        "consent_id": "c-1", "reason": "expired", "trigger": "timer", "requested_by": "system"
+        **USD, "consent_id": "c-1", "reason": "expired", "trigger": "timer", "requested_by": "system"
     }
     assert ctx.called("send_consent_notice")[0].retry is None
     assert ctx.custom_status == "deleted"
@@ -634,36 +641,38 @@ class FakeClient:
 
 
 def command(**fields):
-    return json.dumps({"consent_id": "c-1", "action": "revoke", "requested_by": "borrower:a", **fields})
+    return json.dumps({**USD, "consent_id": "c-1", "action": "revoke", "requested_by": "borrower:a", **fields})
 
 
 def test_lifecycle_start_starts_once():
-    body = json.dumps({"consent_id": "c-1", "expires_at": EXPIRES.isoformat()})
+    body = json.dumps({**USD, "consent_id": "c-1", "expires_at": EXPIRES.isoformat()})
+    store = MemoryStore()
+    store.upsert("consents", {**USD, "id": "c-1", "consent_id": "c-1", "expires_at": EXPIRES.isoformat()})
     client = FakeClient()
-    assert asyncio.run(handle_lifecycle_start(client, body)) == "consent-c-1"
+    assert asyncio.run(handle_lifecycle_start(client, body, store)) == "consent-c-1"
     (name, instance, payload) = client.started[0]
     assert (name, instance, payload["consent_id"]) == (LIFECYCLE_ORCHESTRATOR, "consent-c-1", "c-1")
     running = FakeClient({"consent-c-1": "Running"})
-    assert asyncio.run(handle_lifecycle_start(running, body)) is None and not running.started
-    assert asyncio.run(handle_lifecycle_start(client, "{}")) is None
+    assert asyncio.run(handle_lifecycle_start(running, body, store)) is None and not running.started
+    assert asyncio.run(handle_lifecycle_start(client, "{}", store)) is None
 
 
 @pytest.mark.parametrize("status", ["Running", "Pending"])
 def test_command_raises_event_and_withdraws_running_journey(status):
     client = FakeClient({"consent-c-1": status, "app-1": "Running"})
     store = MemoryStore()
-    store.upsert("consents", {"id": "c-1", "application_id": "app-1"})
+    store.upsert("consents", {**USD, "id": "c-1", "application_id": "app-1"})
     assert asyncio.run(handle_consent_command(client, command(application_id="app-1"), store)) == "raised"
     assert client.raised == [
-        ("consent-c-1", "revoke", {"requested_by": "borrower:a"}),
-        ("app-1", "consent_withdrawn", {"consent_id": "c-1", "requested_by": "borrower:a"}),
+        ("consent-c-1", "revoke", {**USD, "requested_by": "borrower:a"}),
+        ("app-1", "consent_withdrawn", {**USD, "consent_id": "c-1", "requested_by": "borrower:a"}),
     ]
 
 
 def test_command_does_not_withdraw_finished_journey_or_on_other_actions():
     client = FakeClient({"consent-c-1": "Running", "app-1": "Completed"})
     store = MemoryStore()
-    store.upsert("consents", {"id": "c-1", "application_id": "app-1"})
+    store.upsert("consents", {**USD, "id": "c-1", "application_id": "app-1"})
     asyncio.run(handle_consent_command(client, command(application_id="app-1"), store))
     asyncio.run(handle_consent_command(client, command(action="remind_now", application_id="app-1"), store))
     assert [r[1] for r in client.raised] == ["revoke", "remind_now"]
@@ -671,7 +680,7 @@ def test_command_does_not_withdraw_finished_journey_or_on_other_actions():
 
 def test_command_without_lifecycle_backfills_from_consent_doc():
     store = MemoryStore()
-    store.upsert("consents", {"id": "c-1", "consent_id": "c-1", "expires_at": EXPIRES.isoformat(), "status": "granted"})
+    store.upsert("consents", {**USD, "id": "c-1", "consent_id": "c-1", "expires_at": EXPIRES.isoformat(), "status": "granted"})
     client = FakeClient({"consent-c-1": "Failed"})
     assert asyncio.run(handle_consent_command(client, command(action="expire_now", requested_by="officer"), store)) == "started"
     (name, instance, payload) = client.started[0]
@@ -683,7 +692,7 @@ def test_command_without_lifecycle_backfills_from_consent_doc():
 @pytest.mark.parametrize(("ended", "initial"), [("revoked", "revoke"), ("expired", "expire_now")])
 def test_command_after_failed_deletion_restarts_lifecycle_to_retry(ended, initial):
     store = MemoryStore()
-    store.upsert("consents", {"id": "c-1", "consent_id": "c-1", "expires_at": EXPIRES.isoformat(), "status": ended,
+    store.upsert("consents", {**USD, "id": "c-1", "consent_id": "c-1", "expires_at": EXPIRES.isoformat(), "status": ended,
                               "application_id": "app-1", "deletion_complete": False})
     client = FakeClient({"consent-c-1": "Completed", "app-1": "Running"})
     cmd = command(action="remind_now", requested_by="officer", application_id="app-1")
@@ -705,24 +714,30 @@ def test_command_for_unknown_completed_or_invalid_is_dropped():
     assert asyncio.run(handle_consent_command(FakeClient(), command(action="extend"), MemoryStore())) == "invalid"
 
 
-@pytest.mark.parametrize("native", [True, False])
-def test_lifecycle_and_command_dispatch_only_for_matching_stored_contract(native):
-    from shared.contracts import USD_V1
+@pytest.mark.parametrize("stored", [USD, {}])
+def test_lifecycle_and_command_dispatch_only_for_matching_stored_contract(stored):
     store = MemoryStore()
-    tags = USD_V1.model_dump()
-    store.upsert("consents", dict(tags if native else {}, id="c-1", application_id="app-1", expires_at=EXPIRES.isoformat()))
-    correct, wrong = (tags, {}) if native else ({}, tags)
+    store.upsert("consents", dict(stored, id="c-1", application_id="app-1", expires_at=EXPIRES.isoformat()))
     client = FakeClient()
+
     def start(meta):
         return asyncio.run(handle_lifecycle_start(client, json.dumps(dict(meta, consent_id="c-1",
                                   expires_at=EXPIRES.isoformat())), store))
-    assert start(wrong) is None and start(correct) == "consent-c-1"
+
+    untagged = json.dumps({k: v for k, v in json.loads(command()).items() if k not in USD})
+    assert start({}) is None
+    assert asyncio.run(handle_consent_command(client, untagged, store)) == "invalid"
+    if not stored:  # 태그 없는 옛 동의는 USD 명령으로도 다루지 않는다.
+        assert start(USD) is None
+        assert asyncio.run(handle_consent_command(client, command(), store)) == "invalid"
+        assert not client.raised and not client.started
+        return
+    assert start(USD) == "consent-c-1"
     client.statuses["consent-c-1"] = "Running"
-    assert asyncio.run(handle_consent_command(client, command(**wrong), store)) == "invalid"
-    assert asyncio.run(handle_consent_command(client, command(**correct, application_id="other"), store)) == "invalid"
+    assert asyncio.run(handle_consent_command(client, command(application_id="other"), store)) == "invalid"
     assert not client.raised
-    assert asyncio.run(handle_consent_command(client, command(**correct), store)) == "raised"
-    assert client.raised[-1][2] == dict(correct, requested_by="borrower:a")
+    assert asyncio.run(handle_consent_command(client, command(), store)) == "raised"
+    assert client.raised[-1][2] == dict(USD, requested_by="borrower:a")
 
 
 class PendingDeleteRaw(MemoryRaw):
@@ -1164,7 +1179,7 @@ def test_raw_data_written_after_deletion_is_removed_and_assembly_stops(mock_clie
     with pytest.raises(ConsentEnded):
         assemble_data(
             deps,
-            {"application_id": "app-1", "consent_id": cid, "token": consent["token"], "scopes": consent["scopes"]},
+            {**USD, "application_id": "app-1", "consent_id": cid, "token": consent["token"], "scopes": consent["scopes"]},
         )
     assert deps.raw.manifest(f"consent-{cid}") is None
     late = deps.store.read("consents", cid, cid)["late_cleanup"]

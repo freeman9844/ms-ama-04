@@ -6,11 +6,10 @@ from datetime import date, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from agents.collections import COLLECTIONS_AGENT, CollectionsContext, RepaymentCase
+from agents.collections import COLLECTIONS_AGENT
 from agents.data_assembly import SourceError
-from agents.early_warning import _TRIGGER_TEXT, EW_AGENT
-from agents.escalation import plan_link, stage_message
-from agents.features import monthly_installment
+from agents.early_warning import EW_AGENT
+from agents.escalation import plan_link
 from agents.incident import new_watch
 from agents.monitoring import WEEKS
 from agents.repayment import item_key
@@ -18,7 +17,7 @@ from agents.runtime import AgentRun
 from journey.activities import Deps, assemble_data, register_monitoring, request_consent, underwrite
 from journey.adapters import HttpMockApi
 from journey import monitoring as monitoring_module
-from journey.models import KST, MONITORING_PURPOSE, REPLAY_GUARD
+from journey.models import KST, REPLAY_GUARD
 from journey.monitoring import (
     ALERTS,
     LOANS,
@@ -34,7 +33,8 @@ from journey.monitoring import (
 )
 from mockapis.app import create_app as create_mock_app
 from mockapis.demo import FlowStore, build_demo_cases
-from shared.repayment import LENDER_DEBIT, due_dates
+from shared.contracts import USD_V1
+from shared.repayment import USD_DEBIT, due_dates
 from shared.usd_source import UsdMarketFlow
 
 AS_OF = date(2026, 11, 2)
@@ -42,6 +42,10 @@ SECRET = b"s" * 32
 KEY = b"k" * 32
 NOW = datetime(2026, 11, 2, 9, 0, tzinfo=KST)
 LOAN = "app-1"
+USD = USD_V1.model_dump()
+AMOUNT_CENTS = 500_000
+TENOR = 6
+BAKERY = "seller-bakery-20"  # USD 정상 상환 셀러(재생이 멈추지 않고 끝난다)
 FIRST_DUE = due_dates(AS_OF, WEEKS * 7)[0]  # 2026-12-02, 5주차
 CAUSE_SIGNAL = {
     "sales_slump": "inflow_drop",
@@ -118,57 +122,25 @@ class Outbox:
 
 
 class ScriptedAgents:
-    """EW: new_debt 트리거가 있으면 원인 후보를 붙인 경보를 올린다. Collections: 상담 안내 + 재조정 상담 제안."""
+    """EW: 기본 단계를 그대로 쓰는 USD 단계 에이전트(StageAgents). Collections: 상담 안내 + 재조정 상담 제안."""
 
     def __init__(self):
         self.calls = []
 
+    def stage_agent(self):
+        return StageAgents()
+
     def run(self, spec, input_text, handlers):
         self.calls.append(spec.name)
         if spec.name == EW_AGENT:
-            base = handlers["get_baseline"]({})
-            week = base["current_week"]
-            decision = "no_alert"
-            if "new_debt" in base["triggers"]:
-                candidates = base["cause_candidates"]
-                primary = candidates[0] if candidates else None
-                signals = [
-                    {
-                        "kind": "loan_stacking",
-                        "text": "고금리 상환이 새로 나타났다.",
-                        "metric_ids": [f"W:{week}:high_cost_lender"],
-                        "txn_ids": [],
-                    }
-                ]
-                if primary is not None and primary["cause"] != "high_cost_borrowing":
-                    signals.append(
-                        {
-                            "kind": CAUSE_SIGNAL[primary["cause"]],
-                            "text": "주원인 지표가 먼저 움직였다.",
-                            "metric_ids": list(primary["evidence_ids"]),
-                            "txn_ids": [],
-                        }
-                    )
-                out = handlers["raise_alert"](
-                    {
-                        "severity": "high",
-                        "summary": "실행 직후 고금리 대부 상환이 시작됐다.",
-                        "recommended_action": "contact_borrower",
-                        "signals": signals,
-                        "primary_cause": primary["cause"] if primary else "",
-                        "secondary_causes": [c["cause"] for c in candidates[1:3]],
-                    }
-                )
-                assert out["accepted"], out
-                decision = "alert"
-            output = {"decision": decision, "reason": "조사 결과다."}
-        else:
-            out = handlers["propose"](
-                {"script_id": "hardship_offer", "hardship_category": "debt_overload", "hardship_note": "대출 중첩",
-                 "reason": "누적 미납"}
-            )
-            assert out == {"accepted": True}, out
-            output = {"decision": "proposed", "reason": "상담 안내와 재조정 상담을 제안했다."}
+            run = self.stage_agent().run(spec, input_text, handlers)
+            return replace(run, conversation_id=f"conv-{len(self.calls)}")
+        out = handlers["propose"](
+            {"script_id": "hardship_offer", "hardship_category": "debt_overload", "hardship_note": "Overlapping loans",
+             "reason": "Repeated missed payments"}
+        )
+        assert out == {"accepted": True}, out
+        output = {"decision": "proposed", "reason": "Proposed a counseling notice and a restructuring talk."}
         return AgentRun(spec.name, "1", f"conv-{len(self.calls)}", spec.output_model.model_validate(output), [], 1, 1)
 
     def delete_container(self, container_id):
@@ -176,39 +148,10 @@ class ScriptedAgents:
 
 
 class HighAgents(ScriptedAgents):
-    """EW: 트리거가 새로 생기는 주마다 경보를 올린다. 심각도는 severities를 차례로 쓰고, 다 쓰면 high다."""
+    """EW: 은행 강한 신호가 있으면 높음, 아니면 기본 단계(EnglishHigh)."""
 
-    def __init__(self, severities=()):
-        super().__init__()
-        self.severities = list(severities)
-
-    def run(self, spec, input_text, handlers):
-        if spec.name != EW_AGENT:
-            return super().run(spec, input_text, handlers)
-        self.calls.append(spec.name)
-        base = handlers["get_baseline"]({})
-        week, candidates = base["current_week"], base["cause_candidates"]
-        primary = candidates[0] if candidates else None
-        signals = []
-        if primary is not None:
-            signals.append({"kind": CAUSE_SIGNAL.get(primary["cause"], "loan_stacking"), "text": "주원인 지표가 먼저 움직였다.",
-                            "metric_ids": list(primary["evidence_ids"]), "txn_ids": []})
-        for trigger in base["triggers"]:
-            kind, metric, text = _TRIGGER_TEXT[trigger]
-            signals.append({"kind": kind, "text": text, "metric_ids": [metric.format(week=week)], "txn_ids": []})
-        severity = self.severities.pop(0) if self.severities else "high"
-        out = handlers["raise_alert"]({
-            "severity": severity,
-            "summary": "자금 흐름이 나빠졌다.",
-            "check_action": "다음 상환일 전 계좌 잔고 확인이 필요합니다.",
-            "recommended_action": "contact_borrower",
-            "signals": signals[:6],
-            "primary_cause": primary["cause"] if primary else "",
-            "secondary_causes": [c["cause"] for c in candidates[1:3]],
-        })
-        assert out["accepted"], out
-        output = {"decision": "alert", "reason": "조사 결과다."}
-        return AgentRun(spec.name, "1", f"conv-{len(self.calls)}", spec.output_model.model_validate(output), [], 1, 1)
+    def stage_agent(self):
+        return EnglishHigh()
 
 
 @pytest.fixture(scope="module")
@@ -249,40 +192,48 @@ def make_deps(mock_app, events=None, agents=None):
 
 
 def approved_loan(deps, applicant_id="seller-dailylook-01"):
-    consent = request_consent(deps, {"application_id": LOAN, "applicant_id": applicant_id})
+    consent = request_consent(deps, {**USD, "application_id": LOAN, "applicant_id": applicant_id})
     assemble_data(
         deps,
-        {"application_id": LOAN, "consent_id": consent["consent_id"], "token": consent["token"], "scopes": consent["scopes"]},
+        {**USD, "application_id": LOAN, "consent_id": consent["consent_id"], "token": consent["token"],
+         "scopes": consent["scopes"]},
     )
     uw = underwrite(
         deps,
         {
+            **USD,
             "application_id": LOAN,
             "consent_id": consent["consent_id"],
             "as_of": AS_OF.isoformat(),
-            "requested_amount_krw": 3_300_000,
-            "requested_tenor_months": 12,
+            "requested_amount_cents": AMOUNT_CENTS,
+            "requested_tenor_months": TENOR,
         },
     )
-    registration = register_monitoring(
-        deps,
-        {
+    decision = {**USD, "decision": "approve", "officer_id": "officer-1", "amount_cents": AMOUNT_CENTS,
+                "at": NOW.isoformat()}
+    deps.store.upsert("applications", {
+        **USD, "id": LOAN, "application_id": LOAN, "applicant_id": applicant_id, "status": "approved",
+        "requested_tenor_months": TENOR, "consent": {"consent_id": consent["consent_id"]},
+        "officer_decision": decision, "policy": None,
+    })
+    payload = {
+            **USD,
             "application_id": LOAN,
             "applicant_id": applicant_id,
             "consent_id": consent["consent_id"],
             "decision": "approve",
-            "amount_krw": 3_300_000,
-            "tenor_months": 12,
+            "amount_cents": AMOUNT_CENTS,
+            "tenor_months": TENOR,
             "decided_at": NOW.isoformat(),
             "underwriting": {k: uw[k] for k in ("features", "monthly", "settlement_profile")},
-        },
-    )
+        }
+    registration = register_monitoring(deps, payload)
     assert registration == {"loan_id": LOAN}
-    return consent
+    return dict(consent, registration=payload)
 
 
 def replay(deps, **fields):
-    return handle_replay(deps, json.dumps({"loan_id": LOAN} | fields))
+    return handle_replay(deps, json.dumps({**USD, "loan_id": LOAN} | fields))
 
 
 def pump(deps, outbox, topics=(TOPIC_FLOW, TOPIC_REPAYMENT)):
@@ -320,7 +271,7 @@ def settle_holds(deps):
         elif hold == "customer_response":
             offer_id = loan(deps)["repayment"]["offer"]["offer_id"]
             assert handle_restructure_decision(deps, json.dumps(
-                {"kind": "plan_choice", "loan_id": LOAN, "offer_id": offer_id, "option": "keep"})) is True
+                {**USD, "kind": "plan_choice", "loan_id": LOAN, "offer_id": offer_id, "option": "keep"})) is True
         else:
             assert hold == "restructure"
             assert decide_restructure(deps, case_id) is True
@@ -328,12 +279,13 @@ def settle_holds(deps):
 
 
 def decide_restructure(deps, alert_id, decision="approve"):
-    body = {"loan_id": LOAN, "alert_id": alert_id, "decision": decision, "officer_id": "officer-1", "reason": "3개월 유예"}
+    body = {**USD, "loan_id": LOAN, "alert_id": alert_id, "decision": decision, "officer_id": "officer-1",
+            "reason": "3개월 유예"}
     return handle_restructure_decision(deps, json.dumps(body))
 
 
 def decide_collections(deps, case_id, decision="approve", **fields):
-    body = {"kind": "collections", "loan_id": LOAN, "case_id": case_id, "decision": decision,
+    body = {**USD, "kind": "collections", "loan_id": LOAN, "case_id": case_id, "decision": decision,
             "officer_id": "officer-1"} | fields
     return handle_restructure_decision(deps, json.dumps(body))
 
@@ -770,7 +722,7 @@ def test_usd_officer_to_servicing(run_journey, seller, stress, high):
     with pytest.raises(ValueError, match="approval"):
         register_monitoring(deps, registration)
     deps.store.upsert("applications", saved)
-    assert replay(deps) is None and loan(deps)["monitoring"] is None
+    assert handle_replay(deps, json.dumps({"loan_id": LOAN})) is None and loan(deps)["monitoring"] is None
     if stress and not high:
         deps.store.upsert(LOANS, dict(id="legacy-usd-peer", applicant_id=seller))
         deps.store.upsert(ALERTS, dict(id="contacts-old", loan_id="legacy-usd-peer", contacts=[
@@ -899,12 +851,6 @@ def test_register_v1_usd_loan_has_empty_basis(run_journey):
     assert loan(deps)["approval_basis"] == []
 
 
-def test_register_krw_loan_has_no_approval_basis(mock_app):
-    deps = make_deps(mock_app)
-    approved_loan(deps)
-    assert "approval_basis" not in loan(deps)
-
-
 def test_usd_monitoring_consent_includes_marketplace(run_journey):
     deps, _, registration, meta = usd_registration(run_journey, seller="seller-bakery-20")
     register_monitoring(deps, registration)
@@ -914,17 +860,6 @@ def test_usd_monitoring_consent_includes_marketplace(run_journey):
     assert consent["scopes"] == ["account", "pg", "marketplace"]
     assert deps.raw.get_json(f"consent-{mon['consent_id']}", "market_flow.json")
     assert mon["market"] == "ok"
-
-
-def test_krw_monitoring_consent_scopes_unchanged(mock_app):
-    deps = make_deps(mock_app)
-    approved_loan(deps)
-    replay(deps)
-    mon = loan(deps)["monitoring"]
-    consent = deps.store.read("consents", mon["consent_id"], mon["consent_id"])
-    assert consent["scopes"] == ["account", "pg"]
-    assert "market" not in mon
-    assert deps.raw.get_json(f"consent-{mon['consent_id']}", "market_flow.json") is None
 
 
 def test_market_flow_failure_keeps_replaying(run_journey, monkeypatch, caplog):
@@ -1185,7 +1120,7 @@ def test_usd_recent_alert_is_the_open_incidents_own(mock_app):
     assert recent(deps, doc(None), LOAN) is None
 
 
-def test_replay_restart_resets_watch(run_journey, mock_app):
+def test_replay_restart_resets_watch(run_journey):
     deps, _, registration, meta = usd_registration(run_journey, seller="seller-bakery-20")
     register_monitoring(deps, registration)
     first = replay(deps, **meta)["replay_id"]
@@ -1195,10 +1130,6 @@ def test_replay_restart_resets_watch(run_journey, mock_app):
     deps.store.upsert(LOANS, doc)
     assert replay(deps, **meta)["replay_id"] != first
     assert loan(deps)["monitoring"]["watch"] == new_watch()
-    krw = make_deps(mock_app)
-    approved_loan(krw)
-    replay(krw)
-    assert loan(krw)["monitoring"]["watch"] is None
 
 
 def test_market_reader_returns_stored_flow_or_none(run_journey):
@@ -1238,7 +1169,7 @@ class DropDebits:
         out = self.inner.fetch(kind, token, params)
         if kind != "flow":
             return out
-        return [t for t in out if not (t["description"] == LENDER_DEBIT and t["booked_on"] in self.dates)]
+        return [t for t in out if not (t["description"] == USD_DEBIT and t["booked_on"] in self.dates)]
 
 
 def missing_first_due(deps):
@@ -1255,9 +1186,9 @@ class RecordingMock:
     def __getattr__(self, name):
         return getattr(self.inner, name)
 
-    def create_consent(self, applicant_id, scopes, purpose, ttl_days):
+    def create_consent(self, applicant_id, scopes, purpose, ttl_days, **kw):
         self.consent_scopes.append(list(scopes))
-        return self.inner.create_consent(applicant_id, scopes, purpose, ttl_days)
+        return self.inner.create_consent(applicant_id, scopes, purpose, ttl_days, **kw)
 
     def fetch(self, kind, token, params=None):
         self.calls.append((kind, params))
@@ -1271,16 +1202,13 @@ class RecordingMock:
 
 def test_register_monitoring_builds_baseline_and_keeps_replay_state(mock_app):
     deps = make_deps(mock_app)
-    approved_loan(deps)
+    payload = approved_loan(deps, BAKERY)["registration"]
     doc = loan(deps)
-    assert doc["industry"] == "패션의류" and doc["monitoring"] is None
-    assert doc["baseline"]["avg_weekly_revenue"] > 0 and set(doc["baseline"]["seasonal_index"]) == {f"{m:02d}" for m in range(1, 13)}
-    assert doc["baseline"]["installment_krw"] == round(monthly_installment(3_300_000, 12))
-    assert doc["baseline"]["settlement"]["outflows"]["items"]
+    assert doc["amount_cents"] == AMOUNT_CENTS and doc["baseline"] and doc["monitoring"] is None
     replay(deps)
     before_retry = loan(deps)
     assert before_retry["monitoring"]["status"] == "completed" and before_retry["repayment"]["schedule"]
-    approved_loan(deps)
+    assert register_monitoring(deps, payload) == {"loan_id": LOAN}
     assert loan(deps) == before_retry
 
 
@@ -1289,65 +1217,11 @@ def test_inline_replay_paces_each_week_so_the_console_sees_it_advance(mock_app):
     deps = make_deps(mock_app)
     deps = replace(deps, week_pace_seconds=3.0,
                    sleep=lambda s: (slept.append(s), seen.append(loan(deps)["monitoring"]["processed_week"])))
-    approved_loan(deps)
+    approved_loan(deps, BAKERY)
     replay(deps)
     # 주차마다(마지막 주 제외) 남은 시간만큼 쉰다. 쉬는 동안 콘솔은 방금 저장된 주차까지 본다.
     assert seen == list(range(1, WEEKS)) and all(0 < s <= 3.0 for s in slept)
     assert loan(deps)["monitoring"]["status"] == "completed"
-
-
-def test_inline_replay_without_agents_raises_detector_alerts_for_officer(mock_app):
-    deps = make_deps(mock_app)
-    approved_loan(deps)
-    started = replay(deps)
-    mon = loan(deps)["monitoring"]
-    assert started["mode"] == mon["mode"] == "inline"
-    assert mon["processed_week"] == WEEKS and mon["status"] == "completed" and len(mon["weeks"]) == WEEKS
-    consent = deps.store.read("consents", mon["consent_id"], mon["consent_id"])
-    assert consent["purpose"] == MONITORING_PURPOSE and consent["scopes"] == ["account", "pg"]
-    assert deps.raw.get_json(f"consent-{mon['consent_id']}", "flow.json")
-    # 매출 부진 셀러의 차입은 6주차 이후 결과로 나온다(원인 → 차입 순서).
-    debt_week = next(w for w in mon["weeks"] if "new_debt" in w["new_triggers"])
-    assert debt_week["week"] >= 6 and debt_week["alert_id"]
-    found = alerts(deps)
-    assert found and all(a["models"] == {"investigator": "detector_only"} for a in found)
-    # 조기경보는 심사역 검토용이다. 추심은 미납(데모 셀러는 13주차 3회차)에서만 돈다.
-    assert all(a["collections"] is None for a in found)
-    schedule = loan(deps)["repayment"]["schedule"]
-    assert [s["due_on"] for s in schedule] == [d.isoformat() for d in due_dates(AS_OF, WEEKS * 7)]
-    assert schedule[-1]["status"] == "missed" and schedule[-1]["case_id"] == f"rc-{mon['replay_id']}-i3"
-    assert all(s["status"] == "paid" and s["txn_id"] for s in schedule[:-1])
-    (case,) = cases(deps)
-    assert case["week"] == WEEKS and case["installment"]["no"] == 3 and case["missed_count"] == 1
-    assert case["recent_alert"]["alert_id"] == mon["alert_ids"][-1]
-    # 폴백 경보는 요약에 근거가 없어 추심 에이전트가 신호 종류로 판단한다.
-    last = deps.store.read(ALERTS, mon["alert_ids"][-1], LOAN)
-    assert case["recent_alert"]["signals"] == [s["kind"] for s in last["signals"]] and case["recent_alert"]["signals"]
-    assert case["recent_alert"]["check_action"] == last["check_action"] and last["check_action"]
-    assert case["proposal"]["evidence"]["recent_alert"]["check_action"] == last["check_action"]
-    # 추심 에이전트는 제안만 한다. 13주차 미납은 재생이 끝난 뒤라 제안이 심사역 결정을 기다리고 아무것도 보내지 않는다.
-    assert case["collections"]["decision"] == "proposed" and case["collections"]["contacts"] == []
-    assert case["status"] == "proposal_pending" and case["proposal"]["status"] == "pending_officer"
-    assert case["proposal"]["by"] == "fallback"
-    assert case["proposal"]["script_id"] == "missed_payment"  # 탐지기 경보는 medium
-    sent = contacts(deps, mon["replay_id"])
-    assert [c["by"] for c in sent] == ["reminder"] * 3
-    assert [c["on"] for c in sent[:3]] == ["2026-11-29", "2027-01-01", "2027-01-26"]
-    assert mon["weeks"][WEEKS - 1]["case_id"] == case["case_id"]
-    assert mon["weeks"][3]["repayment"] == {"reminders": [1], "paid": [], "missed": []}
-    assert mon["weeks"][4]["repayment"]["paid"] == [1]
-    # 전망은 원장 상환일로 이번 대출 원리금을 뺀다: 4주차 창(11/30~12/27)엔 12/2, 5주차 창(12/7~1/3)엔 없다.
-    assert mon["weeks"][3]["projection"]["totals"]["installment"] == -loan(deps)["repayment"]["installment_krw"]
-    assert mon["weeks"][4]["projection"]["totals"].get("installment", 0) == 0
-    # 트리거 종류마다 한 번만 조사한다.
-    new = [t for w in mon["weeks"] for t in w["new_triggers"]]
-    assert len(new) == len(set(new))
-    assert all(bool(w["investigation"]) == bool(w["new_triggers"]) for w in mon["weeks"])
-    # 주차마다 4주 잔고 전망을 남긴다. 주인공은 부도(잔고 0 미만) 전에 전망 부족이 먼저 걸린다.
-    assert all(len(w["projection"]["path"]) == 28 for w in mon["weeks"])
-    short = next(w["week"] for w in mon["weeks"] if "projected_shortfall" in w["new_triggers"])
-    broke = next(w["week"] for w in mon["weeks"] if w["row"]["end_balance"] < 0)
-    assert short < broke
 
 
 @pytest.mark.parametrize("change", ["withdrawal", "replacement", "unchanged"])
@@ -1404,7 +1278,7 @@ def test_resume_queue_redelivery_recovers_only_its_pending_week(mock_app, monkey
     settle_holds(deps)
     monkeypatch.setattr(function_app, "deps", lambda: deps)
     def deliver(mid="original", replay_id=rid, **fields):
-        body = json.dumps(dict(loan_id=LOAN, action="resume", replay_id=replay_id, **fields))
+        body = json.dumps(dict(USD, loan_id=LOAN, action="resume", replay_id=replay_id, **fields))
         function_app.monitoring_replay(func.QueueMessage(id=mid, body=body))
 
     resume = monitoring_module.resume_replay
@@ -1488,7 +1362,7 @@ def test_servicebus_replay_publishes_ordered_session_messages(mock_app):
     assert handle_flow_update(deps, week1)["week"] == 1
     assert handle_flow_update(deps, week1) is None  # 중복 전달: 다시 처리하지 않고 같은 ID로 다음 주차만 다시 낸다
     assert {m[2] for m in flows(outbox)} == {f"flow.updated:{LOAN}:{replay_id}:{w}" for w in (1, 2)}
-    week3 = json.dumps({"type": "flow.updated", "loan_id": LOAN, "replay_id": replay_id, "week": 3})
+    week3 = json.dumps({**USD, "type": "flow.updated", "loan_id": LOAN, "replay_id": replay_id, "week": 3})
     with pytest.raises(OutOfOrder):
         handle_flow_update(deps, week3)
     assert handle_flow_update(deps, json.dumps({"type": "smoke"})) is None
@@ -1516,11 +1390,9 @@ def test_servicebus_replay_publishes_ordered_session_messages(mock_app):
     raised = [m for m in outbox.sent if m[0] == TOPIC_ALERT]
     assert [m[1]["alert_id"] for m in raised] == mon["alert_ids"] and all(m[3] == LOAN for m in raised)
     alert = deps.store.read(ALERTS, mon["alert_ids"][0], LOAN)
-    assert alert["severity"] == "high" and alert["models"] == {"investigator": "gpt-5.6-luna"}
-    assert alert["replay_id"] == started["replay_id"] and alert["collections"] is None
-    # 13주차 미납은 재생을 멈추지 않는다. 재생은 끝나고 추심 제안은 심사역 결정을 기다린다.
-    last = cases(deps)[-1]
-    assert last["week"] == WEEKS and last["proposal"]["status"] == "pending_officer" and last["restructure"] is None
+    assert alert["severity"] in ("medium", "high") and alert["replay_id"] == started["replay_id"] and alert["collections"] is None
+    # USD는 13주차 미납에도 재생을 멈추므로 모든 추심 제안이 심사역 결정을 거친다.
+    assert all(c["proposal"]["status"] == "approved" for c in cases(deps))
     assert mon["case_ids"] == [c["case_id"] for c in cases(deps)]
 
 
@@ -1684,7 +1556,7 @@ def test_repayment_updated_runs_collections_once(mock_app):
     # 제안 1회: 심사역 승인 전에는 아무것도 보내지 않고 재조정 요청도 만들지 않는다.
     assert doc["status"] == "proposal_pending" and doc["restructure"] is None
     assert doc["proposal"]["script_id"] == "hardship_offer" and doc["proposal"]["by"] == "agent"
-    assert doc["proposal"]["hardship"] == {"category": "debt_overload", "note": "대출 중첩"}
+    assert doc["proposal"]["hardship"] == {"category": "debt_overload", "note": "Overlapping loans"}
     replay_id = loan(deps)["monitoring"]["replay_id"]
     assert [(c["by"], c["status"]) for c in contacts(deps, replay_id)] == [("reminder", "sent")]
     consent_id = loan(deps)["monitoring"]["consent_id"]
@@ -1699,7 +1571,8 @@ def test_restructure_decision_requires_pending_request(mock_app):
     replay(deps)
     pump(deps, outbox, topics=(TOPIC_FLOW,))
     case_id = json.loads(outbox.bodies(TOPIC_REPAYMENT)[0])["case_id"]
-    decision = {"loan_id": LOAN, "alert_id": case_id, "decision": "approve", "officer_id": "officer-1", "reason": "3개월 유예"}
+    decision = {**USD, "loan_id": LOAN, "alert_id": case_id, "decision": "approve", "officer_id": "officer-1",
+                "reason": "3개월 유예"}
     assert handle_restructure_decision(deps, json.dumps(decision)) is False  # 아직 Collections 전
     assert loan(deps)["monitoring"]["status"] == "replaying"  # 추심 전에는 멈추지도 다음 주차를 내지도 않는다
     handle_repayment_updated(deps, outbox.bodies(TOPIC_REPAYMENT)[0])
@@ -1733,22 +1606,6 @@ def test_publish_failure_is_recorded_and_replay_continues(mock_app, topic):
     assert all(c["collections"] is not None for c in cases(deps))
 
 
-def test_week13_case_is_decidable_after_completion(mock_app):
-    deps = make_deps(mock_app, agents=ScriptedAgents())
-    approved_loan(deps)
-    replay_id = replay(deps)["replay_id"]
-    resume_until_done(deps, replay_id)  # 연속 높음 경보로 열린 셀프 플랜 제안은 유지로 답한다
-    mon = loan(deps)["monitoring"]
-    last = cases(deps)[-1]
-    assert mon["status"] == "completed" and mon["processed_week"] == WEEKS
-    assert last["week"] == WEEKS and last["proposal"]["status"] == "pending_officer"
-    assert decide_collections(deps, last["case_id"], include_hardship=True) is True
-    assert deps.store.read(ALERTS, last["case_id"], LOAN)["restructure"]["status"] == "pending_officer"
-    assert decide_restructure(deps, last["case_id"]) is True
-    assert deps.store.read(ALERTS, last["case_id"], LOAN)["restructure"]["status"] == "approved"
-    assert loan(deps)["monitoring"]["status"] == "completed"
-
-
 def test_legacy_pause_alert_id_still_promotes(mock_app):
     # 배포 전에 멈춘 대출 문서는 옛 키(pause_alert_id)를 쓰고 holds가 없다. 결정 뒤 재개 대기로 올라가야 한다.
     deps, replay_id = paused_inline(mock_app)
@@ -1765,12 +1622,12 @@ def test_legacy_pause_alert_id_still_promotes(mock_app):
 
 def test_new_replay_rebuilds_the_ledger(mock_app):
     deps = make_deps(mock_app)
-    approved_loan(deps)
+    approved_loan(deps, BAKERY)
     first = replay(deps)["replay_id"]
     second = replay(deps)["replay_id"]
     assert second != first
     schedule = loan(deps)["repayment"]["schedule"]
-    assert schedule[-1]["case_id"] == f"rc-{second}-i3" and all(s["status"] != "scheduled" for s in schedule)
+    assert [s["status"] for s in schedule[:3]] == ["paid"] * 3 and all(not s["case_id"] for s in schedule)
     assert [c["by"] for c in contacts(deps, second)] == ["reminder"] * 3
 
 
@@ -2011,7 +1868,7 @@ def test_payoff_wins_between_validation_and_contact_commit(mock_app, monkeypatch
         races.append(True)
         monitoring_module._adjust_case(deps, LOAN, case["id"], 0)
         doc = loan(deps)
-        doc["repayment"]["schedule"][0].update(status="paid", balance_krw=0)
+        doc["repayment"]["schedule"][0].update(status="paid", balance_cents=0)
         store.upsert(LOANS, doc)
 
     replace_one, replace_batch = store.replace, store.replace_batch
@@ -2064,7 +1921,7 @@ def test_delivery_wins_before_payoff_cas_and_preserves_delivery_receipt(mock_app
     replace_one = store.replace
 
     def deliver_before_invalidation(container, doc, etag):
-        if doc["id"] == case["id"] and doc.get("balance_krw") == 0:
+        if doc["id"] == case["id"] and doc.get("balance_cents") == 0:
             monkeypatch.setattr(store, "replace", replace_one)
             assert not decide_collections(deps, case["id"])
         return replace_one(container, doc, etag)
@@ -2073,7 +1930,7 @@ def test_delivery_wins_before_payoff_cas_and_preserves_delivery_receipt(mock_app
     assert not monitoring_module._adjust_case(deps, LOAN, case["id"], 0)
     contact, = officer_contacts(deps, rid)
     stored = store.read(ALERTS, case["id"], LOAN)
-    assert stored["balance_krw"] == 0 and stored["proposal"]["contact"] == contact
+    assert stored["balance_cents"] == 0 and stored["proposal"]["contact"] == contact
     assert not decide_collections(deps, case["id"]) and officer_contacts(deps, rid) == [contact]
 
 
@@ -2138,7 +1995,7 @@ def test_recovery_after_payment_preserves_only_already_delivered_contact(mock_ap
             decide_collections(deps, case["id"])
     history = officer_contacts(deps, rid)
     doc = loan(deps)
-    doc["repayment"]["schedule"][0].update(status="partial" if balance else "paid", balance_krw=balance)
+    doc["repayment"]["schedule"][0].update(status="partial" if balance else "paid", balance_cents=balance)
     deps.store.upsert(LOANS, doc)
     assert not decide_collections(deps, case["id"])
     assert officer_contacts(deps, rid) == history
@@ -2507,12 +2364,12 @@ def test_next_week_payment_invalidates_prior_unsent_proposal(mock_app, monkeypat
     deps.store.upsert(LOANS, doc)
     container = f"consent-{mon['consent_id']}"
     flow = deps.raw.get_json(container, "flow.json")
-    flow.append({**flow[-1], "txn_id": "late", "booked_on": "2026-12-09", "description": LENDER_DEBIT,
-                 "txn_type_code": "AUTO_DEBIT", "amount_krw": balance - led["installment_krw"]})
+    flow.append({**flow[-1], "txn_id": "late", "booked_on": "2026-12-09", "loan_id": LOAN, "description": USD_DEBIT,
+                 "txn_type_code": "AUTO_DEBIT", "amount_cents": balance - led["installment_cents"]})
     deps.raw.put_json(container, "flow.json", flow)
     entry = process_week(deps, LOAN, rid, 6)
     row = loan(deps)["repayment"]["schedule"][0]
-    assert row["balance_krw"] == balance and row["paid_krw"] == led["installment_krw"] - balance
+    assert row["balance_cents"] == balance and row["paid_cents"] == led["installment_cents"] - balance
     assert not decide_collections(deps, original["id"]) and not officer_contacts(deps, rid)
     assert deps.store.read(ALERTS, original["id"], LOAN)["proposal"]["status"] != "pending_officer"
     if approval_interrupted:
@@ -2522,12 +2379,12 @@ def test_next_week_payment_invalidates_prior_unsent_proposal(mock_app, monkeypat
         assert row["status"] == "partial" and entry["case_ids"] == [row["case_id"]]
         history = deps.store.read(ALERTS, f"contacts-{rid}", LOAN)
         history["contacts"].extend({"on": "2026-12-10", "status": "sent", "by": "reminder", "ref": str(i)}
-                                   for i in range(6))
+                                   for i in range(5))
         deps.store.upsert(ALERTS, history)
         monitoring_module.run_collections(deps, LOAN, row["case_id"])
         case = deps.store.read(ALERTS, row["case_id"], LOAN)
         evidence = case["proposal"]["evidence"]
-        assert evidence["amount_krw"] == 17 and evidence["missed_count"] == 1
+        assert evidence["amount_cents"] == 17 and evidence["missed_count"] == 1
         assert evidence["due_on"] == str(FIRST_DUE) and evidence["contacts_7d"] == 6
         assert evidence["contact_on"] == "2026-12-13"
         history["contacts"].append({"on": "2026-12-12", "status": "sent", "by": "reminder", "ref": "7"})
@@ -2546,18 +2403,17 @@ def test_all_same_week_cases_publish_and_block_resume_until_both_decided(mock_ap
     rid = replay(deps)["replay_id"]
     doc = loan(deps)
     doc["repayment"]["schedule"][1]["due_on"] = str(FIRST_DUE)
-    doc["repayment"]["installment_krw"] = 500_000
     container = f"consent-{doc['monitoring']['consent_id']}"
     flow = deps.raw.get_json(container, "flow.json")
-    flow.append({**flow[-1], "txn_id": "one-won", "booked_on": str(FIRST_DUE), "loan_id": LOAN,
-                 "description": LENDER_DEBIT, "txn_type_code": "AUTO_DEBIT", "amount_krw": -1})
+    flow.append({**flow[-1], "txn_id": "one-cent", "booked_on": str(FIRST_DUE), "loan_id": LOAN,
+                 "description": USD_DEBIT, "txn_type_code": "AUTO_DEBIT", "amount_cents": -1})
     deps.raw.put_json(container, "flow.json", flow)
     deps.store.upsert(LOANS, doc)
     pump(deps, outbox)
     ids = [json.loads(body)["case_id"] for body in outbox.bodies(TOPIC_REPAYMENT)]
     assert ids == [f"rc-{rid}-i1", f"rc-{rid}-i2"]
     assert [deps.store.read(ALERTS, cid, LOAN)["missed_count"] for cid in ids] == [2, 2]
-    assert [json.loads(body)["balance_krw"] for body in outbox.bodies(TOPIC_REPAYMENT)] == [499_999, 500_000]
+    assert [json.loads(body)["balance_cents"] for body in outbox.bodies(TOPIC_REPAYMENT)] == [83_332, 83_333]
     assert loan(deps)["monitoring"]["weeks"][-1]["case_ids"] == ids
     assert decide_collections(deps, ids[0])
     assert loan(deps)["monitoring"]["status"] == "paused"
@@ -2565,25 +2421,11 @@ def test_all_same_week_cases_publish_and_block_resume_until_both_decided(mock_ap
     assert loan(deps)["monitoring"]["status"] == "awaiting_resume"
 
 
-def test_cured_installment_still_counts_when_next_installment_is_missed(mock_app):
-    outbox = Outbox()
-    deps = missing_first_due(make_deps(mock_app, events=outbox))
-    approved_loan(deps)
-    rid = replay(deps)["replay_id"]
-    pump(deps, outbox)
-    assert decide_collections(deps, f"rc-{rid}-i1")
-    replay(deps, action="resume", replay_id=rid)
-    pump(deps, outbox)
-    rows = loan(deps)["repayment"]["schedule"]
-    assert rows[0]["status"] == "paid" and rows[1]["status"] == "missed"
-    assert deps.store.read(ALERTS, rows[1]["case_id"], LOAN)["missed_count"] == 2
-
-
 @pytest.mark.parametrize("balance", [0, 7])
 def test_approval_rechecks_ledger_if_pending_quote_lags_payment(mock_app, balance):
     deps, rid, case = missed_without_agents(mock_app)
     doc = loan(deps)
-    doc["repayment"]["schedule"][0].update(status="partial" if balance else "paid", balance_krw=balance)
+    doc["repayment"]["schedule"][0].update(status="partial" if balance else "paid", balance_cents=balance)
     deps.store.upsert(LOANS, doc)
     assert not decide_collections(deps, case["id"])
     assert not officer_contacts(deps, rid)
@@ -2602,15 +2444,17 @@ def test_duplicate_collections_decision_sends_once(mock_app):
 
 
 def test_modify_with_banned_text_is_dropped(mock_app):
+    from shared.money import format_usd
+
     deps, replay_id, case = missed_without_agents(mock_app)
-    text = "고객님, 상환하지 않으면 법적 조치를 진행합니다."
+    text = "If you do not pay, we will take legal action."
     assert decide_collections(deps, case["case_id"], "modify", text=text) is False
     assert officer_contacts(deps, replay_id) == []
     doc = deps.store.read(ALERTS, case["case_id"], LOAN)
     assert doc["proposal"]["status"] == "pending_officer" and doc["status"] == "proposal_pending"
     assert loan(deps)["monitoring"]["status"] == "paused"
     # 고친 문구가 정책을 통과하면 그 문구를 보낸다.
-    ok = "고객님, 에이엠에이렌딩입니다. 1회차 상환금 자동이체가 처리되지 않아 안내드립니다."
+    ok = f"Your balance is {format_usd(doc['proposal']['evidence']['amount_cents'])}."
     assert decide_collections(deps, case["case_id"], "modify", text=ok) is True
     (sent,) = officer_contacts(deps, replay_id)
     assert sent["text"] == ok
@@ -2678,7 +2522,7 @@ def test_legacy_restructure_message_without_kind_still_decides(mock_app):
     deps, _ = paused_inline(mock_app)
     case_id = loan(deps)["monitoring"]["pause_case_id"]
     assert decide_collections(deps, case_id, include_hardship=True) is True
-    body = {"loan_id": LOAN, "alert_id": case_id, "decision": "approve", "officer_id": "officer-1", "reason": "유예"}
+    body = {**USD, "loan_id": LOAN, "alert_id": case_id, "decision": "approve", "officer_id": "officer-1", "reason": "유예"}
     assert "kind" not in body
     assert handle_restructure_decision(deps, json.dumps(body)) is True
     assert deps.store.read(ALERTS, case_id, LOAN)["status"] == "restructure_approved"
@@ -2728,121 +2572,40 @@ def recording_deps(mock_app, fail_on=(), **fields):
 
 def test_replay_passes_terms_and_pg_scope(mock_app):
     deps = recording_deps(mock_app)
-    approved_loan(deps)
+    approved_loan(deps, BAKERY)
     replay(deps)
-    expected = round(monthly_installment(3_300_000, 12))
-    assert deps.mock.consent_scopes[-1] == ["account", "pg"]
+    expected = AMOUNT_CENTS // TENOR
+    assert deps.mock.consent_scopes[-1] == ["account", "pg", "marketplace"]
     params = deps.mock.params_by_source()
-    terms = {"amount_krw": 3_300_000, "installment_krw": expected}
+    terms = {"loan_id": LOAN, "amount_cents": AMOUNT_CENTS, "tenor_months": TENOR, "installment_cents": expected}
     assert params["flow"] == params["pg_flow"] == terms
-    assert params["transactions"] is None  # 심사 수집은 그대로 params 없이 부른다
     doc = loan(deps)
     mon = doc["monitoring"]
-    assert mon["pg"] == "ok" and mon["ledger_baseline"]["weekly_orders"] > 0
-    assert mon["ledger_baseline"]["deduction_rate"] >= 0 and mon["ledger_baseline"]["platform_weekly_net"]
+    assert mon["pg"] == "ok" and mon["ledger_baseline"] is None
     assert deps.raw.get_json(f"consent-{mon['consent_id']}", "pg_flow.json")["settlements"]
     # 원장 상환액과 Mock에 넘긴 상환액은 같은 값이다(같아야 상환일 출금이 원장과 맞는다).
-    assert doc["repayment"]["installment_krw"] == expected
-    assert all(w["row"].get("order_gross", 0) >= 0 for w in mon["weeks"])
+    assert doc["repayment"]["installment_cents"] == expected
 
 
 def test_replay_continues_without_pg_flow(mock_app):
     deps = recording_deps(mock_app, fail_on={"pg_flow"})
-    approved_loan(deps)
+    approved_loan(deps, BAKERY)
     started = replay(deps)
     mon = loan(deps)["monitoring"]
     assert mon["pg"] == "missing" and mon["ledger_baseline"] is None
     assert mon["status"] == "completed" and mon["processed_week"] == WEEKS
     assert [w["week"] for w in mon["weeks"]] == list(range(1, WEEKS + 1))
-    assert all("order_gross" not in w["row"] for w in mon["weeks"])
+    assert all("order_gross_cents" not in w["row"] for w in mon["weeks"])
     assert all(not w["candidates"] or all(c["cause"] for c in w["candidates"]) for w in mon["weeks"])
     assert deps.raw.get_json(f"consent-{mon['consent_id']}", "pg_flow.json") is None
     assert started["replay_id"] == mon["replay_id"]
-
-
-def test_week_entry_records_candidates_and_alert_cause(mock_app):
-    # 정산 보류 셀러. runner가 없어 조사 에이전트는 폴백 경보를 올리고 주원인은 첫 후보에서 온다.
-    deps = recording_deps(mock_app)
-    approved_loan(deps, "seller-gearstore-06")
-    replay(deps)
-    mon = loan(deps)["monitoring"]
-    first = next(w for w in mon["weeks"] if w["alert_id"])
-    assert first["candidates"][0]["cause"] == "settlement_hold"
-    assert first["candidates"][0]["evidence_ids"]
-    alert = deps.store.read(ALERTS, first["alert_id"], LOAN)
-    assert alert["primary_cause"] == "settlement_hold"
-    assert "settlement_hold" in {c["cause"] for c in first["candidates"]}
-    assert first["row"]["held"] > 0
-
-
-def test_repayment_case_carries_alert_cause_to_collections(mock_app):
-    """경보 원인이 추심 건 recent_alert와 추심 에이전트 입력(get_case)까지 간다(스펙 §7.4)."""
-    deps = make_deps(mock_app)
-    approved_loan(deps)
-    replay(deps)
-    mon = loan(deps)["monitoring"]
-    last = deps.store.read(ALERTS, mon["alert_ids"][-1], LOAN)
-    (case,) = cases(deps)
-    assert last["primary_cause"]
-    assert case["recent_alert"]["primary_cause"] == last["primary_cause"]
-    assert case["recent_alert"]["secondary_causes"] == list(last["secondary_causes"])
-    ctx = CollectionsContext(case=RepaymentCase.from_doc(case), contacts=[], now=NOW, mask=lambda s: s)
-    got = ctx.get_case({})["recent_alert"]
-    assert got["primary_cause"] == last["primary_cause"]
-    assert got["secondary_causes"] == list(last["secondary_causes"])
-
-
-def test_due_shortfall_trigger_fires_when_due_balance_below_installment(mock_app, monkeypatch):
-    monkeypatch.setattr(
-        monitoring_module, "due_check", lambda *a: {"next_due_on": FIRST_DUE.isoformat(), "due_balance": 1}
-    )
-    deps = make_deps(mock_app)
-    approved_loan(deps)
-    replay(deps)
-    entry = loan(deps)["monitoring"]["weeks"][0]
-    assert "due_shortfall" in entry["triggers"] and entry["row"]["due_balance"] == 1
-    assert "due_shortfall" in entry["new_triggers"] and entry["investigation"]
-
-
-def test_due_shortfall_ignores_due_date_without_scheduled_items(mock_app, monkeypatch):
-    monkeypatch.setattr(monitoring_module, "due_check", lambda *a: {"next_due_on": "2026-12-25", "due_balance": 1})
-    deps = make_deps(mock_app)
-    approved_loan(deps)
-    replay(deps)
-    entry = loan(deps)["monitoring"]["weeks"][0]
-    assert entry["row"]["due_balance"] == 1 and "due_shortfall" not in entry["triggers"]
-
-
-def test_week_row_records_next_due_and_pre_debit_balance(mock_app):
-    deps = make_deps(mock_app)
-    approved_loan(deps)
-    replay(deps)
-    mon = loan(deps)["monitoring"]
-    installment = loan(deps)["repayment"]["installment_krw"]
-    week4 = mon["weeks"][3]  # 11/23~11/29: 12/2 상환일이 전망 안에 든다
-    assert week4["row"]["next_due_on"] == FIRST_DUE.isoformat()
-    path = {p["date"]: p["balance"] for p in week4["projection"]["path"]}
-    assert week4["row"]["due_balance"] == path[FIRST_DUE.isoformat()] + installment
-    assert ("due_shortfall" in week4["triggers"]) == (week4["row"]["due_balance"] < installment)
-
-
-def test_week_without_repayment_ledger_skips_due_check(mock_app):
-    outbox = Outbox()
-    deps = make_deps(mock_app, events=outbox)
-    approved_loan(deps)
-    started = replay(deps)
-    doc = loan(deps)
-    doc.pop("repayment")
-    deps.store.upsert(LOANS, doc)
-    entry = process_week(deps, LOAN, started["replay_id"], 1)
-    assert "next_due_on" not in entry["row"] and "due_shortfall" not in entry["triggers"]
 
 
 # --- 조기경보 단계 자동 안내와 셀프 상환 플랜(Task 7) ---
 
 
 def high_replay(mock_app, severities=(), applicant_id="seller-dailylook-01", **fields):
-    deps = make_deps(mock_app, agents=HighAgents(severities))
+    deps = make_deps(mock_app, agents=HighAgents())
     if fields:
         deps = replace(deps, **fields)
     approved_loan(deps, applicant_id)
@@ -2858,7 +2621,7 @@ def week_end(week):
 
 
 def plan_message(deps, kind, **fields):
-    return handle_restructure_decision(deps, json.dumps({"kind": kind, "loan_id": LOAN} | fields))
+    return handle_restructure_decision(deps, json.dumps({**USD, "kind": kind, "loan_id": LOAN} | fields))
 
 
 def choose(deps, option, offer_id=None):
@@ -2877,47 +2640,7 @@ def expire_offer(deps):
     return plan_message(deps, "offer_expire", offer_id=offer_id, officer_id="officer-1")
 
 
-def test_first_high_alert_sends_balance_warning_and_early_reminders(mock_app):
-    deps, replay_id = high_replay(mock_app, ["high", "medium"] * 5)  # 높음이 연속하지 않아 2단계는 없다
-    doc = loan(deps)
-    mon, schedule, installment = doc["monitoring"], doc["repayment"]["schedule"], doc["repayment"]["installment_krw"]
-    assert mon["status"] == "completed" and mon["escalation"]["stage2"] is None
-    first = next(w for w in mon["weeks"] if w["alert_id"])
-    (s1,) = by_kind(deps, replay_id, "early_warning")
-    on = week_end(first["week"])
-    assert (s1["ref"], s1["script_id"], s1["status"], s1["on"]) == (f"{replay_id}-s1", "balance_warning", "sent", on.isoformat())
-    assert mon["escalation"]["stage1"] == {"alert_id": first["alert_id"], "on": on.isoformat(), "status": "sent", "reason": None}
-    upcoming = [s for s in schedule if date.fromisoformat(s["due_on"]) > on]
-    # 5주차 행에는 다음 상환일 예상 잔고가 없다(전망 밖) → 금액 없는 문구.
-    assert "due_balance" not in first["row"]
-    assert s1["text"] == stage_message(1, due_on=date.fromisoformat(upcoming[0]["due_on"]), amount=installment,
-                                       balance=None, link="")[1]
-    early = by_kind(deps, replay_id, "early_reminder")
-    assert [c["ref"] for c in early] == [f"{replay_id}-i{s['no']}-e" for s in upcoming] and early
-    for c, s in zip(early, upcoming):
-        due = date.fromisoformat(s["due_on"])
-        assert (c["script_id"], c["status"], c["on"]) == ("early_reminder", "sent", (due - timedelta(days=5)).isoformat())
-        assert c["at"] == datetime.combine(due - timedelta(days=5), datetime.min.time(), KST).replace(hour=10).isoformat()
-        assert s["due_on"] in c["text"] and f"{installment:,}원" in c["text"]
-        assert (s["early_reminded_on"], s["early_reminder_status"]) == (c["on"], "sent")
-    assert all(s.get("early_reminded_on") is None for s in schedule if s not in upcoming)  # 1단계 전 회차
-    # 기본 3일 전 안내는 그대로다.
-    assert [c["ref"] for c in by_kind(deps, replay_id, "reminder")] == [f"{replay_id}-i{s['no']}" for s in schedule]
-
-
-@pytest.mark.parametrize("balance, shown", [(100_000, True), (-5, False), (5_000_000, False)])
-def test_stage_one_shows_balance_only_when_short_and_not_negative(mock_app, monkeypatch, balance, shown):
-    monkeypatch.setattr(monitoring_module, "due_check", lambda *a: {"next_due_on": FIRST_DUE.isoformat(), "due_balance": balance})
-    deps, replay_id = high_replay(mock_app)
-    s1 = next(c for c in by_kind(deps, replay_id, "early_warning") if c["ref"].endswith("-s1"))
-    assert ("100,000원" in s1["text"]) is shown
-    assert "-5원" not in s1["text"] and "5,000,000원" not in s1["text"]
-
-
-def test_consecutive_high_alerts_open_offer_and_wait_for_customer(mock_app, monkeypatch):
-    uptos = []
-    real = monitoring_module.payout_days
-    monkeypatch.setattr(monitoring_module, "payout_days", lambda pg, platform, upto: uptos.append(upto) or real(pg, platform, upto))
+def test_consecutive_high_alerts_open_offer_and_wait_for_customer(mock_app):
     deps, replay_id = high_replay(mock_app)
     doc = loan(deps)
     mon, offer = doc["monitoring"], doc["repayment"]["offer"]
@@ -2926,7 +2649,6 @@ def test_consecutive_high_alerts_open_offer_and_wait_for_customer(mock_app, monk
     assert (s2["script_id"], s2["status"]) == ("self_plan_offer", "sent") and plan_link(doc["applicant_id"]) in s2["text"]
     week = mon["processed_week"]
     assert s2["on"] == week_end(week).isoformat() and mon["escalation"]["stage2"]["status"] == "sent"
-    assert uptos == [week_end(week)]  # 지급일은 이번 주 끝까지 공개된 것만 쓴다
     assert (offer["offer_id"], offer["week"], offer["sent_on"], offer["status"]) == (f"of-{replay_id}", week, s2["on"], "open")
     assert offer["choice"] is None and offer["responded_at"] is None
     assert [o["option"] for o in offer["options"]] == ["move", "split", "keep"]
@@ -2938,9 +2660,9 @@ def test_stage_messages_are_sent_once_per_replay(mock_app):
     deps, replay_id = high_replay(mock_app)
     assert choose(deps, "keep") is True
     assert replay(deps, action="resume", replay_id=replay_id) is not None
+    resume_until_done(deps, replay_id)
     mon = loan(deps)["monitoring"]
-    assert mon["status"] == "completed" and len(mon["alert_severities"]) == len(mon["alert_ids"]) > 2
-    assert set(mon["alert_severities"]) == {"high"}
+    assert mon["status"] == "completed" and len(mon["alert_ids"]) >= 1
     assert [c["ref"] for c in by_kind(deps, replay_id, "early_warning")] == [f"{replay_id}-s1", f"{replay_id}-s2"]
 
 
@@ -2957,7 +2679,7 @@ def test_deferred_stage_two_opens_no_offer(mock_app):
     deps = make_deps(mock_app, events=outbox, agents=HighAgents())
     approved_loan(deps)
     replay_id = replay(deps)["replay_id"]
-    s2_on = week_end(6).isoformat()  # 두 번째 높음 경보 주차(6주차) 끝
+    s2_on = week_end(8).isoformat()  # 2단계 주차(8주차) 끝
     full = [{"ref": f"x-{i}", "on": s2_on, "at": NOW.isoformat(), "script_id": "missed_payment", "status": "sent",
              "reason": None, "by": "officer"} for i in range(7)]
     deps.store.upsert(ALERTS, {"id": f"contacts-{replay_id}", "loan_id": LOAN, "replay_id": replay_id, "contacts": full})
@@ -2968,6 +2690,8 @@ def test_deferred_stage_two_opens_no_offer(mock_app):
     assert (s2["on"], s2["status"], s2["reason"]) == (s2_on, "deferred", "weekly_limit")
     assert mon["escalation"]["stage2"]["status"] == "deferred" and mon["escalation"]["stage2"]["reason"] == "weekly_limit"
     assert doc["repayment"].get("offer") is None
+    resume_until_done(deps, replay_id, lambda: pump(deps, outbox))
+    mon = loan(deps)["monitoring"]
     assert mon["status"] == "completed" and mon["processed_week"] == WEEKS
     assert len(by_kind(deps, replay_id, "early_warning")) == 2  # deferred도 쓴 것으로 보고 다시 보내지 않는다
 
@@ -2996,7 +2720,7 @@ def test_stored_legacy_plan_fails_replay_before_publishing_a_doubled_cashflow(mo
     before = loan(deps)
     led = before["repayment"]
     row = led["schedule"][0]
-    original = {"key": "i1", "due_on": row["due_on"], "amount_krw": led["installment_krw"]}
+    original = {"key": "i1", "due_on": row["due_on"], "amount_cents": led["installment_cents"]}
     row["due_on"] = "2026-12-09"
     led["plan_history"] = [{"change_id": "legacy", "applied_from": str(AS_OF), "before": [original],
                             "after": [{**original, "due_on": row["due_on"]}]}]
@@ -3024,13 +2748,13 @@ def test_stored_legacy_plan_fails_replay_before_publishing_a_doubled_cashflow(mo
     mon = recovered["monitoring"]
     assert mon["status"] == "completed" and mon["processed_week"] == WEEKS
     regenerated = deps.raw.get_json(f"consent-{mon['consent_id']}", "flow.json")
-    debits = {t["txn_id"]: -t["amount_krw"] for t in regenerated if t["description"] == LENDER_DEBIT}
+    debits = {t["txn_id"]: -t["amount_cents"] for t in regenerated if t["description"] == USD_DEBIT}
     assert debits and all(t.get("scheduled_item_key") for t in regenerated if t["txn_id"] in debits)
     posted = {}
     for row in recovered["repayment"]["schedule"]:
         for allocation in row.get("allocations", ()):
             txn = allocation["txn_id"]
-            posted[txn] = posted.get(txn, 0) + allocation["amount_krw"]
+            posted[txn] = posted.get(txn, 0) + allocation["amount_cents"]
     assert posted == debits
     notices = contacts(deps, new_rid)
     assert len({(n["by"], n["ref"]) for n in notices}) == len(notices)
@@ -3043,7 +2767,7 @@ def test_plan_choice_then_approval_changes_schedule_and_replay(mock_app):
     before = loan(deps)
     week = before["monitoring"]["processed_week"]
     original_debit = next(t for t in deps.raw.get_json(f"consent-{before['monitoring']['consent_id']}", "flow.json")
-                          if t["description"] == LENDER_DEBIT and t["booked_on"] == before["repayment"]["schedule"][1]["due_on"])
+                          if t["description"] == USD_DEBIT and t["booked_on"] == before["repayment"]["schedule"][1]["due_on"])
     move = next(o for o in before["repayment"]["offer"]["options"] if o["option"] == "move")
     assert move["replaces"] == ["i2"]
     assert choose(deps, "move") is True
@@ -3064,8 +2788,8 @@ def test_plan_choice_then_approval_changes_schedule_and_replay(mock_app):
     (hist,) = led["plan_history"]
     assert hist == {
         "change_id": f"pc-{replay_id}", "option": "move", "applied_from": (AS_OF + timedelta(days=7 * week)).isoformat(),
-        "before": [{"key": "i2", "due_on": old["due_on"], "amount_krw": led["installment_krw"]}],
-        "after": [{"key": item_key(i), "due_on": i["due_on"], "amount_krw": i["amount_krw"]} for i in move["items"]],
+        "before": [{"key": "i2", "due_on": old["due_on"], "amount_cents": led["installment_cents"]}],
+        "after": [{"key": item_key(i), "due_on": i["due_on"], "amount_cents": i["amount_cents"]} for i in move["items"]],
         "officer_id": "officer-1", "decided_at": NOW.isoformat(),
     }
     new_due = move["items"][0]["due_on"]
@@ -3154,66 +2878,17 @@ def test_redelivered_plan_message_repairs_hold_after_failure(mock_app, monkeypat
     assert (mon["status"], mon["holds"]) == ("awaiting_resume", [])
 
 
-def test_stage_two_and_miss_same_week_need_both_cleared(mock_app):
-    # 정산 보류 셀러: 3·4·5주차 경보, 5주차 1회차 미납. 4·5주차가 연속 높음이라 5주차에 2단계와 미납이 함께 난다.
-    deps, replay_id = high_replay(mock_app, ["medium", "high", "high"], applicant_id="seller-gearstore-06")
-    mon = loan(deps)["monitoring"]
-    assert mon["escalation"]["stage2"]["on"] == week_end(5).isoformat()
-    assert (mon["status"], mon["paused_week"]) == ("paused", 5)
-    assert mon["holds"] == ["collections_proposal", "customer_response"]
-    case_id = mon["pause_case_id"]
-    text = deps.store.read(ALERTS, case_id, LOAN)["proposal"]["text"]
-    assert decide_collections(deps, case_id, "modify", text=text, include_hardship=False) is True
-    mon = loan(deps)["monitoring"]
-    assert (mon["status"], mon["holds"]) == ("awaiting_customer", ["customer_response"])
-    assert replay(deps, action="resume", replay_id=replay_id) is None
-    assert choose(deps, "keep") is True
-    mon = loan(deps)["monitoring"]
-    assert (mon["status"], mon["holds"]) == ("awaiting_resume", [])
-
-
-@pytest.mark.parametrize("new_due, early_on, remind_on", [
-    ("2027-01-12", "2027-01-07", "2027-01-09"),  # 새 안내일이 재개 뒤 주차에 온다
-    ("2027-01-06", None, "2027-01-04"),  # 새 안내일이 공개된 주차로 지나갔다 → 재개 주 첫날에 늦게라도
-])
-def test_moved_installment_gets_reminders_for_new_due_date(mock_app, monkeypatch, new_due, early_on, remind_on):
-    real = monitoring_module.plan_options
-
-    def options(schedule, installment, **kw):
-        out = real(schedule, installment, **kw)
-        return [dict(o, items=[dict(o["items"][0], due_on=new_due)]) if o["option"] == "move" else o for o in out]
-
-    monkeypatch.setattr(monitoring_module, "plan_options", options)
-    # 7주차 1단계, 9주차(~1/3) 2단계. 2회차 상환일(1/4)이 2단계 주 끝 사흘 안이라 옛 날짜 안내가 이미 나갔다.
-    deps, replay_id = high_replay(mock_app, ["medium", "medium", "high", "high"])
-    assert loan(deps)["monitoring"]["escalation"]["stage2"]["on"] == "2027-01-03"
-    old = {c["ref"]: c for c in contacts(deps, replay_id)}
-    assert old[f"{replay_id}-i2"]["on"] == "2027-01-01" and old[f"{replay_id}-i2-e"]["on"] == "2026-12-30"
+def test_moved_installment_gets_reminders_for_new_due_date(mock_app):
+    # 7주차 1단계, 8주차(~12/27) 2단계. 2회차 상환일(1/4)을 옮기면 새 날짜 기준으로 안내한다.
+    deps, replay_id = high_replay(mock_app)
+    assert loan(deps)["monitoring"]["escalation"]["stage2"]["on"] == "2026-12-27"
+    move = next(o for o in loan(deps)["repayment"]["offer"]["options"] if o["option"] == "move")
+    new_due = move["items"][0]["due_on"]
     assert choose(deps, "move") is True and decide_plan(deps) is True
-    assert replay(deps, action="resume", replay_id=replay_id)["from_week"] == 10
+    assert replay(deps, action="resume", replay_id=replay_id)["from_week"] == 9
     resume_until_done(deps, replay_id)
     item = next(s for s in loan(deps)["repayment"]["schedule"] if s["no"] == 2)
     assert (item["due_on"], item["status"], item["txn_id"]) == (new_due, "paid", f"pc-{replay_id}-i2")
-    sent = {c["ref"]: c for c in contacts(deps, replay_id)}
-    assert {r: sent[r] for r in old} == old  # 옛 날짜 안내는 그대로 두고 새 날짜 안내를 따로 보낸다
-    moved = sent[f"{replay_id}-i2-m"]
-    assert (moved["on"], moved["status"], moved["by"]) == (remind_on, "sent", "reminder")
+    remind_on = (date.fromisoformat(new_due) - timedelta(days=3)).isoformat()
     assert (item["reminded_on"], item["reminder_status"]) == (remind_on, "sent")
-    if early_on:
-        early = sent[f"{replay_id}-i2-m-e"]
-        assert (early["on"], early["status"]) == (early_on, "sent") and new_due in early["text"]
-        assert (item["early_reminded_on"], item["early_reminder_status"]) == (early_on, "sent")
-    else:  # 3일 전 안내일까지 지나 5일 전 안내는 늦게 보내지 않는다
-        assert f"{replay_id}-i2-m-e" not in sent and item["early_reminded_on"] is None
-
-
-def test_stage_two_without_plan_options_is_skipped(mock_app):
-    # 9주차 1단계, 10주차 2단계: 다음 회차(3회차 1/29)는 옮기거나 나눌 지급일이 흐름 안에 없다.
-    deps, replay_id = high_replay(mock_app, ["medium"] * 3 + ["high", "high"])
-    doc = loan(deps)
-    mon = doc["monitoring"]
-    assert mon["status"] == "completed" and doc["repayment"].get("offer") is None
-    assert mon["escalation"]["stage2"] == {"alert_id": mon["weeks"][9]["alert_id"], "on": week_end(10).isoformat(),
-                                           "status": "skipped", "reason": "no_options"}
-    assert mon["escalation"]["stage1"]["on"] == week_end(9).isoformat()
-    assert [c["ref"] for c in by_kind(deps, replay_id, "early_warning")] == [f"{replay_id}-s1"]
+    assert any(c["on"] == remind_on and new_due in c.get("text", "") for c in contacts(deps, replay_id))

@@ -47,21 +47,21 @@ def test_load_grid_is_balanced_and_interleaved():
 
 
 def test_load_amounts_vary_within_product_limit():
-    from policy.rules import load_rules
+    from policy.rules import current_usd_rules
 
-    product = load_rules().product
-    amounts = [a.requested_amount_krw for a in LOAD_GRID]
-    assert all(product.min_amount_krw <= x <= product.max_amount_krw for x in amounts)
-    assert max(amounts) == 10_000_000 and len(set(amounts)) >= 10
+    product = current_usd_rules("usd-v1").product
+    amounts = [a.requested_amount_cents for a in LOAD_GRID]
+    assert all(product.min_amount_cents <= x <= product.max_amount_cents for x in amounts)
+    assert max(amounts) == product.max_amount_cents and len(set(amounts)) >= 10
     for arch in ("healthy", "mismatch", "stress", "thin"):
-        assert len({a.requested_amount_krw for a in LOAD_GRID if a.archetype == arch}) == LOAD_PER_ARCHETYPE
+        assert len({a.requested_amount_cents for a in LOAD_GRID if a.archetype == arch}) == LOAD_PER_ARCHETYPE
 
 
 def test_load_amounts_do_not_skew_industry_comparison():
     """업종 공정성 격차가 신청 금액 차이로 생기지 않도록 업종마다 신청액 합이 같다."""
     totals = Counter()
     for a in LOAD_GRID:
-        totals[a.industry] += a.requested_amount_krw
+        totals[a.industry] += a.requested_amount_cents
     assert len(set(totals.values())) == 1
 
 

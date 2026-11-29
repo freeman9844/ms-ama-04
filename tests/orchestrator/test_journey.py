@@ -4,17 +4,21 @@ from datetime import UTC, datetime
 import pytest
 
 from journey.orchestration import (
+    ASSESS_ATTEMPTS,
     FLAG_ASSESSMENT_UNAVAILABLE,
     FLAG_DATA_INCOMPLETE,
     FLAG_MONITORING_UNAVAILABLE,
     FLAG_POLICY_UNAVAILABLE,
 )
+from shared.contracts import USD_V1
 
+USD = USD_V1.model_dump()
 START = {
+    **USD,
     "application_id": "app-1",
     "applicant_id": "seller-dailylook-01",
-    "requested_amount_krw": 10_000_000,
-    "requested_tenor_months": 12,
+    "requested_amount_cents": 500_000,
+    "requested_tenor_months": 6,
 }
 CONSENT = {
     "consent_id": "c-1",
@@ -29,10 +33,10 @@ UNDERWRITING = {
     "signals": {},
     "flags": ["high_cost_lender_detected"],
 }
-ELIGIBLE = {"application_id": "app-1", "decision": "eligible", "max_amount_krw": 20_000_000, "rate_band": "A"}
-INELIGIBLE = {"application_id": "app-1", "decision": "ineligible", "max_amount_krw": 0, "rate_band": None}
-APPROVE = {"decision": "approve", "officer_id": "officer-1", "amount_krw": 20_000_000}
-DECLINE = {"decision": "decline", "officer_id": "officer-1", "reason": "정책 부적격"}
+ELIGIBLE = {**USD, "application_id": "app-1", "decision": "eligible", "max_amount_cents": 800_000, "rate_band": "A"}
+INELIGIBLE = {**USD, "application_id": "app-1", "decision": "ineligible", "max_amount_cents": 0, "rate_band": None}
+APPROVE = {**USD, "decision": "approve", "officer_id": "officer-1", "amount_cents": 800_000}
+DECLINE = {**USD, "decision": "decline", "officer_id": "officer-1", "reason": "정책 부적격"}
 ASSESSMENT = {"schema_version": "2", "application_id": "app-1", "recommendation": "approve", "review": {"passed": True, "rounds": 1}}
 ASSESSED = {"assessment": ASSESSMENT, "flags": [], "record": {"rounds": [{"round": 1}]}}
 
@@ -65,13 +69,13 @@ def test_happy_path_reaches_approved(run_journey):
     ]
     doc = ctx.saved[-1]
     assert (doc["id"], doc["application_id"], doc["as_of"]) == ("app-1", "app-1", "2026-11-02")
-    assert doc["officer_decision"]["amount_krw"] == 20_000_000
+    assert doc["officer_decision"]["amount_cents"] == 800_000
     assert doc["policy"] == ELIGIBLE and doc["flags"] == ["high_cost_lender_detected"]
     assert doc["consent"] == {k: CONSENT[k] for k in ("consent_id", "scopes", "expires_at")}
     assert all("secret-token" not in json.dumps(s, ensure_ascii=False) for s in ctx.saved)
     assert ctx.called("assemble_data")[0].input["token"] == "secret-token"
     uw = ctx.called("underwrite")[0].input
-    assert (uw["as_of"], uw["consent_id"], uw["requested_amount_krw"]) == ("2026-11-02", "c-1", 10_000_000)
+    assert (uw["as_of"], uw["consent_id"], uw["requested_amount_cents"]) == ("2026-11-02", "c-1", 500_000)
     assert ctx.called("evaluate_policy")[0].retry == "RETRY"
     assert ctx.timers[0].cancelled and ctx.custom_status == "approved"
 
@@ -109,12 +113,12 @@ def test_retired_conditional_decision_is_rejected_and_wait_continues(run_journey
 
 
 def test_invalid_decision_is_recorded_and_wait_continues(run_journey):
-    over = {**APPROVE, "amount_krw": 30_000_000}
+    over = {**APPROVE, "amount_cents": 900_000}
     result, ctx = run_journey(START, acts(), [("event", over), ("event", APPROVE)])
     assert result["status"] == "approved"
     doc = ctx.saved[-1]
     assert [a["error"] for a in doc["decision_attempts"]] == ["amount_exceeds_policy"]
-    assert doc["decision_attempts"][0]["payload"]["amount_krw"] == 30_000_000
+    assert doc["decision_attempts"][0]["payload"]["amount_cents"] == 900_000
     assert "awaiting_officer" in statuses(ctx) and statuses(ctx).count("approved") == 1
     assert len(ctx.timers) == 2 and ctx.timers[0].input == ctx.timers[1].input
     assert ctx.timers[0].cancelled
@@ -129,12 +133,12 @@ def test_ineligible_requires_override_to_approve(run_journey):
 
 
 def test_officer_override_approves_ineligible_and_registers_monitoring(run_journey):
-    override = {**APPROVE, "amount_krw": 5_000_000, "policy_override": True, "reason": "주거래처 계약서로 매출 소명"}
+    override = {**APPROVE, "amount_cents": 500_000, "policy_override": True, "reason": "주거래처 계약서로 매출 소명"}
     result, ctx = run_journey(START, acts(evaluate_policy=lambda _: INELIGIBLE), [("event", override)])
     doc = ctx.saved[-1]
     assert result["status"] == "approved"
     assert doc["officer_decision"]["policy_override"] is True
-    assert doc["officer_decision"]["amount_krw"] == 5_000_000
+    assert doc["officer_decision"]["amount_cents"] == 500_000
     assert ctx.called("register_monitoring")
 
 
@@ -152,7 +156,7 @@ def test_assessment_runs_after_policy_without_retry(run_journey):
     (call,) = ctx.called("assess_credit")
     assert call.retry is None
     assert call.input == {
-        "application_id": "app-1", "consent_id": "c-1", "underwriting": UNDERWRITING, "policy": ELIGIBLE
+        "application_id": "app-1", "consent_id": "c-1", "underwriting": UNDERWRITING, "policy": ELIGIBLE, **USD
     }
     names = [c.name for c in ctx.calls if c.name != "save_document"]
     assert names.index("evaluate_policy") < names.index("assess_credit")
@@ -193,10 +197,9 @@ def test_assessment_failure_retries_once_then_fails_without_officer(run_journey,
     assert doc["error"]["stage"] == "assess_credit"
 
 
-def test_assessment_failure_message_keeps_agent_error(run_journey):
+def test_assessment_failure_message_hides_agent_error(run_journey):
     _, ctx = run_journey(START, acts(assess_credit=lambda _: UNAVAILABLE), [])
-    message = ctx.saved[-1]["error"]["message"]
-    assert "에이전트 평가 없음" in message and "HTTP 400 tools not supported" in message
+    assert ctx.saved[-1]["error"]["message"] == f"No reviewed assessment after {ASSESS_ATTEMPTS} attempts."
 
 
 def test_assessment_retry_recovers_and_reaches_officer(run_journey):
@@ -262,7 +265,7 @@ def test_input_as_json_string_is_accepted(run_journey):
 
 
 def test_approval_registers_monitoring(run_journey):
-    _, ctx = run_journey(START, acts(), [("event", {**APPROVE, "amount_krw": 15_000_000})])
+    _, ctx = run_journey(START, acts(), [("event", {**APPROVE, "amount_cents": 700_000})])
     call = ctx.called("register_monitoring")[0]
     assert call.retry == "RETRY"
     assert call.input == {
@@ -270,8 +273,9 @@ def test_approval_registers_monitoring(run_journey):
         "applicant_id": "seller-dailylook-01",
         "consent_id": "c-1",
         "decision": "approve",
-        "amount_krw": 15_000_000,
-        "tenor_months": 12,
+        **USD,
+        "amount_cents": 700_000,
+        "tenor_months": 6,
         "decided_at": ctx.saved[-1]["officer_decision"]["at"],
         "underwriting": {"features": UNDERWRITING["features"], "monthly": UNDERWRITING["monthly"]},
     }

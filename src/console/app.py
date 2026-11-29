@@ -748,7 +748,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         if unexpected.intersection(form) or (amount is None and amount_text and kind != "decline"):
             decision, error = None, "invalid_payload"
         else:
-            decision, error = validate_officer_decision(raw_decision, doc.get("policy"), usd=True)
+            decision, error = validate_officer_decision(raw_decision, doc.get("policy"))
         if error:
             return detail(user, doc, 422, error=_(DECISION_ERRORS.get(error, error)), error_code=error, form=form)
         if not reserve_decision(application_id, state):

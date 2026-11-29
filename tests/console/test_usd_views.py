@@ -406,7 +406,7 @@ def test_usd_officer_detail_to_real_decision_consumer(enabled):
     durable.get_status.return_value = SimpleNamespace(runtime_status="Running")
     queue, msg = deps.queue.sent[-1]
     assert queue == "officer-decisions" and asyncio.run(handle_decision(durable, json.dumps(msg)))
-    decision, error = validate_officer_decision(durable.raise_event.await_args.args[-1], DOC["policy"], usd=True)
+    decision, error = validate_officer_decision(durable.raise_event.await_args.args[-1], DOC["policy"])
     assert not error and decision.amount_cents == 500001
 
 

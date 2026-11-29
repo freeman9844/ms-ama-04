@@ -83,4 +83,5 @@ def test_load_grid_amounts_keep_decision_and_reasons(load_cases):
         expected = LOAD_EXPECTED[a.archetype]
         if a.business_age_months < 12:
             expected = _with_young_business(expected)
-        assert _decision(load_cases[a.applicant_id], a.requested_amount_krw)[:2] == expected[:2], a.applicant_id
+        # 격자는 센트다. 원화 엔진 검사(Task 9에서 지운다)는 같은 비율(1센트=10원)의 옛 원화 금액을 쓴다.
+        assert _decision(load_cases[a.applicant_id], a.requested_amount_cents * 10)[:2] == expected[:2], a.applicant_id

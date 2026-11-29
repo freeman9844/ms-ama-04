@@ -14,19 +14,24 @@ from journey.grievance import (
     handle_grievance_decision,
 )
 from journey.models import KST
+from shared.contracts import USD_V1
 
 NOW = datetime(2026, 11, 3, 10, 0, tzinfo=KST)
 GID = "grv-0a1b2c3d"
 TEXT = "매출이 늘었는데 거절되었습니다. 제 연락처는 010-1234-5678입니다."
+USD = USD_V1.model_dump()
 APPLICATION = {
+    **USD,
     "id": "app-1",
     "application_id": "app-1",
     "applicant_id": "seller-dailylook-01",
     "status": "declined",
+    "requested_amount_cents": 500_000,
     "policy": {
+        **USD,
         "application_id": "app-1",
         "decision": "refer",
-        "max_amount_krw": 20_000_000,
+        "max_amount_cents": 800_000,
         "rate_band": "B",
         "reason_codes": [{"code": "R101", "message": "DSCR 기준 미달", "field": "dscr", "observed": 1.1, "threshold": 1.25}],
         "rules_version": "2026.10",
@@ -39,7 +44,7 @@ APPLICATION = {
             {"metric_id": "M:dscr", "current": 1.1, "target": 1.25, "explanation": "DSCR이 1.25 이상이면 결과가 달라질 수 있다."}
         ],
     },
-    "officer_decision": {"decision": "decline", "officer_id": "officer-1", "reason": "DSCR 미달", "at": "2026-11-02T10:00:00+09:00"},
+    "officer_decision": {**USD, "decision": "decline", "officer_id": "officer-1", "reason": "DSCR 미달", "at": "2026-11-02T10:00:00+09:00"},
     "flags": [],
 }
 
@@ -102,12 +107,13 @@ def deps():
 
 
 def submit(deps, **fields):
-    body = {"grievance_id": GID, "application_id": "app-1", "applicant_id": "seller-dailylook-01", "text": TEXT, **fields}
+    body = {**USD, "grievance_id": GID, "application_id": "app-1", "applicant_id": "seller-dailylook-01", "text": TEXT,
+            **fields}
     return handle_grievance(deps, json.dumps(body, ensure_ascii=False))
 
 
 def decide(deps, **fields):
-    body = {"grievance_id": GID, "application_id": "app-1", "outcome": "uphold", "officer_id": "officer-2",
+    body = {**USD, "grievance_id": GID, "application_id": "app-1", "outcome": "uphold", "officer_id": "officer-2",
             "reason": "DSCR 기준을 다시 확인했으나 미달입니다.", **fields}
     return handle_grievance_decision(deps, json.dumps(body, ensure_ascii=False))
 
@@ -156,7 +162,7 @@ def test_submission_records_snapshot_and_publishes_without_text(deps):
     record = doc["record"]
     assert record["status"] == "declined" and record["officer_decision"] == APPLICATION["officer_decision"]
     assert record["policy"]["reason_codes"] == APPLICATION["policy"]["reason_codes"]
-    assert record["policy"]["max_amount_krw"] == 20_000_000
+    assert record["policy"]["max_amount_cents"] == 800_000
     assert record["assessment"] == {
         "schema_version": "2", "review": {"passed": True}, "recommendation": "decline",
         "summary": APPLICATION["assessment"]["summary"],
@@ -165,7 +171,7 @@ def test_submission_records_snapshot_and_publishes_without_text(deps):
     assert doc["decision"] is None and doc["reply"] is None and doc["decision_attempts"] == []
     topic, message, message_id = deps.events.sent[0]
     assert (topic, message_id) == ("grievance", f"grievance.submitted:{GID}")
-    assert message == {"type": "grievance.submitted", "grievance_id": GID, "application_id": "app-1"}
+    assert message == {**USD, "type": "grievance.submitted", "grievance_id": GID, "application_id": "app-1"}
     assert doc["event_published"] is True
     assert deps.store.read("applications", "app-1", "app-1") == {**APPLICATION, "_etag": "1"}
 
@@ -182,7 +188,8 @@ def test_invalid_v2_not_laundered_by_snapshot_projection(deps):
     record = doc["record"]
     assert record["assessment"] is None
     assert record["assessment_audit"] == raw
-    assert not grievance_facts(record, {"outcome": "uphold", "reason": "확인"})["improvements"]
+    assert "감사 전용" not in json.dumps(grievance_facts(record, {**USD, "outcome": "uphold", "reason": "확인"}),
+                                     ensure_ascii=False)
     assert "감사 전용" not in extract("grievances", doc)
 
 
@@ -225,27 +232,28 @@ def test_uphold_resolves_with_template_reply_and_keeps_application(deps):
     assert (doc["status"], doc["resolved_at"]) == ("resolved_upheld", NOW.isoformat())
     assert doc["decision"] == {
         "outcome": "uphold", "officer_id": "officer-2", "reason": "DSCR 기준을 다시 확인했으나 미달입니다.",
-        "new_decision": None, "amount_krw": None, "conditions": [], "at": NOW.isoformat(),
+        "new_decision": None, "amount_cents": None, "conditions": [], **USD,
+        "at": NOW.isoformat(),
     }
     reply = doc["reply"]
-    assert reply["source"] == "template" and "유지" in reply["body"] and "DSCR 기준 미달" in reply["body"]
+    assert reply["source"] == "template" and "(declined) was upheld" in reply["body"] and reply["body"].isascii()
     assert deps.store.read("applications", "app-1", "app-1")["status"] == "declined"
 
 
 def test_rereview_within_policy_resolves(deps):
     submit(deps)
-    result = decide(deps, outcome="rereview", new_decision="approve", amount_krw=15_000_000, reason="추가 매출 자료 확인")
+    result = decide(deps, outcome="rereview", new_decision="approve", amount_cents=700_000, reason="추가 매출 자료 확인")
     assert result == "resolved"
     doc = grievance(deps)
     assert doc["status"] == "resolved_rereviewed" and doc["decision"]["new_decision"] == "approve"
-    assert "승인" in doc["reply"]["body"] and "15,000,000원" in doc["reply"]["body"]
+    assert "approved" in doc["reply"]["body"] and "$7,000.00" in doc["reply"]["body"]
 
 
 @pytest.mark.parametrize(
     ("fields", "error"),
     [
-        ({"new_decision": "approve", "amount_krw": 30_000_000}, "amount_exceeds_policy"),
-        ({"new_decision": "conditional", "amount_krw": 10_000_000, "conditions": ["월별 매출 보고"]}, "conditional_retired"),
+        ({"new_decision": "approve", "amount_cents": 900_000}, "amount_exceeds_policy"),
+        ({"new_decision": "conditional", "amount_cents": 500_000, "conditions": ["월별 매출 보고"]}, "conditional_retired"),
     ],
 )
 def test_rereview_outside_policy_is_rejected_and_stays_pending(deps, fields, error):
@@ -266,100 +274,11 @@ def test_decision_for_unknown_resolved_or_invalid_is_dropped(deps):
     assert grievance(deps)["decision"]["reason"] != "두 번째"
 
 
-@pytest.mark.parametrize("policy", [None, {**APPLICATION["policy"], "decision": "ineligible", "max_amount_krw": 0}])
+@pytest.mark.parametrize("policy", [None, {**APPLICATION["policy"], "decision": "ineligible", "max_amount_cents": 0}])
 def test_rereview_approval_outside_policy_is_not_supported(deps, policy):
     deps.store.upsert("applications", {**APPLICATION, "policy": policy})
     submit(deps)
-    assert decide(deps, outcome="rereview", new_decision="approve", amount_krw=5_000_000) == "rejected"
+    assert decide(deps, outcome="rereview", new_decision="approve", amount_cents=500_000) == "rejected"
     doc = grievance(deps)
     assert doc["status"] == "pending_officer" and doc["decision"] is None and doc["reply"] is None
     assert [a["error"] for a in doc["decision_attempts"]] == ["rereview_outside_policy"]
-
-
-PROFILE = {
-    "applicant_id": "seller-dailylook-01",
-    "business_name": "데일리룩상회",
-    "business_reg_no": "123-45-67890",
-    "representative_name": "김민수",
-    "industry": "의류",
-    "region": "서울",
-    "business_age_months": 30,
-}
-TXN = {
-    "txn_id": "t1",
-    "booked_on": "2026-10-01",
-    "amount_krw": -1_000_000,
-    "balance_after_krw": 5_000_000,
-    "description": "급여 이서연",
-    "txn_type_code": "TRANSFER_OUT",
-}
-NAMED_REASON = "데일리룩상회 김민수 대표의 추가 매출 자료를 확인했으나 DSCR 기준 미달입니다."
-
-
-class MemoryRaw:
-    def __init__(self, blobs=None, error=None):
-        self.blobs, self.error = blobs or {}, error
-
-    def get_json(self, container, name):
-        if self.error:
-            raise self.error
-        return self.blobs.get((container, name))
-
-
-def with_consent(deps, raw):
-    deps.store.upsert("applications", {**APPLICATION, "consent": {"consent_id": "c1"}})
-    return replace(deps, raw=raw)
-
-
-def test_officer_reason_is_pseudonymized_for_reply_agent(deps):
-    raw = MemoryRaw({("consent-c1", "profile.json"): PROFILE, ("consent-c1", "transactions.json"): [TXN]})
-    runner = ReplyRunner(Draft(title="이의제기 처리 결과", body="검토 결과 원결정(거절)을 유지합니다."))
-    deps = replace(with_consent(deps, raw), agents=runner)
-    submit(deps)
-    assert decide(deps, reason=NAMED_REASON) == "resolved"
-    sent = runner.inputs[0]
-    assert "데일리룩상회" not in sent and "김민수" not in sent and "[[BIZNAME_" in sent and "[[PERSON_" in sent
-    assert grievance(deps)["decision"]["reason"] == NAMED_REASON
-
-
-def test_officer_reason_is_not_sent_when_raw_load_fails(deps):
-    runner = ReplyRunner(Draft(title="이의제기 처리 결과", body="검토 결과 원결정(거절)을 유지합니다."))
-    deps = replace(with_consent(deps, MemoryRaw(error=RuntimeError("blob down"))), agents=runner)
-    submit(deps)
-    assert decide(deps, reason=NAMED_REASON) == "resolved"
-    sent = runner.inputs[0]
-    assert "officer_reason" not in sent and "데일리룩상회" not in sent and "추가 매출 자료" not in sent
-    assert grievance(deps)["reply"]["source"] == "agent"
-
-
-def test_officer_reason_uses_pattern_masking_without_raw(deps):
-    runner = ReplyRunner(Draft(title="이의제기 처리 결과", body="검토 결과 원결정(거절)을 유지합니다."))
-    deps = replace(with_consent(deps, MemoryRaw()), agents=runner)
-    submit(deps)
-    assert decide(deps, reason="연락처 010-1234-5678로 확인했으나 미달입니다.") == "resolved"
-    assert "010-1234-5678" not in runner.inputs[0] and "[[PHONE_" in runner.inputs[0]
-
-
-def test_reply_with_pseudonym_token_falls_back_to_template(deps):
-    token = "[[BIZNAME_0123456789]]"
-    counterfactuals = [
-        {**APPLICATION["assessment"]["counterfactuals"][0], "explanation": f"{token}의 DSCR이 1.25 이상이면 결과가 달라질 수 있다."}
-    ]
-    deps.store.upsert("applications", {**APPLICATION, "assessment": {**APPLICATION["assessment"], "counterfactuals": counterfactuals}})
-    runner = ReplyRunner(Draft(title="이의제기 처리 결과", body=f"{token}님, 검토 결과 원결정(거절)을 유지합니다."))
-    submit(deps)
-    assert decide(replace(deps, agents=runner)) == "resolved"
-    reply = grievance(deps)["reply"]
-    assert reply["source"] == "template" and any("토큰" in i for i in reply["issues"])
-    assert "[[" not in reply["title"] + reply["body"]
-
-
-def test_agent_reply_is_grounded_and_never_sees_borrower_text(deps):
-    draft = Draft(title="이의제기 처리 결과", body="검토 결과 원결정(거절)을 유지합니다. 주요 사유는 DSCR 기준 미달입니다.")
-    runner = ReplyRunner(draft)
-    submit(deps)
-    assert decide(replace(deps, agents=runner)) == "resolved"
-    reply = grievance(deps)["reply"]
-    assert reply["source"] == "agent" and reply["body"] == draft.body
-    assert reply["record"]["conversations"] == {"conv_g": "deleted"}
-    assert "010-1234-5678" not in runner.inputs[0] and "매출이 늘었는데" not in runner.inputs[0]

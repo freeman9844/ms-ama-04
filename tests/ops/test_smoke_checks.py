@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from ops import smoke_checks as sc
+from shared.contracts import USD_V1
 
 CFG = {
     "openai_host": "ais-x.openai.azure.com",
@@ -68,7 +69,7 @@ class FakeHttp:
         return [c for c in self.calls if c["method"] == method and part in c["url"]]
 
 
-ELIGIBLE = {"decision": "eligible", "max_amount_krw": 2_500_000}
+ELIGIBLE = {"decision": "eligible", "max_amount_cents": 250_000}
 ASSESSMENT = {"recommendation": "conditional", "review": {"passed": True, "rounds": 2, "issues": []}}
 
 
@@ -214,16 +215,19 @@ def test_journey_starts_application_and_approves_within_policy_limit():
                          app_doc("awaiting_officer", policy=ELIGIBLE, assessment=ASSESSMENT),
                          app_doc("approved", monitoring=MONITORING)])
     detail = sc.check_journey(CFG, http, token_for(http), sleeps.append, "smoke-e2e-test")
-    assert detail == ("smoke-e2e-test approved 2,500,000 KRW (3 steps); "
+    assert detail == ("smoke-e2e-test approved $2,500.00 (3 steps); "
                       "assessment conditional, review passed in 2 rounds; monitoring registered (패션의류)")
     [start] = http.find("POST", "/applications-start/messages")
     assert start["url"] == "https://stfnx.queue.core.windows.net/applications-start/messages"
     assert start["headers"]["x-ms-version"] == "2023-11-03"
-    assert queue_text(start) == {"application_id": "smoke-e2e-test", "applicant_id": "seller-dailylook-01",
-                                 "requested_amount_krw": 3_300_000, "requested_tenor_months": 6}
+    assert sc.E2E_PRODUCT == USD_V1.model_dump()
+    assert queue_text(start) == {**USD_V1.model_dump(), "application_id": "smoke-e2e-test",
+                                 "applicant_id": "seller-dailylook-01",
+                                 "requested_amount_cents": 500_000, "requested_tenor_months": 6}
     [decision] = http.find("POST", "/officer-decisions/messages")
     assert queue_text(decision) == {"application_id": "smoke-e2e-test", "decision": {
-        "decision": "approve", "officer_id": "smoke", "amount_krw": 2_500_000, "reason": "smoke e2e"}}
+        **USD_V1.model_dump(), "decision": "approve", "officer_id": "smoke", "amount_cents": 250_000,
+        "reason": "smoke e2e"}}
     read = http.find("GET", "/colls/applications/docs/")[0]
     assert read["url"] == "https://cosmos-x.documents.azure.com/dbs/lending/colls/applications/docs/smoke-e2e-test"
     assert read["headers"]["x-ms-documentdb-partitionkey"] == '["smoke-e2e-test"]'

@@ -55,7 +55,7 @@ def test_native_decline_with_principal_rejected_at_queue_and_projection():
     durable = AsyncMock()
     durable.get_status.return_value = SimpleNamespace(runtime_status="Running")
     assert not asyncio.run(handle_decision(durable, json.dumps(dict(application_id="app-1", decision=bad))))
-    assert validate_officer_decision(bad, None, usd=True)[0] is None
+    assert validate_officer_decision(bad, None)[0] is None
     row = project(dict(USD_V1.model_dump(), officer_decision=bad))
     assert row["approved_amount_cents"] is None and decision_funnel([row])["overrides"]["approved"] == 0
 

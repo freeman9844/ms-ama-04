@@ -13,7 +13,7 @@ from typing import Any
 
 from agents.underwriting import FLAG_ASSESSMENT_UNAVAILABLE
 from journey.metering import METER_KEY, TAGS_KEY, failed_record, step_records
-from journey.models import KST, WITHDRAWN_EVENT, StartRequest, Status
+from journey.models import KST, WITHDRAWN_EVENT, Status, UsdStartRequest
 from journey.validation import parse_start_request, validate_officer_decision
 from shared.segments import segment_of
 from shared.product_context import product_of
@@ -72,7 +72,7 @@ def _fail(ctx: Any, retry: Any, doc: dict[str, Any], stage: str, error: Exceptio
     return _result(doc)
 
 
-def _tags(req: StartRequest) -> dict[str, str]:
+def _tags(req: UsdStartRequest) -> dict[str, str]:
     return {k: v for k, v in (("source", req.source), ("run_id", req.run_id)) if v}
 
 
@@ -88,13 +88,11 @@ def _metered(doc: dict[str, Any], step: str, result: Any, started: datetime, end
     return clean
 
 
-def _principal(req):
-    if product := product_of(req.model_dump()):
-        return {**product.model_dump(), "requested_amount_cents": req.requested_amount_cents}
-    return {"requested_amount_krw": req.requested_amount_krw}
+def _principal(req: UsdStartRequest) -> dict[str, Any]:
+    return {**product_of(req.model_dump()).model_dump(), "requested_amount_cents": req.requested_amount_cents}
 
 
-def _new_document(req: StartRequest, received: datetime) -> dict[str, Any]:
+def _new_document(req: UsdStartRequest, received: datetime) -> dict[str, Any]:
     return {
         "id": req.application_id,
         "application_id": req.application_id,
@@ -129,8 +127,7 @@ def _new_document(req: StartRequest, received: datetime) -> dict[str, Any]:
 
 def journey(ctx: Any, retry: Any) -> Steps:
     req = parse_start_request(_json(ctx.get_input()))
-    product = product_of(req.model_dump())
-    meta = product.model_dump() if product else {}
+    meta = product_of(req.model_dump()).model_dump()
     doc = _new_document(req, _now(ctx))
     yield from _advance(ctx, retry, doc, Status.RECEIVED)
 
@@ -220,21 +217,10 @@ def journey(ctx: Any, retry: Any) -> Steps:
     return (yield from _await_officer(ctx, retry, doc, req.sla_hours, req.close_hours))
 
 
-def _run_error(record: Any) -> str:
-    """평가 기록에서 마지막 에이전트 오류를 꺼낸다. 없으면 빈 문자열."""
-    rounds = record.get("rounds") if isinstance(record, dict) else None
-    for entry in reversed(rounds or []):
-        for key in ("analyst_error", "reviewer_error"):
-            if isinstance(entry, dict) and entry.get(key):
-                return str(entry[key])
-    return str(record.get("error") or "") if isinstance(record, dict) else ""
-
-
 def _assess(
     ctx: Any, retry: Any, doc: dict[str, Any], consent_id: str, underwriting: dict[str, Any], tags: dict[str, str]
 ) -> Generator[Any, Any, str | None]:
     """정책 결과를 근거로 분석·검토 에이전트를 돌린다. 평가가 없으면 한 번 더 시도하고, 그래도 없으면 오류 문구를 돌려준다."""
-    error = ""
     for _ in range(ASSESS_ATTEMPTS):
         started = _now(ctx)
         try:
@@ -247,14 +233,13 @@ def _assess(
                         "consent_id": consent_id,
                         "underwriting": underwriting,
                         "policy": doc["policy"],
-                        **(product.model_dump() if (product := product_of(doc)) else {}),
+                        **product_of(doc).model_dump(),
                     },
                     tags,
                 ),
             )
         except Exception as e:  # noqa: BLE001
             doc["steps"].append(failed_record("assess", started, _now(ctx), e))
-            error = str(e)
             continue
         result = _metered(doc, "assess", result, started, _now(ctx))
         doc["assessment"] = result.get("assessment")
@@ -263,11 +248,8 @@ def _assess(
             doc["flags"].extend(f for f in result.get("flags", []) if f != FLAG_ASSESSMENT_UNAVAILABLE)
             yield from _advance(ctx, retry, doc, Status.ASSESSED)
             return None
-        error = _run_error(result.get("record"))
     doc["flags"].append(FLAG_ASSESSMENT_UNAVAILABLE)
-    if product_of(doc):
-        return f"No reviewed assessment after {ASSESS_ATTEMPTS} attempts."
-    return f"에이전트 평가 없음({ASSESS_ATTEMPTS}회 시도): {error or '원인 미상'}"
+    return f"No reviewed assessment after {ASSESS_ATTEMPTS} attempts."
 
 
 def _await_officer(ctx: Any, retry: Any, doc: dict[str, Any], sla_hours: float, close_hours: float) -> Steps:
@@ -302,7 +284,7 @@ def _await_officer(ctx: Any, retry: Any, doc: dict[str, Any], sla_hours: float, 
         if winner is event:
             timer.cancel()
             payload = _json(event.result)
-            decision, error = validate_officer_decision(payload, doc["policy"], usd=bool(product_of(doc)))
+            decision, error = validate_officer_decision(payload, doc["policy"])
             at = _now(ctx).isoformat()
             if error:
                 recorded = payload if isinstance(payload, dict) else {"raw": str(payload)[:200]}
@@ -337,9 +319,8 @@ def _register_monitoring(ctx: Any, retry: Any, doc: dict[str, Any]) -> Steps:
                 "applicant_id": doc["applicant_id"],
                 "consent_id": doc["consent"]["consent_id"],
                 "decision": decision["decision"],
-                **({**product.model_dump(), "amount_cents": decision["amount_cents"]}
-                   if (product := product_of(doc)) else
-                   {"amount_krw": decision.get("amount_krw") or doc["requested_amount_krw"]}),
+                **product_of(doc).model_dump(),
+                "amount_cents": decision["amount_cents"],
                 "tenor_months": doc["requested_tenor_months"],
                 "decided_at": decision["at"],
                 "underwriting": {

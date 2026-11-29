@@ -12,18 +12,14 @@ from uuid import uuid4
 
 from pydantic import TypeAdapter
 
-from agents.classify import Category, classify
+from agents.classify import classify
 from agents.data_assembly import DEFAULT_MODEL, assemble, build_pseudonymizer
-from agents.features import compute_underwriting, compute_usd_underwriting, monthly_installment
-from agents.marketplace import FLAG_MARKETPLACE_UNAVAILABLE
-from agents.monitoring import Baseline, settlement_for
-from agents.pg_ledger import FLAG_PG_LEDGER_UNAVAILABLE
+from agents.features import compute_usd_underwriting
 from agents.translator import TRANSLATE_MODEL
-from agents.txn_classify import ClassificationCache, Decider, LlmFallback, classify_unresolved
+from agents.txn_classify import ClassificationCache, Decider
 from agents.underwriting import FLAG_ASSESSMENT_UNAVAILABLE, AgentRunner, UnderwritingContext, assess
 from agents.usd_monitoring import approval_basis, usd_baseline
-from journey.models import CONSENT_PURPOSE, CONSENT_SCOPES, CONSENT_TTL_DAYS, LifecycleStart, UsdLifecycleStart
-from shared.contracts import ApplicantProfile, MarketplaceStore, PgSettlement, TaxFiling, Transaction
+from journey.models import CONSENT_SCOPES, CONSENT_TTL_DAYS, UsdLifecycleStart
 from shared.contracts import UsdProduct, UsdTransaction
 from shared.product_context import product_of, validate_usd_evidence
 from shared.repayment import usd_installments
@@ -43,9 +39,6 @@ ENDED_CONSENT = ("expired", "revoked")
 LOANS_CONTAINER = "loans"
 TOPIC_CONSENT = "consent"
 EVENT_CONSENT_GRANTED = "consent.granted"
-_TRANSACTIONS = TypeAdapter(list[Transaction])
-_FILINGS = TypeAdapter(list[TaxFiling])
-_PG = TypeAdapter(list[PgSettlement])
 _USD_TRANSACTIONS = TypeAdapter(list[UsdTransaction])
 _USD_FILINGS = TypeAdapter(list[UsdTaxFiling])
 _USD_PG = TypeAdapter(list[UsdSettlement])
@@ -198,9 +191,8 @@ def schedule_lifecycle(deps: Deps, doc: dict[str, Any]) -> None:
         deps.store.upsert("consents", doc)
         return
     deps.store.upsert("consents", doc)
-    product = product_of(doc)
-    message = (UsdLifecycleStart if product else LifecycleStart)(
-        **(product.model_dump() if product else {}), consent_id=doc["consent_id"], expires_at=doc["expires_at"])
+    message = UsdLifecycleStart(
+        **_product(doc).model_dump(), consent_id=doc["consent_id"], expires_at=doc["expires_at"])
     try:
         deps.queue.send(LIFECYCLE_QUEUE, message.model_dump(mode="json", exclude_defaults=True))
     except Exception as e:
@@ -210,22 +202,17 @@ def schedule_lifecycle(deps: Deps, doc: dict[str, Any]) -> None:
         raise
 
 
-def _product(payload: Mapping[str, Any]) -> UsdProduct | None:
-    fields = {k: payload[k] for k in UsdProduct.model_fields if k in payload}
-    if not fields and "requested_amount_cents" not in payload:
-        return None
-    if "requested_amount_krw" in payload:
-        raise ValueError("USD activities cannot use KRW principal")
-    return UsdProduct.model_validate(fields)
+def _product(payload: Mapping[str, Any]) -> UsdProduct:
+    """활동 입력의 상품 태그. 태그가 없거나 다르면 거부한다."""
+    return UsdProduct.model_validate({k: payload[k] for k in UsdProduct.model_fields if k in payload})
 
 
 def request_consent(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     product = _product(payload)
-    meta = product.model_dump() if product else {}
+    meta = product.model_dump()
     scopes = list(CONSENT_SCOPES)
-    purpose = "Working capital loan assessment" if product else CONSENT_PURPOSE
-    grant = deps.mock.create_consent(payload["applicant_id"], scopes, purpose, CONSENT_TTL_DAYS,
-                                     **({"product": product} if product else {}))
+    purpose = "Working capital loan assessment"
+    grant = deps.mock.create_consent(payload["applicant_id"], scopes, purpose, CONSENT_TTL_DAYS, product=product)
     if product_of(grant) != product:
         raise ValueError("Origination consent product mismatch")
     consent_id = grant["consent_id"]
@@ -306,7 +293,7 @@ def assemble_data(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
         token=payload["token"],
         api=deps.mock,
         pseudonym_key=deps.pseudonym_key,
-        runner=None if product else deps.agents,
+        runner=None,
         model=deps.model,
         product=product,
     )
@@ -408,111 +395,43 @@ def _remember_foundry(
             raise ConsentEnded(consent_id)
 
 
-def _load(deps: Deps, consent_id: str) -> tuple[ApplicantProfile, list[Transaction], list[TaxFiling]]:
-    container = raw_container(consent_id)
-    profile = deps.raw.get_json(container, "profile.json")
-    transactions = deps.raw.get_json(container, "transactions.json")
-    if profile is None or transactions is None:
-        raise RuntimeError(f"원천 데이터 없음: {container}")
-    return (
-        ApplicantProfile.model_validate(profile),
-        _TRANSACTIONS.validate_python(transactions),
-        _FILINGS.validate_python(deps.raw.get_json(container, "tax.json") or []),
-    )
-
-
-def _load_pg(deps: Deps, consent_id: str) -> tuple[list[PgSettlement], list[str]]:
-    """정산 원장. 없으면 빈 목록, 손상이면 빈 목록 + 플래그(심사는 계속한다)."""
-    try:
-        raw = deps.raw.get_json(raw_container(consent_id), "pg.json")
-        if raw is None:
-            return [], []
-        return _PG.validate_python(raw), []
-    except ValueError:
-        return [], [FLAG_PG_LEDGER_UNAVAILABLE]
-
-
-def _load_marketplace(deps: Deps, consent_id: str) -> tuple[MarketplaceStore | None, list[str]]:
-    """마켓 셀러 자료. 없으면 None, 손상이면 None + 플래그(심사는 계속한다)."""
-    try:
-        raw = deps.raw.get_json(raw_container(consent_id), "marketplace.json")
-        if raw is None:
-            return None, []
-        return MarketplaceStore.model_validate(raw), []
-    except ValueError:
-        return None, [FLAG_MARKETPLACE_UNAVAILABLE]
-
-
-def _semantic(
-    deps: Deps, profile: ApplicantProfile, txns: list[Transaction], consent_id: str
-) -> tuple[dict[str, Any] | None, dict[str, Category], dict[str, str]]:
-    """(분류 기록, 부채 override, 출금 거래별 의미 라벨)."""
-    if deps.decider is None:
-        return None, {}, {}
-    fallback = LlmFallback(deps.agents, deps.classifier_model) if deps.agents is not None else None
-    try:
-        result = classify_unresolved(
-            txns,
-            industry=profile.industry,
-            mask=build_pseudonymizer(deps.pseudonym_key, profile, txns).mask,
-            decider=deps.decider,
-            fallback=fallback,
-            cache=deps.cache,
-        )
-    except Exception as e:  # noqa: BLE001 - 의미 분류 실패는 규칙 분류만으로 진행한다
-        return {"error": f"{type(e).__name__}: {e}"[:300]}, {}, {}
-    finally:
-        if fallback is not None:
-            _remember_foundry(deps, consent_id, fallback.conversations, [])
-    return result.record(), result.overrides, result.labels
-
-
 def underwrite(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     product = _product(payload)
-    cid = payload["consent_id"]
-    if product:
-        container = raw_container(cid)
-        def read(source):
-            return deps.raw.get_json(container, f"{source}.json")
-        profile = UsdProfile.model_validate(read("profile"))
-        txns = _USD_TRANSACTIONS.validate_python(read("transactions"))
-        filings = _USD_FILINGS.validate_python(read("tax") or [])
-        pg = _USD_PG.validate_python(read("pg") or [])
-        market = read("marketplace")
-        store = None if market is None else UsdMarketplace.model_validate(market)
-        pg_flags, store_flags = [], []
-        classification, overrides, labels = None, {}, {}
-    else:
-        profile, txns, filings = _load(deps, cid)
-        pg, pg_flags = _load_pg(deps, cid)
-        store, store_flags = _load_marketplace(deps, cid)
-        classification, overrides, labels = _semantic(deps, profile, txns, cid)
-    amount_key = "requested_amount_cents" if product else "requested_amount_krw"
-    result = (compute_usd_underwriting if product else compute_underwriting)(
+    container = raw_container(payload["consent_id"])
+
+    def read(source):
+        return deps.raw.get_json(container, f"{source}.json")
+
+    profile = UsdProfile.model_validate(read("profile"))
+    txns = _USD_TRANSACTIONS.validate_python(read("transactions"))
+    filings = _USD_FILINGS.validate_python(read("tax") or [])
+    pg = _USD_PG.validate_python(read("pg") or [])
+    market = read("marketplace")
+    store = None if market is None else UsdMarketplace.model_validate(market)
+    result = compute_usd_underwriting(
         payload["application_id"],
         profile,
         txns,
         filings,
         as_of=date.fromisoformat(payload["as_of"]),
-        **{amount_key: payload[amount_key]},
+        requested_amount_cents=payload["requested_amount_cents"],
         requested_tenor_months=payload["requested_tenor_months"],
-        overrides=overrides,
-        semantic_labels=labels,
+        overrides={},
+        semantic_labels={},
         pg_settlements=pg,
         marketplace=store,
     )
-    as_of = date.fromisoformat(payload["as_of"])
     return {
-        **(product.model_dump() if product else {}),
+        **product.model_dump(),
         "features": result.features.model_dump(mode="json"),
         "signals": result.signals,
-        "flags": [*result.flags, *pg_flags, *store_flags],
+        "flags": list(result.flags),
         "monthly": result.monthly,
         "expense_breakdown": result.expense_breakdown,
         "expense_monthly": result.expense_monthly,
-        "settlement_profile": None if product else settlement_for(txns, overrides, as_of, profile.industry),
-        "classification": classification,
-        "category_overrides": {k: v.value for k, v in overrides.items()},
+        "settlement_profile": None,
+        "classification": None,
+        "category_overrides": {},
         "pg_ledger": result.pg_ledger,
         "marketplace": result.marketplace,
     }
@@ -529,14 +448,11 @@ def assess_credit(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     product = _product(uw)
     if product != _product(uw["features"]) or product != _product(payload["policy"]):
         raise ValueError("Mismatched assessment evidence")
-    if _product(payload) not in (None, product):
+    if product_of(payload) not in (None, product):
         raise ValueError("Mismatched assessment request")
-    if product:
-        container = raw_container(payload["consent_id"])
-        profile = UsdProfile.model_validate(deps.raw.get_json(container, "profile.json"))
-        txns = _USD_TRANSACTIONS.validate_python(deps.raw.get_json(container, "transactions.json"))
-    else:
-        profile, txns, _ = _load(deps, payload["consent_id"])
+    container = raw_container(payload["consent_id"])
+    profile = UsdProfile.model_validate(deps.raw.get_json(container, "profile.json"))
+    txns = _USD_TRANSACTIONS.validate_python(deps.raw.get_json(container, "transactions.json"))
     overrides = uw.get("category_overrides") or {}
     ctx = UnderwritingContext(
         application_id=payload["application_id"],
@@ -567,37 +483,31 @@ def register_monitoring(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     profile = deps.raw.get_json(raw_container(payload["consent_id"]), "profile.json")
     if profile is None:
         raise RuntimeError(f"원천 프로필 없음: {payload['consent_id']}")
-    product = product_of(payload)
+    product = _product(payload)
     uw = payload["underwriting"]
     if product != product_of(profile) or product != product_of(uw["features"]):
         raise ValueError("Registration sources do not match the loan product")
-    if product:
-        application = deps.store.read("applications", loan_id, loan_id) or {}
-        decision = application.get("officer_decision") or {}
-        if (application.get("status") != "approved" or product_of(application) != product
-                or product_of(decision) != product or decision.get("decision") != "approve"
-                or not decision.get("officer_id") or decision.get("at") != payload["decided_at"]
-                or decision.get("amount_cents") != payload["amount_cents"]
-                or application["applicant_id"] != payload["applicant_id"]
-                or application["requested_tenor_months"] != payload["tenor_months"]
-                or (application.get("consent") or {}).get("consent_id") != payload["consent_id"]):
-            raise ValueError("Loan registration does not match saved officer approval")
-        validate_usd_evidence(uw)
-        parsed = UsdProfile.model_validate(profile)
-        if (payload["decision"] != "approve" or parsed.applicant_id != payload["applicant_id"]
-                or uw["features"]["application_id"] != loan_id):
-            raise ValueError("Invalid approved loan registration")
-        usd_installments(date.fromisoformat(payload["decided_at"][:10]), payload["amount_cents"], payload["tenor_months"])
-        terms = {
-            **product.model_dump(), "amount_cents": payload["amount_cents"], "baseline": usd_baseline(uw),
-            "approval_basis": approval_basis((application.get("policy") or {}).get("applied_substitutions") or (),
-                                             uw["features"]),
-        }
-    else:
-        parsed = ApplicantProfile.model_validate(profile)
-        terms = {"amount_krw": payload["amount_krw"], "baseline": Baseline.from_underwriting(
-            uw, installment_krw=round(monthly_installment(payload["amount_krw"], payload["tenor_months"])),
-        ).to_dict()}
+    application = deps.store.read("applications", loan_id, loan_id) or {}
+    decision = application.get("officer_decision") or {}
+    if (application.get("status") != "approved" or product_of(application) != product
+            or product_of(decision) != product or decision.get("decision") != "approve"
+            or not decision.get("officer_id") or decision.get("at") != payload["decided_at"]
+            or decision.get("amount_cents") != payload["amount_cents"]
+            or application["applicant_id"] != payload["applicant_id"]
+            or application["requested_tenor_months"] != payload["tenor_months"]
+            or (application.get("consent") or {}).get("consent_id") != payload["consent_id"]):
+        raise ValueError("Loan registration does not match saved officer approval")
+    validate_usd_evidence(uw)
+    parsed = UsdProfile.model_validate(profile)
+    if (payload["decision"] != "approve" or parsed.applicant_id != payload["applicant_id"]
+            or uw["features"]["application_id"] != loan_id):
+        raise ValueError("Invalid approved loan registration")
+    usd_installments(date.fromisoformat(payload["decided_at"][:10]), payload["amount_cents"], payload["tenor_months"])
+    terms = {
+        **product.model_dump(), "amount_cents": payload["amount_cents"], "baseline": usd_baseline(uw),
+        "approval_basis": approval_basis((application.get("policy") or {}).get("applied_substitutions") or (),
+                                         uw["features"]),
+    }
     deps.store.create_if_absent(
         LOANS_CONTAINER,
         {
@@ -616,11 +526,11 @@ def register_monitoring(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
         },
     )
     saved = deps.store.read(LOANS_CONTAINER, loan_id, loan_id)
-    if not saved or product != product_of(saved) or (product and any((
+    if not saved or product != product_of(saved) or any((
         saved["amount_cents"] != payload["amount_cents"], saved["tenor_months"] != payload["tenor_months"],
         saved["applicant_id"] != payload["applicant_id"], saved["underwriting_consent_id"] != payload["consent_id"],
         saved["approved_at"] != payload["decided_at"],
-    ))):
+    )):
         raise ValueError("Conflicting loan registration")
     return {"loan_id": loan_id}
 

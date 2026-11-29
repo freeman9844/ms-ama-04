@@ -14,15 +14,13 @@ from datetime import datetime
 from functools import partial
 from typing import Any
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 
 from agents.notices import RETAINED, consent_facts, write_notice
 from journey.activities import ENDED_CONSENT, TOPIC_CONSENT, Deps, raw_container, update_doc
 from journey.entry import _status, should_start
 from journey.models import (
     WITHDRAWN_EVENT,
-    ConsentCommand,
-    LifecycleStart,
     UsdConsentCommand,
     UsdLifecycleStart,
     lifecycle_instance,
@@ -41,8 +39,6 @@ ACTIVE = ("Running", "Pending")
 # 끝낸 동작 → (삭제 사유, 계기)
 _END = {"revoke": ("revoked", "revoke"), "expire_now": ("expired", "expire_now"), "timer": ("expired", "timer")}
 _EVENTS = {"expired": "consent.expired", "revoked": "consent.revoked"}
-_START = TypeAdapter(LifecycleStart | UsdLifecycleStart)
-_COMMAND = TypeAdapter(ConsentCommand | UsdConsentCommand)
 
 
 def _tags(doc):
@@ -395,7 +391,7 @@ CONSENT_ACTIVITIES: dict[str, Callable[[Deps, Any], Any]] = {
 
 def consent_lifecycle(ctx: Any, retry: Any) -> Steps:
     """만료(또는 철회·지금 만료)까지 기다린 뒤 삭제한다. 갱신 시점(만료 7일 전)에 안내를 한 번 보낸다."""
-    start = _START.validate_python(_json(ctx.get_input()))
+    start = UsdLifecycleStart.model_validate(_json(ctx.get_input()))
     tags = _tags(start.model_dump())
     consent_id, expires = start.consent_id, start.expires_at
     renewal = renewal_at(expires)
@@ -453,18 +449,15 @@ def consent_lifecycle(ctx: Any, retry: Any) -> Steps:
     return {"consent_id": consent_id, "status": "deleted", "reason": reason, "notice": notice}
 
 
-async def handle_lifecycle_start(client: Any, body: str, store: Any = None) -> str | None:
+async def handle_lifecycle_start(client: Any, body: str, store: Any) -> str | None:
     try:
-        msg = _START.validate_json(body)
+        msg = UsdLifecycleStart.model_validate_json(body)
     except ValidationError as e:
         log.warning("잘못된 수명주기 메시지 폐기: %s", e.errors(include_input=False)[:3])
         return None
     instance = lifecycle_instance(msg.consent_id)
-    if store is not None:
-        grant = store.read("consents", msg.consent_id, msg.consent_id)
-        if not grant or _tags(grant) != _tags(msg.model_dump()) or datetime.fromisoformat(grant["expires_at"]) != msg.expires_at:
-            return None
-    elif isinstance(msg, UsdLifecycleStart):
+    grant = store.read("consents", msg.consent_id, msg.consent_id)
+    if not grant or _tags(grant) != _tags(msg.model_dump()) or datetime.fromisoformat(grant["expires_at"]) != msg.expires_at:
         return None
     status = _status(await client.get_status(instance))
     if not should_start(status):
@@ -476,7 +469,7 @@ async def handle_lifecycle_start(client: Any, body: str, store: Any = None) -> s
 async def handle_consent_command(client: Any, body: str, store: Any) -> str:
     """invalid | raised | started(수명주기가 없던 동의) | retried(삭제 미완료로 끝난 수명주기) | unknown | ignored."""
     try:
-        cmd = _COMMAND.validate_json(body)
+        cmd = UsdConsentCommand.model_validate_json(body)
     except ValidationError as e:
         log.warning("잘못된 동의 명령 폐기: %s", e.errors(include_input=False)[:3])
         return "invalid"
@@ -488,12 +481,11 @@ async def handle_consent_command(client: Any, body: str, store: Any) -> str:
     tags = _tags(consent)
     if tags != _tags(cmd.model_dump()) or cmd.application_id and cmd.application_id != consent.get("application_id"):
         return "invalid"
-    start_model = UsdLifecycleStart if tags else LifecycleStart
     if status in ACTIVE:
         await client.raise_event(instance, cmd.action, {**tags, "requested_by": cmd.requested_by})
         outcome = "raised"
     elif should_start(status):
-        start = start_model(
+        start = UsdLifecycleStart(
             **tags,
             consent_id=cmd.consent_id,
             expires_at=consent["expires_at"],
@@ -505,7 +497,7 @@ async def handle_consent_command(client: Any, body: str, store: Any) -> str:
     else:
         if consent and consent.get("status") in ENDED_CONSENT and not consent.get("deletion_complete"):
             # 삭제가 끝내 실패해 수명주기가 끝났다. 끝난 사유 그대로 다시 시작해 미완료 항목을 다시 지운다.
-            start = start_model(
+            start = UsdLifecycleStart(
                 **tags,
                 consent_id=cmd.consent_id,
                 expires_at=consent["expires_at"],
