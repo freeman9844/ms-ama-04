@@ -5,7 +5,7 @@ from pydantic import ValidationError
 from policy.engine import evaluate, explain
 from policy.rules import (RULESETS_DIR, USD_CURRENT_RULES, UsdRuleSet, current_usd_rules, is_usd_rules, load_rules,
                           rules_for_version)
-from shared.contracts import MKT_FEATURES, USD_V1, UsdPolicyDecision
+from shared.contracts import MKT_FEATURES, USD_V1, Decision, UsdPolicyDecision
 from tests.policy.conftest import usd_features
 
 USD_VERSIONS = ("usd-v1", "usd-v2")
@@ -264,3 +264,92 @@ def test_usd_decision_accepts_v1_payload_without_new_fields():
     stored = {**USD_V1.model_dump(), "application_id": "a", "decision": "eligible", "max_amount_cents": 500000,
               "rate_band": "A", "reason_codes": [], "rules_version": "usd-v1"}
     assert UsdPolicyDecision.model_validate(stored).applied_substitutions == ()
+
+
+# 대체(S001·S002)·한도 산식(엔진 117~144행)을 usd-v2 규칙셋으로 확인한다. 마켓 이력이 탄탄한 셀러.
+SELLER = dict(mkt_tenure_months=24, mkt_rating=4.7, mkt_review_count=500, mkt_return_rate_90d=0.03,
+              mkt_cancel_rate_90d=0.02, mkt_pending_settlement_cents=200_000)
+
+
+def _v2(**kw):
+    return explain(usd_features(**kw), rules_for_version("usd-v2"))
+
+
+def test_s001_turns_r001_knockout_into_refer_and_caps_limit():
+    e = _v2(months_of_history=4, business_age_months=8, requested_amount_cents=800_000,
+            avg_monthly_inflow_cents=600_000, **SELLER)
+    d = e.decision
+    assert d.decision is Decision.REFER and _codes(d) == ["S001"]
+    s001 = d.reason_codes[0]
+    assert (s001.field, s001.observed, s001.threshold) == ("mkt_tenure_months", 24.0, 18.0)
+    assert next(c for c in e.checks if c.code == "R001").result == "substituted"
+    assert next(c for c in e.checks if c.code == "R104").result == "substituted"
+    assert d.applied_substitutions == ("S001", "S002")
+    assert all(t.applied and t.blocked_by == () for t in e.substitutions if t.target_hit)
+    assert e.limit.before_rounding_cents == 500_000 == e.limit.substituted_cap_cents == d.max_amount_cents
+    assert d.cash_only.decision is Decision.INELIGIBLE and set(_codes(d.cash_only)) == {"R001", "R104"}
+
+
+def test_r002_blocks_substitution():
+    e = _v2(months_of_history=4, dscr=0.9, **SELLER)
+    s = next(t for t in e.substitutions if t.code == "S001")
+    assert s.conditions_met and not s.applied and s.blocked_by == ("R002", "R901")
+    assert {c.kind for c in s.conditions} == {"substitution"} and {c.result for c in s.conditions} == {"hit"}
+    assert next(c for c in e.checks if c.code == "R001").result == "hit"
+    assert {"R001", "R002"} <= set(_codes(e.decision)) and e.decision.applied_substitutions == ()
+    assert e.limit.substituted_cap_cents is None
+
+
+def test_substitution_needs_all_condition_values():
+    e = _v2(months_of_history=4, **(SELLER | {"mkt_return_rate_90d": None}))
+    s = next(t for t in e.substitutions if t.code == "S001")
+    assert s.target_hit and not s.conditions_met and not s.applied and s.blocked_by == ()
+    assert next(c for c in s.conditions if c.field == "mkt_return_rate_90d").result == "not_applied"
+    assert e.decision.decision is Decision.INELIGIBLE and "R001" in _codes(e.decision)
+
+
+def test_s002_waives_r104_without_reason():
+    d = _v2(business_age_months=8, **SELLER).decision
+    assert d.decision is Decision.ELIGIBLE and d.reason_codes == () and d.applied_substitutions == ("S002",)
+    assert d.cash_only.decision is Decision.REFER and _codes(d.cash_only) == ["R104"]
+
+
+def test_r900_cancels_tentative_substitution():
+    e = _v2(months_of_history=4, business_age_months=8, requested_amount_cents=800_000,
+            avg_monthly_inflow_cents=3_000, **(SELLER | {"mkt_pending_settlement_cents": 0}))
+    s001 = next(t for t in e.substitutions if t.code == "S001")
+    assert s001.target_hit and s001.conditions_met and not s001.applied and s001.blocked_by == ("R900",)
+    d = e.decision
+    assert d.decision is Decision.INELIGIBLE and d.max_amount_cents == 0
+    assert "R900" in _codes(d) and "S001" not in _codes(d) and d.applied_substitutions == ()
+    assert next(c for c in e.checks if c.code == "R001").result == "hit"
+
+
+@pytest.mark.parametrize("avg,requested,limit", [
+    (234_567, 400_000, 350_000),  # 유입 상한 351_850을 1만 센트 단위로 내림
+    (1_000_000, 800_000, 800_000),  # 신청액이 상한
+    (400_000, 1_000_000, 600_000),  # 유입 상한이 상한
+    (1_000_000, 1_000_000, 1_000_000),  # 상품 최대
+])
+def test_limit_capped_and_rounded(avg, requested, limit):
+    e = _v2(avg_monthly_inflow_cents=avg, requested_amount_cents=requested)
+    assert e.decision.max_amount_cents == e.limit.limit_cents == limit
+    assert e.limit.limit_cents % e.limit.unit_cents == 0
+
+
+def test_limit_below_product_min_is_r900():
+    d = _v2(avg_monthly_inflow_cents=3_000).decision
+    assert d.decision is Decision.INELIGIBLE and _codes(d) == ["R900"]
+
+
+def test_settlement_cap_raises_limit():
+    e = _v2(avg_monthly_inflow_cents=200_000, requested_amount_cents=500_000, mkt_pending_settlement_cents=500_000)
+    assert e.limit.inflow_cap_cents == 300_000 and e.limit.settlement_cap_cents == 400_000
+    assert e.limit.pending_settlement_ratio == 0.8 and e.limit.substituted_cap_cents is None
+    assert e.decision.max_amount_cents == 400_000
+    assert e.decision.cash_only.max_amount_cents == 300_000
+
+
+def test_reason_carries_observed_and_threshold():
+    r002 = _v2(dscr=0.8).decision.reason_codes[0]
+    assert (r002.code, r002.field, r002.observed, r002.threshold) == ("R002", "dscr", 0.8, 1.0)
