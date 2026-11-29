@@ -687,7 +687,6 @@ def test_usd_officer_to_servicing(run_journey, seller, stress, high):
     from journey.adapters import HttpPolicyApi
     from journey.entry import handle_decision, handle_start
     from policy.app import create_app
-    from policy.rules import load_rules
     from shared.contracts import USD_V1
     from shared.product_context import validate_usd_evidence
 
@@ -696,7 +695,7 @@ def test_usd_officer_to_servicing(run_journey, seller, stress, high):
     outbox = Outbox()
     now = NOW.replace(day=day.day)
     deps = make_deps(create_mock_app(sellers, SECRET, lambda: now, flows=FlowStore(sellers, day)), outbox)
-    deps = replace(deps, policy=HttpPolicyApi(client=TestClient(create_app(load_rules()))), clock=lambda: now)
+    deps = replace(deps, policy=HttpPolicyApi(client=TestClient(create_app())), clock=lambda: now)
     meta = USD_V1.model_dump()
     acts = {k: partial(f, deps) for k, f in ACTIVITIES.items()}
     acts["assess_credit"] = lambda _: {"assessment": {"review": {"passed": True}}}
@@ -802,7 +801,6 @@ def usd_registration(run_journey, substitutions=None, ratio=None, seller="seller
     from journey.adapters import HttpPolicyApi
     from journey.entry import handle_decision, handle_start
     from policy.app import create_app
-    from policy.rules import load_rules
     from shared.contracts import USD_V1
 
     day = date(2026, 11, 24)
@@ -810,7 +808,7 @@ def usd_registration(run_journey, substitutions=None, ratio=None, seller="seller
     outbox = Outbox()
     now = NOW.replace(day=day.day)
     deps = make_deps(create_mock_app(sellers, SECRET, lambda: now, flows=FlowStore(sellers, day)), outbox)
-    deps = replace(deps, policy=HttpPolicyApi(client=TestClient(create_app(load_rules()))), clock=lambda: now)
+    deps = replace(deps, policy=HttpPolicyApi(client=TestClient(create_app())), clock=lambda: now)
     meta = USD_V1.model_dump()
     acts = {k: partial(f, deps) for k, f in ACTIVITIES.items()}
     acts["assess_credit"] = lambda _: {"assessment": {"review": {"passed": True}}}

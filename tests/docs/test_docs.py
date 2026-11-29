@@ -38,6 +38,10 @@ LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 REPO_PATH = re.compile(r"`((?:src|infra|ops/reports|eval/reports|tests|docs)/[^`\s]+)`")
 BACKSLASH_PATH = re.compile(r"`(?:src|infra|ops|eval|tests|docs)\\")
 PLACEHOLDER = re.compile(r"[<>*…{}]")
+# 지난 ADR은 고치지 않는다. ADR-003이 근거로 든 KRW v4 규칙셋과 그 판정 테스트는 KRW 상품을 지우며 없어졌으므로
+# 그 ADR에 한해 이 두 경로가 없어도 된다.
+FROZEN_ADR_MISSING_PATHS = {"docs/adr/ADR-003-deterministic-policy.md": {
+    "src/policy/rulesets/v4.yaml", "tests/mockapis/test_policy_v4_sellers.py"}}
 
 
 def hub_docs() -> list[Path]:
@@ -80,6 +84,8 @@ def test_repo_paths_exist(doc):
     missing = []
     for raw in REPO_PATH.findall(_text(doc)):
         path = re.sub(r":\d+(?:-\d+)?$", "", raw.split("#", 1)[0]).rstrip("/.,")
+        if path in FROZEN_ADR_MISSING_PATHS.get(_id(doc), ()):
+            continue
         if not PLACEHOLDER.search(path) and not (ROOT / path).exists():
             missing.append(raw)
     assert missing == []

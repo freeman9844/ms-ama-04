@@ -21,7 +21,6 @@ from journey.monitoring import handle_replay, handle_restructure_decision
 from mockapis.app import create_app as mock_app
 from mockapis.demo import FlowStore, build_demo_cases
 from policy.app import create_app as policy_app
-from policy.rules import load_rules
 from shared.contracts import USD_V1
 from tests.console.test_usd_views import token
 from tests.orchestrator.conftest import FakeContext, drive
@@ -71,7 +70,7 @@ def test_four_seller_cutover(seller, policy, codes, decision):
     sellers = build_demo_cases(now.date())
     outbox = Outbox()
     worker = make_deps(mock_app(sellers, SECRET, lambda: now, flows=FlowStore(sellers, now.date())), outbox)
-    worker = replace(worker, policy=HttpPolicyApi(client=TestClient(policy_app(load_rules()))), clock=lambda: now)
+    worker = replace(worker, policy=HttpPolicyApi(client=TestClient(policy_app())), clock=lambda: now)
     app_id = "rehearsal-" + seller
     ui = build_deps()
     ui.clock, ui.new_application_id = lambda: now, lambda: app_id

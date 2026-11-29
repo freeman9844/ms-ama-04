@@ -3,7 +3,7 @@ import pytest
 from console import i18n
 from console.assessment import SIGNAL_RULES, SIGNALS, assessment_panels
 from console.views import detail_view
-from policy.rules import DEFAULT_RULES_PATH, load_rules
+from policy.rules import load_rules
 from shared.contracts import USD_V1
 
 STRONG = {"dscr": 1.8, "cash_buffer_days": 45.0, "revenue_volatility": 0.2, "tax_bank_match_ratio": 0.95,
@@ -24,7 +24,8 @@ def by_field(panels):
 
 
 def test_signal_thresholds_match_policy_rules():
-    rules = load_rules(DEFAULT_RULES_PATH)
+    # 신호등 기준값은 usd-v1 규칙과 같다. usd-v2가 더한 R004·R111~R113은 신호등에 없다.
+    rules = load_rules("usd-v1")
     expected = {c.field: ("knockout", c.threshold) for c in rules.knockouts}
     expected |= {c.field: ("refer", c.threshold) for c in rules.refers}
     expected |= {"tax_bank_match_ratio": ("watch", 0.7)}  # v3에서 R101 삭제, 참고 지표로만 표시

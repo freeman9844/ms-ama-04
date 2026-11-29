@@ -11,7 +11,7 @@ from mockapis import demo, postloan
 from mockapis.app import create_app as mock_app
 from policy.app import create_app
 from policy.engine import explain
-from policy.rules import load_rules, rules_for_version
+from policy.rules import rules_for_version
 from shared.contracts import Transaction, UsdPolicyDecision, UsdTransaction
 from shared.sellers import DEMO_SELLERS, USD_SELLERS
 from shared.usd_source import UsdSettlement
@@ -73,8 +73,8 @@ def test_usd_seller_paths(seller, outcome, codes):
     assert "_krw" not in str(uw) and "_krw" not in decision.model_dump_json()
 
 
-# 같은 셀러를 KRW 데이터·2026.11-v4 규칙으로 심사했던 판정과 사유(KRW 심사 계산을 지우기 전에 고정했다).
-KRW_ARCHETYPES = {
+# 데모 셀러별 위험 원형이 USD 장부에서 내는 usd-v1 판정과 사유.
+USD_ARCHETYPES = {
     "seller-dailylook-01": ("eligible", set()),
     "seller-mangwon-02": ("eligible", set()),
     "seller-glowlab-03": ("refer", {"R105", "R106"}),
@@ -87,7 +87,7 @@ KRW_ARCHETYPES = {
     "seller-linen-10": ("eligible", set()),
     "seller-skinlab-11": ("refer", {"R105", "R106"}),
     "seller-kitchen-12": ("eligible", set()),
-    "seller-cable-13": ("refer", {"R105"}),
+    "seller-cable-13": ("refer", {"R105", "R106"}),
     "seller-leather-14": ("refer", {"R107", "S001"}),
     "seller-tangerine-15": ("eligible", set()),
     "seller-petcare-16": ("eligible", set()),
@@ -99,16 +99,13 @@ KRW_ARCHETYPES = {
 }
 
 
-@pytest.mark.parametrize("seller", list(KRW_ARCHETYPES))
-def test_usd_policy_outcome_mirrors_the_krw_archetype(seller):
-    """The USD books must carry the seller's KRW risk archetype into the policy decision.
-
-    KRW reasons must all reappear in USD; USD may add a borderline one (cable-13's R106 depends on the KRW as-of day).
-    """
-    decision, codes = KRW_ARCHETYPES[seller]
+@pytest.mark.parametrize("seller", list(USD_ARCHETYPES))
+def test_usd_policy_outcome_matches_the_seller_archetype(seller):
+    """The USD books must carry each demo seller's risk archetype into the policy decision."""
+    decision, codes = USD_ARCHETYPES[seller]
     usd = explain(underwrite(case_for(seller)).features, rules_for_version("usd-v1")).decision
     assert usd.decision == decision
-    assert codes <= {r.code for r in usd.reason_codes}
+    assert {r.code for r in usd.reason_codes} == codes
 
 
 def test_usd_exact_match_and_currency_isolation():
@@ -138,7 +135,7 @@ def test_refunds_reduce_settleable_sales_not_advertising_deductions():
 
 def test_actual_policy_endpoint_selects_by_contract():
     f = underwrite(case_for(BAKERY)).features.model_dump(mode="json")
-    client = TestClient(create_app(load_rules()))
+    client = TestClient(create_app())
     d = client.post("/v1/decisions", json=f)
     assert d.status_code == 200 and d.json()["max_amount_cents"] == 500_000
     for bad in [dict(f, currency="KRW"), dict(f, requested_amount_krw=500000),
@@ -146,11 +143,6 @@ def test_actual_policy_endpoint_selects_by_contract():
         assert client.post("/v1/decisions", json=bad).status_code == 422
     with pytest.raises(ValidationError):
         UsdPolicyDecision.model_validate(d.json() | {"decision": "ineligible"})
-
-
-def test_usd_rules_cannot_be_configured_as_the_legacy_policy():
-    with pytest.raises(ValueError, match="legacy"):
-        create_app(rules_for_version("usd-v1"))
 
 
 def test_usd_flow_rejects_a_gap_that_would_drop_pending_receipts():

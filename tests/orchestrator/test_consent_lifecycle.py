@@ -32,7 +32,6 @@ from journey.consent import (
 from mockapis.app import create_app as create_mock_app
 from mockapis.demo import FlowStore, build_demo_cases
 from policy.app import create_app as create_policy_app
-from policy.rules import load_rules
 from shared.contracts import USD_V1
 
 
@@ -155,7 +154,7 @@ def make_deps(mock_client, agents=None):
         store=MemoryStore(),
         raw=MemoryRaw(),
         mock=HttpMockApi(client=mock_client),
-        policy=HttpPolicyApi(client=TestClient(create_policy_app(load_rules()))),
+        policy=HttpPolicyApi(client=TestClient(create_policy_app())),
         events=Outbox(),
         pseudonym_key=KEY,
         clock=lambda: NOW,
