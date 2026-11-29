@@ -1,4 +1,4 @@
-"""셀프 상환 플랜(결정적, LLM 없음): 주 플랫폼 지급일 추정, 이동·분할·유지 옵션, 일정 교체, 흐름 덧씌우기.
+"""셀프 상환 플랜(결정적, LLM 없음): 지급일 추정, 이동·분할·유지 옵션, 일정 교체, 흐름 덧씌우기.
 
 - 이동: 예정 회차를 주 플랫폼 다음 지급일 다음 영업일로 옮긴다(상환일+10일 상한). 지급 이력이 없으면 내지 않는다.
 - 분할: 다음 예정 회차를 원래 날짜(절반)와 15일 뒤 다음 영업일(나머지)로 나눈다. 합계는 그대로다.
@@ -12,30 +12,15 @@ from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from typing import Any
 
-from agents.ledger_monitor import LedgerBaseline
 from agents.repayment import item_amount, item_key, repayment_debit
-from shared.contracts import USD_V1, PgFlow, Transaction, UsdTransaction
+from shared.contracts import USD_V1, UsdTransaction
 from shared.krcalendar import add_business_days, next_business_day, previous_business_day
-from shared.repayment import LENDER_DEBIT, USD_DEBIT
+from shared.repayment import USD_DEBIT
 
 PAYOUT_LOOKBACK = 9  # 지급 주기를 잴 최근 지급일 수
 MOVE_CAP_DAYS = 10
 SPLIT_GAP_DAYS = 15
 _DEFAULT_DEBIT_CODE = "AUTO_DEBIT"
-
-
-def main_platform(lb: LedgerBaseline | None) -> str | None:
-    """대출 전 기준선에서 주평균 실지급액이 가장 큰 플랫폼(같으면 이름 순 앞)."""
-    if lb is None or not lb.platform_weekly_net:
-        return None
-    return max(sorted(lb.platform_weekly_net), key=lambda p: lb.platform_weekly_net[p])
-
-
-def payout_days(pg: PgFlow | None, platform: str | None, upto: date) -> list[date]:
-    if pg is None or platform is None:
-        return []
-    return sorted({s.settled_on for s in pg.settlements
-                   if s.platform == platform and s.net_krw > 0 and s.settled_on <= upto})
 
 
 def next_payout(days: Sequence[date], after: date) -> date | None:
@@ -54,14 +39,13 @@ def next_payout(days: Sequence[date], after: date) -> date | None:
 
 
 def _new_item(item: Mapping[str, Any], part: int | None, due: date, amount: int) -> dict[str, Any]:
-    key = "amount_cents" if "amount_cents" in item else "amount_krw"
-    return {"no": item["no"], "part": part, "due_on": due.isoformat(), key: amount,
+    return {"no": item["no"], "part": part, "due_on": due.isoformat(), "amount_cents": amount,
             "from_due_on": item["due_on"]}
 
 
 def plan_options(
     schedule: Sequence[Mapping[str, Any]],
-    installment_krw: int,
+    installment_cents: int,
     *,
     after: date,
     flow_end: date,
@@ -85,7 +69,7 @@ def plan_options(
             new = previous_business_day(cap)
         if new <= due or new > flow_end:
             continue
-        moved.append(_new_item(item, item.get("part"), new, item_amount(item, installment_krw)))
+        moved.append(_new_item(item, item.get("part"), new, item_amount(item, installment_cents)))
         replaces.append(item_key(item))
     if moved:
         options.append({"option": "move", "items": moved, "replaces": replaces})
@@ -95,7 +79,7 @@ def plan_options(
         due = date.fromisoformat(item["due_on"])
         second = next_business_day(due + timedelta(days=SPLIT_GAP_DAYS))
         if second <= flow_end:
-            amount = item_amount(item, installment_krw)
+            amount = item_amount(item, installment_cents)
             first = amount // 2
             options.append({
                 "option": "split",
@@ -111,10 +95,9 @@ def apply_change(schedule: Sequence[Mapping[str, Any]], change: Mapping[str, Any
     gone = set(change.get("replaces") or ())
     out = [dict(s) for s in schedule if item_key(s) not in gone]
     for i in change.get("items") or ():
-        terms = ({"amount_cents": i["amount_cents"], "balance_cents": i["amount_cents"], "paid_cents": 0}
-                 if "amount_cents" in i else {"amount_krw": i["amount_krw"]})
         out.append({
-            "no": i["no"], "part": i.get("part"), "due_on": i["due_on"], **terms,
+            "no": i["no"], "part": i.get("part"), "due_on": i["due_on"],
+            "amount_cents": i["amount_cents"], "balance_cents": i["amount_cents"], "paid_cents": 0,
             "from_due_on": i.get("from_due_on"), "status": "scheduled", "reminded_on": None, "reminder_status": None,
             "early_reminded_on": None, "early_reminder_status": None, "txn_id": None, "case_id": None,
         })
@@ -125,16 +108,16 @@ class AmbiguousScheduledDebit(ValueError):
     """A plan cannot safely distinguish a scheduled debit from a catch-up payment."""
 
 
-def _apply_one(txns: list[Transaction], change: Mapping[str, Any], loan_id: str | None) -> list[Transaction]:
+def _apply_one(txns: list[UsdTransaction], change: Mapping[str, Any], loan_id: str | None) -> list[UsdTransaction]:
     start = date.fromisoformat(change["applied_from"])
     head = [t for t in txns if t.booked_on < start]
     tail = [t for t in txns if t.booked_on >= start]
-    usd = bool(txns and isinstance(txns[0], UsdTransaction))
-    amount_key, balance_key = (("amount_cents", "balance_after_cents") if usd else ("amount_krw", "balance_after_krw"))
+    if not all(isinstance(t, UsdTransaction) for t in txns):
+        raise ValueError("Repayment units do not match")
     if head:
-        balance = getattr(head[-1], balance_key)
+        balance = head[-1].balance_after_cents
     elif txns:
-        balance = getattr(txns[0], balance_key) - getattr(txns[0], amount_key)
+        balance = txns[0].balance_after_cents - txns[0].amount_cents
     else:
         balance = 0
     replaced = {(b["key"], date.fromisoformat(b["due_on"])) for b in change.get("before") or ()}
@@ -157,7 +140,7 @@ def _apply_one(txns: list[Transaction], change: Mapping[str, Any], loan_id: str 
     code = next((t.txn_type_code for t in removed), None) or next(
         (t.txn_type_code for t in txns if repayment_debit(t, loan_id)), _DEFAULT_DEBIT_CODE
     )
-    by_day: dict[date, list[Transaction]] = {}
+    by_day: dict[date, list[UsdTransaction]] = {}
     for t in kept:
         by_day.setdefault(t.booked_on, []).append(t)
     debits: dict[date, list[Mapping[str, Any]]] = {}
@@ -168,23 +151,22 @@ def _apply_one(txns: list[Transaction], change: Mapping[str, Any], loan_id: str 
     out = list(head)
     for day in sorted(set(by_day) | set(debits)):
         for t in by_day.get(day, ()):
-            balance += getattr(t, amount_key)
-            out.append(t if getattr(t, balance_key) == balance else t.model_copy(update={balance_key: balance}))
+            balance += t.amount_cents
+            out.append(t if t.balance_after_cents == balance else t.model_copy(update={"balance_after_cents": balance}))
         for a in debits.get(day, ()):
-            amount = a[amount_key]
+            amount = a["amount_cents"]
             if balance < amount:
                 continue
             balance -= amount
-            model = UsdTransaction if usd else Transaction
-            out.append(model(**(USD_V1.model_dump() if usd else {}), **{amount_key: -amount, balance_key: balance},
-                             txn_id=f"{change['change_id']}-{a['key']}", booked_on=day,
-                             description=USD_DEBIT if usd else LENDER_DEBIT, txn_type_code=code,
-                             loan_id=loan_id, scheduled_item_key=a["key"]))
+            out.append(UsdTransaction(**USD_V1.model_dump(), amount_cents=-amount, balance_after_cents=balance,
+                                      txn_id=f"{change['change_id']}-{a['key']}", booked_on=day,
+                                      description=USD_DEBIT, txn_type_code=code,
+                                      loan_id=loan_id, scheduled_item_key=a["key"]))
     return out
 
 
-def apply_plan(txns: Sequence[Transaction], history: Sequence[Mapping[str, Any]], *,
-               loan_id: str | None = None) -> list[Transaction]:
+def apply_plan(txns: Sequence[UsdTransaction], history: Sequence[Mapping[str, Any]], *,
+               loan_id: str | None = None) -> list[UsdTransaction]:
     """승인된 일정 변경을 차례로 흐름에 덧씌운다. history가 비면 원래 거래 그대로."""
     out = list(txns)
     for change in history:

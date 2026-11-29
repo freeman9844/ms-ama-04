@@ -782,7 +782,7 @@ def _escalate(
         balance = None
     script_id, text = stage_message(
         stage, due_on=date.fromisoformat(item["due_on"]), amount=amount, balance=balance,
-        link=plan_link(loan["applicant_id"]), usd=True,
+        link=plan_link(loan["applicant_id"]),
     )
     ref = f"{replay_id}-s{stage}"
     contacts = _contacts_doc(deps, loan_id, replay_id)

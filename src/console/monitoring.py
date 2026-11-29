@@ -8,8 +8,7 @@ import re
 from collections.abc import Mapping
 from typing import Any, Protocol
 
-from agents.collections import RepaymentCase, SCRIPTS, usd_text_choices
-from agents.ledger_monitor import LedgerBaseline, ledger_catalog
+from agents.collections import RepaymentCase, usd_text_choices
 from agents.pretranslate import load_case_raw
 from agents.repayment import item_amount, item_key
 from console import i18n
@@ -125,7 +124,12 @@ CHECK_LABELS = {
     "pii_tokens": "가명 토큰 없음",
     "hardship_grounds": "재조정 근거",
 }
-SCRIPT_LABELS = {k: v["purpose"] for k, v in SCRIPTS.items()} | {
+SCRIPT_LABELS = {
+    "check_in": "안부 확인",
+    "payment_reminder": "상환일 안내",
+    "missed_payment": "미납 안내",
+    "hardship_offer": "상환 곤란 상담 안내",
+    "officer_callback": "담당자 연락 예고",
     "balance_warning": "잔고 부족 예상 알림",
     "early_reminder": "5일 전 추가 안내",
     "self_plan_offer": "상환 플랜 제안",
@@ -225,8 +229,6 @@ def loan_view(
     catalog = {f"{'F' if k.startswith(('projected_', 'due_balance', 'shortfall_date', 'next_due_on')) else 'W'}:{r['week']}:{k}": v
                for r in rows for k, v in r.items()}
     catalog.update({f"B:{k}": v for k, v in (loan.get("baseline") or {}).items()})
-    lb = mon.get("ledger_baseline")
-    catalog |= ledger_catalog(LedgerBaseline.from_dict(lb) if lb else None)
     ledger_rows = [r for r in rows if "order_gross_cents" in r]
     ledger_note = _(NO_LEDGER_LABEL) if weeks and not ledger_rows else None
     journal = _journal_view(weeks, catalog)

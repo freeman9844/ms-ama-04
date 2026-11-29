@@ -5,7 +5,8 @@ from datetime import date, datetime, timezone
 import pytest
 
 from agents import collections, notices, underwriting as uw
-from agents.early_warning import EwContext, investigate
+from agents.early_warning import EwContext
+from agents.usd_early_warning import investigate_usd, usd_fallback_alert
 from agents.officer_facts import counteroffer, evidence_menu, reviewed_detail
 from console.officer_chat import build_snapshot
 from journey.pretranslate import _by_owner
@@ -148,8 +149,9 @@ def test_collection_fallback_is_a_checked_proposal_only():
 
 def test_detector_only_usd_alert():
     ctx = EwContext("alert", "loan", 1, date(2026, 11, 24), "retail", ["inflow_drop"],
-        [{"week": 1, "revenue_vs_expected": 0.5}], {}, [], {}, str, dict(META, amount_cents=500000))
-    alert = investigate(ctx, runner=None, model="e").alert.model_dump(mode="json")
+        [{"week": 1, "revenue_vs_expected": 0.5}], {}, [], {}, str, dict(META, amount_cents=500000),
+        signals=[{"source": "bank", "code": "inflow_drop", "metric_ids": ["W:1:revenue_vs_expected"]}])
+    alert = usd_fallback_alert(ctx, "medium").model_dump(mode="json")
     english(alert)
     assert alert["currency"] == "USD" and alert["severity"] == "medium"
     assert alert["signals"][0]["metric_ids"] == ["W:1:revenue_vs_expected"]
@@ -355,11 +357,12 @@ def test_alert_rejected_tool_arguments_are_not_a_stored_system_narrative():
         def run(self, spec, text, handlers):
             args = {"summary": "Unverified private text", "signals": []}
             rejected = handlers["raise_alert"](args)
-            return AgentRun(spec.name, "1", "", spec.output_model(decision="no_alert", reason="No verified alert."),
-                            [ToolCall("raise_alert", args, rejected)], 10, 1)
+            out = spec.output_model(stage="watch", why_now="No verified change.", outlook="Keep watching.",
+                                    reason="No verified alert.")
+            return AgentRun(spec.name, "1", "", out, [ToolCall("raise_alert", args, rejected)], 10, 1)
 
-    result = investigate(ctx, runner=Runner(), model="e")
-    assert result.decision == "fallback_alert"
+    result = investigate_usd(ctx, runner=Runner(), model="e")
+    assert result.alert is None and result.record["tool_calls"] == [{"name": "raise_alert", "error": True}]
     assert "Unverified private text" not in str(result.record)
     english(result.record)
 
