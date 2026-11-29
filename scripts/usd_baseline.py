@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from enum import Enum
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -656,6 +657,85 @@ def loan_docs(seller: str) -> tuple[list[dict], list[dict]]:
     return [repay, track, journal], alerts
 
 
+class _Strip(HTMLParser):
+    """`/legacy` 링크 요소와 언어 전환(`span.lang-switch`, templates/_lang.html)을 하위 트리째 지운다."""
+
+    VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.out: list[str] = []
+        self.depth = 0  # 지우는 중인 하위 트리 깊이
+        self.removed = {"legacy": 0, "lang_switch": 0}
+        self.names: dict[str, str] = {}
+
+    def _drop(self, attrs) -> str | None:
+        a = dict(attrs)
+        if any((a.get(k) or "").startswith("/legacy") for k in ("href", "action")):
+            return "legacy"
+        if "lang-switch" in (a.get("class") or "").split():
+            return "lang_switch"
+        return None
+
+    def handle_starttag(self, tag, attrs):
+        if self.depth:
+            self.depth += tag not in self.VOID
+            return
+        kind = self._drop(attrs)
+        if kind:
+            self.removed[kind] += 1
+            self.depth = int(tag not in self.VOID)
+            return
+        self.out.append(self.get_starttag_text())
+        self._name(tag)
+
+    def _name(self, tag):
+        # 종료 태그도 원래 대소문자(SVG linearGradient 등)로 다시 쓴다
+        m = re.match(r"<([^\s/>]+)", self.get_starttag_text() or "")
+        if m:
+            self.names[tag] = m[1]
+
+    def handle_startendtag(self, tag, attrs):
+        if self.depth:
+            return
+        kind = self._drop(attrs)
+        if kind:
+            self.removed[kind] += 1
+            return
+        self.out.append(self.get_starttag_text())
+
+    def handle_endtag(self, tag):
+        if self.depth:
+            self.depth -= tag not in self.VOID
+            return
+        self.out.append(f"</{self.names.get(tag, tag)}>")
+
+    def _keep(self, text):
+        if not self.depth:
+            self.out.append(text)
+
+    def handle_data(self, data):
+        self._keep(data)
+
+    def handle_entityref(self, name):
+        self._keep(f"&{name};")
+
+    def handle_charref(self, name):
+        self._keep(f"&#{name};")
+
+    def handle_comment(self, data):
+        self._keep(f"<!--{data}-->")
+
+    def handle_decl(self, decl):
+        self._keep(f"<!{decl}>")
+
+    def handle_pi(self, data):
+        self._keep(f"<?{data}>")
+
+    def unknown_decl(self, data):
+        self._keep(f"<![{data}]>")
+
+
 HTML_SUBS = (
     (re.compile(r'(data-[\w-]*csrf=")[^"]*(")'), r"\1<csrf>\2"),
     (re.compile(r'(name="csrf"\s+value=")[^"]*(")'), r"\1<csrf>\2"),
@@ -665,10 +745,21 @@ HTML_SUBS = (
 )
 
 
-def normalize(html: str) -> str:
+def normalize(html: str) -> tuple[str, dict[str, int]]:
+    parser = _Strip()
+    parser.feed(html)
+    parser.close()
+    html = "".join(parser.out)
     for pattern, repl in HTML_SUBS:
         html = pattern.sub(repl, html)
-    return html
+    return html, parser.removed
+
+
+def page_slug(url: str) -> str:
+    return re.sub(r"[^\w.-]+", "_", url.strip("/")) or "index"
+
+
+HTML_TEXT: dict[str, str] = {}  # slug -> 정규화된 HTML (--out 옆 <stem>-html/에 쓴다)
 
 
 def build_console(rec: Recorder, assessments: dict[str, Any]):
@@ -739,8 +830,11 @@ def capture_html(rec: Recorder, assessments: dict[str, Any]) -> dict[str, Any]:
     rec.label = "html"
     for url in urls:
         r = client.get(f"{url}?lang=en")
-        body = normalize(r.text)
-        pages[url] = {"status": r.status_code, "sha": sha(body), "length": len(body)}
+        body, _removed = normalize(r.text)
+        slug = page_slug(url)
+        HTML_TEXT[slug] = body
+        pages[url] = {"status": r.status_code, "sha": sha(body), "length": len(body), "file": f"{slug}.html"}
+    assert len(HTML_TEXT) == len(urls), "page slug collision"
     token = csrf_token(hmac.new(KEY, b"console-csrf", hashlib.sha256).digest(), "baseline-officer")
     chats = {}
     for d in (bakery, docs[0]):
@@ -810,8 +904,16 @@ def main(argv: list[str] | None = None) -> int:
     keys = list(args.only or KEYS)
     data = json.loads(dumps(capture(keys)))
     if args.out:
-        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.out).write_text(dumps(data, indent=1) + "\n", encoding="utf-8")
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(dumps(data, indent=1) + "\n", encoding="utf-8")
+        if HTML_TEXT:
+            html_dir = out.parent / f"{out.stem}-html"
+            html_dir.mkdir(exist_ok=True)
+            for old in html_dir.glob("*.html"):
+                old.unlink()
+            for slug, body in HTML_TEXT.items():
+                (html_dir / f"{slug}.html").write_text(body, encoding="utf-8", newline="\n")
     if not args.compare:
         return 0
     before = json.loads(Path(args.compare).read_text(encoding="utf-8"))
