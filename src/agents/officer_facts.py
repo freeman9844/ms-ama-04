@@ -20,7 +20,7 @@ _MONEY = re.compile(r"(?:[₩$]|\b(?:krw|usd)\b|\d[\d,.]*\s*(?:[억만천백]*\s
 _IMPLICIT = re.compile(r"(?:이면|라면|수준이면).{0,16}(?:적절|충분|진행|적당)|정도가\s*적당|"
                        r"\b(?:would work|would (?:be|make) (?:a |the )?(?:prudent|safer|suitable)|"
                        r"(?:suitable|prudent|recommended|appropriate) loan size)\b", re.I)
-_EN_AMOUNT = r"(?:krw|₩|usd|\$)\s*\d[\d,]*(?:\.\d{1,2})?"
+_EN_AMOUNT = r"(?:₩|usd|\$)\s*\d[\d,]*(?:\.\d{1,2})?"
 _KO_AMOUNT = r"\d[\d,]*\s*(?:억|천만|백만|만|천)?\s*원"
 _DEPOSIT_CHECK = re.compile(
     rf"\b(?:match|compare|reconcile|verify|check)\s+(?:the\s+)?(?:{_EN_AMOUNT}\s+deposit\b|deposit of\s+{_EN_AMOUNT}\b)|"

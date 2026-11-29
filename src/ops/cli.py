@@ -9,6 +9,7 @@ from typing import Callable
 from ops import console_access
 from ops import deploy as deploy_module
 from ops import faults, opsrun
+from ops.costs import FX_FLAG
 from ops.azcli import OpsError, Runner, subprocess_runner
 from ops.azdenv import get_env
 from ops.console_gate import check_console_gate
@@ -59,7 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
     meter.add_argument("--run", required=True, help="ops load가 출력한 run ID")
     meter.add_argument("--fault-runs", nargs="*", default=[], help="ops fault run이 출력한 run ID")
     meter.add_argument("--fixed-monthly-usd", type=float, help="고정비(월, USD) 수동 입력")
-    meter.add_argument("--fx-krw-per-usd", type=float, help="비용 통화가 원화일 때 환율")
+    meter.add_argument(FX_FLAG, type=float, help="비용 통화가 원화일 때 환율")
     meter.add_argument("--recollect", action="store_true", help="job-ops로 신청 상태를 다시 수집")
     fault = commands.add_parser("fault", help="장애 주입(리비전 갱신)")
     fault_actions = fault.add_subparsers(dest="action", required=True)

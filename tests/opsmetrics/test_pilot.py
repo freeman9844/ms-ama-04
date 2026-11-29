@@ -10,7 +10,7 @@ HEADER = "application_id,outcome,hands_on_minutes,labor_krw_per_hour,nonlabor_kr
 
 
 def report(rows, fixed="0", header=HEADER):
-    return summarize(StringIO(header + rows), fixed_krw=fixed, basis="hypothetical")
+    return summarize(StringIO(header + rows), fixed=fixed, basis="hypothetical")
 
 
 def test_cli_counts_time_and_cost_of_all_completed_cases(tmp_path, capsys):
@@ -40,7 +40,7 @@ def test_no_funded_loans_keeps_unfunded_cost():
 
 
 def test_empty_period_retains_fixed_cost_but_no_unit_cost():
-    result = summarize(StringIO(HEADER), fixed_krw="200", basis="observed")
+    result = summarize(StringIO(HEADER), fixed="200", basis="observed")
     assert result["basis"] == "observed"
     assert result["total_krw"] == "200.00"
     assert result["krw_per_application"] is None

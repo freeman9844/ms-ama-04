@@ -42,6 +42,7 @@ TXN = {
 @pytest.fixture(autouse=True)
 def _translate_usd_docs(monkeypatch):
     # 운영 _by_owner는 usd-v1 문서를 건너뛴다(대상 언어 전환은 Task 16). 번역 엔진 시험만 USD 문서로 돌린다.
+    # TODO(Task 16): _by_owner가 usd-v1 건너뛰기를 없애면 이 픽스처를 지운다.
     def by_owner(source, docs):
         grouped = {}
         for doc in docs:

@@ -13,7 +13,7 @@ _REQUEST_APPROVAL = re.compile(
 _KRW_UNITS = {None: 1, "천": 1000, "만": 10000, "백만": 1000000, "천만": 10000000, "억": 100000000}
 _USD_REQUEST = re.compile(rf"\bapprove\s+(?:the\s+)?(?:full\s+)?requested\s+(?:amount\s+(?:of\s+)?)?"
                           rf"(?:USD\s*|\$)\s*(?P<number>{_NUMBER})", re.I)
-_MONEY = rf"(?:(?:[₩$]|krw|usd)\s*{_NUMBER}|{_NUMBER}\s*(?:억|천만|백만|만|천|million|thousand|[mk])?\s*(?:원|won|krw|dollars?))"
+_MONEY = rf"(?:(?:[₩$]|KRW|USD)\s*{_NUMBER}|{_NUMBER}\s*(?:억|천만|백만|만|천|million|thousand|[mk])?\s*(?:원|won|krw|dollars?))"
 _USD_VALUE = rf"-?(?:(?:\$|USD)\s*{_NUMBER}|{_NUMBER}\s*(?:dollars?|USD))"
 _FACT_LABEL = r"(?:deposit|balance|settlement|transaction|revenue|sales|payment|policy (?:cap|limit)|remaining amount)"
 _REFERENCED_VALUE = r"(?:this|that|the (?:same|preceding|above|previous|cited|verified)) (?:amount|sum|figure|value)"
