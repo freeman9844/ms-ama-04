@@ -1,5 +1,5 @@
-"""미리보기 USD 문서를 실제 사전 번역 경로(handle_changes)에 넣은 뒤 영문 화면을 그려, 브라우저 번역을 기다리는
-data-mt 문구가 남지 않는지 본다. USD 원문은 영문이라 사전 번역이 건너뛰고, 화면도 번역을 요청하지 않아야 한다.
+"""미리보기 USD 문서를 실제 사전 번역 경로(handle_changes, 대상 언어 ko)에 넣은 뒤 한국어 화면을 그려, 브라우저 번역을
+기다리는 data-mt 문구가 남지 않는지 본다. 화면이 |mt로 보이는 영어 데이터 문구는 모두 허용 경로에 있어야 한다.
 """
 
 import html
@@ -20,7 +20,10 @@ from journey.pretranslate import TRANSLATIONS, handle_changes
 from tests.console.test_i18n import CUSTOMER_PAGES, EN_PAGES
 
 PAGES = [*EN_PAGES, *CUSTOMER_PAGES]
-EN_HEADERS = {"Cookie": "ama_locale_v2=en"}
+KO_HEADERS = {"Cookie": "ama_locale_v2=ko"}
+WATCH = {"why_now": "Settlement data moved first and bank data followed.",
+         "outlook": "Cash may stay tight for two more weeks.",
+         "adjust_reason": "Held settlements rose again this week."}
 
 
 class FixtureStore:
@@ -43,7 +46,7 @@ class FixtureStore:
 
 class FakeTranslator:
     def translate(self, texts, source, target):
-        return TranslationResult([f"EN({t})" for t in texts], 1, 1)
+        return TranslationResult([f"{target.upper()}({t})" for t in texts], 1, 1)
 
 
 def _pretranslate(deps, documents, raw):
@@ -65,7 +68,8 @@ def _pretranslate(deps, documents, raw):
 def _items(store):
     items: dict[str, dict[str, str]] = {}
     for doc in store.translations.values():
-        items.setdefault(doc["owner_id"], {})[doc["id"]] = doc["en"]
+        assert "en" not in doc and doc["lang"] == "ko"
+        items.setdefault(doc["owner_id"], {})[doc["id"]] = doc["text"]
     return items
 
 
@@ -76,7 +80,7 @@ def _pending(page_html):
 def _render(deps, items, page):
     deps.translations = fixtures.InMemoryTranslations(items)
     deps.translator = FakeTranslator()
-    r = TestClient(create_app(deps), follow_redirects=False).get(page, headers=EN_HEADERS)
+    r = TestClient(create_app(deps), follow_redirects=False).get(page, headers=KO_HEADERS)
     assert r.status_code == 200, (page, r.status_code)
     return r.text
 
@@ -96,10 +100,24 @@ def preview_world():
 
     deps = fixtures.build_deps()
     usd_sources(deps)
+    _add_stage_explanations(deps)
     documents = _preview_documents(deps)
     store, _, _ = _pretranslate(deps, documents, deps.raw)
     assert all(owner_of(s, d) for s, docs in documents.items() for d in docs)
     return deps, _items(store)
+
+
+def _watched_loan(deps):
+    return next(loan for loan in deps.monitoring.loans.values() if (loan.get("monitoring") or {}).get("weeks"))
+
+
+def _add_stage_explanations(deps):
+    """단계 기록(monitoring.weeks[].watch)과 경보 설명(why_now·outlook·adjust_reason)을 미리보기 대출 하나에 넣는다."""
+    loan = _watched_loan(deps)
+    week = loan["monitoring"]["weeks"][-1]
+    week["watch"] = {"stage": "watch", **(week.get("watch") or {}), **WATCH}
+    alert = next(a for a in deps.monitoring.alerts if a.get("loan_id") == loan["loan_id"])
+    alert.update(WATCH)
 
 
 @pytest.mark.parametrize("page", PAGES)
@@ -107,3 +125,12 @@ def test_allowlist_covers_every_preview_page(preview_world, page):
     deps, items = preview_world
     left = _pending(_render(deps, items, page))
     assert not left, f"{page}: 사전 번역이 덮지 못한 문구(마스킹) {sorted(left)}"
+
+
+def test_stage_explanations_are_pretranslated(preview_world):
+    deps, items = preview_world
+    loan_id = _watched_loan(deps)["loan_id"]
+    page = _render(deps, items, f"/loans/{loan_id}")
+    assert not _pending(page)
+    for text in WATCH.values():
+        assert f"KO({text})" in page

@@ -130,7 +130,7 @@ def test_review_stamp_does_not_make_an_explicit_counteroffer_displayable(make_us
     a["officer_checks"] = [{"text": "Recommend approving $3,110", "metric_ids": ["M:dscr"]}]
     v = detail_view(doc, None, key, restore=False)
     assert "3,110" not in str(v) and "3,110" not in str(build_snapshot(v))
-    assert "3,110" not in str(extract("applications", doc))
+    assert "3,110" not in str(extract("applications", doc, "ko"))
     assert a["claims"][1]["text"] in str(v) and "3,110" in a["summary"]
 
 

@@ -5,15 +5,19 @@
 """
 
 import json
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from typing import Any
 
+from markupsafe import Markup
 from pydantic import ValidationError
 
 from agents.features import ANNUAL_RATE
 from agents.officer_facts import reviewed_detail
 from agents.officer_topics import TOPICS, available_topics
+from console import i18n
+from console.translate import catalog
 from policy.engine import explain
 from policy.rules import UsdRuleSet, is_usd_rules, rules_for_version
 from shared.contracts import UsdCashFlowFeatures, UsdPolicyDecision
@@ -53,6 +57,33 @@ CHAT_ERRORS: dict[str, tuple[int, str]] = {
     "failed": (502, "Could not get an answer."),
     "disabled": (503, "Chat is unavailable."),
 }
+
+
+_REF_LABELS = ("Reviewed evidence", "Next check")
+_REFS = re.compile(r"^(.*?)\s*\(([^()]*)\)$")
+
+
+def _answer_line(line: str, mark: Callable[[str], Any]) -> Any:
+    fixed = catalog(line)
+    if fixed:
+        return fixed
+    label, sep, rest = line.partition(": ")
+    if not sep or not label.strip():
+        return mark(line)
+    shown = " · ".join(i18n.gettext(part) for part in label.split(" · "))
+    if label in _REF_LABELS:
+        # 인용 근거: 본문(detail)만 번역 경로로 보내고 괄호 안 근거 경로·값은 원문 그대로 둔다.
+        found = _REFS.match(rest)
+        if not found:
+            return Markup("{}: {}").format(shown, rest)
+        return Markup("{}: {} ({})").format(shown, mark(found.group(1)), found.group(2))
+    return Markup("{}: {}").format(shown, mark(rest))
+
+
+def answer_markup(answer: str, mark: Callable[[str], Any]) -> Markup:
+    """서버가 만든 영어 답(줄 단위)을 화면 언어로 그린다. 라벨은 카탈로그(_()), 인용 근거 문구는 mark(|mt 경로)."""
+    return Markup("").join(Markup('<p class="chat-line">{}</p>').format(_answer_line(line, mark))
+                           for line in answer.splitlines() if line.strip())
 
 
 def _num(value: Any) -> bool:

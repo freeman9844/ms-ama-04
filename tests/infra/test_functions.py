@@ -46,6 +46,7 @@ def test_function_app_has_cosmos_trigger_identity_connection(closed):
     assert s["CosmosDBConnection__credential"] == "managedidentity" and s["TRANSLATE_MODEL"] == "gpt-6-luna"
     assert s["CosmosDBConnection__accountEndpoint"].startswith("https://") and s["CosmosDBConnection__clientId"]
     assert s["COSMOS_DATABASE"] == "lending"  # 트리거 바인딩의 %COSMOS_DATABASE%
+    assert s["TRANSLATION_TARGETS"] == "ko"  # 사전 번역 대상 언어(쉼표 구분)
 
 
 def test_function_app_private_endpoint(closed):

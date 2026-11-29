@@ -338,6 +338,8 @@ h4 { margin: 1rem 0 .4rem; font-size: .95rem; }
 .chat-msg { max-width: 90%; padding: 9px 12px; border-radius: 14px; white-space: pre-wrap; }
 .chat-user { align-self: flex-end; background: #e8f3ff; }
 .chat-assistant { align-self: flex-start; background: var(--bg); }
+.chat-line { margin: 0; }
+.chat-line + .chat-line { margin-top: 4px; }
 .chat-system { align-self: flex-start; color: var(--bad); font-size: 13px; }
 .chat-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .chat-form textarea { width: 100%; box-sizing: border-box; }

@@ -532,13 +532,13 @@ def test_grievance_original_reason_respects_case_visibility(env, raw, lang, sour
     assert g == stored
 
 
-def test_english_grievance_page_reads_stored_translations_of_its_application(env):
+def test_grievance_page_reads_stored_translations_of_its_application_in_page_language(env):
     client, deps = _translating(env)
     deps.privacy.grievances[("app-2", "grv-abc123")]["record"]["officer_decision"]["reason"] = "거절"
     assert client.get("/grievances/app-2/grv-abc123", headers=OFFICER).status_code == 200
-    assert deps.translations.calls == []
+    assert deps.translations.calls == [("app-2", "ko")]
     en = _english(client, "/grievances/app-2/grv-abc123")
-    assert en.status_code == 200 and deps.translations.calls == ["app-2"]
+    assert en.status_code == 200 and deps.translations.calls == [("app-2", "ko"), ("app-2", "en")]
     assert "<b>한도</b>가 너무 낮습니다" in _pending(en)
 
 
@@ -563,7 +563,7 @@ def test_archived_counteroffer_reply_is_not_replayed_or_translated(env):
         for lang in ("ko", "en"):
             response = client.get(f"{path}?lang={lang}", headers=OFFICER)
             assert response.status_code == 200 and "311만 원" not in response.text
-    assert g["reply"]["body"] not in extract("grievances", g)
+    assert g["reply"]["body"] not in extract("grievances", g, "en")
     assert g["reply"]["body"] == "311만 원 감액은 권고하지 않습니다."
 
 

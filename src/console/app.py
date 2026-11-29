@@ -81,7 +81,8 @@ from console.monitoring import (
     metric_label,
     stage_label,
 )
-from console.officer_chat import CHAT_ERRORS, CHAT_TOPICS, build_snapshot, chat_topics, clean_history, validate_question
+from console.officer_chat import (CHAT_ERRORS, CHAT_TOPICS, answer_markup, build_snapshot, chat_topics, clean_history,
+                                  validate_question)
 from console.opinion import opinion_panel, policy_cents_ids, review_history
 from console.ops import (
     AXIS_LABELS,
@@ -209,7 +210,7 @@ class QueueSender(Protocol):
 
 
 class TranslationReader(Protocol):
-    def for_owner(self, owner: str) -> dict[str, str]: ...
+    def for_owner(self, owner: str, lang: str) -> dict[str, str]: ...
 
 
 def _new_application_id() -> str:
@@ -442,19 +443,24 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         page = texts or PageTexts(Pseudonymizer(deps.pseudonym_key), allow_pending=False)
         with page_scope(page):
             html = draw()
-        if page.requested and user and page.scope:
-            # 티켓은 이 화면의 언어(번역 대상 언어)에 묶는다. 다른 언어 화면에서 받은 티켓은 /i18n/translate가 거절한다.
-            lang = i18n.current()
-            tickets = {t: translate.mt_ticket(deps.pseudonym_key, user.user_id, page.scope, t, lang) for t in page.requested}
-            title = i18n.gettext("Machine translation · original: %(t)s", t="")
-            script = _grant_script({"scope": page.scope, "tickets": tickets, "title": title})
+        script = grant_script(page, user)
+        if script:
             at = html.rfind("</body>")
             html = html + script if at < 0 else html[:at] + script + html[at:]
         return HTMLResponse(html, status_code=status_code)
 
+    def grant_script(page: PageTexts, user: Principal | None) -> str:
+        if not (page.requested and user and page.scope):
+            return ""
+        # 티켓은 이 화면의 언어(번역 대상 언어)에 묶는다. 다른 언어 화면에서 받은 티켓은 /i18n/translate가 거절한다.
+        lang = i18n.current()
+        tickets = {t: translate.mt_ticket(deps.pseudonym_key, user.user_id, page.scope, t, lang) for t in page.requested}
+        title = i18n.gettext("Machine translation · original: %(t)s", t="")
+        return _grant_script({"scope": page.scope, "tickets": tickets, "title": title})
+
     def stored_translations(owner: str) -> dict[str, str]:
         try:
-            return deps.translations.for_owner(owner) if deps.translations else {}
+            return deps.translations.for_owner(owner, i18n.current()) if deps.translations else {}
         except Exception:  # noqa: BLE001
             mt_log.warning("stored translations unavailable owner=%s", owner)
             return {}
@@ -469,8 +475,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             return False
 
     def page_texts(raw: Any, owner: str, scope: RawScope) -> PageTexts:
-        # 저장 번역은 영어 번역뿐이라 다른 언어 화면에서는 읽지 않는다.
-        stored = stored_translations(owner) if i18n.current() == translate.STORED_TARGET else {}
+        stored = stored_translations(owner)
         if raw is None:
             return PageTexts(Pseudonymizer(deps.pseudonym_key), stored, allow_pending=False)
         page = PageTexts.for_case(deps.pseudonym_key, raw.profile, raw.transactions, stored)
@@ -563,7 +568,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         view = detail_view(doc, raw, deps.pseudonym_key, restore=user.can_restore)
         in_progress = doc.get("status") not in DECIDABLE | TERMINAL
         consents = deps.privacy.consents_for_application(doc["application_id"]) if deps.privacy else None
-        return render("detail.html", user, status_code,
+        texts = page_texts(raw, doc["application_id"], translation_scope("applications", doc))
+        return render("detail.html", user, status_code, texts=texts,
                       v=view, ui=detail_summary(view), panels=assessment_panels(view),
                       op=opinion_panel(view), history=review_history(doc, published=bool(view["assessment"])),
                       in_progress=in_progress, state=state,
@@ -795,10 +801,18 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             snapshot = build_snapshot(detail_view(doc, None, deps.pseudonym_key, restore=False))
         except ValueError:
             return _chat_error("failed", usd)
+
+        async def chat_reply(text: str) -> JSONResponse:
+            # 답(answer)과 대화 기록은 영어 그대로 둔다. html은 화면 언어로 그린다: 라벨은 카탈로그, 인용 근거 문구는 |mt 경로.
+            page = await run_in_threadpool(page_texts, raw, application_id, translation_scope("applications", doc))
+            with page_scope(page):
+                html = answer_markup(text, templates.filters["mt"])
+            return JSONResponse({"answer": text, "html": str(html) + grant_script(page, user)})
+
         if topic is not None:
             chat_log.info("officer_chat application_id=%s result=ok topic=%s latency_ms=0 input_tokens=0 output_tokens=0",
                           application_id, topic)
-            return JSONResponse({"answer": answer_topic(snapshot, topic, "en")})
+            return await chat_reply(answer_topic(snapshot, topic, "en"))
         started = time.monotonic()
         result, answer = "ok", None
         try:
@@ -819,7 +833,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         )
         if answer is None:
             return _chat_error(result, usd)
-        return JSONResponse({"answer": answer.answer})
+        return await chat_reply(answer.answer)
 
     @app.post("/i18n/translate")
     async def machine_translate(request: Request) -> JSONResponse:

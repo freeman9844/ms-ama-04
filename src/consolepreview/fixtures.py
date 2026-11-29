@@ -445,14 +445,14 @@ class MemoryOps:
 
 
 class InMemoryTranslations:
-    """저장된 사전 번역(owner → {id: en}). 읽기 전용."""
+    """저장된 사전 번역(owner → {id: 번역문}). 읽기 전용. id에 대상 언어가 들어 있어 언어가 섞이지 않는다."""
 
     def __init__(self, items: dict[str, dict[str, str]] | None = None) -> None:
         self.items = items or {}
-        self.calls: list[str] = []
+        self.calls: list[tuple[str, str]] = []
 
-    def for_owner(self, owner: str) -> dict[str, str]:
-        self.calls.append(owner)
+    def for_owner(self, owner: str, lang: str) -> dict[str, str]:
+        self.calls.append((owner, lang))
         return dict(self.items.get(owner, {}))
 
 

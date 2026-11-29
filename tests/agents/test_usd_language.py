@@ -129,7 +129,8 @@ def test_english_output_without_translator():
     assert "$700.01" in reply.body
     english(reply.body)
     assert decision["reason"] == "사람 원문"
-    assert not _by_owner("applications", [{**consent, "application_id": "app"}])
+    # 영어 USD 기록도 사전 번역 대상이다(대상 언어 TRANSLATION_TARGETS로 옮긴다).
+    assert list(_by_owner("applications", [{**consent, "application_id": "app"}])) == ["app"]
     masked = Pseudonymizer(b"x"*32, {"Daejeon Bakery": "BIZNAME"}).mask("DAEJEON BAKERY received $700.01")
     assert "[[BIZNAME_" in masked and "$700.01" in masked
 

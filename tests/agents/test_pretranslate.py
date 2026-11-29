@@ -57,33 +57,50 @@ class FakeRaw:
 def test_extract_follows_allowlist_and_skips_non_korean():
     doc = {"application_id": "a1", "assessment": {"summary": "매출 안정", "claims": [{"text": "정산 지연"}, {"text": "OK"}],
            "secret": "비허용 경로"}}
-    assert extract("applications", doc) == []
+    assert extract("applications", doc, "en") == []
     doc["assessment"].update(schema_version="2", review={"passed": True}, recommendation="refer")
-    assert extract("applications", doc) == ["매출 안정", "정산 지연"]
+    assert extract("applications", doc, "en") == ["매출 안정", "정산 지연"]
+
+
+def test_extract_picks_english_usd_opinion_for_korean_target():
+    doc = {**USD, "application_id": "a1", "assessment": {
+        "schema_version": "2", "recommendation": "refer", "review": {"passed": True},
+        "summary": "Sales are stable but settlements lag.",
+        "claims": [{"text": "Settlement reconciliation is 82%."}, {"text": "R104"}, {"text": "매출 안정"}],
+        "secret": "Not on the allowlist."}}
+    assert extract("applications", doc, "ko") == ["Sales are stable but settlements lag.", "Settlement reconciliation is 82%."]
+    assert extract("applications", doc, "en") == ["매출 안정"]
 
 
 def test_extract_dedupes_exact_strings_in_first_seen_order():
     doc = {"assessment": {"schema_version": "2", "recommendation": "refer", "summary": "같은 문구", "claims": [{"text": "다른 문구"}, {"text": "같은 문구"}, {"text": "같은 문구 "}],
                           "review": {"passed": True, "issues": ["다른 문구"]}}}
-    assert extract("applications", doc) == ["같은 문구", "다른 문구", "같은 문구 "]
+    assert extract("applications", doc, "en") == ["같은 문구", "다른 문구", "같은 문구 "]
 
 
 def test_extract_handles_nested_lists_and_missing_or_mistyped_nodes():
     doc = {"assessment_run": {"rounds": [{"grounding_issues": ["근거 부족"], "review_issues": ["검토 지적"]}, {}, "x"]},
            "assessment": {"claims": None, "review": "문자열", "summary": 3}, "officer_decision": None}
-    assert extract("applications", doc) == []
+    assert extract("applications", doc, "en") == []
 
 
 def test_extract_reads_contact_records_in_alerts():
     doc = {"loan_id": "L", "contacts": [{"text": "상환일이 다가옵니다"}, {"text": None}], "summary": "입금 감소"}
-    assert extract("alerts", doc) == ["입금 감소", "상환일이 다가옵니다"]
+    assert extract("alerts", doc, "en") == ["입금 감소", "상환일이 다가옵니다"]
 
 
 def test_extract_reads_proposal_checks_detail_and_decision_reason_in_alerts():
     doc = {"loan_id": "L", "proposal": {"checks": [{"id": "approved_script", "ok": True, "detail": "승인된 스크립트입니다."},
                                                     {"id": "contact_hours", "ok": True, "detail": "OK"}, {"id": "x"}],
                                         "decision_reason": "연락 시간이 아니라 반려한다"}}
-    assert extract("alerts", doc) == ["승인된 스크립트입니다.", "연락 시간이 아니라 반려한다"]
+    assert extract("alerts", doc, "en") == ["승인된 스크립트입니다.", "연락 시간이 아니라 반려한다"]
+
+
+def test_extract_reads_usd_stage_journal_and_alert_explanations():
+    watch = {"why_now": "Settlement data moved first.", "outlook": "Cash may stay tight.", "adjust_reason": "W:3:held rose."}
+    loan = {"loan_id": "L", "monitoring": {"weeks": [{"week": 3, "watch": watch}, {"week": 4}]}}
+    assert extract("loans", loan, "ko") == list(watch.values())
+    assert extract("alerts", {"loan_id": "L", **watch}, "ko") == list(watch.values())
 
 
 def test_allowlist_covers_every_source():
@@ -175,20 +192,25 @@ def test_raw_container_matches_console():
     assert raw_container("c1") == console_rc("c1")
 
 
-def test_translation_id_is_sha256_of_masked():
-    assert translation_id("[[BIZNAME_0123456789]] 매출") == hashlib.sha256("[[BIZNAME_0123456789]] 매출".encode()).hexdigest()
+def test_translation_id_is_sha256_of_lang_and_masked():
+    masked = "[[BIZNAME_0123456789]] sales fell"
+    assert translation_id(masked, "ko") == hashlib.sha256(f"ko\n{masked}".encode()).hexdigest()
+    assert translation_id(masked, "ko") != translation_id(masked, "ja")
 
 
 def test_translation_doc_shape():
     at = datetime(2026, 11, 15, 10, 0, tzinfo=timezone(timedelta(hours=9)))
-    assert translation_doc("A1", "applications", "매출", "Sales", "gpt-6-luna", at) == {
-        "id": translation_id("매출"),
+    doc = translation_doc("A1", "applications", "Sales fell", "ko", "매출 감소", "gpt-6-luna", at)
+    assert doc == {
+        "id": translation_id("Sales fell", "ko"),
         "owner_id": "A1",
         "source": "applications",
-        "en": "Sales",
+        "lang": "ko",
+        "text": "매출 감소",
         "model": "gpt-6-luna",
         "translated_at": "2026-11-15T10:00:00+09:00",
     }
+    assert "en" not in doc
 
 
 def test_batches_split_by_items_and_chars():

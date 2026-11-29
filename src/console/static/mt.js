@@ -83,4 +83,5 @@
   }
   run(document);
   document.body.addEventListener("htmx:afterSwap", (event) => run(event.target));
+  document.body.addEventListener("mt:scan", (event) => run(event.target));
 })();

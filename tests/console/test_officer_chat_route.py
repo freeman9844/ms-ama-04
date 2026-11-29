@@ -6,14 +6,16 @@ import re
 
 import pytest
 from fastapi.testclient import TestClient
+from markupsafe import Markup
 
 from agents.officer_chat import ChatAnswer, OfficerChat
 from agents.officer_facts import evidence_menu
+from agents.pretranslate import translation_id
 from agents.runtime import AgentError, GatewayBlocked, GatewayThrottled
 from console import i18n
 from console.app import ConsoleDeps, create_app
 from console.auth import csrf_token
-from console.officer_chat import CHAT_TOPICS
+from console.officer_chat import CHAT_TOPICS, answer_markup
 from tests.agents.test_officer_chat import FakeRunner, _run
 from tests.console.test_app import AUDITOR_H, NO_ROLE, OFFICER, FakeQueue, FakeStore
 
@@ -31,7 +33,7 @@ class FakeChat:
         self.language = language
         if self.error:
             raise self.error
-        return ChatAnswer("정책 판정은 eligible입니다(정책 R101).", 120, 30)
+        return ChatAnswer(getattr(self, "answer", "정책 판정은 eligible입니다(정책 R101)."), 120, 30)
 
 
 def _client(make_usd_doc, usd_raw, key, chat):
@@ -50,7 +52,8 @@ def _post(client, key, body, headers=OFFICER, user_id="oid-officer", path="/appl
 def test_chat_answers_with_snapshot(make_usd_doc, usd_raw, key):
     chat = FakeChat()
     r = _post(_client(make_usd_doc, usd_raw, key, chat), key, {"question": "  회부 사유는?  ", "history": []})
-    assert r.status_code == 200 and r.json() == {"answer": "정책 판정은 eligible입니다(정책 R101)."}
+    assert r.status_code == 200 and r.json()["answer"] == "정책 판정은 eligible입니다(정책 R101)."
+    assert r.json()["html"] == '<p class="chat-line">정책 판정은 eligible입니다(정책 R101).</p>'
     snapshot, history, question = chat.calls[0]
     assert question == "회부 사유는?" and history == []
     assert snapshot["application"]["application_id"] == "app-1" and snapshot["policy"]["decision"] == "eligible"
@@ -287,6 +290,60 @@ def test_topic_chip_answers_from_snapshot_without_model(make_usd_doc, usd_raw, k
     assert r.status_code == 200 and not chat.calls
     assert "Policy decision: Eligible" in r.json()["answer"]
     assert "topic=policy" in caplog.text and "정책 판정과" not in caplog.text
+
+
+class StoredTranslations:
+    def __init__(self, items):
+        self.items, self.calls = items, []
+
+    def for_owner(self, owner, lang):
+        self.calls.append((owner, lang))
+        return self.items.get(lang, {})
+
+
+EVIDENCE = "Reviewed evidence: Revenue stayed steady across months (cashflow.features.dscr: 1.4)"
+
+
+def test_korean_chat_answer_shows_korean_labels_and_keeps_english_answer(make_usd_doc, usd_raw, key):
+    r = _post(_client(make_usd_doc, usd_raw, key, FakeChat()), key, {"question": "q", "topic": "policy"})
+    body = r.json()
+    assert "Policy decision: Eligible" in body["answer"] and "정책" not in body["answer"]
+    assert "정책 판정: " in body["html"] and "Policy decision" not in body["html"]
+    assert "검토를 통과한 의견은" in body["html"] or "현재 검토 의견이 없습니다" in body["html"]
+
+
+def test_korean_chat_quotes_evidence_through_stored_translation(make_usd_doc, usd_raw, key):
+    translated = "월별 매출이 꾸준했습니다"
+    stored = StoredTranslations({"ko": {translation_id("Revenue stayed steady across months", "ko"): translated}})
+    chat = FakeChat()
+    chat.answer = EVIDENCE
+    deps = ConsoleDeps(store=FakeStore([make_usd_doc()]), raw=usd_raw, queue=FakeQueue(), pseudonym_key=key,
+                       chat=chat, translations=stored)
+    client = TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"})
+    body = _post(client, key, {"question": "q"}).json()
+    assert body["answer"] == EVIDENCE
+    assert re.search(r'^<p class="chat-line">검토된 근거: <span class="mt mt-done"[^>]*>월별 매출이 꾸준했습니다</span> '
+                     r'\(cashflow.features.dscr: 1.4\)</p>$', body["html"])
+    assert stored.calls == [("app-1", "ko")]
+
+    client.cookies.set("ama_locale_v2", "en")
+    body = _post(client, key, {"question": "q"}).json()
+    assert body["html"] == f'<p class="chat-line">{EVIDENCE}</p>'
+
+
+def test_chat_answer_markup_sends_only_quoted_detail_to_translation():
+    sent = []
+
+    def mark(text):
+        sent.append(text)
+        return Markup("<i>{}</i>").format(text)
+
+    answer = "\n".join([EVIDENCE, "Next check: cashflow.features.dscr: 1.4", "Rate band: B", "<b>odd</b>"])
+    with i18n.use("ko"):
+        html = answer_markup(answer, mark)
+    assert sent == ["Revenue stayed steady across months", "B", "<b>odd</b>"]
+    assert "다음 확인: cashflow.features.dscr: 1.4" in html and "금리 구간: <i>B</i>" in html
+    assert "<b>odd</b>" not in html and "&lt;b&gt;odd&lt;/b&gt;" in html
 
 
 def test_unknown_topic_is_rejected(make_usd_doc, usd_raw, key):

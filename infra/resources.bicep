@@ -595,6 +595,8 @@ module functions 'modules/functions.bicep' = {
       NOTICE_MODEL: 'gpt-5.6-luna'
       GRIEVANCE_MODEL: 'gpt-5.6-luna'
       TRANSLATE_MODEL: 'gpt-6-luna'
+      // 사전 번역 대상 언어(쉼표 구분). 영어 레코드를 이 언어들로 미리 번역해 translations에 쌓는다.
+      TRANSLATION_TARGETS: 'ko'
       // Cosmos 변경 피드 트리거(관리 ID). 이 엔드포인트가 있어야 pretranslate_* 트리거를 등록합니다.
       CosmosDBConnection__accountEndpoint: cosmos.outputs.endpoint
       CosmosDBConnection__credential: 'managedidentity'

@@ -190,7 +190,7 @@ def test_invalid_v2_not_laundered_by_snapshot_projection(deps):
     assert record["assessment_audit"] == raw
     assert "감사 전용" not in json.dumps(grievance_facts(record, {**USD, "outcome": "uphold", "reason": "확인"}),
                                      ensure_ascii=False)
-    assert "감사 전용" not in extract("grievances", doc)
+    assert "감사 전용" not in extract("grievances", doc, "en")
 
 
 def test_duplicate_submission_keeps_first(deps):

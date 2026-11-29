@@ -196,18 +196,27 @@ class CosmosPrivacy:
         return _read_or_none(self._grievances, grievance_id, application_id)
 
 
-TRANSLATIONS_QUERY = "SELECT c.id, c.en FROM c"
+TRANSLATIONS_QUERY = "SELECT c.id, c.lang, c.text FROM c WHERE c.lang = @lang"
 
 
 class CosmosTranslations:
-    """사전 번역(translations, 파티션 /owner_id) 읽기 전용. 한 owner의 id → 영문."""
+    """사전 번역(translations, 파티션 /owner_id) 읽기 전용. 한 owner의 id → lang 언어 번역문.
+
+    lang이 없거나 옛 en 키만 있는 문서(대상 언어 전환 전 모양)는 정리 전까지 남아 있을 수 있어 건너뛴다.
+    """
 
     def __init__(self, container: Any) -> None:
         self._container = container
 
-    def for_owner(self, owner: str) -> dict[str, str]:
-        items = self._container.query_items(query=TRANSLATIONS_QUERY, partition_key=owner)
-        return {i["id"]: i["en"] for i in items if i.get("en")}
+    def for_owner(self, owner: str, lang: str) -> dict[str, str]:
+        items = self._container.query_items(
+            query=TRANSLATIONS_QUERY, parameters=[{"name": "@lang", "value": lang}], partition_key=owner
+        )
+        return {
+            i["id"]: i["text"]
+            for i in items
+            if i.get("lang") == lang and isinstance(i.get("text"), str) and i["text"] and isinstance(i.get("id"), str)
+        }
 
 
 RUNS_QUERY = "SELECT DISTINCT VALUE c.run_id FROM c WHERE {scope} AND IS_STRING(c.run_id)"

@@ -3,7 +3,8 @@
 화면 문구(_())와 달리 데이터(셀러 상호·정책 사유·에이전트 의견·차주 문구)는 한국어로도 영어로도 저장된다.
 문구마다 원문 언어를 판별(shared.lang.detect_lang)하고, 화면 언어(i18n.current())와 다를 때만 두 단계로 옮긴다.
 1) 화면 언어 카탈로그(locales/<언어>/*.json, 영어 → 그 언어)에 원문이 그대로 있으면 그 번역을 쓴다. 화면 문구의 원문
-   언어(영어) 화면은 카탈로그가 없으므로 바로 2)로 간다.
+   언어(영어) 화면은 카탈로그가 없으므로 바로 다음 단계로 간다.
+   오케스트레이터가 미리 저장한 대상 언어 번역(Cosmos translations, lang = 화면 언어)이 있으면 그것을 쓴다.
 2) 없으면 번역 에이전트(agents.translator)로 기계 번역한다. 페이지는 원문으로 먼저 그리고, 브라우저(static/mt.js)가
    /i18n/translate로 한 번에 받아 바꾼다. 결과는 (대상 언어, 문구)별로 프로세스 메모리에 캐시해 다음 렌더부터는 서버가
    바로 그린다. 대상 언어는 언제나 서버가 정한 화면 언어이고 브라우저 티켓에 묶인다.
@@ -32,8 +33,6 @@ MAX_ITEMS = 80
 MAX_CHARS = 2000
 MAX_TOTAL_CHARS = 30000  # 한글 3바이트 기준으로 본문 상한(app.MAX_CHAT_BYTES 128KB) 안에 들어간다
 CACHE_SIZE = 5000
-# 오케스트레이터가 미리 저장한 번역(Cosmos translations)의 대상 언어.
-STORED_TARGET = "en"
 
 
 def catalog(text: str, lang: str | None = None) -> str | None:
@@ -197,12 +196,10 @@ class PageTexts:
         return translated
 
     def stored(self, text: str, target: str, owner: str | None = None) -> str | None:
-        """저장 번역. 지금 저장 문서는 모두 영어 번역이라 대상 언어가 STORED_TARGET일 때만 찾는다."""
-        if target != STORED_TARGET:
-            return None
+        """저장 번역. 문서 id에 대상 언어가 들어 있어 target 언어로 저장된 번역만 찾는다."""
         masked = self.masked(text)
         store = self._stored if owner is None else self.owner_translations.get(owner, {})
-        value = store.get(translation_id(masked))
+        value = store.get(translation_id(masked, target))
         if not value or not tokens_kept(masked, value):
             return None
         return self.show(text, value)
