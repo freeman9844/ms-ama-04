@@ -19,6 +19,8 @@
 
 출력: 표준 출력에 JSON 한 줄 `{container: {"krw", "usd", "unknown", "deleted"}}`.
 Blob 동의 컨테이너는 "blobs" 키로 같은 모양을 쓴다. 정지 사유는 표준 오류로 쓴다.
+삭제 순서: Cosmos(consents 마지막) → Blob. 삭제 중 예외가 나면 그 자리에서 멈추고 Blob은 지우지 않으며,
+그때까지의 deleted 수와 "error"(container·id·type·message·남은 Blob 이름 blobs_pending)를 담아 출력하고 종료 코드 1을 낸다.
 인증: 관리 ID(DefaultAzureCredential, AZURE_CLIENT_ID). 환경 변수 COSMOS_ENDPOINT, STORAGE_ACCOUNT_URL.
 """
 
@@ -38,6 +40,7 @@ BLOBS = "blobs"
 RAW_PREFIX = "consent-"
 CAP_PREFIX = "cap-"
 EXIT_USD_IN_DELETE_SET = 2
+EXIT_FAILED = 1
 REQUIRED_ENV = ("AZURE_CLIENT_ID", "COSMOS_ENDPOINT", "STORAGE_ACCOUNT_URL")
 _TAGS = USD_V1.model_dump()
 _HANGUL = re.compile(r"[가-힣ㄱ-ㅎㅏ-ㅣ]")
@@ -164,13 +167,18 @@ def build_plans(database: Any, blob_service: Any) -> tuple[list[Plan], Plan]:
     return plans, blob_plan
 
 
-def _execute(plans: Sequence[Plan], blob_plan: Plan, database: Any, blob_service: Any) -> dict[str, int]:
-    deleted: dict[str, int] = {}
-    # 동의 Blob과 삭제 증명을 먼저 지워 중간에 실패해도 다시 실행하면 같은 동의로 찾을 수 있게 한다.
-    deleted[BLOBS] = 0
-    for doc in blob_plan.delete:
-        blob_service.delete_container(doc["id"])
-        deleted[BLOBS] += 1
+def _execute(plans: Sequence[Plan], blob_plan: Plan, database: Any, blob_service: Any,
+             deleted: dict[str, int]) -> dict[str, Any] | None:
+    """삭제하며 deleted에 진행 수를 쌓는다. 실패하면 멈추고 오류 정보를 돌려준다.
+
+    Cosmos를 모두 지운 뒤에만 동의 Blob을 지운다(Cosmos 쓰기 권한이 없어 실패하면 Blob은 그대로 둔다).
+    Cosmos 안에서는 consents를 마지막에 지워 실패 후 다시 실행해도 같은 동의로 증명을 찾게 한다.
+    """
+    def failed(name: str, doc: Mapping[str, Any], e: Exception) -> dict[str, Any]:
+        done = deleted.get(BLOBS, 0)
+        return {"container": name, "id": doc.get("id"), "type": type(e).__name__, "message": str(e)[:300],
+                "blobs_pending": [d["id"] for d in blob_plan.delete[done:]]}
+
     for plan in plans:
         container, pk = database.get_container_client(plan.name), PARTITION_KEYS[plan.name]
         deleted[plan.name] = 0
@@ -178,19 +186,33 @@ def _execute(plans: Sequence[Plan], blob_plan: Plan, database: Any, blob_service
             if pk not in doc:
                 print(f"{plan.name}/{doc.get('id')}: 파티션 키 {pk} 없음, 건너뜀", file=sys.stderr)
                 continue
-            container.delete_item(doc["id"], partition_key=doc[pk])
+            try:
+                container.delete_item(doc["id"], partition_key=doc[pk])
+            except Exception as e:  # noqa: BLE001 - 진행 수와 함께 보고하고 멈춘다
+                return failed(plan.name, doc, e)
             deleted[plan.name] += 1
-    return deleted
+    deleted[BLOBS] = 0
+    for doc in blob_plan.delete:
+        try:
+            blob_service.delete_container(doc["id"])
+        except Exception as e:  # noqa: BLE001
+            return failed(BLOBS, doc, e)
+        deleted[BLOBS] += 1
+    return None
 
 
-def purge(database: Any, blob_service: Any, *, execute: bool) -> tuple[int, dict[str, dict[str, int]]]:
+def purge(database: Any, blob_service: Any, *, execute: bool) -> tuple[int, dict[str, Any]]:
     plans, blob_plan = build_plans(database, blob_service)
     violations = [(p.name, v) for p in [*plans, blob_plan] for v in p.violations]
     for name, doc_id in violations:
         print(f"USD 문서가 삭제 대상에 있음: {name}/{doc_id}", file=sys.stderr)
-    deleted = _execute(plans, blob_plan, database, blob_service) if execute and not violations else {}
-    report = {p.name: p.counts(deleted.get(p.name, 0)) for p in sorted(plans, key=_order)}
+    deleted: dict[str, int] = {}
+    error = _execute(plans, blob_plan, database, blob_service, deleted) if execute and not violations else None
+    report: dict[str, Any] = {p.name: p.counts(deleted.get(p.name, 0)) for p in sorted(plans, key=_order)}
     report[BLOBS] = blob_plan.counts(deleted.get(BLOBS, 0))
+    if error:
+        report["error"] = error
+        return EXIT_FAILED, report
     return (EXIT_USD_IN_DELETE_SET if violations else 0), report
 
 

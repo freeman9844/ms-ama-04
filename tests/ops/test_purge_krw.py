@@ -175,3 +175,36 @@ def test_usd_tagged_proof_of_krw_consent_exits_2(capsys):
     code, _ = _run(capsys, "--execute", db, blobs)
     assert code == 2
     assert db.ids("consents") == {"c-krw", "c-usd", "c-krw2"}
+
+
+def test_execute_failure_reports_partial_progress_and_keeps_blobs(capsys):
+    db, blobs = FakeDatabase(_docs()), _blobs()
+
+    def forbidden(item, partition_key):
+        raise PermissionError("403 Forbidden")
+
+    db.containers["loans"].delete_item = forbidden
+    code, out = _run(capsys, "--execute", db, blobs)
+    assert code == purge_krw.EXIT_FAILED != purge_krw.EXIT_USD_IN_DELETE_SET
+    assert out["error"] == {"container": "loans", "id": "l-krw", "type": "PermissionError",
+                            "message": "403 Forbidden", "blobs_pending": ["consent-c-krw"]}
+    assert {name: counts["deleted"] for name, counts in out.items() if name != "error"} == {
+        "applications": 1, "loans": 0, "grievances": 0, "consents": 0, "alerts": 0,
+        "classifications": 0, "deletion_proofs": 1, "translations": 0, "blobs": 0,
+    }
+    assert out["loans"]["krw"] == 1
+    assert db.ids("consents") == {"c-krw", "c-usd"}
+    assert blobs.names == _blobs().names
+
+
+def test_execute_deletes_blobs_after_every_cosmos_delete(capsys):
+    db, blobs, log = FakeDatabase(_docs()), _blobs(), []
+    for name, container in db.containers.items():
+        container.delete_item = lambda item, partition_key, c=container, n=name: (
+            log.append(("cosmos", n)), FakeContainer.delete_item(c, item, partition_key))
+    blobs.delete_container = lambda name: (log.append(("blob", name)), FakeBlobs.delete_container(blobs, name))
+    code, _ = _run(capsys, "--execute", db, blobs)
+    assert code == 0
+    assert log[-1] == ("blob", "consent-c-krw")
+    assert [kind for kind, _ in log].count("blob") == 1
+    assert log[-2] == ("cosmos", "consents")
