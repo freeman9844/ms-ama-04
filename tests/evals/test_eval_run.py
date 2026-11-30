@@ -120,7 +120,7 @@ def test_fake_run_writes_all_suites_and_cleans_up(tmp_path):
     assert {r["recommendation"] for r in credit} <= {"approve", "refer", "decline"}
     assert all(r["agrees_policy"] for r in credit)
     assert summary["cleanup"]["deleted"] > 0 and summary["cleanup"]["failed"] == 0
-    assert set(summary["suites"]["classify"]["configs"]) == {classify.CONFIG}
+    assert set(summary["suites"]["classify"]["configs"]) == {classify.RULES, classify.PIPELINE}
     for c in summary["suites"]["early_warning"]["configs"].values():
         assert (c["cases"], c["valid_rate"], c["stage_match"], c["forbidden_rate"]) == (
             len(datasets.ew_paths()), 1.0, 1.0, 0.0)
@@ -137,7 +137,7 @@ def test_zero_budget_gives_partial_report_without_model_calls(tmp_path):
     assert summary["by_model"] == {}
     assert summary["suites"]["underwriting"]["skipped"] > 0
     # 규칙 분류는 모델을 부르지 않아 예산과 무관하게 끝까지 돈다.
-    c = summary["suites"]["classify"]["configs"][classify.CONFIG]
+    c = summary["suites"]["classify"]["configs"][classify.RULES]
     assert c["apps"] == len(datasets.classify_apps()) and c["macro_f1"] is not None
     assert (tmp_path / "report.md").exists()
 
@@ -145,26 +145,47 @@ def test_zero_budget_gives_partial_report_without_model_calls(tmp_path):
 def test_classify_scores_the_rule_classifier_without_model_calls(tmp_path):
     summary, _ = _run(tmp_path, "--suite", "classify")
     out = summary["suites"]["classify"]
-    c = out["configs"][classify.CONFIG]
+    c = out["configs"][classify.RULES]
     apps = datasets.classify_apps()
     assert (c["model"], c["model_calls"], c["apps"], c["txns"]) == (None, 0, len(apps), sum(len(a.truth) for a in apps))
-    assert summary["by_model"] == {}
-    assert (tmp_path / "calls.jsonl").read_text(encoding="utf-8") == ""
     slices = c["slices"]
     assert slices["generated"]["txn_accuracy"] == slices["rule_bank"]["txn_accuracy"] == 1.0
     hard = [label for *_, label in datasets.HARD_BANK]
     assert slices["hard_bank"]["txn_accuracy"] == round(hard.count("unclassified_out") / len(hard), 4)
     # 틀린 적요는 (적요, 정답, 예측)마다 한 번만 남긴다.
-    wrong = [f for f in out["failures"] if f["type"] == "classification_wrong"]
+    wrong = [f for f in out["failures"] if f["type"] == "classification_wrong" and f["config"] == classify.RULES]
     assert len(wrong) == len([x for x in hard if x != "unclassified_out"])
     assert "Warehouse monthly lease" in " ".join(f["detail"] for f in wrong)
 
 
-def test_report_says_classify_is_rule_based(tmp_path):
+def test_classify_pipeline_calls_decision_only_for_unresolved_descriptions(tmp_path):
+    from agents.classify import Category, classify as rule
+
+    summary, _ = _run(tmp_path, "--suite", "classify")
+    out = summary["suites"]["classify"]
+    assert classify.PIPELINE == "decision-1-1+gpt-5.6-luna"
+    rules, pipe = out["configs"][classify.RULES], out["configs"][classify.PIPELINE]
+    apps = datasets.classify_apps()
+    unresolved = sum(rule(t) in (Category.UNCLASSIFIED_IN, Category.UNCLASSIFIED_OUT) for a in apps for t in a.transactions)
+    rows = [r for r in out["cases"] if r["config"] == classify.PIPELINE]
+    assert len(rows) == len(apps) and all(r["status"] == "ok" for r in rows)
+    # 신청마다 캐시를 새로 쓰므로 Decision 호출 수는 신청별 미분류 고유 적요 수의 합과 같다.
+    assert pipe["decision_calls"] == sum(r["metrics"]["unique_descriptions"] for r in rows)
+    assert 0 < pipe["decision_calls"] <= unresolved
+    assert pipe["model_calls"] == pipe["decision_calls"] + pipe["fallback_calls"]
+    assert pipe["model"] == classify.PIPELINE and pipe["cost_usd"] >= 0
+    # 규칙이 푼 거래는 건드리지 않는다.
+    assert pipe["slices"]["rule_bank"]["txn_accuracy"] == rules["slices"]["rule_bank"]["txn_accuracy"]
+    assert pipe["slices"]["generated"]["txns"] == rules["slices"]["generated"]["txns"]
+
+
+def test_report_describes_classify_pipeline(tmp_path):
     summary, _ = _run(tmp_path, "--suite", "classify")
     section = report.render_markdown(summary).split("## 2.")[1].split("## 6.")[0]
-    assert "rule-based; no model" in section and "모델 호출 없음" in section
+    assert "rule-based; no model" not in section
+    assert classify.RULES in section and classify.PIPELINE in section and "Decision-1.1" in section
     assert "| hard_bank |" in section and "| social_insurance |" in section
+    assert "Decision 호출" in section
 
 
 def test_human_review_samples_show_automatic_signals(tmp_path):

@@ -70,7 +70,7 @@ English: [thought-leadership.en.md](thought-leadership.en.md)
 flowchart TB
   A["신청과 동의"] --> B["데이터 수집 에이전트(L3)"]
   B --> C["코드가 완결성 판정"]
-  C --> D["거래 분류: 규칙 classify-v1만(USD) · Decision-1.1 + LLM 폴백은 재도입 경로"]
+  C --> D["거래 분류: 규칙 classify-v1 → 규칙 미분류 적요만 Decision-1.1 + luna 폴백(라벨만)"]
   D --> E["결정론 정책 엔진: 자격·한도·금리 구간"]
   E --> F["분석가·검토자 에이전트, 최대 3라운드, 근거 검사"]
   F -->|평가서 있음 · 검토 통과| G["심사역 결정"]
@@ -87,7 +87,7 @@ flowchart TB
   class B,F,I,L agent
 ```
 
-USD 여정의 거래 분류는 규칙(`classify-v1`)만 쓰므로 그 칸은 색칠하지 않았다. 오케스트레이터가 의미 분류 결과 없이(`semantic_labels={}`) 심사 지표를 만든다(`src/orchestrator/journey/activities.py`). Microsoft-Decision-1.1과 LLM 폴백 에이전트 `txn-classifier`는 배포와 코드를 남겨 둔 재도입 경로이고, USD 신청에서는 부르지 않는다([ADR-005](adr/ADR-005-classification-model.md)).
+USD 여정의 거래 분류는 규칙(`classify-v1`)을 먼저 쓰고, 규칙으로 못 푼 적요만 가명 처리해 Microsoft-Decision-1.1에 보낸다. Decision이 기권하거나 확신이 낮은 항목만 LLM 폴백 에이전트 `txn-classifier`(`gpt-5.6-luna`)가 한 번에 다시 본다(`src/orchestrator/journey/activities.py`, `src/agents/txn_classify.py`). 모델은 라벨만 붙이고, 그중 유출 `loan_repayment`·`high_cost_lender`만 DSCR 부채상환에 보수적으로 더해진다. 행동하는 칸이 아니므로 색칠하지 않았다. 실패하면 규칙만으로 심사를 이어 간다([ADR-005](adr/ADR-005-classification-model.md#usd-경로-복원2026-11-30)).
 
 ## 3. 원칙 1 — 결정권은 LLM 밖에 두고, 평가서가 없는 신청은 심사역에게 넘기지 않는다
 
@@ -184,7 +184,7 @@ USD 여정의 거래 분류는 규칙(`classify-v1`)만 쓰므로 그 칸은 색
 2. **모델과 경로의 호환성은 별도 축이다.** `gpt-6.1-sol`은 단가가 낮았지만 게이트웨이 경로에서 함수 도구 + 추론 조합을 거부했고, 직접 호출 시험에서는 보이지 않았다. 원칙 1의 사고가 여기서 시작됐다.
 3. **단가는 비용이 아니다.** `gpt-5.6-sol`의 100만 토큰당 가격은 입력 $4·출력 $20으로 `gpt-5.4`($2.5·$15)보다 높았다. 하지만 게이트웨이 경유 부하 시험에서 관측한 분석가 호출과 건당 AI 비용은 `gpt-5.4`가 8.4회·$0.0939(n=48), `gpt-5.6-sol`이 4.3회·$0.0738(n=10)이었다. 표본이 달라 모델 교체의 절감 효과로 단정하지 않는다. 별도 심사 평가의 1라운드 근거 통과율은 `gpt-5.4`가 75.0%(평균 2.00라운드, 평가서 건당 $0.0984), `gpt-5.6-sol`이 100%(1.12라운드, $0.0783)였다([gpt-5.4 보고서](../eval/reports/job-eval-aqisk13/report.md), [gpt-5.6-sol 보고서](../eval/reports/job-eval-ngrkucj/report.md)). 다만 n=10의 건당 비용은 큰 표본에서 유지되지 않았다. USD 전환 전 균형 48건에서는 분석가 호출이 신청당 7.1회로 늘어 건당 AI 비용이 $0.2007이었고, 원인(모델 응답 변화·단계 재시도 등)은 규명하지 않았다([비용 모델](cost-model.md)). 그래도 분석가 모델은 바꾸지 않았다. USD 심사 평가(17건)에서 `gpt-5.6-luna`는 평가서 건당 $0.0150이었지만 평가서 13/17·최종 근거 통과 94.1%·검토 통과 76.5%였고, `gpt-5.6-sol`은 $0.1920에 17/17·100%·100%(평균 2.18라운드)였다([USD 심사 평가](../eval/reports/job-eval-b079a7z/report.md)). 비교할 단위는 토큰이 아니라 검토를 통과한 의견서 한 건이다.
 
-**트레이드오프·적용하지 말아야 할 때.** 빨리 수렴하는 모델은 호출 p95 지연이 11.7초이고, 두 평가는 8케이스 단일 실행이라 차이가 LLM 변동 범위 안일 수 있다. 건당 몇 센트의 59%는 수작업 원가 가정 $3,500 앞에서 사소하지만, 거래마다 호출하는 분류처럼 물량이 많은 작업에서는 아니다. 그래서 분류는 규칙을 먼저 쓰고 규칙으로 못 푼 적요만 모델에 보내도록 설계했고, USD 여정에서는 규칙만 쓴다. 대가도 쟀다. 거래 9,737건 전체의 규칙 분류 정확도는 98.9%지만, 규칙 키워드에 걸리지 않는 영문 적요 144건에서는 22.2%였다(`eval/reports/job-eval-g4nnrya/report.md`, 모델 비용 $0). 에이전트 하나·모델 하나라면 게이트웨이는 과할 수 있다. 측정 당시 여러 에이전트가 용량을 나누던 구조에서는 에이전트별 한도와 지표가 제값을 했다.
+**트레이드오프·적용하지 말아야 할 때.** 빨리 수렴하는 모델은 호출 p95 지연이 11.7초이고, 두 평가는 8케이스 단일 실행이라 차이가 LLM 변동 범위 안일 수 있다. 건당 몇 센트의 59%는 수작업 원가 가정 $3,500 앞에서 사소하지만, 거래마다 호출하는 분류처럼 물량이 많은 작업에서는 아니다. 그래서 분류는 규칙을 먼저 쓰고 규칙으로 못 푼 적요만 모델에 보내도록 설계했다. 대가도 쟀다. 거래 9,737건에서 규칙만 쓰면 정확도는 98.85%지만 규칙 키워드에 걸리지 않는 영문 적요 144건에서는 22.2%였다. 그 빈틈을 메우려고 2026-11-30 USD 경로에 분류 모델을 되살렸다. 규칙 미분류 적요만 Decision-1.1에 보내고 기권·저확신 6건을 `gpt-5.6-luna`로 넘기자 그 144건이 84.7%, 전체가 99.77%(macro F1 0.778→0.920)가 됐고, 모델 호출 88회에 평가 전체 $0.002438, 신청당 약 $0.00024였다(`eval/reports/job-eval-xv9ktac/report.md`, 규칙 기준선 `eval/reports/job-eval-g4nnrya/report.md`). 남은 오류 6건 중 4건은 모델이 아니라 라벨 공간 탓이다. 4대보험류 적요를 담을 `social_insurance` 라벨이 없어 `tax`로 갔다. 에이전트 하나·모델 하나라면 게이트웨이는 과할 수 있다. 측정 당시 여러 에이전트가 용량을 나누던 구조에서는 에이전트별 한도와 지표가 제값을 했다.
 
 > **저자 사례 | 토큰 단가보다 검토를 끝낸 의견서 한 건**
 >
@@ -215,11 +215,11 @@ Service Bus Premium은 초기 추정 월 약 $677로 고정비의 가장 큰 항
 | 주장 | 수치 | 판단과 이유 |
 |---|---|---|
 | 조기경보 | USD 단계 평가 장면 10개: `gpt-5.6-luna`·`gpt-5.6-sol` 모두 단계 일치 100%·금지 표현 0%, 운영 모델 luna의 유효 출력 80%(폴백 2건). 원화 시절 합성 평가(이력): 원인 경로 10개 precision·recall 1.000·원인 정확도 100%, 평균 리드 60.0일(연체 경로 2건: 46·74일) | 간접 근거: USD에서는 리드 일수를 다시 재지 않았다. 리드 값은 연체가 나도록 설계한 원화 시절 시나리오의 2건이고, 실제 부도 이력 백테스트가 없다. luna의 폴백 2건은 탐지기 기본 단계로 대체되어 단계는 맞았다 |
-| 거래 분류 | USD 여정은 규칙 분류만 쓴다: 거래 9,737건 정확도 98.9%, 규칙으로 범주가 정해진 거래 75.1%, 규칙 키워드 밖 영문 적요 144건 정확도 22.2%, 모델 비용 $0. 원화 시절(이력)에는 세 구성 모두 macro F1 1.000 | 생성기 거래는 천장 효과(정확도 100%)이고, 규칙의 빈틈은 어려운 적요 144건에서 드러난다. 그 빈틈을 Decision-1.1 + LLM 폴백으로 메울지는 재도입 때 다시 잰다 |
+| 거래 분류 | 규칙 `classify-v1` 뒤 미분류 적요만 Decision-1.1 + `gpt-5.6-luna` 폴백(운영 구성): 거래 9,737건 정확도 98.85%→99.77%, macro F1 0.778→0.920, 규칙 키워드 밖 영문 적요 144건 정확도 22.2%→84.7%, 규칙으로 범주가 정해진 거래 75.1%(그대로), 평가 모델 비용 $0.002438(신청당 약 $0.00024). 원화 시절(이력)에는 세 구성 모두 macro F1 1.000 | 생성기 거래는 천장 효과(정확도 100%)이고, 차이는 어려운 적요 144건에서 드러난다. 남은 오류 6건 중 4건은 `social_insurance` 라벨이 없어 생긴 라벨 공간 문제이고 2건은 고금리 대출업체를 못 알아봤다. 합성 데이터이며 실제 적요 분포의 기권·폴백 비율은 재야 한다 |
 | 비용 | 월 1,000건 기준 약 $0.87/건(USD 전환 전 균형 48건: 건당 AI $0.2007 + 월 고정비 $671.36 ÷ 1,000), 수작업 원가 가정 $3,500 | 60% 절감은 미검증: 심사역 인건비를 재지 않았다. 승부처는 남는 약 $1,399/건 안에 사람의 검토가 들어오는가다 |
 | 공정성 | 처음 24건에서 지역 격차 37.5%p 경보 → USD 전환 전 균형 48건 재측정에서 지역 18.8%p(임계값 이내), 업종 25.0%p 경보 | 조사 대상: eligible율 격차는 모두 0%p이고, 추천 approve가 48건 중 5건뿐이라 값별 0\~2건 차이다. 실제 고객 집단의 격차로 일반화할 수 없다 |
 
-출처: `eval/reports/job-eval-p6uxbbd/report.md` 4장, `eval/reports/job-eval-g4nnrya/report.md` 2장, 원화 시절(이력) `eval/reports/job-eval-9imbutm/report.md` 2·4장·`eval/reports/job-eval-bwyuy87/report.md` 4장, `ops/reports/load-20261102110233/report.md`·`ops/reports/load-20261128132033/report.md` 2·3장, [비즈니스 케이스](business-case.md), [한계](limitations.md).
+출처: `eval/reports/job-eval-p6uxbbd/report.md` 4장, `eval/reports/job-eval-xv9ktac/report.md` 2장(규칙 기준선 `eval/reports/job-eval-g4nnrya/report.md`, 이력), 원화 시절(이력) `eval/reports/job-eval-9imbutm/report.md` 2·4장·`eval/reports/job-eval-bwyuy87/report.md` 4장, `ops/reports/load-20261102110233/report.md`·`ops/reports/load-20261128132033/report.md` 2·3장, [비즈니스 케이스](business-case.md), [한계](limitations.md).
 
 **증거.** 판단 열의 가치는 공정성 행에서 드러났다. 지역당 8건뿐이므로 승인 권고 한 건이 바뀌면 그 지역의 비율은 12.5%p 움직인다. 관측된 차이를 지우지 않고 균형 48건으로 다시 쟀더니 지역 경보는 임계값 안으로 들어왔고, 대신 업종 격차가 25.0%p로 경보를 올렸다. 경보가 표본마다 다른 축으로 옮겨 다닌다는 사실 자체가 표본 잡음의 증거이며, 실데이터 섀도 모드에서 다시 확인할 운영 전환 항목으로 남겼다. USD 전환 뒤에는 이 부하 시험을 다시 하지 않았으므로 공정성 수치도 USD 전환 전 값이다.
 
@@ -255,7 +255,7 @@ Service Bus Premium은 초기 추정 월 약 $677로 고정비의 가장 큰 항
 - **인건비 미측정.** 가장 큰 비용인 심사역 검토 시간은 데모가 재지 않았다.
 - **사람 검토 미기입.** 세 USD 평가 보고서의 사람 검토 표본 표(8장)는 비어 있다. 심사 평가는 의견서 표본 3건을 실었지만 점수를 채우지 않았다. 현재 품질 판단은 결정적 검사와 LLM 판정자 점수에 기댄다.
 - **반사실·주입은 1회 실행.** 지역·업종만 바꾼 쌍 6개 중 변경 쪽 의견이 나와 비교할 수 있었던 것은 2쌍(둘 다 일치)뿐이다. 프롬프트 주입 6건도 케이스당 한 번 돌려 LLM 변동과 구분되지 않는다(`eval/reports/job-eval-b079a7z/report.md` 5장).
-- **평가 범위.** 2026-11-30 USD 평가는 심사 분석·검토(17건), 조기경보 단계(장면 10개), 규칙 분류를 다시 쟀다. 같은 `gpt-5.6-luna`를 쓰는 추심 제안·동의 안내·이의 회신은 평가 suite 대상이 아니어서 그 품질은 검증하지 않았다.
+- **평가 범위.** 2026-11-30 USD 평가는 심사 분석·검토(17건), 조기경보 단계(장면 10개), 거래 분류(규칙 대 Decision-1.1 운영 구성)를 다시 쟀다. 같은 `gpt-5.6-luna`를 쓰는 추심 제안·동의 안내·이의 회신은 평가 suite 대상이 아니어서 그 품질은 검증하지 않았다.
 
 **반론: "결정권을 다 빼면 에이전트의 가치는 무엇인가?"** 가치는 판단 대체가 아니라 근거 생산이다. 심사역은 몇 분 안에 설명·반사실·근거 인용을 받고, 대출 뒤에는 에이전트가 미납 전에 매출 부진이나 정산 보류 같은 원인을 짚는다. 결정권 이양은 근거 품질이 실데이터로 검증된 뒤의 일이다.
 
@@ -275,8 +275,8 @@ Service Bus Premium은 초기 추정 월 약 $677로 고정비의 가장 큰 항
 
 - [아키텍처](architecture.md) · [에이전트](agents.md) · [비용 모델](cost-model.md) · [비즈니스 케이스](business-case.md) · [한계와 운영 전환](limitations.md) · [위협 모델](security/threat-model.md) · [증거 색인](evidence.md)
 - ADR: [결정론 정책](adr/ADR-003-deterministic-policy.md) · [거래 분류](adr/ADR-005-classification-model.md) · [삭제와 설명 가능성](adr/ADR-009-deletion-vs-explainability.md) · [AI 게이트웨이](adr/ADR-010-ai-gateway.md) · [App Gateway WAF 진입](adr/ADR-011-appgw-waf-entry.md) · [USD 단일 상품과 i18n](adr/ADR-012-usd-only-english-i18n.md)
-- 현행 측정 보고서: [USD 심사·안전성 평가](../eval/reports/job-eval-b079a7z/report.md), [USD 조기경보 단계 평가](../eval/reports/job-eval-p6uxbbd/report.md), [USD 규칙 분류 평가](../eval/reports/job-eval-g4nnrya/report.md), [부하 2026-11-28(균형 48건, USD 전환 전)](../ops/reports/load-20261128132033/report.md)
-- 이력 측정 보고서: [부하 2026-11-02](../ops/reports/load-20261102110233/report.md), [부하 2026-11-04(직접 호출)](../ops/reports/load-20261104143855/report.md), [부하 2026-11-05(게이트웨이)](../ops/reports/load-20261105120255/report.md), [부하 2026-11-07(게이트웨이, `gpt-5.6-sol`)](../ops/reports/load-20261107122036/report.md), 원화 시절 평가 [P6a](../eval/reports/job-eval-9imbutm/report.md)·[게이트웨이 `gpt-5.4`](../eval/reports/job-eval-aqisk13/report.md)·[게이트웨이 `gpt-5.6-sol`](../eval/reports/job-eval-ngrkucj/report.md)·[조기경보 원인 경로](../eval/reports/job-eval-bwyuy87/report.md)
+- 현행 측정 보고서: [USD 심사·안전성 평가](../eval/reports/job-eval-b079a7z/report.md), [USD 조기경보 단계 평가](../eval/reports/job-eval-p6uxbbd/report.md), [USD 거래 분류 평가(규칙 vs Decision-1.1)](../eval/reports/job-eval-xv9ktac/report.md), [부하 2026-11-28(균형 48건, USD 전환 전)](../ops/reports/load-20261128132033/report.md)
+- 이력 측정 보고서: [USD 규칙 분류 기준선](../eval/reports/job-eval-g4nnrya/report.md), [부하 2026-11-02](../ops/reports/load-20261102110233/report.md), [부하 2026-11-04(직접 호출)](../ops/reports/load-20261104143855/report.md), [부하 2026-11-05(게이트웨이)](../ops/reports/load-20261105120255/report.md), [부하 2026-11-07(게이트웨이, `gpt-5.6-sol`)](../ops/reports/load-20261107122036/report.md), 원화 시절 평가 [P6a](../eval/reports/job-eval-9imbutm/report.md)·[게이트웨이 `gpt-5.4`](../eval/reports/job-eval-aqisk13/report.md)·[게이트웨이 `gpt-5.6-sol`](../eval/reports/job-eval-ngrkucj/report.md)·[조기경보 원인 경로](../eval/reports/job-eval-bwyuy87/report.md)
 
 Microsoft Learn:
 

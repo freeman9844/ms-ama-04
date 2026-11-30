@@ -248,6 +248,78 @@ def test_underwrite_flags_high_cost_lender(deps):
     assert "high_cost_lender_detected" in underwrite(deps, underwrite_input(consent["consent_id"]))["flags"]
 
 
+class ScriptedDecider:
+    def __init__(self, answer):
+        self.answer, self.states = answer, []
+
+    def choose(self, state):
+        self.states.append(state)
+        return self.answer
+
+
+def test_underwrite_uses_decision_for_unclassified_usd_txns(deps):
+    consent, _ = assembled(deps)
+    decider = ScriptedDecider(("high_cost_lender", 0.9))
+    result = underwrite(with_deps(deps, decider=decider), underwrite_input(consent["consent_id"]))
+    m = result["classification"]["metrics"]
+    assert m["pipeline"] == "semantic-usd-v1" and m["decision_calls"] >= 1
+    assert decider.states and all(s["business_industry"] == "Apparel" for s in decider.states)
+    assert result["category_overrides"] and set(result["category_overrides"].values()) == {"high_cost_lender"}
+    assert result["signals"]["semantic_overrides"] == len(result["category_overrides"])
+    assert {i["source"] for i in result["classification"]["items"]} == {"decision"}
+
+
+def test_underwrite_semantic_never_raises_dscr(deps):
+    consent, _ = assembled(deps)
+    result = underwrite(with_deps(deps, decider=ScriptedDecider(("loan_repayment", 0.95))),
+                        underwrite_input(consent["consent_id"]))
+    assert result["category_overrides"]
+    assert result["features"]["dscr"] <= result["signals"]["dscr_rules_only"]
+
+
+def test_underwrite_falls_back_to_rules_when_classification_raises(deps, monkeypatch):
+    consent, _ = assembled(deps)
+    baseline = underwrite(deps, underwrite_input(consent["consent_id"]))
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("decision down")
+
+    monkeypatch.setattr(activities, "classify_unresolved", boom)
+    result = underwrite(with_deps(deps, decider=ScriptedDecider(("supplier", 0.9))),
+                        underwrite_input(consent["consent_id"]))
+    assert result["classification"] == {"error": "RuntimeError: decision down"}
+    assert result["category_overrides"] == {} and result["features"] == baseline["features"]
+
+
+def test_underwrite_records_fallback_conversations_for_deletion(deps):
+    consent, _ = assembled(deps)
+    cid = consent["consent_id"]
+    d = with_deps(deps, decider=ScriptedDecider(("cannot_tell", 0.2)), agents=FailingRunner())
+    result = underwrite(d, underwrite_input(cid))
+    m = result["classification"]["metrics"]
+    assert (m["fallback_items"], m["fallback_errors"], m["fallback_resolved"]) == (1, 1, 0)
+    assert result["category_overrides"] == {}
+    assert "conv_x" in deps.store.read("consents", cid, cid)["foundry_conversations"]
+
+
+def test_underwrite_caches_decision_labels(deps):
+    consent, _ = assembled(deps)
+    container = f"consent-{consent['consent_id']}"
+    txns = deps.raw.get_json(container, "transactions.json")
+    debit = next(t for t in txns if t["amount_cents"] < 0)
+    deps.raw.put_json(
+        container,
+        "transactions.json",
+        [*txns, {**debit, "txn_id": "t-acme", "txn_type_code": "AUTO_DEBIT", "description": "ACME Holdings LLC"}],
+    )
+    store = MemoryStore()
+    d = with_deps(deps, decider=ScriptedDecider(("supplier", 0.9)), cache=activities.StoreCache(store))
+    underwrite(d, underwrite_input(consent["consent_id"]))
+    # 이체(TRANSFER_*) 적요는 개인명이 섞일 수 있어 캐시하지 않고, 자동이체 적요만 캐시된다.
+    (entry,) = [doc for (c, _), doc in store.docs.items() if c == "classifications"]
+    assert entry["label"] == "supplier" and entry["pipeline"] == "semantic-usd-v1"
+
+
 def test_underwrite_returns_pg_ledger(deps):
     consent, _ = assembled(deps)
     result = underwrite(deps, underwrite_input(consent["consent_id"]))
@@ -457,6 +529,8 @@ def test_agent_settings_builds_agents_decider_and_models():
     assert (settings["notice_model"], settings["grievance_model"]) == ("gpt-5.6-luna", "gpt-5.6-luna")
     assert settings["translate_model"] == "gpt-6-luna" and settings["translator"] is not None
     assert agent_settings({**env, "TRANSLATE_MODEL": "gpt-y"}, lambda scope: "t")["translate_model"] == "gpt-y"
+    assert settings["classifier_model"] == "gpt-5.6-luna"
+    assert agent_settings({**env, "CLASSIFIER_MODEL": "gpt-z"}, lambda scope: "t")["classifier_model"] == "gpt-z"
 
 
 def test_agent_settings_routes_via_gateway():

@@ -6,11 +6,16 @@ import pytest
 from agents.txn_classify import CRITERIA, DecisionClient, DecisionError
 
 
-def decision_client(handler):
+def decision_client(handler, sleeps=None):
     return DecisionClient(
         "https://ais.example/", "decision-1", lambda: "tok",
         client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=(sleeps.append if sleeps is not None else lambda _s: None),
     )
+
+
+def _ok():
+    return httpx.Response(200, json={"answers": {"category": {"choice": "supplier", "confidence": 0.9}}})
 
 
 def test_decision_client_request_and_parse():
@@ -52,3 +57,50 @@ def test_decision_client_network_error():
 
     with pytest.raises(DecisionError):
         decision_client(down).choose({"description": "x"})
+
+
+def test_decision_client_retries_throttle_and_gateway_errors_then_succeeds():
+    replies, sleeps = [httpx.Response(429), httpx.Response(503), httpx.Response(504), _ok()], []
+    client = decision_client(lambda _r: replies.pop(0), sleeps)
+    assert client.choose({"description": "x"}) == ("supplier", 0.9)
+    assert replies == [] and sleeps == [2.0, 4.0, 8.0]
+
+
+def test_decision_client_gives_up_after_three_retries():
+    calls = []
+
+    def busy(request):
+        calls.append(request)
+        return httpx.Response(429)
+
+    with pytest.raises(DecisionError, match="HTTP 429"):
+        decision_client(busy).choose({"description": "x"})
+    assert len(calls) == 4
+
+
+def test_decision_client_does_not_retry_other_errors():
+    calls = []
+
+    def bad(request):
+        calls.append(request)
+        return httpx.Response(400, json={"error": "bad"})
+
+    with pytest.raises(DecisionError):
+        decision_client(bad).choose({"description": "x"})
+    assert len(calls) == 1
+
+
+def test_decision_client_retries_zero_leaves_retry_to_transport():
+    calls = []
+
+    def busy(request):
+        calls.append(request)
+        return httpx.Response(429)
+
+    client = DecisionClient(
+        "https://ais.example/", "decision-1", lambda: "tok",
+        client=httpx.Client(transport=httpx.MockTransport(busy)), retries=0,
+    )
+    with pytest.raises(DecisionError):
+        client.choose({"description": "x"})
+    assert len(calls) == 1

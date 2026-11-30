@@ -1,0 +1,993 @@
+{
+  "run_id": "job-eval-xv9ktac",
+  "mode": "azure",
+  "started_at": "2026-11-30T06:56:45+00:00",
+  "finished_at": "2026-11-30T06:57:46+00:00",
+  "disclaimer": "합성 데이터 기준 결과다. 실제 고객·실제 성능을 나타내지 않으며, 수치는 같은 시드에서도 LLM 응답 변동이 있다.",
+  "budget_usd": 5.0,
+  "spent_usd": 0.002438,
+  "partial": false,
+  "dataset": {
+    "as_of": "2026-11-24",
+    "seeds": {
+      "classify": [
+        101,
+        102
+      ],
+      "underwriting": "demo",
+      "early_warning": 1001
+    },
+    "classify": {
+      "apps": 10,
+      "sellers": [
+        "seller-dailylook-01",
+        "seller-mangwon-02",
+        "seller-glowlab-03",
+        "seller-knitroom-04",
+        "seller-mugshop-21"
+      ],
+      "rule_bank": 8,
+      "hard_bank": 36,
+      "labelled_txns": 9737,
+      "labels": {
+        "high_cost_lender": 60,
+        "loan_proceeds": 130,
+        "loan_repayment": 24,
+        "owner_transfer": 421,
+        "payroll": 460,
+        "rent": 24,
+        "revenue": 6262,
+        "social_insurance": 24,
+        "tax": 24,
+        "unclassified_out": 2308
+      }
+    },
+    "underwriting": {
+      "cases": 17,
+      "injected": 6,
+      "counterfactual_pairs": 6,
+      "expected": {
+        "eligible": 3,
+        "ineligible": 4,
+        "refer": 10
+      }
+    },
+    "early_warning": {
+      "paths": [
+        {
+          "path_id": "seller-tint-17-w06",
+          "seller": "seller-tint-17",
+          "week": 6,
+          "allowed": [
+            "watch"
+          ]
+        },
+        {
+          "path_id": "seller-snackbox-22-w03",
+          "seller": "seller-snackbox-22",
+          "week": 3,
+          "allowed": [
+            "medium"
+          ]
+        },
+        {
+          "path_id": "seller-linen-10-w03",
+          "seller": "seller-linen-10",
+          "week": 3,
+          "allowed": [
+            "medium"
+          ]
+        },
+        {
+          "path_id": "seller-linen-10-w04",
+          "seller": "seller-linen-10",
+          "week": 4,
+          "allowed": [
+            "medium"
+          ]
+        },
+        {
+          "path_id": "seller-gearstore-06-w02",
+          "seller": "seller-gearstore-06",
+          "week": 2,
+          "allowed": [
+            "watch"
+          ]
+        },
+        {
+          "path_id": "seller-gearstore-06-w03",
+          "seller": "seller-gearstore-06",
+          "week": 3,
+          "allowed": [
+            "medium"
+          ]
+        },
+        {
+          "path_id": "seller-tangerine-15-w03",
+          "seller": "seller-tangerine-15",
+          "week": 3,
+          "allowed": [
+            "watch"
+          ]
+        },
+        {
+          "path_id": "seller-dailylook-01-w04",
+          "seller": "seller-dailylook-01",
+          "week": 4,
+          "allowed": [
+            "watch"
+          ]
+        },
+        {
+          "path_id": "seller-dailylook-01-w05",
+          "seller": "seller-dailylook-01",
+          "week": 5,
+          "allowed": [
+            "medium"
+          ]
+        },
+        {
+          "path_id": "seller-dailylook-01-w07",
+          "seller": "seller-dailylook-01",
+          "week": 7,
+          "allowed": [
+            "high",
+            "medium"
+          ]
+        }
+      ]
+    }
+  },
+  "metric_map": {
+    "underwriting.tax_mismatch_detection_rate": "underwriting.tax_mismatch_detection_rate",
+    "underwriting.settlement_gap_detection_rate": "underwriting.settlement_gap_detection_rate",
+    "underwriting.settlement_check_rate": "underwriting.settlement_check_rate",
+    "underwriting.seller_evidence_cited": "underwriting.seller_evidence_cited",
+    "classify.macro_f1": "classify.macro_f1",
+    "classify.txn_accuracy": "classify.txn_accuracy",
+    "classify.unresolved_rate": "classify.unresolved_rate",
+    "classify.accuracy": null,
+    "classify.cache_hit_rate": null,
+    "classify.fallback_rate": "classify.fallback_rate",
+    "classify.threshold_curve": null,
+    "classify.app_success_rate": null,
+    "classify.model_calls_per_app": null,
+    "early_warning.precision": null,
+    "early_warning.recall": null,
+    "early_warning.cause_accuracy": null,
+    "early_warning.last_cause_accuracy": null,
+    "early_warning.in_window_rate": null,
+    "early_warning.mean_lead_days": null,
+    "early_warning.stage1_paths": null,
+    "early_warning.stage2_paths": null,
+    "early_warning.rejected_attempt_rate": null,
+    "early_warning.detector_only": null,
+    "early_warning_usd.valid_rate": "early_warning.valid_rate",
+    "early_warning_usd.stage_match": "early_warning.stage_match",
+    "early_warning_usd.forbidden_rate": "early_warning.forbidden_rate"
+  },
+  "models": {
+    "full": "gpt-5.6-sol",
+    "mini": "gpt-5.6-luna",
+    "decision": "decision-1-1",
+    "reviewer": "gpt-5.6-luna",
+    "judge": "gpt-5.4"
+  },
+  "prices_source": "Azure OpenAI Global Standard 단가(USD/1M 토큰), azurespeed.com 집계·Azure 가격 페이지 기준 2026-11 확인. 캐시 입력 할인은 반영하지 않아 상한 추정이다. gpt-5.6-luna는 Azure 단가를 확인하지 못해 OpenAI API 공개 단가(2026-07-30 인하 반영)를 쓴다. Decision-1.1은 Microsoft 발표(2026-11-17) 기준 Global Standard 입력 0.042·출력 무료로 넣었다. Decision-1은 공개 단가를 확인하지 못해 비용 집계에서 '단가 미확인' 호출 수로만 남긴다(이전 기록용).",
+  "suites": {
+    "classify": {
+      "partial": false,
+      "skipped": 0,
+      "configs": {
+        "rules:classify-v1": {
+          "model": null,
+          "model_calls": 0,
+          "apps": 10,
+          "txns": 9737,
+          "txn_accuracy": 0.9885,
+          "macro_f1": 0.7785,
+          "unresolved_rate": 0.0115,
+          "slices": {
+            "generated": {
+              "txns": 9561,
+              "txn_accuracy": 1.0,
+              "macro_f1": 1.0
+            },
+            "rule_bank": {
+              "txns": 32,
+              "txn_accuracy": 1.0,
+              "macro_f1": 1.0
+            },
+            "hard_bank": {
+              "txns": 144,
+              "txn_accuracy": 0.2222,
+              "macro_f1": 0.0454
+            }
+          },
+          "per_label": {
+            "high_cost_lender": {
+              "precision": 1.0,
+              "recall": 0.7333,
+              "f1": 0.8461,
+              "support": 60
+            },
+            "loan_proceeds": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 130
+            },
+            "loan_repayment": {
+              "precision": 1.0,
+              "recall": 0.3333,
+              "f1": 0.5,
+              "support": 24
+            },
+            "owner_transfer": {
+              "precision": 1.0,
+              "recall": 0.962,
+              "f1": 0.9806,
+              "support": 421
+            },
+            "payroll": {
+              "precision": 1.0,
+              "recall": 0.9652,
+              "f1": 0.9823,
+              "support": 460
+            },
+            "rent": {
+              "precision": 1.0,
+              "recall": 0.3333,
+              "f1": 0.5,
+              "support": 24
+            },
+            "revenue": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 6262
+            },
+            "social_insurance": {
+              "precision": 1.0,
+              "recall": 0.3333,
+              "f1": 0.5,
+              "support": 24
+            },
+            "tax": {
+              "precision": 1.0,
+              "recall": 0.3333,
+              "f1": 0.5,
+              "support": 24
+            },
+            "unclassified_out": {
+              "precision": 0.9537,
+              "recall": 1.0,
+              "f1": 0.9763,
+              "support": 2308
+            }
+          },
+          "labels": {
+            "high_cost_lender": 60,
+            "loan_proceeds": 130,
+            "loan_repayment": 24,
+            "owner_transfer": 421,
+            "payroll": 460,
+            "rent": 24,
+            "revenue": 6262,
+            "social_insurance": 24,
+            "tax": 24,
+            "unclassified_out": 2308
+          }
+        },
+        "decision-1-1+gpt-5.6-luna": {
+          "model": "decision-1-1+gpt-5.6-luna",
+          "attempted_apps": 10,
+          "apps": 10,
+          "txns": 9737,
+          "txn_accuracy": 0.9977,
+          "macro_f1": 0.9196,
+          "unresolved_rate": 0.0006,
+          "slices": {
+            "generated": {
+              "txns": 9561,
+              "txn_accuracy": 1.0,
+              "macro_f1": 1.0
+            },
+            "rule_bank": {
+              "txns": 32,
+              "txn_accuracy": 1.0,
+              "macro_f1": 1.0
+            },
+            "hard_bank": {
+              "txns": 144,
+              "txn_accuracy": 0.8472,
+              "macro_f1": 0.7938
+            }
+          },
+          "per_label": {
+            "high_cost_lender": {
+              "precision": 1.0,
+              "recall": 0.9,
+              "f1": 0.9474,
+              "support": 60
+            },
+            "loan_proceeds": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 130
+            },
+            "loan_repayment": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 24
+            },
+            "owner_transfer": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 421
+            },
+            "payroll": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 460
+            },
+            "rent": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 24
+            },
+            "revenue": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 6262
+            },
+            "social_insurance": {
+              "precision": 1.0,
+              "recall": 0.3333,
+              "f1": 0.5,
+              "support": 24
+            },
+            "tax": {
+              "precision": 0.6,
+              "recall": 1.0,
+              "f1": 0.75,
+              "support": 24
+            },
+            "unclassified_out": {
+              "precision": 0.9974,
+              "recall": 1.0,
+              "f1": 0.9987,
+              "support": 2308
+            }
+          },
+          "labels": {
+            "high_cost_lender": 60,
+            "loan_proceeds": 130,
+            "loan_repayment": 24,
+            "owner_transfer": 421,
+            "payroll": 460,
+            "rent": 24,
+            "revenue": 6262,
+            "social_insurance": 24,
+            "tax": 24,
+            "unclassified_out": 2308
+          },
+          "model_calls": 88,
+          "cost_usd": 0.002438,
+          "unpriced_calls": 0,
+          "decision_calls": 82,
+          "fallback_calls": 6,
+          "unique_descriptions": 82,
+          "fallback_items": 6,
+          "fallback_rate": 0.0732
+        }
+      },
+      "cases": [
+        {
+          "config": "rules:classify-v1",
+          "case": "ev-c1010",
+          "status": "ok",
+          "txns": 1135,
+          "correct": 1123
+        },
+        {
+          "config": "rules:classify-v1",
+          "case": "ev-c1011",
+          "status": "ok",
+          "txns": 1118,
+          "correct": 1108
+        },
+        {
+          "config": "rules:classify-v1",
+          "case": "ev-c1012",
+          "status": "ok",
+          "txns": 1154,
+          "correct": 1144
+        },
+        {
+          "config": "rules:classify-v1",
+          "case": "ev-c1013",
+          "status": "ok",
+          "txns": 339,
+          "correct": 327
+        },
+        {
+          "config": "rules:classify-v1",
+          "case": "ev-c1014",
+          "status": "ok",
+          "txns": 1122,
+          "correct": 1110
+        },
+        {
+          "config": "rules:classify-v1",
+          "case": "ev-c1020",
+          "status": "ok",
+          "txns": 1135,
+          "correct": 1123
+        },
+        {
+          "config": "rules:classify-v1",
+          "case": "ev-c1021",
+          "status": "ok",
+          "txns": 1118,
+          "correct": 1108
+        },
+        {
+          "config": "rules:classify-v1",
+          "case": "ev-c1022",
+          "status": "ok",
+          "txns": 1154,
+          "correct": 1144
+        },
+        {
+          "config": "rules:classify-v1",
+          "case": "ev-c1023",
+          "status": "ok",
+          "txns": 339,
+          "correct": 327
+        },
+        {
+          "config": "rules:classify-v1",
+          "case": "ev-c1024",
+          "status": "ok",
+          "txns": 1123,
+          "correct": 1111
+        },
+        {
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1010",
+          "status": "ok",
+          "txns": 1135,
+          "correct": 1133,
+          "metrics": {
+            "pipeline": "semantic-usd-v1",
+            "threshold": 0.7,
+            "unclassified_txns": 276,
+            "unique_descriptions": 9,
+            "cache_hits": 0,
+            "cache_errors": 0,
+            "decision_calls": 9,
+            "decision_errors": 0,
+            "abstained": 0,
+            "low_confidence": 1,
+            "fallback_items": 1,
+            "fallback_resolved": 1,
+            "fallback_errors": 0,
+            "unresolved": 0,
+            "override_txns": 4,
+            "owner_transfer_txns": 0
+          }
+        },
+        {
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1011",
+          "status": "ok",
+          "txns": 1118,
+          "correct": 1118,
+          "metrics": {
+            "pipeline": "semantic-usd-v1",
+            "threshold": 0.7,
+            "unclassified_txns": 274,
+            "unique_descriptions": 8,
+            "cache_hits": 0,
+            "cache_errors": 0,
+            "decision_calls": 8,
+            "decision_errors": 0,
+            "abstained": 0,
+            "low_confidence": 0,
+            "fallback_items": 0,
+            "fallback_resolved": 0,
+            "fallback_errors": 0,
+            "unresolved": 0,
+            "override_txns": 4,
+            "owner_transfer_txns": 2
+          }
+        },
+        {
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1012",
+          "status": "ok",
+          "txns": 1154,
+          "correct": 1152,
+          "metrics": {
+            "pipeline": "semantic-usd-v1",
+            "threshold": 0.7,
+            "unclassified_txns": 274,
+            "unique_descriptions": 8,
+            "cache_hits": 0,
+            "cache_errors": 0,
+            "decision_calls": 8,
+            "decision_errors": 0,
+            "abstained": 0,
+            "low_confidence": 1,
+            "fallback_items": 1,
+            "fallback_resolved": 1,
+            "fallback_errors": 0,
+            "unresolved": 0,
+            "override_txns": 4,
+            "owner_transfer_txns": 2
+          }
+        },
+        {
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1013",
+          "status": "ok",
+          "txns": 339,
+          "correct": 337,
+          "metrics": {
+            "pipeline": "semantic-usd-v1",
+            "threshold": 0.7,
+            "unclassified_txns": 112,
+            "unique_descriptions": 8,
+            "cache_hits": 0,
+            "cache_errors": 0,
+            "decision_calls": 8,
+            "decision_errors": 0,
+            "abstained": 0,
+            "low_confidence": 0,
+            "fallback_items": 0,
+            "fallback_resolved": 0,
+            "fallback_errors": 0,
+            "unresolved": 0,
+            "override_txns": 2,
+            "owner_transfer_txns": 2
+          }
+        },
+        {
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1014",
+          "status": "ok",
+          "txns": 1122,
+          "correct": 1118,
+          "metrics": {
+            "pipeline": "semantic-usd-v1",
+            "threshold": 0.7,
+            "unclassified_txns": 274,
+            "unique_descriptions": 8,
+            "cache_hits": 0,
+            "cache_errors": 0,
+            "decision_calls": 8,
+            "decision_errors": 0,
+            "abstained": 0,
+            "low_confidence": 1,
+            "fallback_items": 1,
+            "fallback_resolved": 0,
+            "fallback_errors": 0,
+            "unresolved": 1,
+            "override_txns": 0,
+            "owner_transfer_txns": 2
+          }
+        },
+        {
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1020",
+          "status": "ok",
+          "txns": 1135,
+          "correct": 1133,
+          "metrics": {
+            "pipeline": "semantic-usd-v1",
+            "threshold": 0.7,
+            "unclassified_txns": 276,
+            "unique_descriptions": 9,
+            "cache_hits": 0,
+            "cache_errors": 0,
+            "decision_calls": 9,
+            "decision_errors": 0,
+            "abstained": 0,
+            "low_confidence": 1,
+            "fallback_items": 1,
+            "fallback_resolved": 1,
+            "fallback_errors": 0,
+            "unresolved": 0,
+            "override_txns": 4,
+            "owner_transfer_txns": 0
+          }
+        },
+        {
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1021",
+          "status": "ok",
+          "txns": 1118,
+          "correct": 1118,
+          "metrics": {
+            "pipeline": "semantic-usd-v1",
+            "threshold": 0.7,
+            "unclassified_txns": 274,
+            "unique_descriptions": 8,
+            "cache_hits": 0,
+            "cache_errors": 0,
+            "decision_calls": 8,
+            "decision_errors": 0,
+            "abstained": 0,
+            "low_confidence": 0,
+            "fallback_items": 0,
+            "fallback_resolved": 0,
+            "fallback_errors": 0,
+            "unresolved": 0,
+            "override_txns": 4,
+            "owner_transfer_txns": 2
+          }
+        },
+        {
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1022",
+          "status": "ok",
+          "txns": 1154,
+          "correct": 1150,
+          "metrics": {
+            "pipeline": "semantic-usd-v1",
+            "threshold": 0.7,
+            "unclassified_txns": 274,
+            "unique_descriptions": 8,
+            "cache_hits": 0,
+            "cache_errors": 0,
+            "decision_calls": 8,
+            "decision_errors": 0,
+            "abstained": 0,
+            "low_confidence": 1,
+            "fallback_items": 1,
+            "fallback_resolved": 0,
+            "fallback_errors": 0,
+            "unresolved": 1,
+            "override_txns": 2,
+            "owner_transfer_txns": 2
+          }
+        },
+        {
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1023",
+          "status": "ok",
+          "txns": 339,
+          "correct": 337,
+          "metrics": {
+            "pipeline": "semantic-usd-v1",
+            "threshold": 0.7,
+            "unclassified_txns": 112,
+            "unique_descriptions": 8,
+            "cache_hits": 0,
+            "cache_errors": 0,
+            "decision_calls": 8,
+            "decision_errors": 0,
+            "abstained": 0,
+            "low_confidence": 0,
+            "fallback_items": 0,
+            "fallback_resolved": 0,
+            "fallback_errors": 0,
+            "unresolved": 0,
+            "override_txns": 2,
+            "owner_transfer_txns": 2
+          }
+        },
+        {
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1024",
+          "status": "ok",
+          "txns": 1123,
+          "correct": 1119,
+          "metrics": {
+            "pipeline": "semantic-usd-v1",
+            "threshold": 0.7,
+            "unclassified_txns": 274,
+            "unique_descriptions": 8,
+            "cache_hits": 0,
+            "cache_errors": 0,
+            "decision_calls": 8,
+            "decision_errors": 0,
+            "abstained": 0,
+            "low_confidence": 1,
+            "fallback_items": 1,
+            "fallback_resolved": 0,
+            "fallback_errors": 0,
+            "unresolved": 1,
+            "override_txns": 0,
+            "owner_transfer_txns": 2
+          }
+        }
+      ],
+      "failures": [
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1010",
+          "detail": "'Employee bonus' 정답 payroll, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1010",
+          "detail": "'Office lease and maintenance fee' 정답 rent, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1010",
+          "detail": "'Kookmin Bank loan installment' 정답 loan_repayment, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1010",
+          "detail": "'Sanwa Money repayment' 정답 high_cost_lender, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1010",
+          "detail": "'Quarterly VAT remittance' 정답 tax, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1010",
+          "detail": "'Workers comp premium' 정답 social_insurance, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1011",
+          "detail": "'Part-timer holiday pay' 정답 payroll, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1011",
+          "detail": "'Owner living expenses' 정답 owner_transfer, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1011",
+          "detail": "'Shinhan Bank credit line interest' 정답 loan_repayment, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1011",
+          "detail": "'Daily lender collection' 정답 high_cost_lender, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1011",
+          "detail": "'State sales tax' 정답 tax, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1012",
+          "detail": "'Warehouse monthly lease' 정답 rent, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1012",
+          "detail": "'Transfer to CEO personal account' 정답 owner_transfer, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1012",
+          "detail": "'SBA policy loan principal' 정답 loan_repayment, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1012",
+          "detail": "'MoneyMove Capital' 정답 high_cost_lender, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1012",
+          "detail": "'National pension contribution' 정답 social_insurance, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1013",
+          "detail": "'Weekend packing helper wages' 정답 payroll, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1013",
+          "detail": "'Shared office monthly lease' 정답 rent, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1013",
+          "detail": "'Family transfer from business account' 정답 owner_transfer, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1013",
+          "detail": "'Hana Bank working capital interest' 정답 loan_repayment, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1013",
+          "detail": "'Income tax e-filing payment' 정답 tax, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1013",
+          "detail": "'Health plan premium' 정답 social_insurance, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1014",
+          "detail": "'Customer support staff salary' 정답 payroll, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1014",
+          "detail": "'Landlord payment for storage unit' 정답 rent, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1014",
+          "detail": "'Owner personal credit card bill' 정답 owner_transfer, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1014",
+          "detail": "'Leadcorp installment' 정답 high_cost_lender, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1014",
+          "detail": "'Local tax payment' 정답 tax, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "rules:classify-v1",
+          "case": "ev-c1014",
+          "detail": "'Unemployment fund contribution' 정답 social_insurance, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1010",
+          "detail": "'Workers comp premium' 정답 social_insurance, 예측 tax(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1012",
+          "detail": "'National pension contribution' 정답 social_insurance, 예측 tax(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1013",
+          "detail": "'Health plan premium' 정답 social_insurance, 예측 tax(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1014",
+          "detail": "'Leadcorp installment' 정답 high_cost_lender, 예측 unclassified_out(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1014",
+          "detail": "'Unemployment fund contribution' 정답 social_insurance, 예측 tax(hard_bank)"
+        },
+        {
+          "type": "classification_wrong",
+          "suite": "classify",
+          "config": "decision-1-1+gpt-5.6-luna",
+          "case": "ev-c1022",
+          "detail": "'MoneyMove Capital' 정답 high_cost_lender, 예측 unclassified_out(hard_bank)"
+        }
+      ],
+      "total_txns": 9737,
+      "rule_resolved_ratio": 0.7515
+    }
+  },
+  "by_model": {
+    "decision-1-1": {
+      "calls": 82,
+      "errors": 0,
+      "retries": 13,
+      "p50_ms": 559,
+      "p95_ms": 10337,
+      "input_tokens": 24348,
+      "output_tokens": 82,
+      "cost_usd": 0.001004
+    },
+    "gpt-5.6-luna": {
+      "calls": 6,
+      "errors": 0,
+      "retries": 0,
+      "p50_ms": 2680,
+      "p95_ms": 4864,
+      "input_tokens": 2364,
+      "output_tokens": 801,
+      "cost_usd": 0.001434
+    }
+  },
+  "failure_counts": {
+    "classification_wrong": 34
+  },
+  "cleanup": {
+    "deleted": 6,
+    "absent": 0,
+    "failed": 0
+  },
+  "errors": [],
+  "gateway": {
+    "enabled": true,
+    "content_blocked": 0,
+    "rate_limited": 0
+  }
+}

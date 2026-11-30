@@ -2,14 +2,14 @@
 
 10개 Foundry 프롬프트 에이전트가 신청·사후 단계와 심사역 콘솔에서 자율 판단한다. 흐름 자체는 Durable 오케스트레이터가 결정론적으로 관리하고(아래 [아키텍처](architecture.md) 참고), 에이전트는 심사 의견·설명·분류·안내문을 만든다. 신용 규칙과 최종 결정은 LLM 밖에 있다.
 
-> **합성 데이터 기준.** 현행 평가 수치는 2026-11-30 USD 보고서(분류 `eval/reports/job-eval-g4nnrya/report.md`, 심사·안전성 `eval/reports/job-eval-b079a7z/report.md`, 조기경보 `eval/reports/job-eval-p6uxbbd/report.md`)에서 인용한다. KRW 시절 수치(`job-eval-9imbutm` 등)는 모델 선택의 이력 근거이고 "KRW 기준(이력)"으로 표시한다. KRW 상품과 그 데이터는 [삭제됨(2026-11-29)](runbook/krw-purge.md)이다. 같은 시드에서도 LLM 응답 변동이 있다.
+> **합성 데이터 기준.** 현행 평가 수치는 2026-11-30 USD 보고서(분류 `eval/reports/job-eval-xv9ktac/report.md`(규칙 기준선은 이전 `eval/reports/job-eval-g4nnrya/report.md`), 심사·안전성 `eval/reports/job-eval-b079a7z/report.md`, 조기경보 `eval/reports/job-eval-p6uxbbd/report.md`)에서 인용한다. KRW 시절 수치(`job-eval-9imbutm` 등)는 모델 선택의 이력 근거이고 "KRW 기준(이력)"으로 표시한다. KRW 상품과 그 데이터는 [삭제됨(2026-11-29)](runbook/krw-purge.md)이다. 같은 시드에서도 LLM 응답 변동이 있다.
 
 > 상위 Spec 대비: 설계 Spec §3은 에이전트를 5종으로 묶었으나, 구현은 `src/agents/`에 10개 `AgentSpec`으로 분리했다(분류·검토를 별도 에이전트로, 동의 안내와 이의 회신을 각각, 콘솔 심사역 채팅과 다국어 데이터 번역을 추가). 코드가 기준이다.
 
 | 에이전트 | 단계 | 자율성 | 모델(기본) | 도구(handler) | 쓰기 권한 | 실패 시 동작 | 코드 |
 |---|---|---|---|---|---|---|---|
 | `data-assembly` | 데이터 수집 | L3 | `gpt-5.6-luna` | `fetch_source` | 없음(읽기) | 안전망 수집 + `agent_fallback` 플래그 | `src/agents/data_assembly.py` |
-| `txn-classifier` | 거래 분류 | L2 | USD 여정: 없음(규칙 `classify-v1`만). 재도입 대비 경로: `decision-1-1`(주), `gpt-5.6-luna`(폴백) | 없음(구조화 출력) | 없음 | 규칙 분류만으로 심사 계속 | `src/agents/txn_classify.py`, `src/agents/classify.py` |
+| `txn-classifier` | 거래 분류 | L2 | 규칙 `classify-v1` 뒤 미분류 적요만 `decision-1-1`(주), `gpt-5.6-luna`(폴백, `CLASSIFIER_MODEL`) | 없음(구조화 출력) | 없음 | 규칙 분류만으로 심사 계속(`classification`에 `error` 기록) | `src/agents/txn_classify.py`, `src/agents/classify.py` |
 | `underwriting-analyst` | 신용 평가 | L2 | `gpt-5.6-sol` | `get_metrics`, `get_monthly_series`, `get_settlement_summary`, `query_transactions`, `code_interpreter` | 없음 | 1라운드 실패 시 평가 없음 → 1회 재시도 후 신청 `failed` | `src/agents/underwriting.py` |
 | `underwriting-reviewer` | 신용 평가 | L2 | `gpt-5.6-luna` | 없음 | 없음 | 검토 미통과 시 의견 없음 | `src/agents/underwriting.py` |
 | `early-warning-investigator` | 사후 조기경보 | L4 | `gpt-5.6-luna` | `get_weekly_series`, `get_baseline`, `get_peer_cohort`, `get_settlement_ledger`, `query_transactions`, `raise_alert` | 경보(`raise_alert`). 높음 경보의 단계별 자동 안내는 LLM 밖 결정적 정책(`src/agents/escalation.py`) | 탐지기 단독 medium 경보(fail-safe) | `src/agents/early_warning.py` |
@@ -36,17 +36,24 @@
 ## 거래 분류
 
 - **목적:** 규칙으로 못 나눈 비정형 적요를 고정 카테고리로 분류한다. 거래마다 LLM을 호출하지 않는다(심사 지표 산출 단계의 하위 단계).
-- **USD 여정(현행):** 규칙 `classify-v1`만 쓰고 아래 Decision 경로는 부르지 않는다(`src/orchestrator/journey/activities.py`의 USD 심사가 `semantic_labels={}`·`classification: None`으로 넘김). 분류 평가 `job-eval-g4nnrya`도 규칙만 쟀다(모델 비용 $0). 아래 경로는 재도입에 대비해 코드로 남아 있다.
+- **USD 여정(현행, 2026-11-30):** 규칙 `classify-v1` 뒤 아래 Decision 경로를 탄다. `src/orchestrator/journey/activities.py`의 `_semantic()`이 `classify_unresolved`(`src/agents/txn_classify.py`, `PIPELINE_VERSION = "semantic-usd-v1"`, 미국 마켓플레이스 셀러 기준 영문 기준 문구)를 부르고, `src/orchestrator/journey/adapters.py`가 폴백 모델(`CLASSIFIER_MODEL`, 기본 `gpt-5.6-luna`)과 캐시(`StoreCache`, Cosmos `classifications`, pk `/id`)를 연결한다. 결과는 신청 문서의 `underwriting.classification`(`decision_calls`·`fallback_items` 등 지표)과 `underwriting.category_overrides`에 남는다. 어떤 예외든 규칙 분류만으로 심사를 계속하고 `classification = {"error": "..."}`를 남긴다(결정을 막지 않음). 폴백 대화는 동의 문서의 `foundry_conversations`에 기록해 동의와 함께 지운다. Decision 호출은 429·502·503·504를 최대 3회(2·4·8초) 재시도한다(평가 전송 계층과 같은 정책). 데모 셀러는 규칙 미분류 거래가 공급업체 재고 이체(`TRANSFER_OUT`, 예: "Dongdaemun Fabric inventory") 1종뿐이라 신청당 Decision 호출이 약 1회다. 이체라 캐시하지 않는다. 출금 override는 `loan_repayment`·`high_cost_lender`뿐이라, 이 이체가 그 두 라벨로 가지 않는 한 데모 DSCR·결정은 바뀌지 않는다. 운영에서 실제로 붙은 라벨은 관찰하지 못했다(신청 문서가 있는 Cosmos가 사설망 전용이라 배포 확인은 App Insights 의존성 200과 smoke까지만 봤다).
 - **Decision 경로(`src/agents/classify.py` → `src/agents/txn_classify.py`):**
   1. 결정적 규칙 `classify-v1`(`classify` 함수, 거래유형 코드 + 적요 키워드)로 먼저 분류하고 미분류(`unclassified_in/out`)만 대상으로 한다.
   2. 가명처리 → 정규화 → (업종, 방향, 거래유형, 적요) 단위 중복 제거.
   3. 캐시 재사용(가명 토큰·이체 적요 `TRANSFER_IN/OUT`은 캐시에 넣지도 찾지도 않음).
   4. 고유 적요마다 Microsoft-Decision-1.1(`DECISION_DEPLOYMENT=decision-1-1`, 2026-11-28 Decision-1에서 전환, REST `/providers/microsoft/v1/systemone`)에 고정 선택지(+`cannot_tell`)로 병렬 질의.
-  5. 기권·저신뢰(`DEFAULT_THRESHOLD=0.7`)·오류만 mini LLM 폴백 에이전트 `txn-classifier`에 한 번에 묻고, 그래도 모르면 미분류.
-- **가드레일:** 모델로 가는 적요는 가명처리. 적요는 데이터일 뿐 지시가 아니라고 지시문에 명시. 특성 반영은 보수적(출금의 부채상환·고금리 상환만 override).
+  5. 기권·저신뢰(`DEFAULT_THRESHOLD=0.7`)·오류만 폴백 에이전트 `txn-classifier`(`gpt-5.6-luna`, 연결 `gw-txn-classifier`)에 한 번에 묻고, 그래도 모르면 미분류.
+- **가드레일:** 모델로 가는 적요는 가명처리(`build_pseudonymizer(...).mask`). 적요는 데이터일 뿐 지시가 아니라고 지시문에 명시. 특성 반영은 보수적(출금의 `loan_repayment`·`high_cost_lender`만 범주 override가 되어 DSCR의 부채상환에 들어감, `owner_transfer`는 건수만 셈, 나머지 라벨은 기록만).
 - **모델 근거(KRW 기준(이력)):** `eval/reports/job-eval-9imbutm/report.md` 2장 — 규칙만으로 80.0% 분류(마지막 KRW 평가(`job-eval-yprpqzo`, 거래 6,718건)는 76.3%), 캐시 적중 25.0%. `decision-1+gpt-5.4-mini` 구성은 범용 LLM 폴백 비율 25.0%(mini 단독 100.0%)로 범용 LLM 호출을 줄인다. `decision-1+gpt-5.4-mini` 구성의 분류 호출은 신청당 8.375회(Decision-1 7.5회 + mini 폴백)지만 Decision-1 단가 미확인이라 건당 총비용 효과는 미검증이다(보고서의 mini 단독 $0.0123·1.000회 vs `decision-1+mini` $0.0047은 Decision-1 단가를 제외한 값). 세 구성 모두 macro F1 1.000(천장 효과)이라 품질이 아니라 폴백 비율·지연으로 가린다. Decision-1.1 전환 비교(같은 suite, 2026-11-28)는 정확도 99.3% → 100.0%, LLM 폴백 비율 26.9% → 3.9%였다(KRW 기준(이력), [ADR-005](adr/ADR-005-classification-model.md#decision-11-전환2026-11-28)).
-- **평가(USD, 2026-11-29):** USD 심사는 의미 분류를 쓰지 않고 규칙 분류(`classify-v1`)만 쓰므로, 분류 suite(`src/evals/suites/classify.py`)도 규칙 분류기만 잰다(rule-based; no model, 모델 호출 없음). USD 합성 거래(generated), 규칙이 풀어야 하는 영문 적요(rule_bank), 규칙 키워드에 걸리지 않는 영문 적요(hard_bank)의 정답 범주와 비교해 `macro_f1`·`txn_accuracy`·`unresolved_rate`와 구간·라벨별 점수를 낸다. 위 모델 근거는 KRW 때 의미 분류 측정이다.
-  - **실측(`eval/reports/job-eval-g4nnrya/report.md`, 2026-11-30, 비용 $0):** 신청 10건·거래 9,737건에서 정확도 98.9%, macro F1 0.778, 미분류 1.1%, 규칙 해결 75.1%(규칙 해결 비율은 KRW 기준(이력) 76.3% 대비 −1.2%p). 어려운 영문 적요 뱅크(hard_bank) 144건은 정확도 22.2%(macro F1 0.045)이고, 실패 28건은 모두 `classification_wrong`이다. 규칙 분류기만 재는 평가라 모델 선택 근거가 아니며, 이 한계는 [한계](limitations.md#에이전트모델)에 적었다.
+- **평가(USD, 2026-11-30):** 분류 suite(`src/evals/suites/classify.py`)는 두 구성을 같은 정답으로 잰다. `rules:classify-v1`(모델 없음, 기준선)과 운영 구성 `decision-1-1+gpt-5.6-luna`(규칙 결과에 `classify_unresolved`를 더함)다. USD 합성 거래(generated), 규칙이 풀어야 하는 영문 적요(rule_bank), 규칙 키워드에 걸리지 않는 영문 적요(hard_bank)의 정답 범주와 비교해 `macro_f1`·`txn_accuracy`·`unresolved_rate`·`fallback_rate`와 구간·라벨별 점수를 낸다(리포트 "2. 거래 분류(규칙 vs Decision-1.1 운영 구성)", `METRIC_MAP`에 `classify.fallback_rate` 대응). 위 모델 근거는 KRW 때 의미 분류 측정이다.
+  - **실측(`eval/reports/job-eval-xv9ktac/report.md`, 2026-11-30, 비용 $0.002438, 부분 결과 아님):** 신청 10건·거래 9,737건, 규칙 해결 75.1%(규칙 해결 비율은 KRW 기준(이력) 76.3% 대비 −1.2%p).
+
+    | 구성 | 거래 정확도 | macro F1 | 미해결 | hard_bank(144건) | 모델 호출 | 비용 |
+    |---|---|---|---|---|---|---|
+    | `rules:classify-v1` | 98.85% | 0.778 | 1.15% | 22.2% | 0 | $0 |
+    | `decision-1-1+gpt-5.6-luna` | 99.77% | 0.920 | 0.06% | 84.7% | 88 | $0.002438 |
+
+    운영 구성은 Decision 82회(재시도 뒤 오류 0, 제한 재시도 13회 — 운영 클라이언트도 같은 정책으로 재시도), 폴백 항목 6건(폴백 비율 7.3%) → luna 6회이고, 비용은 Decision $0.001004 + luna $0.001434, 신청당 약 $0.00024다. generated·rule_bank는 두 구성 모두 100%다(규칙 결과를 건드리지 않음). `classification_wrong`은 규칙 28건 → 운영 6건이다. 남은 6건은 4대보험류 적요 4건(`Workers comp premium`, `National pension contribution`, `Health plan premium`, `Unemployment fund contribution`)이 `tax`로 간 것(분류 라벨에 `social_insurance`가 없고 `tax_or_insurance`를 `tax`로 매핑)과 `Leadcorp installment`·`MoneyMove Capital`이 `high_cost_lender` 대신 `unclassified_out`으로 남은 것이다. 규칙만 쓴 이전 평가 `eval/reports/job-eval-g4nnrya/report.md`(비용 $0)는 기준선 이력이다. 한계는 [한계](limitations.md#에이전트모델)에 적었다.
 
 ## 심사(분석가·검토자)
 
@@ -218,8 +225,8 @@
 
 - **도구 호출 루프(`src/agents/runtime.py`):** 프롬프트 에이전트를 REST로 돌린다. 버전 생성(`POST /agents/{name}/versions`) → 대화 생성 → 응답 생성(`agent_reference` + conversation). `function_call`이 있으면 VNet 안에서 핸들러를 실행해 `function_call_output`으로 되돌리며, 최대 `max_rounds=6` 라운드(직접 호출 기본값. AI 게이트웨이를 거치는 에이전트는 아래 `GATEWAY_MAX_ROUNDS = 12`). 도구 예외 내용은 모델에 노출하지 않는다(`{"error": ...}`만 반환). 출력은 `output_model`로 스키마 검증한다.
 - **대화·컨테이너 삭제:** `delete_conversation`은 입력·출력 항목을 포함해 대화를 지우고(`deleted`/`absent`/`failed`), `delete_container`는 Code Interpreter 컨테이너(가명 집계 데이터가 올라간 곳)를 즉시 삭제한다. 동의 철회·수명주기 종료 시 남은 Foundry 대화를 정리한다.
-- **계량(`src/orchestrator/journey/metering.py`):** `MeteredRunner`가 호출마다 모델·입출력 토큰·라운드를 모으고, `step_records`가 단계 기록(`steps[]`)으로 바꾼다. 거래 분류는 심사 지표 산출의 하위 단계(`classify`)로 분리 기록하고, Decision-1.1 호출 수를 `decision_calls`로 센다(USD 심사는 규칙 분류만 써서 0). 단계 기록에는 예외 종류·표준 코드만 남긴다(`safe_detail`).
-- **AI 게이트웨이(`src/agents/gateway.py`, [ADR-010](adr/ADR-010-ai-gateway.md)):** `AI_GATEWAY=apim`이고 `AI_GATEWAY_URL`이 있으면 `GatewayRunner`가 모델 이름을 `gw-<agent>/<model>`로 바꿔 Foundry BYOM 연결로 APIM을 거친다(결과의 모델은 원래 배포 이름으로 되돌려 계량·단가에 쓴다). 거래 분류 Decision-1.1은 `AI_GATEWAY_URL`의 decision API를 직접 부르고(콘텐츠 안전 없음, USD 심사 경로는 호출하지 않음), 채점자(quality-judge)는 직접 호출한다. 429·403은 `GatewayThrottled`·`GatewayBlocked`로 구분한다. 연결표(`CONNECTIONS`)와 최종 TPM(`infra/resources.bicep`의 `gateways`):
+- **계량(`src/orchestrator/journey/metering.py`):** `MeteredRunner`가 호출마다 모델·입출력 토큰·라운드를 모으고, `step_records`가 단계 기록(`steps[]`)으로 바꾼다. 거래 분류는 심사 지표 산출의 하위 단계(`classify`)로 분리 기록하고, Decision-1.1 호출 수를 `decision_calls`로 센다(데모 셀러는 신청당 약 1회, 토큰은 0으로 기록). 단계 기록에는 예외 종류·표준 코드만 남긴다(`safe_detail`).
+- **AI 게이트웨이(`src/agents/gateway.py`, [ADR-010](adr/ADR-010-ai-gateway.md)):** `AI_GATEWAY=apim`이고 `AI_GATEWAY_URL`이 있으면 `GatewayRunner`가 모델 이름을 `gw-<agent>/<model>`로 바꿔 Foundry BYOM 연결로 APIM을 거친다(결과의 모델은 원래 배포 이름으로 되돌려 계량·단가에 쓴다). 거래 분류 Decision-1.1은 `AI_GATEWAY_URL`의 decision API를 직접 부르고(콘텐츠 안전 없음, USD 심사에서 규칙 미분류 적요만), 채점자(quality-judge)는 직접 호출한다. 429·403은 `GatewayThrottled`·`GatewayBlocked`로 구분한다. 연결표(`CONNECTIONS`)와 최종 TPM(`infra/resources.bicep`의 `gateways`):
 
   | 에이전트 | 연결 | TPM |
   |---|---|---|

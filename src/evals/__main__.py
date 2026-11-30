@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from agents.gateway import gateway_enabled
+from agents.txn_classify import Decider
 from evals import datasets, gateway_probe, report, transport
 from evals.backend import Backend, Models, azure_backend, fake_backend
 from evals.judge import Judge
@@ -57,13 +58,14 @@ def selected(suite: str) -> list[str]:
     return ["underwriting", "safety"] if suite == "safety" else [suite]
 
 
-def run_suites(names: list[str], *, meter: Meter, runner: EvalRunner, models: Models,
+def run_suites(names: list[str], *, meter: Meter, runner: EvalRunner, models: Models, decider: Decider,
                key: bytes, log: Callable[[str], None]) -> tuple[dict[str, dict[str, Any]], list[str]]:
     results: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
     uw_cases = datasets.underwriting_cases()
     steps: dict[str, Callable[[], dict[str, Any]]] = {
-        "classify": lambda: classify.run(datasets.classify_apps()),  # 규칙 분류기만 잰다(모델 호출 없음)
+        "classify": lambda: classify.run(
+            datasets.classify_apps(), meter=meter, runner=runner, decider=decider, pseudonym_key=key, models=models),
         "underwriting": lambda: underwriting.run(
             uw_cases, [models.mini, models.full], reviewer_model=models.reviewer, meter=meter, runner=runner,
             pseudonym_key=key, judge=Judge(runner, models.judge)),
@@ -129,7 +131,7 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] = os.environ,
     cleanup: dict[str, int] | None = None
     try:
         results, errors = run_suites(selected(args.suite), meter=meter, runner=runner,
-                                     models=models, key=key, log=log)
+                                     models=models, decider=backend.decider, key=key, log=log)
     finally:
         try:
             cleanup = runner.cleanup()

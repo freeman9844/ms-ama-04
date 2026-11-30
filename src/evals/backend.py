@@ -85,7 +85,7 @@ def fake_backend(meter: Meter, models: Models, *, retry_throttle: bool = True) -
     client = _client(meter, httpx.MockTransport(fake), sleep=lambda _: None, retry_throttle=retry_throttle)
     return Backend(
         agents=FoundryAgents(FAKE_ENDPOINT, lambda: "fake", client=client, retry_throttle=retry_throttle),
-        decider=DecisionClient(FAKE_ENDPOINT, models.decision, lambda: "fake", client=client),
+        decider=DecisionClient(FAKE_ENDPOINT, models.decision, lambda: "fake", client=client, retries=0),
         client=client,
         fake=fake,
         info={"mode": "fake"},
@@ -105,7 +105,8 @@ def azure_backend(meter: Meter, models: Models, env: Mapping[str, str] = os.envi
         agents=FoundryAgents(env["AI_PROJECT_ENDPOINT"], CachedToken(credential, FOUNDRY_SCOPE), client=client,
                              retry_throttle=retry_throttle),
         decider=DecisionClient(
-            decision_base(env), models.decision, CachedToken(credential, COGNITIVE_SCOPE), client=client
+            decision_base(env), models.decision, CachedToken(credential, COGNITIVE_SCOPE), client=client,
+            retries=0,  # MeteredTransport가 같은 정책으로 재시도하고 시도 수를 계량한다
         ),
         client=client,
         info={"mode": "azure", "project_endpoint": env["AI_PROJECT_ENDPOINT"]},

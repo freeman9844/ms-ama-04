@@ -2,7 +2,7 @@
 
 이 문서는 데모의 **as-built 한계**를 주제별로 모으고, 상위 Spec §7 위험의 현재 상태와 운영 전환 체크리스트를 정리한다. 원문 한계 문장은 [runbook/deploy-history.md](runbook/deploy-history.md)의 "알려진 제약"에서 그대로 옮기고 끝에 단계(예: `(P5b)`)를 붙였다. 지금 저장소 코드와 `infra/`가 사실의 기준이다.
 
-> **합성 데이터 기준.** 모든 수치는 합성 데이터로 측정했고, 실제 고객·실제 성능을 나타내지 않는다. 수치는 합성 USD 데이터로 잰 `eval/reports/job-eval-g4nnrya/report.md`·`eval/reports/job-eval-b079a7z/report.md`·`eval/reports/job-eval-p6uxbbd/report.md`(2026-11-30), 부하·비용은 USD 전환 전 최신 측정 `ops/reports/load-20261128132033/report.md`(균형 48건, 그 전 `load-20261102110233` 24건은 이력), 배포·운영 실행 기록에서만 인용한다. KRW 시절 수치(`eval/reports/job-eval-9imbutm/report.md` 등)는 "KRW 기준(이력)"으로만 남기며, KRW 상품·데이터는 [삭제됨(2026-11-29)](runbook/krw-purge.md)이다.
+> **합성 데이터 기준.** 모든 수치는 합성 데이터로 측정했고, 실제 고객·실제 성능을 나타내지 않는다. 수치는 합성 USD 데이터로 잰 `eval/reports/job-eval-xv9ktac/report.md`(분류)·`eval/reports/job-eval-b079a7z/report.md`·`eval/reports/job-eval-p6uxbbd/report.md`(2026-11-30, 분류 규칙 기준선 `eval/reports/job-eval-g4nnrya/report.md`는 이력), 부하·비용은 USD 전환 전 최신 측정 `ops/reports/load-20261128132033/report.md`(균형 48건, 그 전 `load-20261102110233` 24건은 이력), 배포·운영 실행 기록에서만 인용한다. KRW 시절 수치(`eval/reports/job-eval-9imbutm/report.md` 등)는 "KRW 기준(이력)"으로만 남기며, KRW 상품·데이터는 [삭제됨(2026-11-29)](runbook/krw-purge.md)이다.
 
 ## 요약
 
@@ -90,16 +90,21 @@
 - `assessment` 문장은 가명 토큰(`[[PERSON_…]]`)을 그대로 담는다. 복원 표시는 심사역 콘솔이 한다. (P4a)
 - 가명처리는 사전 기반이라 규칙 미분류 이체 적요에 든 제3자 이름이 모델에 그대로 갈 수 있어, 이체(`TRANSFER_IN/OUT`) 적요는 공유 캐시에 남기지 않는다. (P4a)
 - 데모 데이터에서 규칙 미분류 적요는 공급업체 송금뿐이라 의미 분류가 특성을 바꾸지 않는다. (P4a, KRW 기준(이력))
-- **USD 심사에는 의미 기반 거래 분류가 없다(2026-11-30).** 규칙 분류기가 어려운 영문 은행 적요(hard_bank 144건)의 22.2%만 맞히고(macro F1 0.045), 전체 정확도 98.9%·규칙 해결 75.1%는 쉬운 적요가 끌어올린 값이다(`eval/reports/job-eval-g4nnrya/report.md`, 실패 28건 모두 `classification_wrong`). KRW 시절 분류 모델(Decision-1.1 등)은 USD 경로에서 쓰지 않는다. 어려운 적요가 실제 입력에 늘면 분류 모델 재도입을 검토한다([ADR-012](adr/ADR-012-usd-only-english-i18n.md#재검토-조건)).
-- **쓰지 않는 설정과 빈 컨테이너(이월 M7):** `DATA_ASSEMBLY_MODEL`·`CLASSIFIER_MODEL` 설정과 비어 있는 `classifications` 컨테이너(KRW 분류 118건은 삭제함)가 남아 있다. 동작에는 영향이 없고 후속 정리 대상이다.
+- **USD 의미 분류의 남은 한계(2026-11-30).** USD 심사는 규칙 `classify-v1` 뒤 미분류 적요만 Decision-1.1 + luna 폴백으로 분류한다([ADR-005](adr/ADR-005-classification-model.md#usd-경로-복원2026-11-30)). 평가(`eval/reports/job-eval-xv9ktac/report.md`)에서 어려운 영문 은행 적요(hard_bank 144건) 정확도는 규칙만 쓸 때 22.2%(기준선 `eval/reports/job-eval-g4nnrya/report.md`, 이력)에서 84.7%가 됐지만 다음이 남는다.
+  - 분류 라벨에 `social_insurance`가 없고 `tax_or_insurance`를 `tax`로 매핑해, 4대보험류 적요 4건(`Workers comp premium`, `National pension contribution`, `Health plan premium`, `Unemployment fund contribution`)이 `tax`로 갔다.
+  - `Leadcorp installment`·`MoneyMove Capital` 2건은 `high_cost_lender` 대신 `unclassified_out`으로 남아 고금리 대출 상환으로 잡히지 않았다.
+  - 평가 정확도는 라벨 정확도다. 심사에는 출금 `loan_repayment`·`high_cost_lender` override만 DSCR에 반영되므로 DSCR 영향과 같지 않다.
+  - 합성 거래와 사람이 라벨을 붙인 영문 적요로만 쟀다. 실제 거래 분포의 기권·폴백 비율(평가 7.3%)은 다를 수 있다.
+  - 데모 셀러의 규칙 미분류 거래는 공급업체 재고 이체(`TRANSFER_OUT`) 1종뿐이라 신청당 Decision 약 1회이고, 이체는 캐시하지 않아 데모 데이터에서 캐시 적중률은 0에 가깝다. 그 이체가 `loan_repayment`·`high_cost_lender`로 가지 않는 한 데모 DSCR·결정은 바뀌지 않는다. 운영에서 붙은 라벨은 Cosmos가 사설망 전용이라 관찰하지 못했다.
+- **쓰지 않는 설정(이월 M7):** `DATA_ASSEMBLY_MODEL` 설정이 남아 있다. 동작에는 영향이 없고 후속 정리 대상이다. `CLASSIFIER_MODEL`과 `classifications` 컨테이너(KRW 분류 118건은 삭제함)는 2026-11-30부터 USD 분류 경로가 다시 쓴다.
 - 수치 근거 검사는 숫자 일치만 본다. 해석의 타당성은 검토 에이전트 판정에 의존한다. (P4a)
 - `demo-stress-003`은 고금리 대출이 감지되어도 정책상 eligible이고, 분석가는 이를 claim·counterfactual로 드러낸다. (P4a)
-- `agent_assessment_mismatch` 플래그가 측정 신청 24/24건(장애 신청 4/5건)에 붙었다. 데이터 조립 에이전트가 보고한 상태가 결정론 판정과 다르다는 뜻이다(`docs/runbook/deploy-history.md:600`). 2026-11-07에 원인(입력이 동의 범위와 원천 이름을 따로 줘 모델이 profile·transactions를 범위 밖으로 오해)을 찾아 고쳤고, 수정 뒤 신청 19건(smoke 1·부하 8·재측정 부하 10)에서는 플래그가 없었고([에이전트](agents.md#데이터-수집)), 2026-11-28 균형 48건(`load-20261128132033`)에서도 0건이었다. 분류 모델 `decision-1`(KRW 기준(이력), 지금 배포는 `decision-1-1`이며 USD 경로는 호출하지 않음)은 공개 단가를 확인하지 못해 비용에서 호출 수만 남고, 모델 처리 위치(Global Standard)는 [ADR-002](adr/ADR-002-model-deployment.md)에 정리했다. (P6b)
+- `agent_assessment_mismatch` 플래그가 측정 신청 24/24건(장애 신청 4/5건)에 붙었다. 데이터 조립 에이전트가 보고한 상태가 결정론 판정과 다르다는 뜻이다(`docs/runbook/deploy-history.md:600`). 2026-11-07에 원인(입력이 동의 범위와 원천 이름을 따로 줘 모델이 profile·transactions를 범위 밖으로 오해)을 찾아 고쳤고, 수정 뒤 신청 19건(smoke 1·부하 8·재측정 부하 10)에서는 플래그가 없었고([에이전트](agents.md#데이터-수집)), 2026-11-28 균형 48건(`load-20261128132033`)에서도 0건이었다. 분류 모델 `decision-1`(KRW 기준(이력), 지금 배포는 `decision-1-1`이며 USD 경로에서 규칙 미분류 적요에 호출)은 공개 단가를 확인하지 못해 비용에서 호출 수만 남고, 모델 처리 위치(Global Standard)는 [ADR-002](adr/ADR-002-model-deployment.md)에 정리했다. (P6b)
 - Foundry 트레이스(`genAIContent`)에는 프롬프트·응답이 남아, 에이전트 입력이 가명화된 값뿐이라는 원칙에 기댄다. (P6b)
 - AI 게이트웨이(APIM Developer)는 SLA가 없는 단일 인스턴스라 게이트웨이가 멈추면 모든 LLM 호출이 실패한다. 복구는 `AI_GATEWAY_ROUTING=false` 재프로비저닝(직접 호출)이다. ([ADR-010](adr/ADR-010-ai-gateway.md))
 - Foundry 연결 범주 `ApiManagement`는 공식적으로 Standard v2·Premium 대상이고, Developer에서는 동작을 실측으로만 확인했다(2026-11-05). BYOM 연결은 프리뷰라 GA에서 바뀔 수 있다. (ADR-010)
 - Prompt Shields는 10,000자를 넘는 프롬프트를 거부하므로, 정책이 메시지 길이 합(`promptChars`)이 10,000자 이하일 때만 `shield-prompt`를 켠다(오차단 수정 `f28057c`). 그보다 긴 프롬프트는 카테고리 검사와 모델 배포 필터 `Microsoft.DefaultV2`만 적용된다. 긴 입력의 탈옥 시도는 APIM에서 막히지 않는다. (ADR-010)
-- Decision-1.1(decision API, `decision-1-1`)에는 콘텐츠 안전을 걸지 않는다(분류 입력은 거래 적요뿐이고 Prompt Shields는 채팅 형식 대상). USD 심사 경로는 Decision-1.1을 호출하지 않는다. 평가 채점자(quality-judge)는 게이트웨이를 거치지 않고 직접 호출한다. (ADR-010)
+- Decision-1.1(decision API, `decision-1-1`)에는 콘텐츠 안전을 걸지 않는다(분류 입력은 가명 처리한 거래 적요뿐이고 Prompt Shields는 채팅 형식 대상). USD 심사는 2026-11-30부터 규칙 미분류 적요에 Decision-1.1을 호출한다. 평가 채점자(quality-judge)는 게이트웨이를 거치지 않고 직접 호출한다. (ADR-010)
 - VNet에 연결한 `azure-api.net` 사설 DNS 영역이 같은 영역의 공용 이름을 가린다(VNet 안에서는 그 영역에 등록한 APIM 이름만 풀린다). (ADR-010)
 - 게이트웨이 로그에는 LLM 요청·응답 본문과 헤더를 남기지 않는다(호출 수·상태·지연·토큰 지표만). 원인 분석은 지표와 Foundry 트레이스에 기댄다. (ADR-010)
 - 콘솔 상세의 "AI 게이트웨이 · 콘텐츠 차단" 표시는 모델 배포 자체의 콘텐츠 필터 결과(400 `content_filter`·`incomplete_details`)도 `GatewayBlocked`로 분류하므로(`src/agents/runtime.py`), 배포 필터가 막은 건이 게이트웨이 차단으로 보일 수 있다. 막은 계층은 게이트웨이 로그로 따로 확인한다. (ADR-010)
@@ -170,7 +175,7 @@
 |---|---|
 | Global Standard 사용으로 국내 처리 제약 위반 | [ADR-002](adr/ADR-002-model-deployment.md)로 완화, 운영 전환 조건 명시(아래 체크리스트) |
 | Korea Central 모델·도구 가용성 차이 | 실제 Azure 배포로 분류·심사·조기경보 경로 동작 확인(Code Interpreter 포함) |
-| Decision-1 한국어 적요 분류 품질·배포 가능 여부 | 배포·호출 확인, 단 공개 단가 미확인으로 비용은 호출 수만 집계(KRW 기준(이력)). 2026-11-28 배포를 Decision-1.1(`decision-1-1`)로 바꿨고, USD 분류는 규칙만 써 호출하지 않는다(한계는 위 "에이전트·모델") |
+| Decision-1 한국어 적요 분류 품질·배포 가능 여부 | 배포·호출 확인, 단 공개 단가 미확인으로 비용은 호출 수만 집계(KRW 기준(이력)). 2026-11-28 배포를 Decision-1.1(`decision-1-1`)로 바꿨고, 2026-11-30 USD 분류 경로에 복원해 실제 USD 신청 1건에서 APIM 경유 호출 성공을 확인했다(한계는 위 "에이전트·모델") |
 | 전체 비공개 네트워크 배포 복잡도 | 배포 창 토글로 운영, 실행 기록은 [deploy-history](runbook/deploy-history.md) |
 | 배포 창 동안 PaaS public access 일시 허용 | Foundry·Functions는 운영자 IP만 허용하고 작업 후 닫음. ACR는 빌드 창(`--acr`) 동안 전체 공개라 빌드 뒤 바로 닫음([ADR-004](adr/ADR-004-private-network-deploy-window.md)) |
 | 콘솔 외부 진입 | App Gateway WAF v2(Prevention, DRS 2.1)와 운영자 IP 규칙으로 구축([ADR-011](adr/ADR-011-appgw-waf-entry.md)). 데모 모드는 Easy Auth 꺼짐 + 공유 데모 비밀번호 관문([ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원). 자체 서명 인증서·오탐 조정 최소는 위 "인증·접근"의 한계 |
@@ -190,7 +195,7 @@
 - [ ] 실데이터 투입 전 법률·규제 검토(실제 마이데이터·홈택스·PG 연동, 개인신용정보 처리).
 - [x] 공정성 표본 확대: 균형 48건 재측정(`load-20261128132033`)에서 지역 18.8%p(임계값 이내). 남은 업종 25.0%p 경보는 approve 5/48건의 0\~2건 차이라 실데이터 섀도 모드에서 재확인.
 - [x] `agent_assessment_mismatch`(측정 24/24) 원인 분석 — 2026-11-07 입력 문구 수정(`246d321`), 균형 48건 재측정(`load-20261128132033`)에서 0건 확인.
-- [ ] APIM Standard v2 이상으로 전환(SLA, `ApiManagement` 연결 범주 공식 지원, [ADR-010](adr/ADR-010-ai-gateway.md)). 1만 자 초과 프롬프트 방어와 Decision-1.1 입력 방어(분류 모델을 다시 쓸 경우)도 이때 함께 본다.
+- [ ] APIM Standard v2 이상으로 전환(SLA, `ApiManagement` 연결 범주 공식 지원, [ADR-010](adr/ADR-010-ai-gateway.md)). 1만 자 초과 프롬프트 방어와 Decision-1.1 입력 방어(USD 분류 경로가 쓰는 decision API)도 이때 함께 본다.
 - [ ] 평가 전용 APIM 제품 분리(평가 트래픽이 운영 TPM을 잠식하지 않게).
 
 ---

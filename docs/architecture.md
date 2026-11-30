@@ -2,7 +2,7 @@
 
 동의 기반 합성 데이터로 SME 현금흐름 대출을 심사·모니터링·추심하는 에이전트 시스템의 as-built 아키텍처다. 신청 건별 흐름은 Durable Functions 오케스트레이터가 결정론적 상태 그래프로 관리하고, 각 단계 안에서 Foundry 프롬프트 에이전트가 도구를 써서 자율 판단한다. 신용 규칙은 LLM 밖의 결정론적 Policy Engine이 판정하고, 최종 결정은 심사역이 콘솔에서 내린다. 데이터·제어 평면은 VNet 격리 + Private Endpoint로 닫혀 있고 무키(managed identity) 인증을 쓰며, 외부로 열린 진입점은 Application Gateway WAF v2 앞단의 콘솔뿐이고 WAF가 운영자 IP가 아닌 요청을 막는다([ADR-011](adr/ADR-011-appgw-waf-entry.md); 데모 모드는 Easy Auth 꺼짐, [ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원).
 
-> **합성 데이터 기준.** 실제 마이데이터·홈택스·PG API 대신 합성 데이터와 Mock API를 쓴다. 현행 USD 평가 수치는 `eval/reports/job-eval-b079a7z/report.md`(심사·안전성), `eval/reports/job-eval-g4nnrya/report.md`(분류), `eval/reports/job-eval-p6uxbbd/report.md`(조기경보)에서, 부하·비용 수치는 USD 전환 전 최신 측정 `ops/reports/load-20261128132033/report.md`(균형 48건)에서 인용한다. 그보다 앞선 보고서(`load-20261102110233`, `job-eval-9imbutm` 등)는 이력이다. 배포·운영 실행 기록은 [runbook/deploy-history.md](runbook/deploy-history.md)에 있다.
+> **합성 데이터 기준.** 실제 마이데이터·홈택스·PG API 대신 합성 데이터와 Mock API를 쓴다. 현행 USD 평가 수치는 `eval/reports/job-eval-b079a7z/report.md`(심사·안전성), `eval/reports/job-eval-xv9ktac/report.md`(분류, 규칙 기준선은 이전 `eval/reports/job-eval-g4nnrya/report.md`), `eval/reports/job-eval-p6uxbbd/report.md`(조기경보)에서, 부하·비용 수치는 USD 전환 전 최신 측정 `ops/reports/load-20261128132033/report.md`(균형 48건)에서 인용한다. 그보다 앞선 보고서(`load-20261102110233`, `job-eval-9imbutm` 등)는 이력이다. 배포·운영 실행 기록은 [runbook/deploy-history.md](runbook/deploy-history.md)에 있다.
 
 > 상위 Spec 대비: 설계 Spec(`docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md`)은 에이전트를 5종으로 묶었으나, 구현은 역할을 10개 `AgentSpec`으로 분리했다(아래 [에이전트](agents.md) 참고). 코드가 기준이다.
 
@@ -70,7 +70,7 @@ flowchart TB
   queues --> orch
   orch -->|에이전트 실행| foundry
   foundry -->|모델 호출, BYOM 연결 gw-*| apim
-  orch -.->|거래 분류 Decision-1.1, USD 경로 미사용| apim
+  orch -.->|거래 분류 Decision-1.1, 규칙 미분류 적요만| apim
   apim -->|MI 인증, 모델 배포| foundry
   foundry -.->|벡터 저장소| search
   orch --> policy
@@ -157,7 +157,7 @@ flowchart TB
 
 ## AI 게이트웨이
 
-모든 운영 LLM 호출은 APIM(Developer, 내부 VNet 모드)을 지난다([ADR-010](adr/ADR-010-ai-gateway.md)). `AI_GATEWAY_ROUTING=true`(Bicep)면 에이전트마다 Foundry BYOM 연결 `gw-*`가 있고, Agent Service는 `POST /openai/deployments/<모델>/chat/completions`로 APIM을 부른다. 정책은 제품 확인(제품 없는 `master` 등 구독은 403) → 콘텐츠 안전(Prompt Shields) → 에이전트별 `llm-token-limit`(TPM, 제품 단위 카운터) → 관리 ID 인증 → 토큰 지표 순이다. 프롬프트가 1만 자를 넘으면 Prompt Shields가 거부하므로 그때는 카테고리 검사만 돌고 모델 배포의 `Microsoft.DefaultV2` 필터가 남는다. 거래 분류 Decision-1.1(`decision-1-1`)은 `AI_GATEWAY_URL`의 decision API(콘텐츠 안전 없음)로 가지만 USD 심사 경로는 규칙 분류만 써서 부르지 않고(배포·스모크 확인만), 평가 채점자(quality-judge)는 직접 호출한다. 429는 `GatewayThrottled`, 403(Agent Service에는 HTTP 424 + `innerStatusCode 403`으로 전달)은 `GatewayBlocked`로 분류한다. 게이트웨이 경로는 도구 호출이 적어 라우팅된 에이전트에만 `GATEWAY_MAX_ROUNDS = 12`를 쓴다([에이전트](agents.md#공통-런타임)). 에이전트별 연결·TPM은 [에이전트](agents.md#공통-런타임)에 있다.
+모든 운영 LLM 호출은 APIM(Developer, 내부 VNet 모드)을 지난다([ADR-010](adr/ADR-010-ai-gateway.md)). `AI_GATEWAY_ROUTING=true`(Bicep)면 에이전트마다 Foundry BYOM 연결 `gw-*`가 있고, Agent Service는 `POST /openai/deployments/<모델>/chat/completions`로 APIM을 부른다. 정책은 제품 확인(제품 없는 `master` 등 구독은 403) → 콘텐츠 안전(Prompt Shields) → 에이전트별 `llm-token-limit`(TPM, 제품 단위 카운터) → 관리 ID 인증 → 토큰 지표 순이다. 프롬프트가 1만 자를 넘으면 Prompt Shields가 거부하므로 그때는 카테고리 검사만 돌고 모델 배포의 `Microsoft.DefaultV2` 필터가 남는다. 거래 분류 Decision-1.1(`decision-1-1`)은 `AI_GATEWAY_URL`의 decision API(콘텐츠 안전 없음)로 간다. USD 심사는 규칙 `classify-v1`이 못 푼 적요만 가명 처리해 보내고, 기권·저신뢰·오류 항목만 `txn-classifier` 폴백(`gw-txn-classifier`)으로 넘긴다([ADR-005](adr/ADR-005-classification-model.md#usd-경로-복원2026-11-30)). 평가 채점자(quality-judge)는 직접 호출한다. 429는 `GatewayThrottled`, 403(Agent Service에는 HTTP 424 + `innerStatusCode 403`으로 전달)은 `GatewayBlocked`로 분류한다. 게이트웨이 경로는 도구 호출이 적어 라우팅된 에이전트에만 `GATEWAY_MAX_ROUNDS = 12`를 쓴다([에이전트](agents.md#공통-런타임)). 에이전트별 연결·TPM은 [에이전트](agents.md#공통-런타임)에 있다.
 
 ## 신청 1건 흐름
 
@@ -174,7 +174,7 @@ sequenceDiagram
   O->>M: 동의 요청·토큰 발급 (동의)
   O->>A: 데이터 수집 (data-assembly, L3)
   A->>M: fetch_source (동의 범위 한정)
-  O->>O: 심사 지표 산출 — 거래 분류 포함 (규칙 classify-v1만, Decision-1.1 미호출), 정산 원장 대사 (pg.json 대사)
+  O->>O: 심사 지표 산출 — 거래 분류 포함 (규칙 classify-v1 → 미분류 적요만 Decision-1.1, 기권·저신뢰는 luna 폴백), 정산 원장 대사 (pg.json 대사)
   O->>P: 정책 판정 (fail-closed, 정책 usd-v2)
   O->>A: 신용 평가 (analyst ↔ reviewer, 최대 3회)
   O->>C: 단계별 스냅샷 저장
@@ -266,7 +266,7 @@ flowchart LR
 | 처리량 | Functions Flex `maximumInstanceCount: 40`, Container Apps 수평 확장 | 인스턴스 상한 상향, 동시성 조정 |
 | 데이터 | Cosmos DB 기본 RU | 컨테이너별 RU 상향·자동 확장 |
 | 모델 | Global Standard, 배포 `gpt-5.4`/`gpt-5.6-luna`(소형 에이전트, 2026-11-08 `gpt-5.4-mini`에서 변경)/`gpt-5.6-sol`(분석가·평가)/`gpt-6.1-sol`(보유만)/`decision-1-1`(2026-11-28 `decision-1`에서 변경). 실 계정에는 Bicep 밖 배포 `gpt-5.4-mini`·`decision-1`이 증분 배포로 남아 총 8개다(호출 없음, 되돌리기용 보유, 2026-11-30 확인) | TPM 쿼터 상향 |
-| 분류 비용 | USD 심사는 규칙(classify-v1)만 써서 모델 비용이 없다(`job-eval-g4nnrya` $0, [ADR-012](adr/ADR-012-usd-only-english-i18n.md)). 재도입 대비 경로(규칙 선분류 + 정규화·중복 제거 + 캐시 + Decision-1.1, 폴백만 LLM)는 코드·배포로 남는다([ADR-005](adr/ADR-005-classification-model.md)) | 아래는 KRW 기준(이력): 규칙 커버리지 80.0%(최신 평가(`job-eval-yprpqzo`, 거래 6,718건)는 76.3%)·캐시 적중 25.0%. `decision-1+mini` 구성은 범용 LLM 폴백 비율 25.0%(mini 단독 100.0%)로 범용 LLM 호출을 줄인다. `decision-1+mini` 구성의 분류 호출은 신청당 8.375회(Decision-1 7.5회 + mini 폴백)지만 Decision-1 단가 미확인이라 총비용 효과는 미검증(`eval/reports/job-eval-9imbutm/report.md` 2장) |
+| 분류 비용 | USD 심사는 규칙(classify-v1)으로 먼저 거르고 미분류 적요만 Decision-1.1에, 기권·저신뢰·오류만 luna 폴백에 보낸다(2026-11-30 복원, [ADR-005](adr/ADR-005-classification-model.md#usd-경로-복원2026-11-30)). 평가 `job-eval-xv9ktac`에서 신청 10건 $0.002438(신청당 약 $0.00024), 데모 셀러는 신청당 Decision 약 1회다(규칙만 쓴 기준선 `job-eval-g4nnrya`는 $0) | 아래는 KRW 기준(이력): 규칙 커버리지 80.0%(최신 평가(`job-eval-yprpqzo`, 거래 6,718건)는 76.3%)·캐시 적중 25.0%. `decision-1+mini` 구성은 범용 LLM 폴백 비율 25.0%(mini 단독 100.0%)로 범용 LLM 호출을 줄인다. `decision-1+mini` 구성의 분류 호출은 신청당 8.375회(Decision-1 7.5회 + mini 폴백)지만 Decision-1 단가 미확인이라 총비용 효과는 미검증(`eval/reports/job-eval-9imbutm/report.md` 2장) | 아래는 KRW 기준(이력): 규칙 커버리지 80.0%(최신 평가(`job-eval-yprpqzo`, 거래 6,718건)는 76.3%)·캐시 적중 25.0%. `decision-1+mini` 구성은 범용 LLM 폴백 비율 25.0%(mini 단독 100.0%)로 범용 LLM 호출을 줄인다. `decision-1+mini` 구성의 분류 호출은 신청당 8.375회(Decision-1 7.5회 + mini 폴백)지만 Decision-1 단가 미확인이라 총비용 효과는 미검증(`eval/reports/job-eval-9imbutm/report.md` 2장) |
 | 지연·단가 | Global Standard | PTU 전환(예측 가능 지연·단가, [ADR-002](adr/ADR-002-model-deployment.md)) |
 | 가용성 | 단일 리전(Korea Central) | 다중 리전 DR(문서만) |
 
@@ -281,6 +281,6 @@ flowchart LR
 | 서킷 브레이커 | 프로세스(Flex 인스턴스) 단위 | 분산 서킷(공유 상태) |
 | 가용성 | 단일 리전 | 다중 리전 DR |
 | 모델 배포 | Global Standard | Data Zone / PTU([ADR-002](adr/ADR-002-model-deployment.md)) |
-| 입력 방어 | AI 게이트웨이(APIM)의 Prompt Shields·유해 카테고리 검사([ADR-010](adr/ADR-010-ai-gateway.md)). 프롬프트 1만 자 초과는 카테고리 검사 + 모델 필터 `Microsoft.DefaultV2`만, Decision-1.1 decision API에는 미적용(USD 심사 경로는 호출하지 않음) | 프롬프트 길이 제한에 걸리지 않는 입력 방어 보강, Standard v2 이상에서 게이트웨이 SLA 확보 |
+| 입력 방어 | AI 게이트웨이(APIM)의 Prompt Shields·유해 카테고리 검사([ADR-010](adr/ADR-010-ai-gateway.md)). 프롬프트 1만 자 초과는 카테고리 검사 + 모델 필터 `Microsoft.DefaultV2`만, Decision-1.1 decision API에는 미적용(입력은 가명 처리한 거래 적요뿐) | 프롬프트 길이 제한에 걸리지 않는 입력 방어 보강, Standard v2 이상에서 게이트웨이 SLA 확보 |
 
 모든 아키텍처 결정은 [ADR 색인](adr/README.md)에 정리되어 있다. 위 표의 결정은 [ADR-001](adr/ADR-001-orchestration.md)·[ADR-002](adr/ADR-002-model-deployment.md)·[ADR-007](adr/ADR-007-demo-auth-mode.md)·[ADR-010](adr/ADR-010-ai-gateway.md)·[ADR-011](adr/ADR-011-appgw-waf-entry.md)과 연결된다. 이 과제들의 운영 전환 체크리스트는 [한계와 운영 전환](limitations.md)에 있다.

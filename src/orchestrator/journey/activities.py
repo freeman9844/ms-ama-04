@@ -12,11 +12,11 @@ from uuid import uuid4
 
 from pydantic import TypeAdapter
 
-from agents.classify import classify
+from agents.classify import Category, classify
 from agents.data_assembly import assemble, build_pseudonymizer
 from agents.features import compute_usd_underwriting
 from agents.translator import TRANSLATE_MODEL
-from agents.txn_classify import Decider
+from agents.txn_classify import ClassificationCache, Decider, LlmFallback, classify_unresolved
 from agents.underwriting import FLAG_ASSESSMENT_UNAVAILABLE, AgentRunner, UnderwritingContext, assess
 from agents.usd_monitoring import approval_basis, usd_baseline
 from journey.models import CONSENT_SCOPES, CONSENT_TTL_DAYS, UsdLifecycleStart
@@ -32,6 +32,8 @@ EW_MODEL = "gpt-5.6-luna"
 COLLECTIONS_MODEL = "gpt-5.6-luna"
 NOTICE_MODEL = "gpt-5.6-luna"
 GRIEVANCE_MODEL = "gpt-5.6-luna"
+CLASSIFIER_MODEL = "gpt-5.6-luna"
+CLASSIFICATION_CONTAINER = "classifications"
 LIFECYCLE_QUEUE = "consent-lifecycle"
 ENDED_CONSENT = ("expired", "revoked")
 LOANS_CONTAINER = "loans"
@@ -110,6 +112,8 @@ class Deps:
     clock: Callable[[], datetime]
     agents: AgentRunner | None = None
     decider: Decider | None = None
+    cache: ClassificationCache | None = None
+    classifier_model: str = CLASSIFIER_MODEL
     analyst_model: str = ANALYST_MODEL
     reviewer_model: str = REVIEWER_MODEL
     ew_model: str = EW_MODEL
@@ -150,6 +154,19 @@ def update_doc(
 
 def raw_container(consent_id: str) -> str:
     return f"consent-{consent_id}"
+
+
+class StoreCache:
+    """의미 분류 캐시(Cosmos classifications, pk=/id). 키는 가명·정규화 적요의 해시다."""
+
+    def __init__(self, store: DocumentStore, container: str = CLASSIFICATION_CONTAINER) -> None:
+        self._store, self._container = store, container
+
+    def get(self, key: str) -> dict[str, Any] | None:
+        return self._store.read(self._container, key, key)
+
+    def put(self, key: str, entry: dict[str, Any]) -> None:
+        self._store.upsert(self._container, {**entry, "id": key})
 
 
 def save_document(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
@@ -373,6 +390,30 @@ def _remember_foundry(
             raise ConsentEnded(consent_id)
 
 
+def _semantic(
+    deps: Deps, profile: UsdProfile, txns: list[UsdTransaction], consent_id: str
+) -> tuple[dict[str, Any] | None, dict[str, Category], dict[str, str]]:
+    """(분류 기록, 부채 override, 출금 거래별 의미 라벨). Decision이 없으면 규칙만 쓴다."""
+    if deps.decider is None:
+        return None, {}, {}
+    fallback = LlmFallback(deps.agents, deps.classifier_model) if deps.agents is not None else None
+    try:
+        result = classify_unresolved(
+            txns,
+            industry=profile.industry,
+            mask=build_pseudonymizer(deps.pseudonym_key, profile, txns).mask,
+            decider=deps.decider,
+            fallback=fallback,
+            cache=deps.cache,
+        )
+    except Exception as e:  # noqa: BLE001 - 의미 분류 실패는 규칙 분류만으로 진행한다
+        return {"error": f"{type(e).__name__}: {e}"[:300]}, {}, {}
+    finally:
+        if fallback is not None:
+            _remember_foundry(deps, consent_id, fallback.conversations, [])
+    return result.record(), result.overrides, result.labels
+
+
 def underwrite(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     product = _product(payload)
     container = raw_container(payload["consent_id"])
@@ -386,6 +427,7 @@ def underwrite(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     pg = _USD_PG.validate_python(read("pg") or [])
     market = read("marketplace")
     store = None if market is None else UsdMarketplace.model_validate(market)
+    classification, overrides, labels = _semantic(deps, profile, txns, payload["consent_id"])
     result = compute_usd_underwriting(
         payload["application_id"],
         profile,
@@ -394,8 +436,8 @@ def underwrite(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
         as_of=date.fromisoformat(payload["as_of"]),
         requested_amount_cents=payload["requested_amount_cents"],
         requested_tenor_months=payload["requested_tenor_months"],
-        overrides={},
-        semantic_labels={},
+        overrides=overrides,
+        semantic_labels=labels,
         pg_settlements=pg,
         marketplace=store,
     )
@@ -408,8 +450,8 @@ def underwrite(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
         "expense_breakdown": result.expense_breakdown,
         "expense_monthly": result.expense_monthly,
         "settlement_profile": None,
-        "classification": None,
-        "category_overrides": {},
+        "classification": classification,
+        "category_overrides": {k: v.value for k, v in overrides.items()},
         "pg_ledger": result.pg_ledger,
         "marketplace": result.marketplace,
     }

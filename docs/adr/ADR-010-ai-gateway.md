@@ -3,7 +3,7 @@
 ## 상태
 채택(2026-11-05) · as-built
 
-> 현재 상태(2026-11-30): 아래 맥락의 거래 분류 모델은 2026-11-28 Decision-1.1(`decision-1-1`)로 바뀌었고, USD 심사는 규칙 분류만 써 Decision을 호출하지 않는다([ADR-005](ADR-005-classification-model.md), [ADR-012](ADR-012-usd-only-english-i18n.md)). 게이트웨이 라우팅 자체는 그대로다.
+> 현재 상태(2026-11-30): 아래 맥락의 거래 분류 모델은 2026-11-28 Decision-1.1(`decision-1-1`)로 바뀌었다. USD 심사는 2026-11-30부터 규칙 미분류 적요만 APIM decision API로 Decision-1.1에 묻고, 폴백은 `txn-classifier` 에이전트(`gw-txn-classifier`)로 보낸다([ADR-005](ADR-005-classification-model.md#usd-경로-복원2026-11-30), [ADR-012](ADR-012-usd-only-english-i18n.md)). 게이트웨이 라우팅 자체는 그대로다.
 
 ## 맥락
 에이전트 8종과 거래 분류(Decision-1)가 Foundry 모델을 직접 호출해, 에이전트별 토큰 한도·콘텐츠 안전·호출 지표를 한곳에서 걸 수 없었다. Agent Service는 프롬프트 에이전트의 모델 호출을 BYOM 연결(ApiManagement 범주)로 APIM에 보낼 수 있다.
