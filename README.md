@@ -6,7 +6,9 @@ Case Study 18 캡스톤 데모다. 소상공인 운전자금 대출 심사를 2�
 
 ## 아키텍처 한눈에
 
-[![AMALend Azure 아키텍처: 심사역 콘솔, 대출 단계를 조율하는 Durable Functions, 대출 심사·사후 관리·콘솔 지원을 맡는 Foundry 에이전트 10개의 연결 관계](docs/diagrams/architecture-v3-en-agents/02-amalend-agents-en.png)](docs/diagrams/architecture-v3-en-agents/02-amalend-agents-en.png)
+[![AMALend Azure 아키텍처(2026-11-30, USD 심사): 심사역 콘솔, 대출 단계를 조율하는 Durable Functions, APIM AI 게이트웨이(에이전트별 연결·Decision-1.1 분류 API), 대출 심사·사후 관리·콘솔 지원을 맡는 Foundry 에이전트 10개의 연결 관계](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)
+
+인프라 관점: [as-built 구성도](docs/diagrams/architecture-v4-en/01-amalend-asbuilt-en.png). 그림은 code-authored spec으로 생성한 이미지이고 사실의 기준은 같은 폴더의 spec.md·facts.json이다. 알려진 그림 오류(배지 번호 중복·누락)는 같은 폴더 pptx 노트에 적었다.
 
 자세히: [아키텍처](docs/architecture.md) · [에이전트](docs/agents.md) · [ADR 색인](docs/adr/README.md)
 
@@ -105,3 +107,5 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | 데모 로그인·배포 단축 | 데모 로그인 화면, 배포 단축과 WAF IP 규칙 토글(PR #12, #17) | [로그인 Spec](docs/superpowers/specs/2026-11-26-console-demo-login-design.md) · [배포 Plan](docs/superpowers/plans/2026-11-27-deploy-speedup-waf-toggle.md) |
 | 증거 재측정 | TPM 상향·경보, Decision-1.1 전환, suite 분리 평가·48건 균형 부하(PR #20, #22, #23) | [기록](docs/runbook/deploy-history.md) |
 | USD 단일·i18n | KRW 상품·데이터 삭제, 영어 원문 + 한국어 카탈로그(PR #26, [ADR-012](docs/adr/ADR-012-usd-only-english-i18n.md)) | [Spec](docs/superpowers/specs/2026-11-29-usd-only-english-i18n-design.md) · [Plan](docs/superpowers/plans/2026-11-29-usd-only-english-i18n.md) |
+| USD 분류 복원 | USD 경로에 규칙 → Decision-1.1 → luna 폴백 분류, 일시 오류 재시도(PR #32, [`job-eval-xv9ktac`](eval/reports/job-eval-xv9ktac/report.md)) | [Spec](docs/superpowers/specs/2026-11-30-usd-decision-classify-design.md) · [Plan](docs/superpowers/plans/2026-11-30-usd-decision-classify.md) |
+| 심사 지적 반영 | 신뢰도 NaN·bool 거부, 장표 결정 요청, 백서 Pages 게시(PR #33), 아키텍처 그림 v4 재작성 | [기록](docs/runbook/deploy-history.md#2026-11-30-신뢰도-검증발표-결정-요청백서-게시-pr-33-e4dd84c) |

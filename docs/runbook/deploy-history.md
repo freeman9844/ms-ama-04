@@ -3,7 +3,7 @@
 > README에 단계별로 쌓였던 설명·배포 순서·실제 배포 기록·문제 대응·알려진 제약을 **원문 그대로** 옮긴 기록본입니다.
 > 당시 기준의 명령·수치·용어이며 고치지 않습니다. 현재 기준 작업 안내는 [setup](setup.md)·[deploy](deploy.md)·[operate](operate.md)·[troubleshooting](troubleshooting.md)을 봅니다.
 
-영어·USD 전환은 이 기록의 배포 실적이 아닙니다. [승인 대기 중인 전환 절차와 중단 기준](usd-cutover.md)을 따릅니다.
+영어·USD 전환 배포는 [2026-11-30 기록](#2026-11-30-usd-단일-상품영어-원문-i18n-배포와-krw-삭제-후-평가)부터 이어집니다. 전환 리허설 설계와 신청 게이트(`USD_ORIGINATION_ENABLED`) 상태는 [USD 전환 절차](usd-cutover.md)에 있습니다.
 
 ## Azure 인프라(P2)
 
@@ -1209,3 +1209,17 @@ python -m ops smoke
 - **알려진 한계:** 규칙 분류기의 어려운 적요 정확도 22.2%, `owner_translations` 미사용, 영어 화면의 Cosmos 읽기 1회 추가, 쓰지 않는 `DATA_ASSEMBLY_MODEL`·`CLASSIFIER_MODEL` 설정과 빈 `classifications` 컨테이너는 [한계](../limitations.md#에이전트모델)에 적었습니다.
 - **끝 상태:** 창 닫힘(ACR 공개 False), App Gateway Running, WAF `allowOperatorOnly` Enabled.
 - **되돌릴 때:** KRW 데이터는 백업이 없어 되돌릴 수 없습니다. 코드는 PR #26 이전 이미지 태그로 `ops deploy all`을 다시 하면 되지만 KRW 상품은 복구되지 않습니다.
+
+## 2026-11-30 USD 경로 거래 분류 Decision-1.1 복원 (PR #32, `de0f7b3`)
+
+- **범위:** USD 심사가 규칙 `classify-v1` 뒤 규칙이 못 푼 적요만 가명 처리해 Decision-1.1(`decision-1-1`)에 보내고, 기권·저신뢰(0.7 미만)·오류 항목만 `txn-classifier`(`gpt-5.6-luna`)로 한 번 넘기도록 되살렸습니다. 운영 Decision 호출도 평가와 같은 규칙으로 일시 오류(429·502·503·504)를 최대 3번(2·4·8초) 재시도합니다(`f3f2ed2`). 근거는 [ADR-005](../adr/ADR-005-classification-model.md#usd-경로-복원2026-11-30)입니다.
+- **배포 순서:** `window open --acr` → `ops deploy orchestrator` → `ops deploy eval` → `ops smoke` 성공(`job-smoke-rpx6wwq`) → **`window close`**. 이 PC의 나가는 IP가 두 개라 첫 배포가 SCM 403으로 실패했고, 다시 실행해 통과했습니다.
+- **분류 평가(`job-eval-xv9ktac`, 신청 10건·거래 9,737건):** 규칙만 쓴 구성 대비 전체 정확도 98.85% → 99.77%, macro F1 0.778 → 0.920, 규칙 키워드 밖 영문 적요 144건 22.2% → 84.7%입니다. Decision 82회(재시도 뒤 오류 0), luna 폴백 6회, 평가 전체 $0.002438(신청당 약 $0.00024)입니다. 남은 오답은 [한계](../limitations.md#에이전트모델)에 적었습니다.
+- **확인:** 운영 문서의 분류 기록은 Cosmos가 사설망 전용이라 직접 읽지 않고 App Insights와 smoke로 확인했습니다. 저장 형태는 단위 테스트로만 확인했습니다.
+- **되돌릴 때:** PR #32 이전 이미지로 `ops deploy orchestrator`를 다시 하면 규칙만 쓰는 USD 분류로 돌아갑니다. 인프라 변경은 없습니다.
+
+## 2026-11-30 신뢰도 검증·발표 결정 요청·백서 게시 (PR #33, `e4dd84c`)
+
+- **범위:** Decision-1.1 응답의 신뢰도가 0\~1 실수가 아니면(NaN·무한대·bool) 폴백으로 넘깁니다(`9e65e75`). 장표에 결정 요청을 앞에 두고(`fd9b430`), 백서를 GitHub Pages(`/ko/white-paper/`, `/en/white-paper/`)에 게시했습니다(`074e457`).
+- **배포 순서:** `window open` → `ops deploy orchestrator` → `ops smoke` 성공(`job-smoke-ga3j2l0`) → **`window close`**. Blog Pages 워크플로도 성공해 백서 두 쪽과 day-27 글이 200을 반환했습니다.
+- **끝 상태:** 창 닫힘. 인프라 변경 없음.

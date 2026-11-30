@@ -1,0 +1,215 @@
+{
+  "response_id": "resp_07aef62d4feb2e40006b0d46d5f1e48196a4c36a875a7bae56",
+  "model": "gpt-6.1-sol",
+  "usage": {
+    "input_tokens": 2194,
+    "input_tokens_details": {
+      "cache_write_tokens": 2191,
+      "cached_tokens": 0
+    },
+    "output_tokens": 2557,
+    "output_tokens_details": {
+      "reasoning_tokens": 1475
+    },
+    "total_tokens": 4751
+  },
+  "prompt_sha256": "6b1a0320da38192cddc984bd2a1e9ca9306780e23904effc3fe3df32972224dd",
+  "image_sha256": "be10291094cff6b15977be486f5991b2c35ffea6bbecc905ba215ed97711561b",
+  "independent_review": false,
+  "result": {
+    "edges": [
+      {
+        "no": 1,
+        "badge_seen": true,
+        "seen_from": "Users — Loan Officers · Sellers · Operators",
+        "seen_to": "Internet / Public DNS",
+        "endpoints_match": true,
+        "label_seen": "HTTPS"
+      },
+      {
+        "no": 2,
+        "badge_seen": true,
+        "seen_from": "Internet / Public DNS",
+        "seen_to": "Application Gateway WAF v2 ×1",
+        "endpoints_match": true,
+        "label_seen": "HTTPS 443 · WAF (operator IP only)"
+      },
+      {
+        "no": 3,
+        "badge_seen": true,
+        "seen_from": "Application Gateway WAF v2 ×1",
+        "seen_to": "Container Apps Environment (internal) ×1",
+        "endpoints_match": false,
+        "label_seen": "Backend HTTPS · /healthz"
+      },
+      {
+        "no": 4,
+        "badge_seen": true,
+        "seen_from": "Mock API ×1",
+        "seen_to": "Azure Cosmos DB for NoSQL ×1",
+        "endpoints_match": false,
+        "label_seen": "Command queues · PE"
+      },
+      {
+        "no": 5,
+        "badge_seen": true,
+        "seen_from": "API Management (AI Gateway) ×1",
+        "seen_to": "Storage Accounts ×3",
+        "endpoints_match": false,
+        "label_seen": "Queue triggers · Durable"
+      },
+      {
+        "no": 6,
+        "badge_seen": true,
+        "seen_from": "Mock API ×1",
+        "seen_to": "Azure Cosmos DB for NoSQL ×1",
+        "endpoints_match": false,
+        "label_seen": "Read · translations · PE"
+      },
+      {
+        "no": 7,
+        "badge_seen": true,
+        "seen_from": "Private Endpoints ×11",
+        "seen_to": "Storage Accounts ×3",
+        "endpoints_match": false,
+        "label_seen": "Step snapshots · change feed"
+      },
+      {
+        "no": 8,
+        "badge_seen": true,
+        "seen_from": "Azure Functions Flex Consumption ×1",
+        "seen_to": "Microsoft Foundry Agent Service ×1",
+        "endpoints_match": true,
+        "label_seen": "Run agents · tools executed"
+      },
+      {
+        "no": 9,
+        "badge_seen": true,
+        "seen_from": "Microsoft Foundry Agent Service ×1",
+        "seen_to": "API Management (AI Gateway) ×1",
+        "endpoints_match": true,
+        "label_seen": "Agent model calls (BYOM gw-*)"
+      },
+      {
+        "no": 10,
+        "badge_seen": true,
+        "seen_from": "Microsoft Foundry Agent Service ×1",
+        "seen_to": "Model Deployments (Global Standard) ×8",
+        "endpoints_match": false,
+        "label_seen": "MI auth · token limits"
+      },
+      {
+        "no": 11,
+        "badge_seen": true,
+        "seen_from": "Azure Functions Flex Consumption ×1",
+        "seen_to": "API Management (AI Gateway) ×1",
+        "endpoints_match": true,
+        "label_seen": "Decision-1.1 (decision API)"
+      },
+      {
+        "no": 12,
+        "badge_seen": false,
+        "seen_from": "",
+        "seen_to": "",
+        "endpoints_match": false,
+        "label_seen": ""
+      },
+      {
+        "no": 13,
+        "badge_seen": false,
+        "seen_from": "",
+        "seen_to": "",
+        "endpoints_match": false,
+        "label_seen": ""
+      },
+      {
+        "no": 14,
+        "badge_seen": true,
+        "seen_from": "Officer Console ×1",
+        "seen_to": "Microsoft Foundry Agent Service ×1",
+        "endpoints_match": true,
+        "label_seen": "Officer chat · translation (pseudonymized text)"
+      },
+      {
+        "no": 15,
+        "badge_seen": true,
+        "seen_from": "API Management (AI Gateway) ×1",
+        "seen_to": "Storage Accounts ×3",
+        "endpoints_match": false,
+        "label_seen": "Source data Blob · PE"
+      },
+      {
+        "no": 16,
+        "badge_seen": true,
+        "seen_from": "Model Deployments (Global Standard) ×8",
+        "seen_to": "Service Bus Premium ×1",
+        "endpoints_match": false,
+        "label_seen": "Post-loan events (when active)"
+      },
+      {
+        "no": 17,
+        "badge_seen": true,
+        "seen_from": "Log Analytics + Application Insights ×1",
+        "seen_to": "Key Vault ×1",
+        "endpoints_match": false,
+        "label_seen": "Secret lookup · PE"
+      },
+      {
+        "no": 18,
+        "badge_seen": false,
+        "seen_from": "",
+        "seen_to": "",
+        "endpoints_match": false,
+        "label_seen": ""
+      },
+      {
+        "no": 19,
+        "badge_seen": true,
+        "seen_from": "Container Registry ×1",
+        "seen_to": "Microsoft Foundry Agent Service ×1",
+        "endpoints_match": false,
+        "label_seen": "Image (AcrPull)"
+      },
+      {
+        "no": 20,
+        "badge_seen": true,
+        "seen_from": "Container Registry ×1",
+        "seen_to": "Log Analytics + Application Insights ×1",
+        "endpoints_match": false,
+        "label_seen": "Diagnostics OpenTelemetry"
+      },
+      {
+        "no": 21,
+        "badge_seen": true,
+        "seen_from": "Application Gateway WAF v2 ×1",
+        "seen_to": "snet-functions 192.168.2.0/26",
+        "endpoints_match": false,
+        "label_seen": "TLS certificate (id-appgw)"
+      },
+      {
+        "no": 22,
+        "badge_seen": false,
+        "seen_from": "",
+        "seen_to": "",
+        "endpoints_match": false,
+        "label_seen": ""
+      },
+      {
+        "no": 23,
+        "badge_seen": true,
+        "seen_from": "Managed Identities ×8",
+        "seen_to": "NSGs ×6 (one per subnet)",
+        "endpoints_match": false,
+        "label_seen": ""
+      },
+      {
+        "no": 24,
+        "badge_seen": true,
+        "seen_from": "Microsoft Foundry Agent Service ×1",
+        "seen_to": "Service Bus Premium ×1",
+        "endpoints_match": false,
+        "label_seen": "Agent files (stagt)"
+      }
+    ]
+  }
+}

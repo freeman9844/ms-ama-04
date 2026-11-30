@@ -1,0 +1,431 @@
+{
+  "response_id": "resp_0ae64b70b1e1e99e006b0d460db960819487faa3f877c57953",
+  "model": "gpt-6.1-sol",
+  "usage": {
+    "input_tokens": 2072,
+    "input_tokens_details": {
+      "cache_write_tokens": 2069,
+      "cached_tokens": 0
+    },
+    "output_tokens": 1907,
+    "output_tokens_details": {
+      "reasoning_tokens": 415
+    },
+    "total_tokens": 3979
+  },
+  "prompt_sha256": "345b3391b1a149e32651414efc31bc071f73f47002bb327bc0c352bb3acf73eb",
+  "image_sha256": "e58503e6ba6a75bfd34b5f106422032334865c4e409c780df7bd9ba9fdcf7338",
+  "independent_review": false,
+  "result": {
+    "nodes": [
+      {
+        "id": "EXT-USER",
+        "found": true,
+        "bbox": [
+          0.013,
+          0.06,
+          0.184,
+          0.063
+        ],
+        "seen_label": "Users – Loan Officers · Sellers · Operators"
+      },
+      {
+        "id": "EXT-INET",
+        "found": true,
+        "bbox": [
+          0.267,
+          0.06,
+          0.168,
+          0.063
+        ],
+        "seen_label": "Internet / Public DNS"
+      },
+      {
+        "id": "EXT-ENTRA",
+        "found": true,
+        "bbox": [
+          0.446,
+          0.06,
+          0.171,
+          0.063
+        ],
+        "seen_label": "Microsoft Entra ID"
+      },
+      {
+        "id": "EXT-OPS",
+        "found": true,
+        "bbox": [
+          0.638,
+          0.06,
+          0.163,
+          0.063
+        ],
+        "seen_label": "Operator Deploy Window"
+      },
+      {
+        "id": "EXT-PROV",
+        "found": true,
+        "bbox": [
+          0.818,
+          0.06,
+          0.171,
+          0.063
+        ],
+        "seen_label": "External Data Providers (production target)"
+      },
+      {
+        "id": "ING-PIP",
+        "found": true,
+        "bbox": [
+          0.12,
+          0.208,
+          0.12,
+          0.044
+        ],
+        "seen_label": "Public IP ×1"
+      },
+      {
+        "id": "ING-APPGW",
+        "found": true,
+        "bbox": [
+          0.12,
+          0.255,
+          0.164,
+          0.061
+        ],
+        "seen_label": "Application Gateway WAF v2 ×1"
+      },
+      {
+        "id": "M-DNS",
+        "found": true,
+        "bbox": [
+          0.354,
+          0.22,
+          0.135,
+          0.07
+        ],
+        "seen_label": "Private DNS Zones ×14"
+      },
+      {
+        "id": "M-MI",
+        "found": true,
+        "bbox": [
+          0.495,
+          0.22,
+          0.148,
+          0.07
+        ],
+        "seen_label": "Managed Identities ×8"
+      },
+      {
+        "id": "M-NSG",
+        "found": true,
+        "bbox": [
+          0.648,
+          0.22,
+          0.08,
+          0.07
+        ],
+        "seen_label": "NSGs ×6"
+      },
+      {
+        "id": "OPS-ACR",
+        "found": true,
+        "bbox": [
+          0.734,
+          0.22,
+          0.116,
+          0.07
+        ],
+        "seen_label": "Container Registry ×1"
+      },
+      {
+        "id": "OPS-OBS",
+        "found": true,
+        "bbox": [
+          0.857,
+          0.22,
+          0.119,
+          0.07
+        ],
+        "seen_label": "Log Analytics + App Insights ×1"
+      },
+      {
+        "id": "ACA-ENV",
+        "found": true,
+        "bbox": [
+          0.092,
+          0.372,
+          0.209,
+          0.057
+        ],
+        "seen_label": "Container Apps Environment (internal) ×1"
+      },
+      {
+        "id": "ACA-CONSOLE",
+        "found": true,
+        "bbox": [
+          0.083,
+          0.444,
+          0.116,
+          0.102
+        ],
+        "seen_label": "Officer Console ×1"
+      },
+      {
+        "id": "ACA-POLICY",
+        "found": true,
+        "bbox": [
+          0.203,
+          0.444,
+          0.113,
+          0.102
+        ],
+        "seen_label": "Policy Engine ×1"
+      },
+      {
+        "id": "ACA-MOCK",
+        "found": true,
+        "bbox": [
+          0.083,
+          0.552,
+          0.116,
+          0.077
+        ],
+        "seen_label": "Mock API ×1"
+      },
+      {
+        "id": "ACA-JOBS",
+        "found": true,
+        "bbox": [
+          0.203,
+          0.552,
+          0.113,
+          0.077
+        ],
+        "seen_label": "Container Apps Jobs ×3"
+      },
+      {
+        "id": "FN-ORCH",
+        "found": true,
+        "bbox": [
+          0.335,
+          0.378,
+          0.132,
+          0.147
+        ],
+        "seen_label": "Journey Orchestrator — Functions Flex ×1"
+      },
+      {
+        "id": "AI-APIM",
+        "found": true,
+        "bbox": [
+          0.332,
+          0.602,
+          0.163,
+          0.12
+        ],
+        "seen_label": "API Management — AI Gateway ×1"
+      },
+      {
+        "id": "AI-FOUNDRY",
+        "found": true,
+        "bbox": [
+          0.549,
+          0.362,
+          0.412,
+          0.06
+        ],
+        "seen_label": "Microsoft Foundry Agent Service ×1"
+      },
+      {
+        "id": "AG-DATA",
+        "found": true,
+        "bbox": [
+          0.549,
+          0.456,
+          0.074,
+          0.086
+        ],
+        "seen_label": "data-assembly"
+      },
+      {
+        "id": "AG-TXN",
+        "found": true,
+        "bbox": [
+          0.624,
+          0.456,
+          0.074,
+          0.086
+        ],
+        "seen_label": "txn-classifier"
+      },
+      {
+        "id": "AG-ANALYST",
+        "found": true,
+        "bbox": [
+          0.549,
+          0.551,
+          0.085,
+          0.096
+        ],
+        "seen_label": "underwriting-analyst"
+      },
+      {
+        "id": "AG-REVIEWER",
+        "found": true,
+        "bbox": [
+          0.634,
+          0.551,
+          0.067,
+          0.096
+        ],
+        "seen_label": "underwriting-reviewer"
+      },
+      {
+        "id": "AG-EW",
+        "found": true,
+        "bbox": [
+          0.71,
+          0.456,
+          0.075,
+          0.086
+        ],
+        "seen_label": "early-warning-investigator"
+      },
+      {
+        "id": "AG-COLL",
+        "found": true,
+        "bbox": [
+          0.788,
+          0.456,
+          0.075,
+          0.086
+        ],
+        "seen_label": "collections-agent"
+      },
+      {
+        "id": "AG-CONSENT",
+        "found": true,
+        "bbox": [
+          0.71,
+          0.551,
+          0.075,
+          0.096
+        ],
+        "seen_label": "consent-notice-agent"
+      },
+      {
+        "id": "AG-GRIEV",
+        "found": true,
+        "bbox": [
+          0.788,
+          0.551,
+          0.075,
+          0.096
+        ],
+        "seen_label": "grievance-reply-agent"
+      },
+      {
+        "id": "AG-CHAT",
+        "found": true,
+        "bbox": [
+          0.87,
+          0.456,
+          0.097,
+          0.096
+        ],
+        "seen_label": "officer-assistant"
+      },
+      {
+        "id": "AG-TRANS",
+        "found": true,
+        "bbox": [
+          0.87,
+          0.56,
+          0.097,
+          0.087
+        ],
+        "seen_label": "console-translator"
+      },
+      {
+        "id": "AI-MODELS",
+        "found": true,
+        "bbox": [
+          0.549,
+          0.661,
+          0.228,
+          0.059
+        ],
+        "seen_label": "Model Deployments (Global Standard) ×8"
+      },
+      {
+        "id": "AI-SEARCH",
+        "found": true,
+        "bbox": [
+          0.815,
+          0.661,
+          0.141,
+          0.059
+        ],
+        "seen_label": "Azure AI Search ×1"
+      },
+      {
+        "id": "PE-ALL",
+        "found": true,
+        "bbox": [
+          0.303,
+          0.758,
+          0.49,
+          0.036
+        ],
+        "seen_label": "Private Endpoints ×11"
+      },
+      {
+        "id": "D-COSMOS",
+        "found": true,
+        "bbox": [
+          0.08,
+          0.832,
+          0.205,
+          0.063
+        ],
+        "seen_label": "Azure Cosmos DB for NoSQL ×1"
+      },
+      {
+        "id": "D-ST",
+        "found": true,
+        "bbox": [
+          0.434,
+          0.832,
+          0.117,
+          0.063
+        ],
+        "seen_label": "Storage Accounts ×3"
+      },
+      {
+        "id": "D-SB",
+        "found": true,
+        "bbox": [
+          0.649,
+          0.832,
+          0.149,
+          0.063
+        ],
+        "seen_label": "Service Bus Premium ×1 (paused by default)"
+      },
+      {
+        "id": "D-KV",
+        "found": true,
+        "bbox": [
+          0.816,
+          0.832,
+          0.162,
+          0.063
+        ],
+        "seen_label": "Key Vault ×1"
+      }
+    ],
+    "extras": []
+  }
+}
