@@ -1233,3 +1233,13 @@ python -m ops smoke
 - **확인:** 계측 수정은 단위 테스트로 확인했습니다. 수정 뒤 신청의 `journey.step` 기록은 App Insights 조회가 비어 직접 보지 못했습니다.
 - **끝 상태:** 창 닫힘(ACR 공개 Disabled). 인프라 변경 없음(쓰지 않는 `DATA_ASSEMBLY_MODEL`·`gw-data-assembly`는 그대로, [한계](../limitations.md#에이전트모델)).
 - **되돌릴 때:** 이전 이미지로 `ops deploy orchestrator`를 다시 하면 수집 단계가 degraded로 기록되는 계측으로 돌아갑니다.
+
+## 2026-11-30 사후 재생 26주·조기경보 리드 백테스트 확장 (PR #36)
+
+- **범위:** 사후 재생을 13주에서 26주(6개월 상환의 6회차까지)로 늘렸습니다(`agents.monitoring.WEEKS=26`, `POSTLOAN_DAYS=182`, 사후 PG·마켓 흐름 26주). 리드 백테스트에 충격 시점 이동(0·28·56일), 미납을 만드는 시나리오 2개(`sales_decline`, `payout_freeze`), 회복한 스트레스와 무충격 오경보 분리, 13·26·39·52주 관찰 기간 민감도를 더했습니다.
+- **배포 순서:** `window open --acr` → `ops deploy all`(이미지 `20261130134623`, Function zip) → `ops smoke` 1차 `job-smoke-1okiuvv` 실패(신용 평가 근거 검토 미통과 `assessment_unavailable` 1건과 그 뒤 동의 점검, 이번 변경과 무관한 fail-closed) → 2차 `job-smoke-2vmly4x` 성공 → **`window close`**(ACR 공개 Disabled).
+- **라이브 26주 재생:** `app-20261130-ebfec5`(Yongin Golf Gear) `rp-1d2142c305` 26/26주·약 128초·상환 6/6, `app-20261130-28468a`(Ilsan Vitamin House) `rp-456b3a38dd` 26/26주·약 112초·상환 6/6(13주 재생 때는 3/6). 둘 다 인라인 모드이고 "Replay completed"로 끝났습니다. 미납이 나는 dailylook 흐름은 단위·통합 테스트로 확인했습니다(3회차부터 미납).
+- **조기경보 리드(`usd-lead-20261130222614`, 로컬, 모델 호출 없음):** 900경로 중 첫 미납 257경로, watch 이상 257/257 포착·평균 66.0일(중앙값 67)·정밀도 0.353, 무충격 경로 오경보율 0.396(high 0.083). 시나리오별 17.3\~89.2일, 충격이 늦을수록 74.1→60.4일입니다.
+- **콘솔 WAF:** 이 PC의 콘솔 요청이 바뀌는 `52.163.x.x`로 나가 운영자 IP 규칙으로는 열리지 않아 `ops waf ip-filter off`(데모 비밀번호)로 바꿨습니다. 관리 규칙은 유지합니다. 데모가 끝나면 `ops waf ip-filter on`으로 다시 켭니다.
+- **끝 상태:** 창 닫힘, WAF 운영자 IP 규칙 꺼짐(데모 비밀번호). 인프라 변경 없음.
+- **되돌릴 때:** PR #35 이미지로 `ops deploy all`을 다시 하면 13주 재생으로 돌아갑니다. 26주 재생으로 만든 원장은 새 재생이 다시 만듭니다.
