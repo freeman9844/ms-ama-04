@@ -14,10 +14,11 @@ from agents.evidence import build_catalog
 from console.i18n import CATALOGS, _, label
 from console.officer_chat import verified_policy
 from policy.rules import UsdRuleSet, rules_for_version
-from shared.contracts import ApplicantProfile, Transaction, UsdProduct, UsdTransaction
-from shared.product_context import product_of, validate_usd_evidence
+from shared.contracts import UsdProduct, UsdTransaction
+from shared.product_context import require_product, validate_usd_evidence
 from shared.opinions import opinion_state, published_opinion
 from shared.pseudonymize import Pseudonymizer
+from shared.usd_source import UsdProfile
 
 DECIDABLE = frozenset({"awaiting_officer", "escalated"})
 
@@ -28,8 +29,8 @@ class RawStore(Protocol):
 
 @dataclass(frozen=True)
 class RawData:
-    profile: ApplicantProfile
-    transactions: list[Transaction | UsdTransaction]
+    profile: UsdProfile
+    transactions: list[UsdTransaction]
 
 
 def raw_container(consent_id: str) -> str:
@@ -57,7 +58,10 @@ def case_masker(raw: RawData | None, key: bytes, *, display_name: str | None = N
     if display_name:
         entities[display_name] = "BIZNAME"
     # Officer text can contain a display name from another UI language.
-    aliases = {catalog[name]: kind for name, kind in entities.items() for catalog in CATALOGS.values() if name in catalog}
+    # 카탈로그는 영어 → 한국어이므로 양방향으로 찾는다.
+    aliases = {other: kind for name, kind in entities.items() for catalog in CATALOGS.values()
+               for source, target in catalog.items() if name in (source, target)
+               for other in (source, target) if other != name}
     return Pseudonymizer(key, aliases | entities)
 
 
@@ -69,7 +73,7 @@ def decision_for_display(decision: Mapping[str, Any], mask: Callable[[str], str]
             if field in shown:
                 shown[field] = _map_strings(shown[field], mask)
     elif shown.get("reason") or shown.get("conditions"):
-        shown.update(reason=_("원천 자료가 없어 결정 사유와 조건을 가명 표시할 수 없습니다."), conditions=[])
+        shown.update(reason=_("The decision reason and conditions cannot be shown as pseudonyms without the source data."), conditions=[])
     return shown
 
 
@@ -113,25 +117,21 @@ def detail_view(doc: Mapping[str, Any], raw: RawData | None, key: bytes, *, rest
     pii, model_text, raw_text = _text_functions(raw, key, restore)
     uw = doc.get("underwriting") or {}
     policy = doc.get("policy")
-    product = product_of(doc)
-    catalog_policy = _usd_policy_evidence(policy, product) if product and policy else policy
-    if not product and policy and policy.get("reason_codes") is None:
-        # The lookup has no reason values to index; keep the original policy for trace verification.
-        catalog_policy = {**policy, "reason_codes": []}
+    product = require_product(doc)
+    catalog_policy = _usd_policy_evidence(policy, product) if policy else None
     catalog = (
         build_catalog(uw.get("features") or {}, uw.get("signals") or {}, uw.get("monthly") or [], catalog_policy,
-                      partial_usd=bool(product))
-        if uw and policy
+                      partial_usd=True)
+        if uw and catalog_policy is not None
         else {}
     )
     state = opinion_state(doc.get("assessment"))
-    unit = "cents" if product else "krw"
-    assessment = _map_strings(published_opinion(doc.get("assessment"), doc.get(f"requested_amount_{unit}")), model_text)
+    assessment = _map_strings(published_opinion(doc.get("assessment"), doc.get("requested_amount_cents")), model_text)
     display_doc = {k: v for k, v in doc.items() if k not in ("assessment", "assessment_run")}
     if not restore and (decision := doc.get("officer_decision")):
         display_doc["officer_decision"] = decision_for_display(decision, raw_text if raw else None)
     if (error := doc.get("error")) and error.get("stage") in ("assess", "assess_credit"):
-        display_doc["error"] = {"stage": error["stage"], "message": _("의견 없음")}
+        display_doc["error"] = {"stage": error["stage"], "message": _("No opinion")}
     claims = [
         {
             "text": c["text"],
@@ -155,7 +155,7 @@ def detail_view(doc: Mapping[str, Any], raw: RawData | None, key: bytes, *, rest
         {
             "txn_id": t.txn_id,
             "booked_on": t.booked_on.isoformat(),
-            f"amount_{unit}": getattr(t, f"amount_{unit}"),
+            "amount_cents": getattr(t, "amount_cents", None),
             "description": raw_text(t.description),
         }
         for t in (raw.transactions if raw else ())
@@ -175,16 +175,16 @@ def detail_view(doc: Mapping[str, Any], raw: RawData | None, key: bytes, *, rest
         "features": uw.get("features") or {},
         "policy": policy,
         "decidable": doc.get("status") in DECIDABLE,
-        f"max_amount_{unit}": (policy or {}).get(f"max_amount_{unit}"),
+        "max_amount_cents": (policy or {}).get("max_amount_cents"),
         "policy_blocked": (policy or {}).get("decision") not in ("eligible", "refer"),
-        "policy_compare": _policy_compare(policy, unit),
-        "policy_change": _policy_change(policy, trace, uw.get("features") or {}) if product else None,
+        "policy_compare": _policy_compare(policy),
+        "policy_change": _policy_change(policy, trace, uw.get("features") or {}),
         "verified_policy": checked,
         "substitutions": _substitutions(trace),
     }
 
 
-def _policy_compare(policy: Any, unit: str) -> dict[str, Any] | None:
+def _policy_compare(policy: Any) -> dict[str, Any] | None:
     """v4 판정의 '현금흐름만 볼 때' 비교. cash_only가 null이거나 없는 판정(v3 이하)은 None.
 
     bank_tax는 비교에서 지운 것이 마켓 자료뿐이 아니라 대안 데이터(PG·마켓) 전체인 규정(usd-v2~)이면 True다.
@@ -193,61 +193,53 @@ def _policy_compare(policy: Any, unit: str) -> dict[str, Any] | None:
     if not isinstance(cash, Mapping):
         return None
     rules = rules_for_version(policy.get("rules_version"))
-    return {"cash": {"decision": cash.get("decision"), "max": cash.get(f"max_amount_{unit}")},
-            "seller": {"decision": policy.get("decision"), "max": policy.get(f"max_amount_{unit}")},
+    return {"cash": {"decision": cash.get("decision"), "max": cash.get("max_amount_cents")},
+            "seller": {"decision": policy.get("decision"), "max": policy.get("max_amount_cents")},
             "bank_tax": isinstance(rules, UsdRuleSet) and bool(rules.alt_data_features)}
 
 
 REASON_UNITS: dict[str, Callable[[float], str]] = {
-    "pg_cash_conversion_days": lambda v: _("%(v)s일", v=f"{v:.1f}"),
-    "pg_advance_suspected_count": lambda v: _("%(v)s건", v=f"{v:.0f}"),
+    "pg_cash_conversion_days": lambda v: _("%(v)s days", v=f"{v:.1f}"),
+    "pg_advance_suspected_count": lambda v: _("%(v)s", v=f"{v:.0f}"),
     "pg_offset_rate_trend_pp": lambda v: f"{v:.1f}%p",
     "mkt_cancel_rate_90d": lambda v: f"{v * 100:.1f}%",
-}
-# KRW 판정 화면은 이 필드를 원래 값 그대로 보이므로 USD 판정에만 쓴다.
-USD_REASON_UNITS: dict[str, Callable[[float], str]] = {
     "mkt_return_rate_90d": lambda v: f"{v * 100:.1f}%",
-    "mkt_days_since_suspension": lambda v: _("%(v)s일", v=f"{v:.0f}"),
+    "mkt_days_since_suspension": lambda v: _("%(v)s days", v=f"{v:.0f}"),
     "pg_reconciliation_ratio": lambda v: f"{v * 100:.1f}%",
     "tax_bank_match_ratio": lambda v: f"{v * 100:.1f}%",
-    "cash_buffer_days": lambda v: _("%(v)s일", v=f"{v:.1f}"),
-    "mkt_tenure_months": lambda v: _("%(v)s개월", v=f"{v:.0f}"),
-    "mkt_review_count": lambda v: _("%(v)s건", v=f"{v:.0f}"),
+    "cash_buffer_days": lambda v: _("%(v)s days", v=f"{v:.1f}"),
+    "mkt_tenure_months": lambda v: _("%(v)s months", v=f"{v:.0f}"),
+    "mkt_review_count": lambda v: _("%(v)s", v=f"{v:.0f}"),
 }
 
 
-def reason_text(field: str | None, value: Any, usd: bool = False) -> str | None:
+def reason_text(field: str | None, value: Any) -> str | None:
     """단위가 있는 사유 지표의 표시값. 그 밖의 필드는 None이라 호출한 쪽이 기존 표시를 쓴다."""
-    units = REASON_UNITS | USD_REASON_UNITS if usd else REASON_UNITS
-    if field not in units or not isinstance(value, (int, float)) or isinstance(value, bool):
+    if field not in REASON_UNITS or not isinstance(value, (int, float)) or isinstance(value, bool):
         return None
-    return units[field](value)
+    return REASON_UNITS[field](value)
 
 
 DECISION_RANK = {"ineligible": 0, "refer": 1, "eligible": 2}
-OP_LABELS = {"lt": "%(t)s 미만", "le": "%(t)s 이하", "gt": "%(t)s 초과", "ge": "%(t)s 이상"}
+OP_LABELS = {"lt": "below %(t)s", "le": "%(t)s or less", "gt": "above %(t)s", "ge": "%(t)s or more"}
 POLICY_FIELD_LABELS = {
-    "months_of_history": "거래 이력(개월)", "dscr": "DSCR", "tax_bank_match_ratio": "세금·계좌 일치율",
-    "revenue_volatility": "매출 변동성", "cash_buffer_days": "현금 완충일수", "business_age_months": "업력(개월)",
-    "high_cost_lender_count": "고비용 대출 상환 거래 수", "revenue_trend_ratio": "최근 매출 추세",
-    "pg_top_platform_share": "최대 채널 비중", "pg_reconciliation_ratio": "정산금 계좌 입금 비율",
-    "pg_cash_conversion_days": "현금화 일수", "pg_advance_suspected_count": "선정산 추정 건수",
-    "pg_offset_rate_trend_pp": "광고비 상계율 변화(%p)", "max_amount_cents": "정책 한도",
-    "mkt_tenure_months": "마켓 판매 기간", "mkt_rating": "마켓 평점", "mkt_review_count": "마켓 리뷰 수",
-    "mkt_return_rate_90d": "마켓 반품률", "mkt_cancel_rate_90d": "마켓 취소율",
-    "mkt_days_since_suspension": "판매정지 후 경과일",
+    "months_of_history": "Transaction history (months)", "dscr": "DSCR", "tax_bank_match_ratio": "Tax-to-bank match rate",
+    "revenue_volatility": "Revenue volatility", "cash_buffer_days": "Cash buffer days", "business_age_months": "Business age (months)",
+    "high_cost_lender_count": "High-cost loan repayment transactions", "revenue_trend_ratio": "Recent revenue trend",
+    "pg_top_platform_share": "Largest channel share", "pg_reconciliation_ratio": "Settlement deposit ratio",
+    "pg_cash_conversion_days": "Days to cash", "pg_advance_suspected_count": "Estimated early settlements",
+    "pg_offset_rate_trend_pp": "Ad-cost offset rate change (pp)", "max_amount_cents": "Policy limit",
+    "mkt_tenure_months": "Marketplace tenure", "mkt_rating": "Marketplace rating", "mkt_review_count": "Marketplace reviews",
+    "mkt_return_rate_90d": "Marketplace return rate", "mkt_cancel_rate_90d": "Marketplace cancel rate",
+    "mkt_days_since_suspension": "Days since suspension",
 }
 # 대체 규칙이 왜 원래 사유를 덮을 수 있는지 심사역에게 풀어 쓴다. 기준 숫자는 조건 행이 보여 준다.
 SUBSTITUTION_NOTE_LABELS = {
-    "S001": "계좌 거래 이력은 짧지만, 오랜 마켓 판매 기간과 좋은 평판이 실제 영업 기간을 보여 줍니다. "
-            "이력이 짧은 위험이 남아 있어 탈락 대신 심사역 검토로 넘깁니다.",
-    "S002": "사업자 업력은 짧지만, 마켓 판매 기간과 평점이 그 전부터 이어진 실제 영업을 보여 주므로 이 사유를 지웁니다.",
-    "S003": "계좌 잔고 여유는 적지만, 정산금이 빠짐없이 계좌로 들어오고 빨리 현금이 되어 "
-            "상환 재원이 자주 채워집니다. 잔고가 얇아도 단기 유동성이 끊기지 않는다고 보고 이 사유를 지웁니다.",
-    "S004": "월 매출 변동은 크지만, 긴 판매 기간과 많은 리뷰·높은 평점이 수요가 꾸준하다는 것을 보여 줍니다. "
-            "변동을 계절 요인으로 보고 이 사유를 지웁니다.",
-    "S005": "세금 신고 매출이 계좌 입금보다 적지만, 정산 원장과 계좌 입금이 맞아 실제 매출은 확인됩니다. "
-            "신고 누락 위험이 남아 있어 탈락 대신 심사역 검토로 넘깁니다.",
+    "S001": "Bank history is short, but a long marketplace tenure and a strong reputation show how long the business has actually operated. Because the short-history risk remains, the case goes to officer review instead of being declined.",
+    "S002": "The registered business is young, but marketplace tenure and rating show the seller was operating before registration, so this reason is cleared.",
+    "S003": "The cash buffer is thin, but settlements reach the bank account in full and turn into cash quickly, so repayment funds are refilled often. Short-term liquidity holds despite the thin balance, so this reason is cleared.",
+    "S004": "Monthly revenue swings widely, but a long tenure, many reviews and a high rating show steady demand. The swings are treated as seasonal, so this reason is cleared.",
+    "S005": "Tax filings report less revenue than bank deposits, but the settlement ledger reconciles with deposits and confirms actual sales. Because the under-reporting risk remains, the case goes to officer review instead of being declined.",
 }
 
 
@@ -278,7 +270,7 @@ def _policy_change(policy: Any, trace: Mapping[str, Any], features: Mapping[str,
 
     저장된 두 판정의 사유 코드와 적용된 대체만으로 만든다. 한도 설명은 다시 계산한 과정(trace)이 있을 때만 붙인다.
     """
-    compare = _policy_compare(policy, "cents")
+    compare = _policy_compare(policy)
     if not compare or not compare["bank_tax"]:
         return None
     rules = rules_for_version(policy.get("rules_version"))

@@ -29,23 +29,20 @@ from pydantic import ValidationError
 
 from agents.collections import MAX_CONTACTS_PER_7_DAYS, CollectionsContext, RepaymentCase, act, build_proposal, fair_check, remind, settle_proposal
 from agents.data_assembly import build_pseudonymizer
-from agents.early_warning import EwContext, EwResult, investigate
+from agents.early_warning import EwContext, EwResult
 from agents.incident import incident_id, new_watch, watch_week
 from agents.pretranslate import load_case_raw
 from agents.usd_early_warning import investigate_usd
 from agents.usd_monitoring import UsdObservation, observe_usd
-from shared.contracts import UsdProduct
+from shared.contracts import UsdProduct, UsdTransaction
 from shared.money import format_usd
 from shared.usd_source import UsdMarketFlow, UsdPgFlow, UsdProfile
-from shared.product_context import product_of
-from agents.escalation import TEMPLATES, auto_contact, next_stage, plan_link, sim_now, stage_message
-from agents.features import monthly_installment
-from agents.ledger_monitor import LedgerBaseline, ledger_baseline, observe, platform_weeks
-from agents.monitoring import WEEKS, Baseline, categorize, due_check, projection, week_window
-from agents.repayment import build_schedule, current_quoted_installment, early_reminder_on, item_amount, item_key, reminder_on, usd_schedule, week_events
-from agents.repayment_plan import AmbiguousScheduledDebit, apply_change, apply_plan, main_platform, payout_days, plan_options
+from shared.product_context import is_usd, product_tags, require_product
+from agents.escalation import auto_contact, next_stage, plan_link, sim_now, stage_message
+from agents.monitoring import WEEKS, week_window
+from agents.repayment import current_quoted_installment, early_reminder_on, item_amount, item_key, reminder_on, usd_schedule, week_events
+from agents.repayment_plan import AmbiguousScheduledDebit, apply_change, apply_plan, plan_options
 from journey.activities import (
-    _TRANSACTIONS,
     _USD_TRANSACTIONS,
     ENDED_CONSENT,
     ConsentEnded,
@@ -53,7 +50,6 @@ from journey.activities import (
     _drop_if_consent_ended,
     put_consent_raw,
     run_consent_agent,
-    _semantic,
     raw_container,
     schedule_lifecycle,
     update_doc,
@@ -61,8 +57,6 @@ from journey.activities import (
 from journey.holds import HOLD_ORDER, held_status, pending_holds
 from journey.models import (
     CONSENT_TTL_DAYS,
-    MONITORING_PURPOSE,
-    MONITORING_SCOPES,
     USD_MONITORING_SCOPES,
     OFFICER_MESSAGE,
     AlertRaised,
@@ -72,14 +66,12 @@ from journey.models import (
     PlanChoice,
     PlanDecision,
     REPLAY_HELD,
-    RepaymentUpdated,
     UsdRepaymentUpdated,
     ReplayRequest,
     RestructureDecision,
     replay_held,
     replay_in_progress,
 )
-from shared.contracts import ApplicantProfile, PgFlow, Transaction
 
 log = logging.getLogger("journey.monitoring")
 LOANS, ALERTS = "loans", "alerts"
@@ -91,33 +83,31 @@ class OutOfOrder(RuntimeError):
 
 
 def _meta(record):
-    product = product_of(record)
-    return product.model_dump() if product else {}
+    return product_tags(record)
 
 
 def _installment(ledger):
-    return ledger["installment_cents"] if "installment_cents" in ledger else ledger["installment_krw"]
+    return ledger["installment_cents"]
 
 
 def _command(deps, body, model):
     raw = json.loads(body)
     if not isinstance(raw, dict):
         raise ValueError("Expected command object")
-    product = product_of(raw)
     fields = {k: v for k, v in raw.items() if k not in UsdProduct.model_fields}
-    if product and model is RepaymentUpdated:
+    if model is UsdRepaymentUpdated:
         msg = UsdRepaymentUpdated.model_validate(raw)
     else:
         msg = model.validate_python(fields) if model is OFFICER_MESSAGE else model.model_validate(fields)
     loan = deps.store.read(LOANS, msg.loan_id, msg.loan_id)
-    if loan and product != product_of(loan):
+    if loan and not (is_usd(raw) and is_usd(loan)):
         raise ValueError("Command does not match loan product")
     return msg
 
 
-def _account_flow(flow, usd):
+def _account_flow(flow):
     try:
-        return (_USD_TRANSACTIONS if usd else _TRANSACTIONS).validate_python(flow)
+        return _USD_TRANSACTIONS.validate_python(flow)
     except ValidationError:
         pass
     raise ValueError("invalid_account_flow")
@@ -131,33 +121,33 @@ def _fetch_account_flow(deps, token, terms):
     raise ValueError("account_flow_unavailable")
 
 
-def _stored_flow(deps: Deps, consent_id: str, usd=False) -> list[Transaction]:
+def _stored_flow(deps: Deps, consent_id: str) -> list[UsdTransaction]:
     flow = deps.raw.get_json(raw_container(consent_id), "flow.json")
     if flow is None:
         raise RuntimeError(f"사후 흐름 없음: {consent_id}")
-    return _account_flow(flow, usd)
+    return _account_flow(flow)
 
 
-def _mask_and_flow(deps: Deps, loan: dict[str, Any]) -> tuple[ApplicantProfile, list[Transaction], Any]:
+def _mask_and_flow(deps: Deps, loan: dict[str, Any]) -> tuple[UsdProfile, list[UsdTransaction], Any]:
     """심사 프로필, 승인된 상환 플랜 변경(plan_history)을 덧씌운 사후 흐름, 가명화기(원본 흐름으로 만든다)."""
-    usd = bool(product_of(loan))
-    profile = (UsdProfile if usd else ApplicantProfile).model_validate(
+    profile = UsdProfile.model_validate(
         deps.raw.get_json(raw_container(loan["underwriting_consent_id"]), "profile.json")
     )
-    txns = _stored_flow(deps, loan["monitoring"]["consent_id"], usd)
+    txns = _stored_flow(deps, loan["monitoring"]["consent_id"])
     history = (loan.get("repayment") or {}).get("plan_history") or []
     return profile, apply_plan(txns, history, loan_id=loan["id"]), build_pseudonymizer(deps.pseudonym_key, profile, txns).mask
 
 
 def _collect_pg_flow(
     deps: Deps, token: str, terms: dict[str, Any], consent_id: str, loan_id: str
-) -> PgFlow | None:
-    """사후 PG 원장을 받아 원본 그대로 저장한다. 실패하면 경고만 남기고 계좌 데이터만으로 재생한다."""
+) -> UsdPgFlow | None:
+    """사후 PG 원장을 받아 원본 그대로 저장한다. 받지 못하면 경고만 남기고 계좌 데이터만으로 재생한다.
+    받았지만 형식이 틀리면 재생을 멈춘다."""
     try:
         raw = deps.mock.fetch("pg_flow", token, terms)
-        pg = (UsdPgFlow if "amount_cents" in terms else PgFlow).model_validate(raw)
+        pg = UsdPgFlow.model_validate(raw)
     except Exception as e:
-        if "amount_cents" not in terms or not isinstance(e, ValidationError):
+        if not isinstance(e, ValidationError):
             _drop_if_consent_ended(deps, consent_id, raw_container(consent_id))
             log.warning("Optional PG flow unavailable: %s %s", loan_id, type(e).__name__)
             return None
@@ -198,27 +188,6 @@ def _market(deps: Deps, mon: dict[str, Any]) -> UsdMarketFlow | None:
     return market
 
 
-def _ledger_baseline(
-    deps: Deps, loan: dict[str, Any], pg: PgFlow | None, flow_start: date
-) -> dict[str, Any] | None:
-    """대출 전 8주 원장 기준선. 기준선 구간 주문은 심사 원천(transactions.json)으로 선정산 여부만 본다."""
-    if pg is None:
-        return None
-    prior = deps.raw.get_json(raw_container(loan["underwriting_consent_id"]), "transactions.json") or []
-    lb = ledger_baseline(pg, flow_start, loan["industry"], _account_flow(prior, False))
-    return lb.to_dict() if lb is not None else None
-
-
-def _ledger(deps: Deps, loan: dict[str, Any]) -> tuple[PgFlow | None, LedgerBaseline | None]:
-    """저장된 PG 원장과 원장 기준선. 둘 중 하나라도 없으면 계좌 지표만 쓴다(옛 재생 문서 포함)."""
-    mon = loan["monitoring"]
-    raw = deps.raw.get_json(raw_container(mon["consent_id"]), "pg_flow.json")
-    saved = mon.get("ledger_baseline")
-    if raw is None or not saved:
-        return None, None
-    return PgFlow.model_validate(raw), LedgerBaseline.from_dict(saved)
-
-
 def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
     loan = deps.store.read(LOANS, loan_id, loan_id)
     if loan is None:
@@ -230,6 +199,10 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
     if replay_held(loan.get("monitoring")):
         log.warning("대기 항목으로 멈춘 재생이 있어 새 재생 요청 무시: %s", loan_id)
         return None
+    if not is_usd(loan):
+        log.warning("USD 상품이 아닌 대출이라 재생 요청 무시: %s", loan_id)
+        return None
+    product = require_product(loan)
     ended = _underwriting_consent_ended(deps, loan)
     if ended:
         log.warning("심사 동의가 끝나 재생할 수 없음: %s (%s)", loan_id, ended)
@@ -260,20 +233,18 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
         "ledger_baseline": None,
         "alert_severities": [],
         "escalation": {"stage1": None, "stage2": None},
-        # USD 사건·단계 감시 상태(incident.py). 재생마다 새로 시작한다. KRW는 쓰지 않는다.
-        "watch": new_watch() if product_of(loan) else None,
+        # 사건·단계 감시 상태(incident.py). 재생마다 새로 시작한다.
+        "watch": new_watch(),
     }
     loan["updated_at"] = now
     if not deps.store.replace(LOANS, loan, loan.get("_etag")):
         log.warning("동시 재생 요청 무시: %s", loan_id)
         return None
     try:
-        product = product_of(loan)
-        scopes = list(USD_MONITORING_SCOPES if product else MONITORING_SCOPES)
-        purpose = "Post-loan monitoring" if product else MONITORING_PURPOSE
-        grant = deps.mock.create_consent(loan["applicant_id"], scopes, purpose, CONSENT_TTL_DAYS,
-                                         **({"product": product} if product else {}))
-        if product != product_of(grant):
+        scopes = list(USD_MONITORING_SCOPES)
+        purpose = "Post-loan monitoring"
+        grant = deps.mock.create_consent(loan["applicant_id"], scopes, purpose, CONSENT_TTL_DAYS, product=product)
+        if not is_usd(grant):
             raise ValueError("Monitoring consent product mismatch")
         consent_id = grant["consent_id"]
         schedule_lifecycle(
@@ -293,33 +264,28 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
                 "foundry_conversations": [],
             },
         )
-        terms = ({"loan_id": loan_id, "amount_cents": loan["amount_cents"], "tenor_months": loan["tenor_months"],
-                  "installment_cents": loan["amount_cents"] // loan["tenor_months"]} if product else {
-            "amount_krw": loan["amount_krw"],
-            "installment_krw": round(monthly_installment(loan["amount_krw"], loan["tenor_months"])),
-        })
+        terms = {"loan_id": loan_id, "amount_cents": loan["amount_cents"], "tenor_months": loan["tenor_months"],
+                 "installment_cents": loan["amount_cents"] // loan["tenor_months"]}
         flow = _fetch_account_flow(deps, grant["token"], terms)
-        txns = _account_flow(flow, product)
+        txns = _account_flow(flow)
         if not txns:
             raise RuntimeError(f"사후 흐름이 비어 있다: {loan_id}")
-        if product:
-            credits = [t.amount_cents for t in txns if t.loan_id and t.txn_type_code == "TRANSFER_IN"]
-            if credits != [loan["amount_cents"]] or any(t.loan_id not in (None, loan_id) for t in txns):
-                raise ValueError("Source flow does not match the approved loan")
+        credits = [t.amount_cents for t in txns if t.loan_id and t.txn_type_code == "TRANSFER_IN"]
+        if credits != [loan["amount_cents"]] or any(t.loan_id not in (None, loan_id) for t in txns):
+            raise ValueError("Source flow does not match the approved loan")
         put_consent_raw(deps, consent_id, "flow.json", flow)
         flow_start = min(t.booked_on for t in txns)
         pg = _collect_pg_flow(deps, grant["token"], terms, consent_id, loan_id)
-        market = _collect_market_flow(deps, grant["token"], terms, consent_id, loan_id) if product else None
+        market = _collect_market_flow(deps, grant["token"], terms, consent_id, loan_id)
         loan["monitoring"].update(
             consent_id=consent_id,
             flow_start=flow_start.isoformat(),
             pg="ok" if pg is not None else "missing",
-            ledger_baseline=None if product else _ledger_baseline(deps, loan, pg, flow_start),
-            **({"market": "ok" if market is not None else "missing"} if product else {}),
+            ledger_baseline=None,
+            market="ok" if market is not None else "missing",
         )
         # 재생마다 원장을 새로 만든다(이전 재생의 납부·미납 판정을 지운다). 상환액은 Mock에 넘긴 값과 같아야 한다.
-        loan["repayment"] = (usd_schedule(flow_start, loan["amount_cents"], loan["tenor_months"]) if product
-                             else build_schedule(flow_start, WEEKS * 7, terms["installment_krw"]))
+        loan["repayment"] = usd_schedule(flow_start, loan["amount_cents"], loan["tenor_months"])
         deps.store.upsert(LOANS, loan)
     except ConsentEnded:
         loan["monitoring"].update(status="stopped", consent_id=consent_id, error="monitoring_consent_ended",
@@ -579,7 +545,7 @@ def process_week(deps: Deps, loan_id: str, replay_id: str, week: int) -> dict[st
         raise OutOfOrder(f"{loan_id} {week}주차 앞 주차 미처리({mon['processed_week']})")
 
     try:
-        profile, txns, mask = _mask_and_flow(deps, loan)
+        _, txns, mask = _mask_and_flow(deps, loan)
     except AmbiguousScheduledDebit as exc:
         mon.update(status="failed", error=str(exc))
         loan["updated_at"] = deps.clock().isoformat()
@@ -590,34 +556,13 @@ def process_week(deps: Deps, loan_id: str, replay_id: str, week: int) -> dict[st
     lo, hi = week_window(start, week)
     visible = [t for t in txns if t.booked_on <= hi]
     due_amounts = _due_list(loan)
-    if product_of(loan):
-        raw = deps.raw.get_json(raw_container(mon["consent_id"]), "pg_flow.json")
-        pg = UsdPgFlow.model_validate(raw) if raw is not None else None
-        baseline, classification, lb = loan["baseline"], None, None
-        market = _market(deps, mon)
-        obs = observe_usd(loan, visible, pg, week, due_amounts, market=market)
-        rows, triggers, candidates, cats, proj = obs[:5]
-        pg_weeks = [{k: r[k] for k in ("week", "order_gross_cents", "returns_cents", "held_cents", "deductions_cents",
-                                       "settle_net_cents") if k in r} for r in rows] if pg else None
-    else:
-        classification, overrides, _ = _semantic(
-            deps, profile, [t for t in visible if t.booked_on >= lo], mon["consent_id"]
-        )
-        mon["overrides"].update({k: v.value for k, v in overrides.items()})
-        baseline = Baseline.from_dict(loan["baseline"])
-        cats = categorize(visible, mon["overrides"])
-        pg, lb = _ledger(deps, loan)
-        obs = observe(visible, cats, start, week, baseline, pg, lb)
-        rows, triggers, candidates = obs.rows, list(obs.triggers), obs.candidates
-        pg_weeks = platform_weeks(pg, start, 1, week)
-        proj = projection(rows, visible, cats, baseline, installment_due=due_amounts)
-        if led := loan.get("repayment"):
-            fields = due_check(proj, led["schedule"], led["installment_krw"], hi)
-            rows[-1].update(fields)
-            if "due_balance" in fields:
-                due_total = (due_amounts or {}).get(date.fromisoformat(fields["next_due_on"]), 0)
-                if fields["due_balance"] < due_total:
-                    triggers.append("due_shortfall")
+    raw = deps.raw.get_json(raw_container(mon["consent_id"]), "pg_flow.json")
+    pg = UsdPgFlow.model_validate(raw) if raw is not None else None
+    market = _market(deps, mon)
+    obs = observe_usd(loan, visible, pg, week, due_amounts, market=market)
+    rows, triggers, candidates, _, proj = obs[:5]
+    pg_weeks = [{k: r[k] for k in ("week", "order_gross_cents", "returns_cents", "held_cents", "deductions_cents",
+                                   "settle_net_cents") if k in r} for r in rows] if pg else None
     new = [t for t in triggers if t not in mon["seen_triggers"]]
     entry: dict[str, Any] = {
         "week": week,
@@ -625,74 +570,24 @@ def process_week(deps: Deps, loan_id: str, replay_id: str, week: int) -> dict[st
         "triggers": triggers,
         "new_triggers": new,
         "candidates": [c.to_dict() for c in candidates],
-        "classification": (classification or {}).get("metrics") or (classification or {}).get("error"),
+        "classification": None,
         "projection": proj,
         "investigation": None,
         "alert_id": None,
         "repayment": None,
         "case_id": None,
+        "bank_only_triggers": list(obs.bank_only),
+        "explained": obs.explained,
+        "basis": obs.basis,
     }
-    usd = bool(product_of(loan))
-    if usd:
-        entry.update(bank_only_triggers=list(obs.bank_only), explained=obs.explained, basis=obs.basis)
-        mon["seen_triggers"].extend(new)
-        _watch_usd_week(deps, loan, loan_id, replay_id, week, entry, obs, market, visible, mask, pg_weeks, hi, pg)
-    alert_id = f"ew-{replay_id}-w{week:02d}"
-    # 재시도한 주차: 앞선 시도가 경보를 쓴 뒤 실패했으면 다시 조사하지 않고 저장된 경보(진행 상태 포함)를 쓴다.
-    stored = deps.store.read(ALERTS, alert_id, loan_id) if new and not usd else None
-    if stored is not None:
-        mon["seen_triggers"].extend(new)
-        entry["investigation"] = {"decision": "alert", "reason": "existing_alert", "record": {}}
-        entry["alert_id"] = alert_id
-        mon["alert_ids"].append(alert_id)
-        mon.setdefault("alert_severities", []).append(stored["severity"])
-        _escalate(deps, loan_id, replay_id, loan, alert_id, mon["alert_severities"], rows[-1], hi, week, pg, lb)
-    elif new and not usd:
-        ctx = EwContext(
-            alert_id=alert_id,
-            loan_id=loan_id,
-            week=week,
-            start=start,
-            industry=loan["industry"],
-            triggers=triggers,
-            rows=rows,
-            baseline=loan["baseline"] if product_of(loan) else baseline,
-            transactions=visible,
-            categories=cats,
-            mask=mask,
-            terms=({**product.model_dump(), "amount_cents": loan["amount_cents"], "tenor_months": loan["tenor_months"]}
-                   if (product := product_of(loan)) else {"amount_krw": loan["amount_krw"], "tenor_months": loan["tenor_months"]}),
-            candidates=candidates,
-            pg_weeks=pg_weeks,
-            ledger_baseline=lb,
-        )
-        result = run_consent_agent(deps, mon["consent_id"], investigate, ctx, model=deps.ew_model)
-        mon["seen_triggers"].extend(new)
-        entry["investigation"] = {"decision": result.decision, "reason": result.reason, "record": result.record}
-        if result.alert is not None:
-            deps.store.upsert(
-                ALERTS,
-                {
-                    "id": alert_id,
-                    **result.alert.model_dump(mode="json"),
-                    "replay_id": replay_id,
-                    "status": "open",
-                    "created_at": deps.clock().isoformat(),
-                    "collections": None,
-                    "restructure": None,
-                    "event_error": None,
-                },
-            )
-            entry["alert_id"] = alert_id
-            mon["alert_ids"].append(alert_id)
-            mon.setdefault("alert_severities", []).append(result.alert.severity.value)
-            _escalate(deps, loan_id, replay_id, loan, alert_id, mon["alert_severities"], rows[-1], hi, week, pg, lb)
+    mon["seen_triggers"].extend(new)
+    _watch_usd_week(deps, loan, loan_id, replay_id, week, entry, obs, market, visible, mask, pg_weeks, hi, pg)
     _repayment_week(deps, loan_id, replay_id, loan, visible, lo, hi, week, entry)
     mon["processed_week"] = week
     if (mon.get("pending_resume") or {}).get("week") == week:
         mon.pop("pending_resume")
     mon["weeks"].append(entry)
-    if week == WEEKS and not (product_of(loan) and (_week_cases(entry) or pending_holds(loan, None))):
+    if week == WEEKS and not (_week_cases(entry) or pending_holds(loan, None)):
         mon["status"] = "completed"
     loan["updated_at"] = deps.clock().isoformat()
     deps.store.upsert(LOANS, loan)
@@ -714,11 +609,11 @@ def _watch_usd_week(
     entry: dict[str, Any],
     obs: UsdObservation,
     market: UsdMarketFlow | None,
-    visible: list[Transaction],
+    visible: list[UsdTransaction],
     mask: Callable[[str], str],
     pg_weeks: list[dict[str, Any]] | None,
     hi: date,
-    pg: PgFlow | None,
+    pg: UsdPgFlow | None,
 ) -> None:
     """USD 주간 감시(스펙 §5.4): 신호 → 사건·단계(incident.py) → 단계가 오르면 경보 문서, 원인이 바뀌면 같은 문서 갱신
     → 높음이면 에스컬레이션. 관찰·해소 주는 경보·연락을 만들지 않는다.
@@ -768,7 +663,7 @@ def _watch_usd_week(
     entry["watch"] = journal
     if journal["stage"] == "high":
         _escalate(deps, loan_id, replay_id, loan, incident["alert_id"], mon["watch"]["stages"], entry["row"], hi,
-                  week, pg, None)
+                  week, pg)
 
 
 def _investigate_usd_week(
@@ -778,7 +673,7 @@ def _investigate_usd_week(
     replay_id: str,
     week: int,
     obs: UsdObservation,
-    visible: list[Transaction],
+    visible: list[UsdTransaction],
     mask: Callable[[str], str],
     pg_weeks: list[dict[str, Any]] | None,
     base: str | None,
@@ -794,7 +689,7 @@ def _investigate_usd_week(
     incident = mon["watch"]["open"]
     journal = [{**w["watch"], "week": w["week"], "called": w["investigation"] is not None}
                for w in mon["weeks"] if w.get("watch")][-JOURNAL_LINES:]
-    product = product_of(loan)
+    product = require_product(loan)
     ctx = EwContext(
         alert_id=alert_id,
         loan_id=loan_id,
@@ -851,12 +746,11 @@ def _escalate(
     row: dict[str, Any],
     hi: date,
     week: int,
-    pg: PgFlow | None,
-    lb: LedgerBaseline | None,
+    pg: UsdPgFlow | None,
 ) -> None:
     """단계 이력으로 조기경보 단계(스펙 §5)를 정해 자동 안내를 보낸다. 2단계가 나가면 셀프 상환 플랜 제안을 연다.
 
-    history는 KRW면 이 재생 경보의 심각도, USD면 사건 일지의 주별 단계다(이번 것 포함, 순서대로).
+    history는 사건 일지의 주별 단계다(이번 것 포함, 순서대로).
     다음 예정 회차가 없으면 보내지 않고 단계도 쓰지 않는다. 2단계에 유지 말고 고를 옵션이 없으면 보내지 않고
     skipped(no_options)로 남긴다. 같은 주차가 다시 오면(재시도) 같은 ref 연락을 다시 쓰지 않는다.
     """
@@ -874,20 +768,19 @@ def _escalate(
     options: list[dict[str, Any]] = []
     if stage == 2:
         # 이동·분할을 약속하는 링크라 고를 옵션이 없으면 보내지 않는다. 쓴 단계로 남겨 다시 시도하지 않는다.
-        options = _plan_options(loan, hi, pg, lb)
+        options = _plan_options(loan, hi, pg)
         if not any(o["option"] != "keep" for o in options):
             escalation["stage2"] = {"alert_id": alert_id, "on": hi.isoformat(), "status": "skipped", "reason": "no_options"}
             return
     item = upcoming[0]
-    usd = bool(product_of(loan))
     amount = item_amount(item, _installment(led))
     # 고객에게 음수 잔고나 상환액 이상의 잔고("부족")를 금액으로 보이지 않는다. 그때는 금액 없는 문구를 쓴다.
-    balance = row.get("due_balance_cents" if usd else "due_balance")
+    balance = row.get("due_balance_cents")
     if balance is None or balance < 0 or balance >= amount:
         balance = None
     script_id, text = stage_message(
         stage, due_on=date.fromisoformat(item["due_on"]), amount=amount, balance=balance,
-        link=plan_link(loan["applicant_id"]), usd=usd,
+        link=plan_link(loan["applicant_id"]),
     )
     ref = f"{replay_id}-s{stage}"
     contacts = _contacts_doc(deps, loan_id, replay_id)
@@ -912,11 +805,12 @@ def _escalate(
         }
 
 
-def _plan_options(loan: dict[str, Any], hi: date, pg: PgFlow | None, lb: LedgerBaseline | None) -> list[dict[str, Any]]:
+def _plan_options(loan: dict[str, Any], hi: date, pg: UsdPgFlow | None) -> list[dict[str, Any]]:
     """셀프 상환 플랜 옵션. 지급일은 이번 주 끝까지 공개된 것만 쓴다."""
     led, mon = loan["repayment"], loan["monitoring"]
     flow_end = date.fromisoformat(mon["flow_start"]) + timedelta(days=WEEKS * 7 - 1)
-    if isinstance(pg, UsdPgFlow):
+    payouts: list[date] = []
+    if pg is not None:
         totals = {}
         for s in pg.settlements:
             if s.settled_on < date.fromisoformat(mon["flow_start"]):
@@ -924,8 +818,6 @@ def _plan_options(loan: dict[str, Any], hi: date, pg: PgFlow | None, lb: LedgerB
         platform = max(sorted(totals), key=totals.get) if totals else None
         payouts = sorted({s.settled_on for s in pg.settlements if s.platform_code == platform
                           and s.settled_on <= hi and s.net_cents > 0})
-    else:
-        payouts = payout_days(pg, main_platform(lb), hi)
     return plan_options(
         led["schedule"], _installment(led), after=hi, flow_end=flow_end, payouts=payouts,
     )
@@ -985,7 +877,7 @@ def _adjust_case(deps: Deps, loan_id: str, case_id: str, balance: int) -> bool:
                 proposal.update(contact=None, delivery_blocked="stale_quote")
         unsent = (doc["status"] in ("open", "proposal_pending", "superseded", "paid")
                   or bool((proposal or {}).get("delivery_blocked")))
-        doc["balance_cents" if product_of(doc) else "balance_krw"] = balance
+        doc["balance_cents"] = balance
         if unsent:
             status = "superseded" if balance else "paid"
             if doc["status"] != "restructure_pending":
@@ -1002,7 +894,7 @@ def _repayment_week(
     loan_id: str,
     replay_id: str,
     loan: dict[str, Any],
-    visible: list[Transaction],
+    visible: list[UsdTransaction],
     lo: date,
     hi: date,
     week: int,
@@ -1014,12 +906,10 @@ def _repayment_week(
         return
     stage1 = (loan["monitoring"].get("escalation") or {}).get("stage1")
     early_from = date.fromisoformat(stage1["on"]) if isinstance(stage1, dict) else None
-    usd = bool(product_of(loan))
-    unit = "cents" if usd else "krw"
-    amount_key, paid_key, balance_key = (f"{k}_{unit}" for k in ("amount", "paid", "balance"))
+    amount_key, paid_key, balance_key = "amount_cents", "paid_cents", "balance_cents"
     installment = _installment(led)
     ev = week_events(led["schedule"], visible, lo, hi, early_from=early_from,
-                     **{f"installment_{unit}": installment}, loan_id=loan_id)
+                     installment_cents=installment, loan_id=loan_id)
     by_key = {item_key(s): s for s in led["schedule"]}
     early, regular = _due_reminders(led["schedule"], ev, lo, early_from)
     if early or regular:
@@ -1031,9 +921,7 @@ def _repayment_week(
             sent = next((c for c in contacts["contacts"] if c.get("ref") == ref and c.get("by") == "early_reminder"), None)
             if sent is None:
                 text = (f"An automatic payment of {format_usd(item_amount(item, installment))} is scheduled "
-                        f"for {item['due_on']}. Please check your available balance." if usd else TEMPLATES["early_reminder"].format(
-                    due_on=item["due_on"], amount=f"{item_amount(item, led['installment_krw']):,}원"
-                ))
+                        f"for {item['due_on']}. Please check your available balance.")
                 sent = remind(ref, contacts["contacts"], on, sim_now(on), script_id="early_reminder",
                               by="early_reminder", text=text)
                 _reserve_contact(deps, loan_id, sent)
@@ -1044,8 +932,7 @@ def _repayment_week(
             sent = next((c for c in contacts["contacts"] if c.get("ref") == ref and c.get("by") == "reminder"), None)
             if sent is None:
                 sent = remind(ref, contacts["contacts"], on, sim_now(on), text=(
-                    f"Your payment of {format_usd(item_amount(item, installment))} is due on {item['due_on']}."
-                    if usd else None))
+                    f"Your payment of {format_usd(item_amount(item, installment))} is due on {item['due_on']}."))
                 _reserve_contact(deps, loan_id, sent)
                 contacts["contacts"].append(sent)
             item.update(reminded_on=sent["on"], reminder_status=sent["status"])
@@ -1114,14 +1001,9 @@ def _repayment_week(
 
 
 def _recent_alert(deps: Deps, loan: dict[str, Any], loan_id: str) -> dict[str, Any] | None:
-    """미납 추심 건에 싣는 최근 경보. USD는 열린 사건의 가장 최근 경보만이다(없으면 None, 스펙 §7.4).
-    KRW는 재생이 올린 마지막 경보다."""
-    mon = loan["monitoring"]
-    if product_of(loan):
-        incident = (mon.get("watch") or {}).get("open")
-        alert_id = incident.get("alert_id") if incident else None
-    else:
-        alert_id = mon["alert_ids"][-1] if mon["alert_ids"] else None
+    """미납 추심 건에 싣는 최근 경보. 열린 사건의 가장 최근 경보만이다(없으면 None, 스펙 §7.4)."""
+    incident = (loan["monitoring"].get("watch") or {}).get("open")
+    alert_id = incident.get("alert_id") if incident else None
     a = deps.store.read(ALERTS, alert_id, loan_id) if alert_id else None
     if not a:
         return None
@@ -1157,9 +1039,7 @@ def _publish_case(deps: Deps, loan_id: str, case_id: str) -> bool:
     if case.get("collections") is not None or case.get("event_published"):
         return True
     fields = dict(type=TOPIC_REPAYMENT, loan_id=loan_id, case_id=case_id)
-    message = (UsdRepaymentUpdated(**_meta(case), **fields, balance_cents=case["balance_cents"])
-               if product_of(case) else RepaymentUpdated(
-                   **fields, balance_krw=case.get("balance_krw", case["installment"]["amount_krw"]))).model_dump(mode="json")
+    message = UsdRepaymentUpdated(**_meta(case), **fields, balance_cents=case["balance_cents"]).model_dump(mode="json")
     try:
         deps.events.publish(TOPIC_REPAYMENT, message, f"{TOPIC_REPAYMENT}:{case_id}", session_id=loan_id)  # type: ignore[union-attr]
     except Exception as e:  # noqa: BLE001 - 추심 건은 남고 발행 실패를 기록한다. 주차 핸들러가 직접 잇는다
@@ -1305,16 +1185,12 @@ def run_collections(deps: Deps, loan_id: str, case_id: str, *, replay_id: str | 
     if doc.get("status") in ("paid", "superseded"):
         return None
     contacts = _contacts_doc(deps, loan_id, doc["replay_id"])["contacts"]
-    product = product_of(loan)
-    if product != product_of(doc):
+    if not (is_usd(loan) and is_usd(doc)):
         raise ValueError("Collection case does not match loan product")
-    if product:
-        raw = load_case_raw("loans", loan, deps.raw, lambda *_: None)
-        if raw is None:
-            raise ValueError("Missing USD collection sources")
-        mask = build_pseudonymizer(deps.pseudonym_key, *raw).mask
-    else:
-        _, _, mask = _mask_and_flow(deps, loan)
+    raw = load_case_raw("loans", loan, deps.raw, lambda *_: None)
+    if raw is None:
+        raise ValueError("Missing USD collection sources")
+    mask = build_pseudonymizer(deps.pseudonym_key, *raw).mask
     case, now = RepaymentCase.from_doc(doc), deps.clock()
     prior = deps.store.prior_contact_slots(loan["applicant_id"], (case.contact_on - timedelta(days=6)).isoformat(),
                                           case.contact_on.isoformat())
@@ -1340,7 +1216,7 @@ def run_collections(deps: Deps, loan_id: str, case_id: str, *, replay_id: str | 
 
 def handle_repayment_updated(deps: Deps, body: str) -> dict[str, Any] | None:
     try:
-        msg = _command(deps, body, RepaymentUpdated)
+        msg = _command(deps, body, UsdRepaymentUpdated)
     except ValueError:
         log.info("repayment.updated 형식이 아닌 메시지 무시")
         return None
@@ -1477,7 +1353,7 @@ def _decide_plan(deps: Deps, msg: PlanDecision) -> bool:
                    for s in gone) or any(date.fromisoformat(i["due_on"]) < applied_from for i in change["items"]):
                 log.warning("공개됐거나 판정된 회차라 플랜 변경을 반영할 수 없음: %s", msg.change_id)
                 return False
-            key = "amount_cents" if product_of(loan) else "amount_krw"
+            key = "amount_cents"
             entry = {
                 "change_id": change["change_id"],
                 "option": change["option"],
@@ -1491,7 +1367,7 @@ def _decide_plan(deps: Deps, msg: PlanDecision) -> bool:
             }
             history = [*(led.get("plan_history") or ()), entry]
             try:
-                apply_plan(_stored_flow(deps, mon["consent_id"], bool(product_of(loan))), history, loan_id=msg.loan_id)
+                apply_plan(_stored_flow(deps, mon["consent_id"]), history, loan_id=msg.loan_id)
             except AmbiguousScheduledDebit as exc:
                 blocked = True
                 if change.get("validation_error") == str(exc):

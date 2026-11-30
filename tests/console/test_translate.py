@@ -15,26 +15,24 @@ from console import i18n, translate
 from console.translate import PageTexts, page_scope
 from console.app import create_app
 from console.auth import csrf_token
+from console.ops import segment_value
 from consolepreview import fixtures
 from shared.pseudonymize import tokens
-from shared.pseudonymize import tokens
-from shared.segments import AGE_BANDS, SELLER_INDUSTRIES
-from shared.sellers import DEMO_SELLERS, LOAD_BUSINESS_NAMES
-from tests.console.conftest import KEY, PROFILE, FakeRaw
+from shared.lang import detect_lang
+from shared.segments import AGE_BANDS
+from tests.console.conftest import KEY, PROFILE, make_usd_raw
 from tests.console.test_i18n import CUSTOMER_PAGES, EN_PAGES, HANGUL
-
-EN = i18n.CATALOGS["en"]
-
 
 class FakeTranslator:
     def __init__(self, error=None):
-        self.error, self.calls = error, []
+        self.error, self.calls, self.pairs = error, [], []
 
-    def translate(self, texts):
+    def translate(self, texts, source, target):
         self.calls.append(list(texts))
+        self.pairs.append((source, target))
         if self.error:
             raise self.error
-        return SimpleNamespace(translations=[f"EN({t})" for t in texts], input_tokens=50, output_tokens=20)
+        return SimpleNamespace(translations=[f"{target.upper()}({t})" for t in texts], input_tokens=50, output_tokens=20)
 
 
 @pytest.fixture
@@ -46,8 +44,14 @@ def mt():
 
 
 def active_sources(deps):
-    deps.store.docs["app-20261103-p01"]["assessment"]["summary"] = "이 신청 건의 정산 내역을 검토했습니다."
-    deps.raw = FakeRaw()
+    # 미리보기 USD 자료는 영문이다. 기계 번역 경로를 태우려고 대출 경보 하나에만 한국어 문구를 넣는다.
+    usd_sources(deps)
+    _alert(deps)["summary"] = "이 대출의 정산 내역을 검토했습니다."
+
+
+def usd_sources(deps):
+    """미리보기 문서에 유효 동의와 USD 원천 Blob을 붙인다."""
+    deps.raw = make_usd_raw()
     deps.raw.blobs[("consent-m-1", "flow.json")] = []
     deps.privacy.get_consent = lambda cid: {"id": cid, "status": "granted"} if cid in {"c-1", "m-1"} else None
     for doc in deps.store.docs.values():
@@ -56,6 +60,10 @@ def active_sources(deps):
         loan["underwriting_consent_id"] = "c-1"
         if loan.get("monitoring"):
             loan["monitoring"]["consent_id"] = "m-1"
+
+
+def _alert(deps):
+    return next(a for a in deps.monitoring.alerts if a["id"] == "ew-rp-preview-1-w05")
 
 
 def browser_request(client, selector=lambda t: True):
@@ -83,23 +91,19 @@ def english():
     i18n._locale.reset(token)
 
 
-def test_every_seller_vocabulary_has_english():
-    vocab = ({s.business_name for s in DEMO_SELLERS} | {c for s in DEMO_SELLERS for c in s.channels}
-             | {n for names in LOAD_BUSINESS_NAMES.values() for n in names} | set(SELLER_INDUSTRIES) | set(AGE_BANDS))
-    assert sorted(v for v in vocab if v not in EN) == []
-
-
-def test_data_label_translates_each_part(english):
-    assert translate.data_label("성수데일리룩 · 스마트스토어·쿠팡 · 도서·문구") == \
-        "Seongsu Daily Look · Smart Store·Coupang · Books & stationery"
-    assert translate.data("모르는 값") == "모르는 값"
+def test_age_band_shows_label_in_each_language():
+    with i18n.use("en"):
+        assert [segment_value(v) for v in AGE_BANDS] == ["<1 yr", "1–3 yrs", "3+ yrs"]
+        assert segment_value("Food") == "Food"
+    with i18n.use("ko"):
+        assert [segment_value(v) for v in AGE_BANDS] == list(AGE_BANDS)
 
 
 def test_mt_filter_marks_by_source(english):
     machine = translate.MachineTranslation(FakeTranslator())
-    machine.cache.put("캐시된 문장", "Cached sentence")
+    machine.cache.put("en", "캐시된 문장", "Cached sentence")
     f = translate.mt_filters(machine, KEY)
-    assert f["mt"]("식품") == "Food"
+    assert str(f["mt"]("식품")) == '<span class="mt" data-mt="식품">식품</span>'  # 영어 데이터 카탈로그는 없다
     assert f["mt"]("ABC 123") == "ABC 123"
     cached = str(f["mt"]("캐시된 문장"))
     assert 'class="mt mt-done"' in cached and "Cached sentence" in cached and 'title="Machine translation' in cached
@@ -111,7 +115,8 @@ def test_mt_filter_marks_by_source(english):
 def test_mt_ref_keeps_sent_korean():
     machine = translate.MachineTranslation(FakeTranslator())
     f = translate.mt_filters(machine, KEY)
-    assert f["mt_ref"]("보낸 문구") == "보낸 문구"  # 한국어 화면
+    with i18n.use("ko"):
+        assert f["mt_ref"]("보낸 문구") == "보낸 문구"  # 한국어 화면
     token = i18n._locale.set("en")
     try:
         assert str(f["mt_ref"]("보낸 문구")) == '보낸 문구<span class="mt-ref" data-mt="보낸 문구"></span>'
@@ -127,18 +132,19 @@ def test_stored_translation_restores_only_visible_values(english):
     page = PageTexts.for_case(KEY, profile(business_name="성수데일리룩"), [])
     masked = page.masked("성수데일리룩 매출 감소")
     page = PageTexts.for_case(KEY, profile(business_name="성수데일리룩"), [],
-                              stored={translation_id(masked): masked.replace("매출 감소", "sales fell")})
+                              stored={translation_id(masked, "en"): masked.replace("매출 감소", "sales fell")})
     with page_scope(page):
         officer = str(translate.mt_filters(None, KEY)["mt"]("성수데일리룩 매출 감소"))
         auditor = str(translate.mt_filters(None, KEY)["mt"](masked))  # 감사자 화면은 원래 토큰
-    assert "Seongsu Daily Look sales fell" in officer and 'class="mt mt-done"' in officer
-    assert "[[BIZNAME_" in auditor and "Seongsu" not in auditor
+    # 가명 토큰은 원래 상호로 되돌린다(한국어 데이터를 영어로 옮기는 카탈로그는 없다).
+    assert "성수데일리룩 sales fell" in officer and 'class="mt mt-done"' in officer
+    assert "[[BIZNAME_" in auditor and "성수데일리룩" not in auditor
 
 
 def test_stored_translation_with_missing_token_is_ignored(english):
     page = PageTexts.for_case(KEY, profile(business_name="성수데일리룩"), [])
     masked = page.masked("성수데일리룩 매출 감소")
-    page = PageTexts.for_case(KEY, profile(business_name="성수데일리룩"), [], stored={translation_id(masked): "sales fell"})
+    page = PageTexts.for_case(KEY, profile(business_name="성수데일리룩"), [], stored={translation_id(masked, "en"): "sales fell"})
     with page_scope(page):
         out = str(translate.mt_filters(translate.MachineTranslation(FakeTranslator()), KEY)["mt"]("성수데일리룩 매출 감소"))
     assert 'class="mt"' in out and f'data-mt="{masked}"' in out and "sales fell" not in out
@@ -162,13 +168,87 @@ def test_pending_without_page_masks_patterns_only(english):
 
 def test_machine_translation_rejects_token_loss():
     class Lossy(FakeTranslator):
-        def translate(self, texts):
+        def translate(self, texts, source, target):
             return SimpleNamespace(translations=[t.split("]]")[-1] for t in texts], input_tokens=1, output_tokens=1)
 
     machine = translate.MachineTranslation(Lossy())
     masked = "연락처 [[PHONE_0123456789]] 입니다"
-    out, _, _ = machine.translate([masked, "일반 문장"])
-    assert out[0] == "" and machine.lookup(masked) is None
+    out, _, _ = machine.translate([masked, "일반 문장"], "en")
+    assert out[0] == "" and machine.lookup(masked, "en") is None
+    # 토큰이 빠진 번역은 캐시되지 않아 다음 렌더도 원문(번역 대기)을 그린다.
+    with i18n.use("en"):
+        shown = str(translate.mt_filters(machine, KEY)["mt"](masked))
+    assert shown == f'<span class="mt" data-mt="{masked}">{masked}</span>'
+
+
+def test_page_language_decides_what_is_translated():
+    f = translate.mt_filters(translate.MachineTranslation(FakeTranslator()), KEY)
+    with i18n.use("en"):
+        assert str(f["mt"]("정산 확인")) == '<span class="mt" data-mt="정산 확인">정산 확인</span>'
+        assert f["mt"]("Verify the $700.01 deposit") == "Verify the $700.01 deposit"
+    with i18n.use("ko"):
+        assert f["mt"]("정산 확인") == "정산 확인"
+        out = str(f["mt"]("Sales fell after the hold"))
+        assert out == '<span class="mt" data-mt="Sales fell after the hold">Sales fell after the hold</span>'
+        assert f["mt"]("R104 · 12.5%") == "R104 · 12.5%"
+
+
+def test_korean_page_uses_korean_data_catalog():
+    with i18n.use("ko"):
+        assert translate.data("Food") == "식품"
+        assert translate.data("정산 확인") == "정산 확인"
+    with i18n.use("en"):
+        assert translate.data("Food") == "Food"
+
+
+def test_cache_is_keyed_by_target_language():
+    machine = translate.MachineTranslation(FakeTranslator())
+    machine.cache.put("ko", "Sales fell", "매출 감소")
+    assert machine.lookup("Sales fell", "ko") == "매출 감소"
+    assert machine.lookup("Sales fell", "ja") is None and machine.lookup("Sales fell", "en") is None
+    assert translate.TranslationCache.key("ko", "x") != translate.TranslationCache.key("ja", "x")
+
+
+def test_machine_translation_translates_toward_target_only():
+    agent = FakeTranslator()
+    machine = translate.MachineTranslation(agent)
+    out, _, _ = machine.translate(["정산 확인", "Verify the deposit", "R104"], "en")
+    assert out == ["EN(정산 확인)", "Verify the deposit", "R104"] and agent.calls == [["정산 확인"]]
+    assert agent.pairs == [("ko", "en")]
+    assert machine.lookup("정산 확인", "en") == "EN(정산 확인)" and machine.lookup("정산 확인", "ko") is None
+    out, _, _ = machine.translate(["Verify the deposit", "정산 확인"], "ko")
+    assert out == ["KO(Verify the deposit)", "정산 확인"] and agent.calls[1:] == [["Verify the deposit"]]
+    assert agent.pairs[1:] == [("en", "ko")]
+
+
+def test_machine_translation_batches_by_source_language_and_keeps_order():
+    agent = FakeTranslator()
+    machine = translate.MachineTranslation(agent)
+    texts = ["정산 확인", "Sales fell", "R104", "매출 감소", "Verify the deposit", "정산 확인"]
+    out, tokens_in, _ = machine.translate(texts, "ja")
+    assert out == ["JA(정산 확인)", "JA(Sales fell)", "R104", "JA(매출 감소)", "JA(Verify the deposit)", "JA(정산 확인)"]
+    # 한 배치에는 한 원문 언어만, 언어마다 한 번 부른다.
+    assert sorted(zip(agent.pairs, agent.calls)) == [
+        (("en", "ja"), ["Sales fell", "Verify the deposit"]), (("ko", "ja"), ["정산 확인", "매출 감소"])]
+    assert tokens_in == 100
+
+
+def test_stored_translation_is_looked_up_by_target_language():
+    page = PageTexts.for_case(KEY, PROFILE, [])
+    masked = page.masked("Sales fell")
+    page = PageTexts.for_case(KEY, PROFILE, [], stored={translation_id(masked, "ko"): "매출 감소",
+                                                        translation_id(masked, "ja"): "売上減少"})
+    assert page.stored("Sales fell", "ko") == "매출 감소" and page.stored("Sales fell", "ja") == "売上減少"
+    assert page.stored("Sales fell", "en") is None
+
+
+def test_ticket_is_bound_to_target_language():
+    scope = (("c-1", "profile.json"),)
+    ticket = translate.mt_ticket(KEY, "u-1", scope, "Sales fell", "ko")
+    body = {"scope": [list(p) for p in scope], "tickets": [ticket]}
+    assert translate.verified_scope(KEY, "u-1", body, ["Sales fell"], "ko") == scope
+    assert translate.verified_scope(KEY, "u-1", body, ["Sales fell"], "en") == ()
+    assert ticket != translate.mt_ticket(KEY, "u-1", scope, "Sales fell", "en")
 
 
 @pytest.mark.parametrize("page", [*EN_PAGES, *CUSTOMER_PAGES])
@@ -186,17 +266,35 @@ def test_english_pages_leave_only_pending_machine_translation(mt, page):
     assert deps.translator.calls == []  # 렌더는 번역을 기다리지 않는다
 
 
-def test_english_page_loads_mt_script_with_csrf(mt):
+def test_pages_load_mt_script_with_csrf(mt):
     client, deps = mt
-    en = client.get("/applications/app-20261103-p01", headers={"Cookie": "ama_locale_v2=en"}).text
-    assert re.search(r'<script src="/static/mt\.js\?v=[0-9a-f]{8,}" defer></script>', en) and f'data-mt-csrf="{_token(deps)}"' in en
-    ko = client.get("/applications/app-20261103-p01?lang=ko").text
-    assert "mt.js" not in ko and "data-mt=" not in ko
+    for lang in ("en", "ko"):
+        page = client.get("/applications/app-20261103-p01", headers={"Cookie": f"ama_locale_v2={lang}"}).text
+        assert re.search(r'<script src="/static/mt\.js\?v=[0-9a-f]{8,}" defer></script>', page)
+        assert f'data-mt-csrf="{_token(deps)}"' in page
+
+
+def test_korean_page_marks_english_data_and_binds_ticket_to_korean(mt):
+    client, deps = mt
+    page = client.get(DETAIL, params={"lang": "ko"}).text
+    client.cookies.clear()  # 언어는 아래 요청마다 쿠키 헤더로 정한다
+    pending = _pending(page)
+    assert pending and all(detect_lang(t) == "en" for t in pending)
+    assert "이 대출의 정산 내역을 검토했습니다." not in pending  # 한국어 경보 요약은 한국어 화면에서 원문 그대로
+    grant = json.loads(re.search(r'<script type="application/json" class="mt-grant">(.*?)</script>', page).group(1))
+    assert grant["title"] == "기계 번역 · 원문: "
+    body = {"texts": pending[:1], "scope": grant["scope"], "tickets": [grant["tickets"][pending[0]]]}
+    # 대상 언어는 서버의 화면 언어다. 요청 본문의 언어는 무시하고, 다른 언어 화면의 티켓은 통과하지 못한다.
+    assert _post(client, deps, body | {"lang": "ko"}).status_code == 403
+    r = client.post("/i18n/translate", json=body | {"lang": "en"},
+                    headers={"X-CSRF-Token": _token(deps), "Cookie": "ama_locale_v2=ko"})
+    assert r.status_code == 200 and r.json()["translations"] == [f"KO({pending[0]})"]
+    assert deps.translator.calls == [pending[:1]] and deps.translator.pairs == [("en", "ko")]
 
 
 def test_translate_endpoint_fills_cache_for_next_render(mt, caplog):
     client, deps = mt
-    page = "/applications/app-20261103-p01"
+    page = DETAIL
     payload = browser_request(client)
     texts = payload["texts"]
     with caplog.at_level(logging.INFO, logger="console.translate"):
@@ -213,7 +311,7 @@ def test_translate_endpoint_fills_cache_for_next_render(mt, caplog):
 
 def test_translate_endpoint_masks_pii_before_model(mt):
     client, deps = mt
-    deps.store.docs["app-20261103-p01"]["assessment"]["summary"] = "연락처 010-1234-5678 확인"
+    _alert(deps)["summary"] = "연락처 010-1234-5678 확인"
     r = _post(client, deps, browser_request(client, lambda t: "[[PHONE_" in t))
     assert r.status_code == 200 and "010-1234-5678" not in json.dumps(deps.translator.calls, ensure_ascii=False)
     assert "[[PHONE_" in r.json()["translations"][0]
@@ -223,12 +321,12 @@ def test_translate_endpoint_blanks_token_loss(mt):
     client, deps = mt
 
     class Lossy(FakeTranslator):
-        def translate(self, texts):
+        def translate(self, texts, source, target):
             return SimpleNamespace(translations=[t.split("]]")[-1] for t in texts], input_tokens=1, output_tokens=1)
 
     deps.translator = Lossy()
     client2 = TestClient(create_app(deps), follow_redirects=False)
-    deps.store.docs["app-20261103-p01"]["assessment"]["summary"] = "연락처 010-1234-5678 확인"
+    _alert(deps)["summary"] = "연락처 010-1234-5678 확인"
     r = _post(client2, deps, browser_request(client2, lambda t: "[[PHONE_" in t))
     assert r.status_code == 200 and r.json()["translations"] == [""]
 
@@ -259,7 +357,9 @@ def test_translate_endpoint_disabled_without_translator():
 
 
 EN_HEADERS = {"Cookie": "ama_locale_v2=en"}
-DETAIL = "/applications/app-20261103-p01"
+KO_HEADERS = {"Cookie": "ama_locale_v2=ko"}
+DETAIL = "/loans/app-20261103-p03"
+OWNER = "app-20261103-p03"
 
 
 def _pending(text):
@@ -298,71 +398,91 @@ def test_english_detail_uses_stored_translation_without_browser_call(mt):
     pending = _pending(client.get(DETAIL, headers=EN_HEADERS).text)
     assert pending
     deps.translations = fixtures.InMemoryTranslations(
-        {"app-20261103-p01": {translation_id(t): f"EN({t})" for t in pending}})
+        {OWNER: {translation_id(t, "en"): f"EN({t})" for t in pending}})
     again = TestClient(create_app(deps)).get(DETAIL, headers=EN_HEADERS).text
     assert "data-mt=" not in again and deps.translator.calls == []
-    assert deps.translations.calls == ["app-20261103-p01"]
+    assert deps.translations.calls == [(OWNER, "en")]
 
 
-@pytest.mark.parametrize("page", [DETAIL, "/loans/app-20261103-p03", *CUSTOMER_PAGES])
-def test_korean_page_does_not_read_translations(mt, page):
+@pytest.mark.parametrize("page", ["/applications/app-20261103-p01", DETAIL])
+def test_korean_page_uses_stored_korean_translation_of_english_records(mt, page):
+    client, deps = mt
+    pending = [t for t in _pending(client.get(page, headers=KO_HEADERS).text) if detect_lang(t) == "en"]
+    assert pending  # 영어 USD 의견·경보 문구가 한국어 화면의 번역 대상이다
+    owner = page.rsplit("/", 1)[1]
+    deps.translations = fixtures.InMemoryTranslations(
+        {owner: {**{translation_id(t, "ko"): f"KO({t})" for t in pending},
+                 **{translation_id(t, "en"): f"EN({t})" for t in pending}}})
+    again = TestClient(create_app(deps)).get(page, headers=KO_HEADERS).text
+    assert deps.translations.calls == [(owner, "ko")] and deps.translator.calls == []
+    assert not set(_pending(again)) & set(pending) and "mt-done" in again
+    assert "KO(" in again and "EN(" not in again
+
+
+@pytest.mark.parametrize("page", ["/applications/app-20261103-p01", DETAIL, *CUSTOMER_PAGES])
+def test_korean_page_reads_only_korean_translations(mt, page):
     client, deps = mt
     deps.translations = fixtures.InMemoryTranslations()
-    r = client.get(page, params={"lang":"ko"})
-    assert r.status_code == 200 and deps.translations.calls == [] and "mt-tokens" not in r.text
+    r = client.get(page, headers=KO_HEADERS)
+    assert r.status_code == 200 and all(lang == "ko" for _, lang in deps.translations.calls)
+    assert "mt-tokens" not in r.text
 
 
 def test_loan_page_reads_its_own_owner(mt):
     client, deps = mt
     deps.translations = fixtures.InMemoryTranslations()
     assert client.get("/loans/app-20261103-p03", headers=EN_HEADERS).status_code == 200
-    assert deps.translations.calls == ["app-20261103-p03"]
+    assert deps.translations.calls == [("app-20261103-p03", "en")]
 
 
 def test_translation_read_failure_falls_back_to_pending(mt, caplog):
     client, deps = mt
 
     class Broken:
-        def for_owner(self, owner):
+        def for_owner(self, owner, lang):
             raise RuntimeError("cosmos-secret-detail")
 
     deps.translations = Broken()
     with caplog.at_level(logging.WARNING, logger="console.translate"):
         r = client.get(DETAIL, headers=EN_HEADERS)
     assert r.status_code == 200 and "data-mt=" in r.text
-    assert "app-20261103-p01" in caplog.text and "cosmos-secret-detail" not in caplog.text
+    assert OWNER in caplog.text and "cosmos-secret-detail" not in caplog.text
 
 
-def _case_client(make_doc, raw, key, role, stored=None):
-    from console.app import ConsoleDeps
-    from tests.console.test_app import FakeQueue, FakeStore, principal
+def _case_masker(deps):
+    """오케스트레이터 사전 번역과 같은 방식(원천 프로필·거래의 개체)으로 대출 화면 문구를 가린다."""
+    from agents.data_assembly import case_entities
+    from agents.pretranslate import load_case_raw
+    from shared.pseudonymize import Pseudonymizer
 
-    deps = ConsoleDeps(store=FakeStore([make_doc()]), raw=raw, queue=FakeQueue(), pseudonym_key=key,
-                       translator=FakeTranslator(), translations=fixtures.InMemoryTranslations(stored))
-    deps.privacy = fixtures.EmptyPrivacy()
-    deps.privacy.get_consent = lambda cid: {"status": "granted"}
-    return TestClient(create_app(deps)), deps, {**EN_HEADERS, **principal(role)}
+    loan = deps.monitoring.get_loan(OWNER)
+    profile, txns = load_case_raw("loans", loan, deps.raw, lambda source, owner: None)
+    return Pseudonymizer(deps.pseudonym_key, case_entities(profile, txns))
 
 
-def test_auditor_sees_tokens_in_stored_translation(make_doc, raw, key, mask):
-    from console.auth import AUDITOR, CREDIT_OFFICER
+SEASONAL = "빈스카페(대표 김대표)는 계절성이 있다"
 
-    summary = mask("빈스카페(대표 김대표)는 계절성이 있다")
-    stored = {"app-1": {translation_id(summary): summary.replace("는 계절성이 있다", " is seasonal")}}
-    client, _, headers = _case_client(make_doc, raw, key, AUDITOR, stored)
-    page = client.get("/applications/app-1", headers=headers).text
-    assert "is seasonal" in page and "[[BIZNAME_" in page and "빈스카페" not in page and "김대표" not in page
-    client, _, headers = _case_client(make_doc, raw, key, CREDIT_OFFICER, stored)
-    officer = client.get("/applications/app-1", headers=headers).text
+
+def test_auditor_sees_tokens_in_stored_translation(mt):
+    from console.auth import AUDITOR, Principal
+
+    _, deps = mt
+    summary = _case_masker(deps).mask(SEASONAL)
+    _alert(deps)["summary"] = summary
+    deps.translations = fixtures.InMemoryTranslations(
+        {OWNER: {translation_id(summary, "en"): summary.replace("는 계절성이 있다", " is seasonal")}})
+    officer = TestClient(create_app(deps)).get(DETAIL, headers=EN_HEADERS).text
     assert "빈스카페(대표 김대표) is seasonal" in officer
     assert "[[BIZNAME_" not in officer
+    deps.demo_principal = Principal("auditor", "Auditor", frozenset({AUDITOR}))
+    page = TestClient(create_app(deps)).get(DETAIL, headers=EN_HEADERS).text
+    assert "is seasonal" in page and "[[BIZNAME_" in page and "빈스카페" not in page and "김대표" not in page
 
 
-def test_restore_values_are_scoped_to_pending_text(make_doc, raw, key):
-    from console.auth import CREDIT_OFFICER
-
-    client, _, headers = _case_client(make_doc, raw, key, CREDIT_OFFICER)
-    page = client.get("/applications/app-1", headers=headers).text
+def test_restore_values_are_scoped_to_pending_text(mt):
+    client, deps = mt
+    _alert(deps)["summary"] = _case_masker(deps).mask(SEASONAL)
+    page = client.get(DETAIL, headers=EN_HEADERS).text
     found = re.findall(r'data-mt="([^"]*)" data-mt-restore="([^"]+)"', page)
     values = []
     for masked, encoded in found:
@@ -372,26 +492,16 @@ def test_restore_values_are_scoped_to_pending_text(make_doc, raw, key):
     assert "김대표" in values or "빈스카페" in values
 
 
-def test_detail_masking_matches_orchestrator(make_doc, raw, key):
-    from agents.data_assembly import case_entities
-    from agents.pretranslate import load_case_raw
-    from console.auth import CREDIT_OFFICER
-    from shared.pseudonymize import Pseudonymizer
-
-    doc = make_doc()
-    profile, txns = load_case_raw("applications", doc, raw, lambda source, owner: None)
-    expected = Pseudonymizer(key, case_entities(profile, txns))
-    client, _, headers = _case_client(make_doc, raw, key, CREDIT_OFFICER)
-    pending = _pending(client.get("/applications/app-1", headers=headers).text)
-    text = "빈스카페(대표 김대표)는 계절성이 있다"
-    assert expected.mask(text) in pending and "빈스카페" not in expected.mask(text)
+def test_loan_masking_matches_orchestrator(mt):
+    client, deps = mt
+    expected = _case_masker(deps)
+    _alert(deps)["summary"] = expected.mask(SEASONAL)
+    pending = _pending(client.get(DETAIL, headers=EN_HEADERS).text)
+    assert expected.mask(SEASONAL) in pending and "빈스카페" not in expected.mask(SEASONAL)
     assert all(expected.mask(p) == p for p in pending)  # 화면이 보낸 문구는 이미 같은 마스킹 결과다
 
 
-def test_unreadable_source_disables_pending_translation(make_doc, raw, key):
-    from console.auth import CREDIT_OFFICER
-
-    client, deps, headers = _case_client(make_doc, raw, key, CREDIT_OFFICER)
+def test_unreadable_source_disables_pending_translation(key):
     page = PageTexts(translate.Pseudonymizer(key), {}, allow_pending=False)
     with page_scope(page), i18n.use("en"):
         machine = translate.MachineTranslation(FakeTranslator())

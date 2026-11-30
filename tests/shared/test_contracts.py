@@ -7,29 +7,23 @@ from shared.contracts import (
     AlertCause,
     AlertSignal,
     EarlyWarningAlert,
-    ApplicantProfile,
-    CashFlowFeatures,
     Claim,
     ConsentGrant,
     ConsentScope,
     CreditAssessment,
     Decision,
     MKT_FEATURES,
-    MarketplaceStore,
     OfficerCheck,
-    PgFlow,
-    PgOrderDay,
-    PgSettlement,
-    PolicyDecision,
-    ProposedStructure,
     ReasonCode,
     Recommendation,
     ReviewOutcome,
     StorePenalty,
-    StorePlatform,
-    TaxFiling,
-    Transaction,
+    USD_V1,
+    UsdCashFlowFeatures,
+    UsdPolicyDecision,
+    UsdTransaction,
 )
+from shared.usd_source import UsdMarketplace, UsdOrderDay, UsdPgFlow, UsdProfile, UsdSettlement, UsdStorePlatform
 
 KST = timezone(timedelta(hours=9))
 T0 = datetime(2026, 10, 1, 9, 0, tzinfo=KST)
@@ -50,21 +44,22 @@ def _grant(**kw):
 
 def _features(**kw):
     base = dict(
+        **USD_V1.model_dump(),
         application_id="app-1",
         months_of_history=12,
-        avg_monthly_inflow_krw=20_000_000,
+        avg_monthly_inflow_cents=2_000_000,
         dscr=1.8,
         cash_buffer_days=30.0,
         revenue_volatility=0.2,
         tax_bank_match_ratio=0.95,
-        requested_amount_krw=20_000_000,
-        requested_tenor_months=12,
-        industry="카페",
-        region="서울 성동구",
+        requested_amount_cents=500_000,
+        requested_tenor_months=6,
+        industry="Cafe",
+        region="Seoul",
         business_age_months=38,
     )
     base.update(kw)
-    return CashFlowFeatures(**base)
+    return UsdCashFlowFeatures(**base)
 
 
 def test_contracts_are_frozen():
@@ -99,60 +94,56 @@ def test_consent_expiry_must_follow_grant():
 
 
 def test_business_reg_no_format():
-    ok = ApplicantProfile(
+    ok = UsdProfile(
+        **USD_V1.model_dump(),
         applicant_id="a1",
-        business_name="성수커피랩",
+        business_name="Seongsu Coffee Lab",
         business_reg_no="123-45-67890",
-        representative_name="김민수",
-        industry="카페",
-        region="서울 성동구",
+        representative_name="Minsu Kim",
+        industry="Cafe",
+        region="Seoul",
         business_age_months=38,
     )
     assert ok.business_reg_no == "123-45-67890"
     with pytest.raises(ValidationError):
-        ApplicantProfile(**{**ok.model_dump(), "business_reg_no": "1234567890"})
+        UsdProfile(**{**ok.model_dump(), "business_reg_no": "1234567890"})
 
 
 def test_transaction_amount_nonzero_and_type_code_literal():
-    t = Transaction(
+    t = UsdTransaction(
+        **USD_V1.model_dump(),
         txn_id="t1",
         booked_on=date(2026, 9, 1),
-        amount_krw=-50_000,
-        balance_after_krw=1_000_000,
-        description="임대료",
+        amount_cents=-50_000,
+        balance_after_cents=1_000_000,
+        description="Rent",
         txn_type_code="AUTO_DEBIT",
     )
-    assert t.amount_krw == -50_000
+    assert t.amount_cents == -50_000
     with pytest.raises(ValidationError):
-        Transaction(**{**t.model_dump(), "amount_krw": 0})
+        UsdTransaction(**{**t.model_dump(), "amount_cents": 0})
     with pytest.raises(ValidationError):
-        Transaction(**{**t.model_dump(), "txn_type_code": "CASH"})
+        UsdTransaction(**{**t.model_dump(), "txn_type_code": "CASH"})
 
 
-def test_tax_filing_period_order():
-    with pytest.raises(ValidationError):
-        TaxFiling(
-            period_start=date(2026, 6, 30),
-            period_end=date(2026, 1, 1),
-            declared_revenue_krw=1,
-        )
+def _settlement(**kw):
+    return UsdSettlement(**USD_V1.model_dump(), settled_on=date(2026, 9, 7), platform_code="coupang", **kw)
 
 
 def test_pg_settlement_net_must_equal_gross_minus_fee():
-    PgSettlement(settled_on=date(2026, 9, 7), platform="배민", gross_krw=1000, fee_krw=68, net_krw=932)
+    _settlement(gross_cents=1000, fee_cents=68, net_cents=932)
     with pytest.raises(ValidationError):
-        PgSettlement(settled_on=date(2026, 9, 7), platform="배민", gross_krw=1000, fee_krw=68, net_krw=1000)
+        _settlement(gross_cents=1000, fee_cents=68, net_cents=1000)
 
 
 def test_pg_settlement_net_subtracts_deduction():
-    day = date(2026, 9, 7)
-    s = PgSettlement(settled_on=day, platform="쿠팡", gross_krw=1000, fee_krw=68, deduction_krw=30, net_krw=902)
-    assert s.deduction_krw == 30
-    assert PgSettlement(settled_on=day, platform="쿠팡", gross_krw=1000, fee_krw=68, net_krw=932).deduction_krw == 0
+    s = _settlement(gross_cents=1000, fee_cents=68, deduction_cents=30, net_cents=902)
+    assert s.deduction_cents == 30
+    assert _settlement(gross_cents=1000, fee_cents=68, net_cents=932).deduction_cents == 0
     with pytest.raises(ValidationError):
-        PgSettlement(settled_on=day, platform="쿠팡", gross_krw=1000, fee_krw=68, deduction_krw=30, net_krw=932)
+        _settlement(gross_cents=1000, fee_cents=68, deduction_cents=30, net_cents=932)
     with pytest.raises(ValidationError):
-        PgSettlement(settled_on=day, platform="쿠팡", gross_krw=1000, fee_krw=68, deduction_krw=-1, net_krw=933)
+        _settlement(gross_cents=1000, fee_cents=68, deduction_cents=-1, net_cents=933)
 
 
 def test_features_reject_nan_inf_and_ranges():
@@ -163,50 +154,54 @@ def test_features_reject_nan_inf_and_ranges():
     with pytest.raises(ValidationError):
         _features(tax_bank_match_ratio=1.2)
     with pytest.raises(ValidationError):
-        _features(requested_amount_krw=0)
+        _features(requested_amount_cents=0)
     with pytest.raises(ValidationError):
         _features(requested_tenor_months=13)
 
 
 def test_policy_decision_invariants():
     reason = ReasonCode(code="R002", message="DSCR 미달", field="dscr", observed=0.8, threshold=1.0)
-    PolicyDecision(
+    UsdPolicyDecision(
+        **USD_V1.model_dump(),
         application_id="app-1",
         decision=Decision.INELIGIBLE,
-        max_amount_krw=0,
+        max_amount_cents=0,
         rate_band=None,
         reason_codes=(reason,),
-        rules_version="v",
+        rules_version="usd-v2",
     )
     # INELIGIBLE인데 한도가 있으면 거부
     with pytest.raises(ValidationError):
-        PolicyDecision(
+        UsdPolicyDecision(
+            **USD_V1.model_dump(),
             application_id="app-1",
             decision=Decision.INELIGIBLE,
-            max_amount_krw=1_000_000,
+            max_amount_cents=100_000,
             rate_band=None,
             reason_codes=(reason,),
-            rules_version="v",
+            rules_version="usd-v2",
         )
     # ELIGIBLE인데 밴드가 없으면 거부
     with pytest.raises(ValidationError):
-        PolicyDecision(
+        UsdPolicyDecision(
+            **USD_V1.model_dump(),
             application_id="app-1",
             decision=Decision.ELIGIBLE,
-            max_amount_krw=10_000_000,
+            max_amount_cents=500_000,
             rate_band=None,
             reason_codes=(),
-            rules_version="v",
+            rules_version="usd-v2",
         )
     # REFER인데 사유가 없으면 거부
     with pytest.raises(ValidationError):
-        PolicyDecision(
+        UsdPolicyDecision(
+            **USD_V1.model_dump(),
             application_id="app-1",
             decision=Decision.REFER,
-            max_amount_krw=10_000_000,
+            max_amount_cents=500_000,
             rate_band="B",
             reason_codes=(),
-            rules_version="v",
+            rules_version="usd-v2",
         )
 
 
@@ -244,36 +239,11 @@ def test_claim_requires_evidence_and_known_id_shape():
     assert Claim(text="x", txn_ids=("seller-dailylook-01-00012",)).metric_ids == ()
 
 
-def test_structure_schedule_consistency():
-    with pytest.raises(ValidationError):
-        ProposedStructure(amount_krw=1, tenor_months=12, schedule="seasonal", reduced_payment_months=(), rationale="r")
-    with pytest.raises(ValidationError):
-        ProposedStructure(amount_krw=1, tenor_months=12, schedule="level", reduced_payment_months=(1,), rationale="r")
-    with pytest.raises(ValidationError):
-        ProposedStructure(amount_krw=1, tenor_months=12, schedule="seasonal", reduced_payment_months=(13,), rationale="r")
-
-
 def test_v2_rejects_legacy_amount_and_conditional_recommendation():
     with pytest.raises(ValidationError):
         _assessment(proposed_structure=None)
     with pytest.raises(ValidationError):
         _assessment(recommendation="conditional")
-
-
-def test_stored_conditional_assessment_round_trips_without_reinterpretation():
-    from shared.contracts import stored_credit_assessment
-
-    raw = _assessment().model_dump(mode="json") | {
-        "schema_version": "1", "recommendation": "conditional",
-        "proposed_structure": {"amount_krw": 20_000_000, "tenor_months": 12, "schedule": "seasonal",
-                               "reduced_payment_months": [1, 2], "rationale": "비수기 감액"},
-    }
-    assert stored_credit_assessment.validate_python(raw).model_dump(mode="json") == raw
-    unversioned_legacy = {k: v for k, v in raw.items() if k != "schema_version"}
-    assert stored_credit_assessment.validate_python(unversioned_legacy).schema_version == "1"
-    assert stored_credit_assessment.validate_python(_assessment().model_dump()) == _assessment()
-    with pytest.raises(ValidationError):
-        stored_credit_assessment.validate_python(_assessment().model_dump(exclude={"schema_version"}))
 
 
 def test_v2_contract_cannot_represent_unreviewed_opinion():
@@ -383,23 +353,21 @@ def test_secondary_causes_rules():
 
 
 def test_pg_settlement_hold_and_release():
-    held = PgSettlement(settled_on=date(2026, 11, 20), platform="쿠팡", gross_krw=1000, fee_krw=100,
-                        deduction_krw=30, held_krw=870, net_krw=0)
-    rel = PgSettlement(settled_on=date(2026, 12, 4), platform="쿠팡", gross_krw=0, fee_krw=0,
-                       released_krw=870, net_krw=870)
-    assert held.net_krw == 0 and rel.net_krw == 870
-    old = PgSettlement.model_validate({"settled_on": "2026-11-20", "platform": "쿠팡", "gross_krw": 1000,
-                                       "fee_krw": 100, "net_krw": 900})
-    assert old.held_krw == old.released_krw == 0
+    held = _settlement(gross_cents=1000, fee_cents=100, deduction_cents=30, held_cents=870, net_cents=0)
+    rel = _settlement(gross_cents=0, fee_cents=0, released_cents=870, net_cents=870)
+    assert held.net_cents == 0 and rel.net_cents == 870
+    old = UsdSettlement.model_validate({**USD_V1.model_dump(), "settled_on": "2026-11-20", "platform_code": "coupang",
+                                        "gross_cents": 1000, "fee_cents": 100, "net_cents": 900})
+    assert old.held_cents == old.released_cents == 0
     with pytest.raises(ValidationError):
-        PgSettlement(settled_on=date(2026, 11, 20), platform="쿠팡", gross_krw=1000, fee_krw=100, held_krw=900, net_krw=900)
+        _settlement(gross_cents=1000, fee_cents=100, held_cents=900, net_cents=900)
 
 
 def test_pg_flow_round_trip():
-    flow = PgFlow(orders=(PgOrderDay(order_on=date(2026, 11, 2), platform="쿠팡", gross_krw=500, returns_krw=20),))
-    assert PgFlow.model_validate_json(flow.model_dump_json()) == flow
-    with pytest.raises(ValidationError):
-        PgOrderDay(order_on=date(2026, 11, 2), platform="쿠팡", gross_krw=10, returns_krw=11)
+    day = UsdOrderDay(**USD_V1.model_dump(), order_on=date(2026, 11, 2), platform_code="coupang", gross_cents=500,
+                      returns_cents=20)
+    flow = UsdPgFlow(**USD_V1.model_dump(), settlements=(), orders=(day,))
+    assert UsdPgFlow.model_validate_json(flow.model_dump_json()) == flow
 
 
 def test_cash_flow_features_v3_fields_optional_and_bounded():
@@ -412,38 +380,40 @@ def test_cash_flow_features_v3_fields_optional_and_bounded():
 
 
 PLATFORM = dict(
-    platform="쿠팡",
+    **USD_V1.model_dump(),
+    platform_code="coupang",
     opened_on=date(2023, 3, 1),
     rating=4.6,
     review_count=320,
     orders_90d=900,
-    gross_90d_krw=45_000_000,
-    cancel_90d_krw=1_000_000,
-    return_90d_krw=2_000_000,
-    seller_grade="골드",
-    pending_settlement_krw=5_000_000,
-    assigned_pending_krw=0,
+    gross_90d_cents=4_500_000,
+    cancel_90d_cents=100_000,
+    return_90d_cents=200_000,
+    seller_grade="Gold",
+    pending_settlement_cents=500_000,
+    assigned_pending_cents=0,
 )
 
 ELIGIBLE = dict(
+    **USD_V1.model_dump(),
     application_id="app-1",
     decision=Decision.ELIGIBLE,
-    max_amount_krw=10_000_000,
+    max_amount_cents=500_000,
     rate_band="B",
     reason_codes=(),
-    rules_version="v",
+    rules_version="usd-v2",
 )
 
 
 def test_marketplace_scope_and_store_round_trip():
     assert ConsentScope.MARKETPLACE == "marketplace"
-    store = MarketplaceStore(
+    store = UsdMarketplace(
+        **USD_V1.model_dump(),
         as_of=date(2026, 11, 1),
-        platforms=(StorePlatform(**PLATFORM),),
-        penalties=(StorePenalty(platform="쿠팡", occurred_on=date(2026, 10, 1), kind="warning"),),
+        platforms=(UsdStorePlatform(**PLATFORM),),
+        penalties=(StorePenalty(platform="coupang", occurred_on=date(2026, 10, 1), kind="warning"),),
     )
-    assert MarketplaceStore.model_validate_json(store.model_dump_json()) == store
-    assert MarketplaceStore(as_of=date(2026, 11, 1)).platforms == ()
+    assert UsdMarketplace.model_validate_json(store.model_dump_json()) == store
 
 
 def test_marketplace_store_rejects_free_text_penalty_reason():
@@ -453,17 +423,9 @@ def test_marketplace_store_rejects_free_text_penalty_reason():
         StorePenalty(platform="쿠팡", occurred_on=date(2026, 10, 1), kind="fine")
 
 
-def test_store_platform_assigned_le_pending():
+def test_store_platform_rating_range():
     with pytest.raises(ValidationError):
-        StorePlatform(**PLATFORM | {"pending_settlement_krw": 100, "assigned_pending_krw": 101})
-
-
-def test_store_platform_cancel_plus_return_le_gross():
-    StorePlatform(**PLATFORM | {"gross_90d_krw": 3_000_000})
-    with pytest.raises(ValidationError):
-        StorePlatform(**PLATFORM | {"gross_90d_krw": 2_999_999})
-    with pytest.raises(ValidationError):
-        StorePlatform(**PLATFORM | {"rating": 5.1})
+        UsdStorePlatform(**PLATFORM | {"rating": 5.1})
 
 
 def test_features_mkt_fields_default_none_and_strict():
@@ -482,10 +444,11 @@ def test_reason_code_accepts_substitution_code():
 
 
 def test_policy_decision_cash_only_optional():
-    d = PolicyDecision(**ELIGIBLE)
+    d = UsdPolicyDecision(**ELIGIBLE)
     assert d.cash_only is None
-    d2 = PolicyDecision(
+    d2 = UsdPolicyDecision(
         **ELIGIBLE,
-        cash_only={"decision": "ineligible", "max_amount_krw": 0, "reason_codes": [{"code": "R001", "message": "m"}]},
+        cash_only={**USD_V1.model_dump(), "decision": "ineligible", "max_amount_cents": 0,
+                   "reason_codes": [{"code": "R001", "message": "m"}]},
     )
     assert d2.cash_only.decision is Decision.INELIGIBLE

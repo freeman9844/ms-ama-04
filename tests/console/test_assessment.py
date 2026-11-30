@@ -3,8 +3,10 @@ import pytest
 from console import i18n
 from console.assessment import SIGNAL_RULES, SIGNALS, assessment_panels
 from console.views import detail_view
-from policy.rules import DEFAULT_RULES_PATH, load_rules
+from policy.rules import load_rules
 from shared.contracts import USD_V1
+
+pytestmark = pytest.mark.usefixtures("korean")
 
 STRONG = {"dscr": 1.8, "cash_buffer_days": 45.0, "revenue_volatility": 0.2, "tax_bank_match_ratio": 0.95,
           "business_age_months": 30, "months_of_history": 12, "avg_monthly_inflow_krw": 4_123_456}
@@ -24,7 +26,8 @@ def by_field(panels):
 
 
 def test_signal_thresholds_match_policy_rules():
-    rules = load_rules(DEFAULT_RULES_PATH)
+    # 신호등 기준값은 usd-v1 규칙과 같다. usd-v2가 더한 R004·R111~R113은 신호등에 없다.
+    rules = load_rules("usd-v1")
     expected = {c.field: ("knockout", c.threshold) for c in rules.knockouts}
     expected |= {c.field: ("refer", c.threshold) for c in rules.refers}
     expected |= {"tax_bank_match_ratio": ("watch", 0.7)}  # v3에서 R101 삭제, 참고 지표로만 표시
@@ -122,105 +125,37 @@ def test_high_cost_lender_signal_counts_transactions_not_lenders(make_doc):
         "고비용 대출 상환 25건 — 대부업·고금리 대출 상환 거래가 계좌에서 보입니다(기준 0건).")
 
 
-def krw_limit(make_doc, features, *, version, requested, saved, decision="eligible", codes=()):
-    features = dict(features, requested_amount_krw=requested, requested_tenor_months=12, application_id="app-1",
-                    industry="retail", region="서울")
-    policy = {"rules_version": version, "decision": decision, "max_amount_krw": saved, "rate_band": "B",
-              "reason_codes": [{"code": c} for c in codes]}
-    return assessment_panels(view(make_doc, features, policy, requested_amount_krw=requested))["limit"]
-
-
-def test_limit_bars_highlight_the_binding_minimum(make_doc):
-    limit = krw_limit(make_doc, STRONG, version="2026.11-v3", requested=10_000_000, saved=6_100_000)
-    assert [(b["label"], b["value"], b["color"]) for b in limit["bars"]["bars"]] == [
-        ("신청액", 1000, "grey"), ("월평균 입금×1.5", 619, "blue"), ("상품 최대", 1000, "grey")]
-    assert limit["binding"] == "월평균 입금×1.5" and limit["computed"] == 6_100_000
-
-
-def test_limit_uses_settlement_cap_and_substitution_cap(make_doc):
-    v4 = dict(version="2026.11-v4", requested=8_000_000, decision="refer", codes=["S001"])
-    features = {**STRONG, "avg_monthly_inflow_krw": 2_000_000, "mkt_pending_settlement_krw": 10_000_000,
-                "months_of_history": 4, "mkt_tenure_months": 30, "mkt_rating": 4.7, "mkt_review_count": 500,
-                "mkt_return_rate_90d": 0.03}
-    limit = krw_limit(make_doc, features, saved=5_000_000, **v4)
-    assert [(b["label"], b["value"], b["color"]) for b in limit["bars"]["bars"]] == [
-        ("신청액", 800, "grey"), ("정산 예정금×0.8", 800, "grey"), ("상품 최대", 1000, "grey"),
-        ("대체 상한", 500, "blue")]
-    assert limit["binding"] == "대체 상한" and limit["computed"] == 5_000_000
-    # 정산 예정금이 입금 상한보다 작으면 입금 상한이 그대로 두 번째 후보다. v3 판정은 정산 예정금을 보지 않는다.
-    small = {**features, "mkt_pending_settlement_krw": 1_000_000}
-    limit = krw_limit(make_doc, small, saved=3_000_000, **v4)
-    assert limit["bars"]["bars"][1]["label"] == "월평균 입금×1.5" and limit["computed"] == 3_000_000
-    limit = krw_limit(make_doc, {**features, "months_of_history": 12}, version="2026.11-v3",
-                      requested=8_000_000, saved=3_000_000)
-    assert [b["label"] for b in limit["bars"]["bars"]] == ["신청액", "월평균 입금×1.5", "상품 최대"]
-
-
-def test_capacity_marks_months_short_of_debt_plus_new_installment(make_doc):
-    doc_view = view(make_doc, STRONG)
-    doc_view["doc"]["underwriting"]["signals"] = {"new_installment_krw": 900_000}
-    doc_view["doc"]["underwriting"]["monthly"] = [
-        {"month": "2026-08", "revenue": 5_000_000, "operating_out": 3_000_000, "debt_service": 500_000},
-        {"month": "2026-09", "revenue": 3_000_000, "operating_out": 2_500_000, "debt_service": 500_000}]
-    cap = assessment_panels(doc_view)["capacity"]
-    assert [g["bars"][0]["parts"][0]["color"] for g in cap["chart"]["groups"]] == ["green", "red"]
-    assert cap["short_months"] == 1 and [pt["value"] for pt in cap["line"]["points"]] == [1_400_000, 1_400_000]
-    assert cap["line"]["vmax"] == cap["chart"]["vmax"]
-
-
-def test_expense_donut_adds_leftover_and_falls_back_to_monthly(make_doc):
-    doc_view = view(make_doc, {**STRONG, "avg_monthly_inflow_krw": 10_000_000})
-    doc_view["doc"]["underwriting"]["expense_breakdown"] = [
-        {"group": "supplier", "label": "거래처·물류", "monthly_avg_krw": 6_000_000},
-        {"group": "unclassified", "label": "미분류", "monthly_avg_krw": 0}]
-    ex = assessment_panels(doc_view)["expenses"]
-    assert ex["source"] == "breakdown" and ex["leftover"] == 4_000_000
-    assert [(a["label"], a["value"], a["color"]) for a in ex["donut"]["arcs"]] == [
-        ("거래처·물류", 600, "neutral"), ("남는 돈", 400, "green")]
-    fallback = assessment_panels(view(make_doc, STRONG))["expenses"]
-    assert fallback["source"] == "monthly" and fallback["leftover"] == 8_000_000
-    assert [a["label"] for a in fallback["donut"]["arcs"]] == ["운영비", "상환", "대표자 인출", "남는 돈"]
-
-
-def test_overspending_has_no_leftover_slice(make_doc):
-    doc_view = view(make_doc, {**STRONG, "avg_monthly_inflow_krw": 1_000_000})
-    doc_view["doc"]["underwriting"]["expense_breakdown"] = [
-        {"group": "rent", "label": "임대료", "monthly_avg_krw": 1_500_000}]
-    ex = assessment_panels(doc_view)["expenses"]
-    assert ex["leftover"] == -500_000 and [a["label"] for a in ex["donut"]["arcs"]] == ["임대료"]
-
-
-def test_summary_kpis_claim_checks_and_empty_document(make_doc):
+def test_summary_kpis_claim_checks_and_empty_document(make_usd_doc):
     claims = [{"evidence": [("M:dscr", 1.8)]}, {"evidence": [("M:dscr", 1.8), ("S:x", None)]}, {"evidence": []}]
-    v = view(make_doc, STRONG, claims=claims)
+    v = view(make_usd_doc, claims=claims)
     v["assessment"] = {**v["assessment"], "recommendation": "decline"}
     p = assessment_panels(v)
     s = p["summary"]
     assert (s["decision"], s["recommendation"], s["review"]) == ("적격", "전액 승인 비권고", "통과 · 1회")
-    assert s["gauge_text"] == "67%" and s["gauge_sub"] == "한도 20,000,000원 / 신청 30,000,000원"
+    assert s["gauge_text"] == "75%" and s["gauge_sub"] == "한도 $6000 / 신청 $8000"
     assert p["claims"] == [{"ok": True, "missing": []}, {"ok": False, "missing": ["S:x"]}, {"ok": False, "missing": []}]
-    empty = assessment_panels({"doc": make_doc("received", underwriting=None, assessment=None), "policy": None,
+    empty = assessment_panels({"doc": make_usd_doc("received", underwriting=None, assessment=None), "policy": None,
                                "assessment": None, "features": {}, "claims": []})
     assert empty["signals"] == [] and empty["capacity"] is None and empty["limit"] is None
     assert empty["expenses"] is None and empty["summary"]["gauge_text"] == "-"
     assert empty["summary"]["recommendation"] == "의견 없음"
 
 
-def test_summary_officer_decision_only_for_approve_or_decline(make_doc):
-    approved = view(make_doc, STRONG, officer_decision={"decision": "approve", "amount_krw": 5_000_000, "officer_id": "o1",
+def test_summary_officer_decision_only_for_approve_or_decline(make_usd_doc):
+    approved = view(make_usd_doc, officer_decision={"decision": "approve", "amount_cents": 500_000, "officer_id": "o1",
                                                        "conditions": [], "reason": "", "policy_override": True,
                                                        "at": "2026-11-09T05:00:00+00:00"})
     o = assessment_panels(approved)["officer"]
-    assert (o["label"], o["tone"], o["requested"], o["approved"], o["override"]) == ("승인", "green", 30_000_000,
-                                                                                      5_000_000, True)
+    assert (o["label"], o["tone"], o["requested"], o["approved"], o["override"]) == ("승인", "green", 800_000,
+                                                                                      500_000, True)
     assert o["at"] == "2026-11-09T05:00:00+00:00"
-    legacy = view(make_doc, STRONG, officer_decision={"decision": "conditional", "amount_krw": 4_000_000, "officer_id": "o1"})
+    legacy = view(make_usd_doc, officer_decision={"decision": "conditional", "amount_cents": 400_000, "officer_id": "o1"})
     assert assessment_panels(legacy)["officer"]["label"] == "승인"
-    declined = view(make_doc, STRONG, officer_decision={"decision": "decline", "amount_krw": None, "officer_id": "o1"})
+    declined = view(make_usd_doc, officer_decision={"decision": "decline", "amount_cents": None, "officer_id": "o1"})
     o = assessment_panels(declined)["officer"]
     assert (o["label"], o["tone"], o["approved"], o["override"]) == ("거절", "red", None, False)
-    assert assessment_panels(view(make_doc, STRONG))["officer"] is None
-    assert assessment_panels(view(make_doc, STRONG, officer_decision={"decision": "refer"}))["officer"] is None
+    assert assessment_panels(view(make_usd_doc))["officer"] is None
+    assert assessment_panels(view(make_usd_doc, officer_decision={"decision": "refer"}))["officer"] is None
 
 
 def usd_doc():
@@ -403,6 +338,17 @@ def test_usd_expense_donut_preserves_small_amounts_and_rejects_incomplete_costs(
     assert expenses() is None
     rows.pop(0)
     assert expenses() is None
+
+
+def test_usd_overspending_has_no_leftover_slice(key):
+    doc = usd_doc()
+    doc["underwriting"]["features"]["avg_monthly_inflow_cents"] = 100_000
+    doc["underwriting"]["expense_breakdown"] = [
+        {"group": g, "monthly_avg_cents": 150_000 if g == "rent" else 0}
+        for g in ("supplier", "rent", "payroll", "tax_insurance", "other_operating", "debt_service", "owner_draw",
+                  "unclassified")]
+    ex = assessment_panels(detail_view(doc, None, key, restore=False))["expenses"]
+    assert ex["leftover"] == -50_000 and [a["value"] for a in ex["donut"]["arcs"]] == [150_000]
 
 
 @pytest.mark.parametrize("missing_breakdown_inflow", [False, True])

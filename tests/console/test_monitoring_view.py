@@ -9,25 +9,19 @@ from datetime import date, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from console import i18n
 from console.app import ConsoleDeps, create_app
 from console.auth import CREDIT_OFFICER
 from console.monitoring import loan_view
 from journey.models import KST
+from shared.contracts import USD_V1
 
 OID = "http://schemas.microsoft.com/identity/claims/objectidentifier"
 NOW = datetime(2026, 11, 2, 9, 0, tzinfo=KST)
 KEY = b"console-test-pseudonym-key-0123456789"
 
-BASELINE = {
-    "avg_weekly_revenue": 9_000_000, "revenue_volatility": 0.12, "cash_buffer_days": 30.0,
-    "operating_daily_krw": 900_000, "tax_bank_match_ratio": 0.97,
-    "seasonal_index": {f"{m:02d}": 1.0 for m in range(1, 13)},
-}
-LEDGER_BASELINE = {
-    "weekly_orders": 5_000_000, "return_rate": 0.04, "deduction_rate": 0.08, "weekly_settle_net": 4_000_000,
-    "platform_weekly_net": {"naver": 4_000_000}, "platform_weekly_orders": {"naver": 5_000_000},
-    "prior_advance": False, "month_index": {f"{m:02d}": 1.0 for m in range(1, 13)},
-}
+BASELINE = {"avg_weekly_revenue_cents": 90_000, "cash_buffer_days": 30.0}
+USD = USD_V1.model_dump()
 
 
 def principal(*roles, oid):
@@ -43,21 +37,20 @@ def _row(week: int, **ledger) -> dict:
     start = date(2026, 9, 1) + timedelta(weeks=week - 1)
     row = {
         "week": week, "start": start.isoformat(), "end": (start + timedelta(days=6)).isoformat(),
-        "revenue": 5_000_000, "revenue_ratio": 0.556,
-        "operating_out": 2_500_000, "debt_service": 1_000_000, "high_cost_lender": 0, "high_cost_count": 0,
-        "loan_proceeds": 0, "unclassified_in": 0, "end_balance": 14_000_000, "buffer_days": 15.6,
+        "end_balance_cents": 140_000, "revenue_cents": 50_000, "expected_revenue_cents": 90_000,
+        "revenue_vs_expected": 0.556,
     }
     row.update(ledger)
     return row
 
 
 LEDGER_ROWS = [
-    _row(1, order_gross=5_000_000, returns=200_000, held=0, deductions=400_000, settle_net=4_400_000,
-         return_rate=0.04, deduction_rate=0.08, orders_vs_expected=1.0),
-    _row(2, order_gross=4_800_000, returns=250_000, held=0, deductions=420_000, settle_net=4_130_000,
-         return_rate=0.05, deduction_rate=0.09, orders_vs_expected=0.95),
-    _row(3, order_gross=4_500_000, returns=300_000, held=1_500_000, deductions=450_000, settle_net=2_250_000,
-         return_rate=0.07, deduction_rate=0.10, orders_vs_expected=0.85),
+    _row(1, order_gross_cents=500_000, returns_cents=20_000, held_cents=0, deductions_cents=40_000,
+         settle_net_cents=440_000, return_rate=0.04, deduction_rate=0.08, orders_vs_expected=1.0),
+    _row(2, order_gross_cents=480_000, returns_cents=25_000, held_cents=0, deductions_cents=42_000,
+         settle_net_cents=413_000, return_rate=0.05, deduction_rate=0.09, orders_vs_expected=0.95),
+    _row(3, order_gross_cents=450_000, returns_cents=30_000, held_cents=150_000, deductions_cents=45_000,
+         settle_net_cents=225_000, return_rate=0.07, deduction_rate=0.10, orders_vs_expected=0.85),
 ]
 
 
@@ -71,7 +64,7 @@ def make_loan_with_ledger() -> dict:
         "replay_id": "rp-l1", "consent_id": "m-l1", "flow_start": "2026-09-01", "started_at": NOW.isoformat(),
         "mode": "inline", "status": "replaying", "processed_week": 3, "seen_triggers": ["settlement_hold"],
         "overrides": {}, "weeks": _weeks(LEDGER_ROWS), "alert_ids": ["ew-rp-l1-w03"], "case_ids": [], "error": None,
-        "pg": "ok", "ledger_baseline": LEDGER_BASELINE, "holds": [],
+        "pg": "ok", "ledger_baseline": None, "holds": [],
         "escalation": {"stage1": {"alert_id": "ew-rp-l1-w03", "on": "2026-09-22", "status": "sent", "reason": None},
                        "stage2": {"alert_id": "ew-rp-l1-w03", "on": "2026-09-22", "status": "skipped",
                                   "reason": "no_options"}},
@@ -79,7 +72,7 @@ def make_loan_with_ledger() -> dict:
     return {
         "id": "app-ledger", "loan_id": "app-ledger", "application_id": "app-ledger",
         "applicant_id": "seller-dailylook-01", "industry": "카페", "underwriting_consent_id": "c-1",
-        "decision": "approve", "amount_krw": 20_000_000, "tenor_months": 12,
+        "decision": "approve", "amount_cents": 2_000_000, "tenor_months": 12, **USD,
         "approved_at": "2026-10-31T09:00:00+09:00", "baseline": BASELINE, "monitoring": monitoring,
         "repayment": None, "updated_at": NOW.isoformat(),
     }
@@ -102,9 +95,8 @@ def make_alert_with_cause() -> dict:
 def make_legacy_loan() -> dict:
     """원장 필드·ledger_baseline이 없는 옛 재생 문서(2026-11-11 이전)."""
     row = {
-        "week": 1, "start": "2026-08-01", "end": "2026-08-07", "revenue": 4_000_000, "revenue_ratio": 0.444,
-        "operating_out": 2_000_000, "debt_service": 1_000_000, "high_cost_lender": 0, "high_cost_count": 0,
-        "loan_proceeds": 0, "unclassified_in": 0, "end_balance": 10_000_000, "buffer_days": 20.0,
+        "week": 1, "start": "2026-08-01", "end": "2026-08-07", "end_balance_cents": 100_000, "revenue_cents": 40_000,
+        "expected_revenue_cents": 90_000, "revenue_vs_expected": 0.444,
     }
     monitoring = {
         "replay_id": "rp-legacy", "consent_id": "m-legacy", "flow_start": "2026-08-01", "started_at": NOW.isoformat(),
@@ -119,7 +111,7 @@ def make_legacy_loan() -> dict:
     return {
         "id": "app-legacy", "loan_id": "app-legacy", "application_id": "app-legacy",
         "applicant_id": "seller-dailylook-01", "industry": "카페", "underwriting_consent_id": "c-1",
-        "decision": "approve", "amount_krw": 10_000_000, "tenor_months": 12,
+        "decision": "approve", "amount_cents": 1_000_000, "tenor_months": 12, **USD,
         "approved_at": "2026-09-30T09:00:00+09:00", "baseline": BASELINE, "monitoring": monitoring,
         "repayment": None, "updated_at": NOW.isoformat(),
     }
@@ -172,7 +164,7 @@ class FakeMonitoring:
     def get_contacts(self, loan_id, replay_id):
         return CONTACTS if (loan_id, replay_id) == ("app-ledger", "rp-l1") else None
 
-    def list_loans(self, limit, *, legacy: bool = False):
+    def list_loans(self, limit):
         return list(self.loans.values())[:limit]
 
     def get_loan(self, loan_id):
@@ -201,9 +193,10 @@ def client(loan_with_ledger, alert_with_cause, legacy_loan, legacy_alert):
 
 
 def test_alert_cause_chip(loan_with_ledger, alert_with_cause):
-    v = loan_view(loan_with_ledger, [alert_with_cause], None, KEY, restore=False)
+    with i18n.use("ko"):
+        v = loan_view(loan_with_ledger, [alert_with_cause], None, KEY, restore=False)
     assert v["alerts"][0]["cause_label"] == "정산 보류" and v["alerts"][0]["secondary_labels"] == ["고금리 차입"]
-    assert v["ledger_rows"][2]["held"] > 0 and v["ledger_note"] is None
+    assert v["ledger_rows"][2]["held_cents"] > 0 and v["ledger_note"] is None
 
 
 def test_legacy_alert_and_replay_render(client, legacy_loan, legacy_alert):
@@ -219,7 +212,7 @@ def test_ledger_table_renders(client, loan_with_ledger):
 def test_alert_card_shows_reason_and_check_action(client, loan_with_ledger):
     html = client.get(f"/loans/{loan_with_ledger['id']}", headers=OFFICER).text
     card = html[html.index('id="ew-rp-l1-w03"'):]
-    assert "이유" in card and "확인할 조치" in card
+    assert "사유" in card and "확인할 조치" in card
     assert "정산 보류 해제 예정일과 다른 계좌 가용자금을 확인하세요." in card
     # 이 경보로 나간 단계 자동 안내(1단계 발송, 2단계는 고를 옵션이 없어 건너뜀)
     assert "이 경보로 자동 발송된 안내" in card and "잔고 부족 예상 알림" in card

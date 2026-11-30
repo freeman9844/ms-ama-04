@@ -6,6 +6,7 @@ from functools import partial
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from agents.data_assembly import FLAG_AGENT_FALLBACK, SourceError
 from agents.gateway import GatewayRunner
@@ -15,7 +16,6 @@ from journey import activities
 from journey.activities import (
     ACTIVITIES,
     Deps,
-    StoreCache,
     assemble_data,
     assess_credit,
     evaluate_policy,
@@ -30,15 +30,15 @@ from agents.txn_classify import DecisionClient
 from journey.adapters import HttpMockApi, HttpPolicyApi, PolicyUnavailable, agent_settings
 from journey.models import KST
 from mockapis.app import create_app as create_mock_app
-from mockapis.demo import build_demo_cases
+from mockapis.demo import FlowStore
 from policy.app import create_app as create_policy_app
-from policy.rules import load_rules
-from shared.contracts import MKT_FEATURES
+from shared.contracts import USD_V1
 
 AS_OF = date(2026, 11, 2)
 SECRET = b"s" * 32
 KEY = b"k" * 32
 NOW = datetime(2026, 11, 2, 9, 0, tzinfo=KST)
+USD = USD_V1.model_dump()
 
 
 class MemoryStore:
@@ -117,8 +117,7 @@ class FailingRunner:
 
 @pytest.fixture
 def mock_client():
-    app = create_mock_app(build_demo_cases(AS_OF), SECRET, lambda: NOW)
-    return TestClient(app)
+    return TestClient(create_mock_app(FlowStore(AS_OF), SECRET, lambda: NOW))
 
 
 @pytest.fixture
@@ -127,7 +126,7 @@ def deps(mock_client):
         store=MemoryStore(),
         raw=MemoryRaw(),
         mock=HttpMockApi(client=mock_client),
-        policy=HttpPolicyApi(client=TestClient(create_policy_app(load_rules()))),
+        policy=HttpPolicyApi(client=TestClient(create_policy_app())),
         events=Outbox(),
         pseudonym_key=KEY,
         clock=lambda: NOW,
@@ -136,7 +135,7 @@ def deps(mock_client):
 
 
 def consent_for(deps, applicant_id="seller-dailylook-01", application_id="app-1"):
-    return request_consent(deps, {"application_id": application_id, "applicant_id": applicant_id})
+    return request_consent(deps, {**USD, "application_id": application_id, "applicant_id": applicant_id})
 
 
 def assembled(deps, applicant_id="seller-dailylook-01"):
@@ -144,6 +143,7 @@ def assembled(deps, applicant_id="seller-dailylook-01"):
     report = assemble_data(
         deps,
         {
+            **USD,
             "application_id": "app-1",
             "consent_id": consent["consent_id"],
             "token": consent["token"],
@@ -155,11 +155,12 @@ def assembled(deps, applicant_id="seller-dailylook-01"):
 
 def underwrite_input(consent_id):
     return {
+        **USD,
         "application_id": "app-1",
         "consent_id": consent_id,
         "as_of": AS_OF.isoformat(),
-        "requested_amount_krw": 3_300_000,
-        "requested_tenor_months": 12,
+        "requested_amount_cents": 500_000,
+        "requested_tenor_months": 6,
     }
 
 
@@ -168,8 +169,7 @@ def test_explicit_usd_inputs_through_source_and_decision_activities(deps):
     from mockapis.demo import FlowStore
     from shared.contracts import USD_V1
 
-    cases = build_demo_cases(AS_OF)
-    app = create_mock_app(cases, SECRET, lambda: NOW, flows=FlowStore(cases, AS_OF))
+    app = create_mock_app(FlowStore(AS_OF), SECRET, lambda: NOW)
     deps = replace(deps, mock=HttpMockApi(client=TestClient(app)))
     meta = USD_V1.model_dump()
     common = {**meta, "application_id": "app-usd", "applicant_id": "seller-bakery-20"}
@@ -183,8 +183,6 @@ def test_explicit_usd_inputs_through_source_and_decision_activities(deps):
     uw = underwrite(deps, payload)
     assert "_krw" not in str(uw)
     assert evaluate_policy(deps, uw["features"])["max_amount_cents"] == 500000
-    with pytest.raises(ValueError):
-        underwrite(deps, payload | {"requested_amount_krw": 500000})
 
 
 def test_save_document_rejects_unknown_container(deps):
@@ -232,26 +230,17 @@ def test_assemble_data_writes_raw_blobs_per_consent(deps):
     assert "token" not in json.dumps(report)
 
 
-def test_assemble_data_records_conversation_on_consent(deps):
-    d = Deps(**{**deps.__dict__, "agents": FailingRunner()})
-    consent, report = assembled(d)
-    assert report["conversation_id"] == "conv_x"
-    doc = d.store.read("consents", consent["consent_id"], consent["consent_id"])
-    assert doc["foundry_conversations"] == ["conv_x"]
-
-
 def test_underwrite_and_policy_on_real_apps(deps):
     consent, _ = assembled(deps)
     result = underwrite(deps, underwrite_input(consent["consent_id"]))
     assert result["features"]["application_id"] == "app-1"
     assert result["features"]["months_of_history"] == 12
-    assert result["signals"]["classification_rules"]
-    assert {c["payer"] for c in result["settlement_profile"]["channels"]} >= {"네이버파이낸셜", "토스페이먼츠"}
-    assert [e["group"] for e in result["expense_breakdown"]][0] == "supplier" and len(result["expense_breakdown"]) == 8
+    assert all(result[k] == v for k, v in USD.items()) and "_krw" not in json.dumps(result)
+    assert (result["settlement_profile"], result["classification"], result["category_overrides"]) == (None, None, {})
     assert [r["month"] for r in result["expense_monthly"]] == [m["month"] for m in result["monthly"]]
     decision = evaluate_policy(deps, result["features"])
     assert decision["decision"] == "eligible"
-    assert decision["max_amount_krw"] == 3_300_000
+    assert decision["max_amount_cents"] == 500_000
 
 
 def test_underwrite_flags_high_cost_lender(deps):
@@ -270,29 +259,8 @@ def test_underwrite_without_pg_json_has_no_ledger(deps):
     consent, _ = assembled(deps)
     deps.raw.blobs.pop((f"consent-{consent['consent_id']}", "pg.json"))
     result = underwrite(deps, underwrite_input(consent["consent_id"]))
-    assert result["pg_ledger"] == {"available": False} and "pg_ledger_unavailable" not in result["flags"]
+    assert result["pg_ledger"]["available"] is False and "pg_ledger_unavailable" not in result["flags"]
     assert result["features"]["pg_reconciliation_ratio"] is None
-
-
-def test_underwrite_with_corrupt_pg_json_flags(deps):
-    consent, _ = assembled(deps)
-    deps.raw.blobs[(f"consent-{consent['consent_id']}", "pg.json")] = [{"platform": ""}]
-    result = underwrite(deps, underwrite_input(consent["consent_id"]))
-    assert result["pg_ledger"] == {"available": False} and "pg_ledger_unavailable" in result["flags"]
-
-
-def test_underwrite_with_unparseable_pg_json_flags(deps, monkeypatch):
-    consent, _ = assembled(deps)
-    real_get = deps.raw.get_json
-
-    def broken(container, name):
-        if name == "pg.json":
-            raise json.JSONDecodeError("bad", "{", 1)
-        return real_get(container, name)
-
-    monkeypatch.setattr(deps.raw, "get_json", broken)
-    result = underwrite(deps, underwrite_input(consent["consent_id"]))
-    assert result["pg_ledger"] == {"available": False} and "pg_ledger_unavailable" in result["flags"]
 
 
 def test_underwrite_returns_marketplace_features(deps):
@@ -307,29 +275,12 @@ def test_underwrite_missing_marketplace_no_flag(deps):
     consent, _ = assembled(deps)
     deps.raw.blobs.pop((f"consent-{consent['consent_id']}", "marketplace.json"))
     result = underwrite(deps, underwrite_input(consent["consent_id"]))
-    assert result["marketplace"] == {"available": False} and "marketplace_unavailable" not in result["flags"]
-    assert all(result["features"][name] is None for name in MKT_FEATURES)
-
-
-def test_underwrite_empty_marketplace_store_is_unavailable_without_flag(deps):
-    consent, _ = assembled(deps)
-    deps.raw.blobs[(f"consent-{consent['consent_id']}", "marketplace.json")] = {
-        "schema_version": "1", "as_of": AS_OF.isoformat(), "platforms": [], "penalties": []}
-    result = underwrite(deps, underwrite_input(consent["consent_id"]))
-    assert result["marketplace"] == {"available": False} and "marketplace_unavailable" not in result["flags"]
-
-
-def test_underwrite_flags_corrupt_marketplace(deps):
-    consent, _ = assembled(deps)
-    deps.raw.blobs[(f"consent-{consent['consent_id']}", "marketplace.json")] = {"platforms": "oops"}
-    result = underwrite(deps, underwrite_input(consent["consent_id"]))
-    assert "marketplace_unavailable" in result["flags"]
-    assert result["marketplace"]["available"] is False
-    assert all(result["features"][name] is None for name in MKT_FEATURES)
+    assert result["marketplace"]["available"] is False and "marketplace_unavailable" not in result["flags"]
+    assert all(v is None for k, v in result["features"].items() if k.startswith("mkt_"))
 
 
 def test_underwrite_requires_raw_data(deps):
-    with pytest.raises(RuntimeError, match="원천 데이터 없음"):
+    with pytest.raises(ValidationError):
         underwrite(deps, underwrite_input("missing"))
 
 
@@ -354,15 +305,16 @@ def journey_activities(deps):
 
 
 START = {
+    **USD,
     "application_id": "app-1",
     "applicant_id": "seller-dailylook-01",
-    "requested_amount_krw": 3_300_000,
-    "requested_tenor_months": 12,
+    "requested_amount_cents": 500_000,
+    "requested_tenor_months": 6,
 }
 
 
 def test_full_journey_approved_end_to_end(deps, run_journey):
-    approve = {"decision": "approve", "officer_id": "officer-1", "amount_krw": 3_300_000}
+    approve = {**USD, "decision": "approve", "officer_id": "officer-1", "amount_cents": 500_000}
     result, ctx = run_journey(START, journey_activities(with_deps(deps, agents=UnderwritingRunner())),
                               [("event", approve)])
     assert result == {"application_id": "app-1", "status": "approved"}
@@ -377,7 +329,7 @@ def test_full_journey_approved_end_to_end(deps, run_journey):
 
 def test_full_journey_sources_down_goes_incomplete(deps, mock_client, run_journey):
     mock_client.post("/admin/faults", json={"mode": "unavailable"})
-    decline = {"decision": "decline", "officer_id": "officer-1", "reason": "자료 미비"}
+    decline = {**USD, "decision": "decline", "officer_id": "officer-1", "reason": "자료 미비"}
     result, ctx = run_journey(START, journey_activities(deps), [("event", decline)])
     assert result["status"] == "declined"
     final = ctx.saved[-1]
@@ -386,25 +338,14 @@ def test_full_journey_sources_down_goes_incomplete(deps, mock_client, run_journe
     assert not ctx.called("underwrite")
 
 
-class FakeDecider:
-    def __init__(self, answer=("supplier", 0.95), error=None):
-        self.answer, self.error, self.states = answer, error, []
-
-    def choose(self, state):
-        self.states.append(state)
-        if self.error:
-            raise self.error
-        return self.answer
-
-
 ANALYST_DRAFT = {
     "recommendation": "approve",
-    "summary": "상환 여력이 충분하다.",
-    "claims": [{"text": "DSCR은 4.106다.", "metric_ids": ["M:dscr"], "txn_ids": []}],
+    "summary": "Repayment capacity is sufficient.",
+    "claims": [{"text": "Debt service coverage is strong.", "metric_ids": ["M:dscr"], "txn_ids": []}],
     "counterfactuals": [],
     "officer_checks": [],
 }
-REVIEW = {"verdicts": [{"claim_index": 0, "supported": True, "reason": "일치"}], "feedback": "", "check_verdicts": [], "summary_supported": True}
+REVIEW = {"verdicts": [{"claim_index": 0, "supported": True, "reason": "Consistent with the evidence."}], "feedback": "", "check_verdicts": [], "summary_supported": True}
 
 
 class UnderwritingRunner:
@@ -427,65 +368,12 @@ def with_deps(deps, **changes):
     return Deps(**{**deps.__dict__, **changes})
 
 
-def test_underwrite_without_decider_skips_semantic_classification(deps):
-    consent, _ = assembled(deps)
-    result = underwrite(deps, underwrite_input(consent["consent_id"]))
-    assert result["classification"] is None and result["category_overrides"] == {}
-    assert len(result["monthly"]) == 12 and result["signals"]["semantic_overrides"] == 0
-
-
-def test_underwrite_classifies_unresolved_without_caching_transfers(deps):
-    consent, _ = assembled(deps)
-    decider = FakeDecider()
-    d = with_deps(deps, decider=decider, cache=StoreCache(deps.store))
-    first = underwrite(d, underwrite_input(consent["consent_id"]))
-    m = first["classification"]["metrics"]
-    assert m["decision_calls"] == m["unique_descriptions"] > 0 and m["cache_hits"] == 0
-    assert first["category_overrides"] == {}
-    expenses = {e["group"]: e["monthly_avg_krw"] for e in first["expense_breakdown"]}
-    assert expenses["unclassified"] == 0 and expenses["supplier"] > 0  # 의미 라벨이 지출 구성으로 간다
-    assert {s["business_industry"] for s in decider.states} == {"패션의류"}
-    # 자동이체 적요(연금·솔루션·카드대금)만 공유 캐시에 남고, 이체(공급처 송금·광고 충전)는 남지 않는다.
-    cached = [k for c, k in deps.store.docs if c == "classifications"]
-    assert 0 < len(cached) < m["unique_descriptions"]
-    second = underwrite(d, underwrite_input(consent["consent_id"]))["classification"]["metrics"]
-    assert (second["decision_calls"], second["cache_hits"]) == (m["unique_descriptions"] - len(cached), len(cached))
-
-
-def test_underwrite_records_fallback_conversation_on_consent(deps):
-    consent, _ = assembled(deps)
-    d = with_deps(deps, decider=FakeDecider(("cannot_tell", 0.5)), agents=FailingRunner())
-    result = underwrite(d, underwrite_input(consent["consent_id"]))
-    assert result["classification"]["metrics"]["fallback_errors"] == 1
-    doc = deps.store.read("consents", consent["consent_id"], consent["consent_id"])
-    assert doc["foundry_conversations"] == ["conv_x"]
-
-
-def test_semantic_debt_label_is_conservative(deps):
-    consent, _ = assembled(deps)
-    base = underwrite(deps, underwrite_input(consent["consent_id"]))
-    d = with_deps(deps, decider=FakeDecider(("high_cost_lender", 0.95)))
-    result = underwrite(d, underwrite_input(consent["consent_id"]))
-    assert result["category_overrides"] and set(result["category_overrides"].values()) == {"high_cost_lender"}
-    assert "high_cost_lender_detected" in result["flags"]
-    assert result["features"]["dscr"] <= base["features"]["dscr"]
-    assert result["features"]["cash_buffer_days"] <= base["features"]["cash_buffer_days"]
-
-
-def test_decider_outage_falls_back_to_rules(deps):
-    consent, _ = assembled(deps)
-    base = underwrite(deps, underwrite_input(consent["consent_id"]))
-    d = with_deps(deps, decider=FakeDecider(error=RuntimeError("503")))
-    result = underwrite(d, underwrite_input(consent["consent_id"]))
-    assert result["classification"]["metrics"]["decision_errors"] > 0
-    assert result["features"] == base["features"]
-
-
 def assess_input(deps, applicant_id="seller-dailylook-01"):
     consent, _ = assembled(deps, applicant_id)
     uw = underwrite(deps, underwrite_input(consent["consent_id"]))
     policy = evaluate_policy(deps, uw["features"])
-    payload = {"application_id": "app-1", "consent_id": consent["consent_id"], "underwriting": uw, "policy": policy}
+    payload = {**USD, "application_id": "app-1", "consent_id": consent["consent_id"], "underwriting": uw,
+               "policy": policy}
     return consent, json.loads(json.dumps(payload))
 
 
@@ -550,14 +438,6 @@ def test_unreported_assessment_result_is_not_evidence_of_empty_inventory(deps, m
     assert {"id": "cntr_returned", "deleted": False} in doc["foundry_containers"]
 
 
-def test_store_cache_round_trip(deps):
-    cache = StoreCache(deps.store)
-    assert cache.get("k1") is None
-    cache.put("k1", {"label": "supplier", "confidence": 0.9})
-    assert cache.get("k1")["label"] == "supplier"
-    assert deps.store.read("classifications", "k1", "k1")["id"] == "k1"
-
-
 def test_agent_settings_disabled_without_endpoints():
     assert agent_settings({}, lambda scope: "t") == {}
 
@@ -574,7 +454,6 @@ def test_agent_settings_builds_agents_decider_and_models():
     assert isinstance(settings["decider"], DecisionClient)
     assert settings["agents"] is not None
     assert (settings["analyst_model"], settings["reviewer_model"]) == ("gpt-x", "gpt-5.6-luna")
-    assert settings["classifier_model"] == "gpt-5.6-luna"
     assert (settings["notice_model"], settings["grievance_model"]) == ("gpt-5.6-luna", "gpt-5.6-luna")
     assert settings["translate_model"] == "gpt-6-luna" and settings["translator"] is not None
     assert agent_settings({**env, "TRANSLATE_MODEL": "gpt-y"}, lambda scope: "t")["translate_model"] == "gpt-y"
@@ -610,7 +489,7 @@ def test_request_consent_schedules_lifecycle(deps):
     consent = consent_for(deps)
     ((queue, message),) = deps.queue.sent
     assert queue == "consent-lifecycle"
-    assert message == {"consent_id": consent["consent_id"], "expires_at": consent["expires_at"]}
+    assert message == {**USD, "consent_id": consent["consent_id"], "expires_at": consent["expires_at"]}
     doc = deps.store.read("consents", consent["consent_id"], consent["consent_id"])
     assert doc["lifecycle_error"] is None and doc["status"] == "granted"
 

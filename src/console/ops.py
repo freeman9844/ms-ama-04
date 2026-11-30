@@ -4,6 +4,7 @@ from collections import Counter
 from collections.abc import Iterable
 from typing import Any, Protocol
 
+from console import translate
 from console.i18n import _
 from opsmetrics.fairness import gap_pp_from_env
 from opsmetrics.labels import AXIS_LABELS, STEP_LABELS
@@ -11,17 +12,20 @@ from opsmetrics.prices import load_prices
 from opsmetrics.projection import archetype_of
 from opsmetrics.summary import summarize
 from shared.opinions import CURRENT, opinion_state
+from shared.segments import AGE_BANDS
 
 
 RECENT_RUN = "recent"
 RECENT_LIMIT = 100
-RECENT_LABEL = "최근 신청 100건(전체 채널)"
+RECENT_LABEL = "Latest 100 applications (all channels)"
+# 업력 구간 값(shared.segments.AGE_BANDS)은 한국어 데이터 코드다. 세그먼트 표에는 이 표시명으로 보인다.
+AGE_BAND_LABELS = dict(zip(AGE_BANDS, ("<1 yr", "1–3 yrs", "3+ yrs"), strict=True))
 
 
 class OpsStore(Protocol):
-    def runs(self, *, legacy: bool = False) -> list[str]: ...
-    def by_run(self, run_id: str, *, legacy: bool = False) -> list[dict[str, Any]]: ...
-    def recent(self, limit: int, *, legacy: bool = False) -> list[dict[str, Any]]: ...
+    def runs(self) -> list[str]: ...
+    def by_run(self, run_id: str) -> list[dict[str, Any]]: ...
+    def recent(self, limit: int) -> list[dict[str, Any]]: ...
 
 
 def _stamp(run_id: str) -> str:
@@ -42,8 +46,13 @@ def run_options(runs: Iterable[str]) -> list[tuple[str, str]]:
     return [(RECENT_RUN, _(RECENT_LABEL))] + [(r, r) for r in sorted_runs(runs)]
 
 
-def scope_docs(store: OpsStore, selected: str, *, legacy: bool = False) -> list[dict[str, Any]]:
-    return store.recent(RECENT_LIMIT, legacy=legacy) if selected == RECENT_RUN else store.by_run(selected, legacy=legacy)
+def segment_value(value: Any) -> Any:
+    """세그먼트 표의 값. 업력 구간은 표시명으로, 나머지(업종·지역)는 데이터 번역으로."""
+    return _(AGE_BAND_LABELS[value]) if value in AGE_BAND_LABELS else translate.data(value)
+
+
+def scope_docs(store: OpsStore, selected: str) -> list[dict[str, Any]]:
+    return store.recent(RECENT_LIMIT) if selected == RECENT_RUN else store.by_run(selected)
 
 
 def ops_view(docs: list[dict[str, Any]]) -> dict[str, Any]:

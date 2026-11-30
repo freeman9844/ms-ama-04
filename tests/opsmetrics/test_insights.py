@@ -11,6 +11,7 @@ from opsmetrics.insights import (
     throughput,
 )
 from opsmetrics.projection import project
+from shared.contracts import USD_V1
 
 T0 = datetime(2026, 11, 4, 1, 0, tzinfo=UTC)
 
@@ -23,7 +24,7 @@ def p(*, policy="eligible", rec="approve", officer=None, override=False, codes=(
         "policy": {"decision": policy, "reason_codes": list(codes)} if policy else None,
         "assessment": {"schema_version": "2", "review": {"passed": True}, "recommendation": rec} if rec else None,
         "officer_decision": officer, "policy_override": override, "sla_escalated": escalated,
-        "requested_amount_krw": 500, "approved_amount_krw": 500 if officer == "approve" else None,
+        "requested_amount_cents": 500, "approved_amount_cents": 500 if officer == "approve" else None,
         "flags": list(flags), "steps": list(steps), "timeline": timeline,
     }
 
@@ -56,8 +57,8 @@ def test_archived_ops_projection_without_review_metadata_is_not_a_full_request_v
     ("approve", None, 300, 0, 0), ("approve", 500, None, 0, 0),
 ])
 def test_projected_agreement_compares_actual_full_amount(rec, requested, approved, compared, agreed):
-    snapshot = project({"assessment": p(rec=rec)["assessment"], "requested_amount_krw": requested,
-                        "officer_decision": {"decision": "approve", "amount_krw": approved}})
+    snapshot = project({**USD_V1.model_dump(), "assessment": p(rec=rec)["assessment"], "requested_amount_cents": requested,
+                        "officer_decision": {"decision": "approve", "amount_cents": approved}})
     agreement = decision_funnel([snapshot])["agreement"]
     assert (agreement["compared"], agreement["agreed"]) == (compared, agreed)
 

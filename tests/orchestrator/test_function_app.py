@@ -10,12 +10,15 @@ from journey.activities import ACTIVITIES
 from journey.consent import CONSENT_ACTIVITIES, LIFECYCLE_ORCHESTRATOR
 from journey.entry import handle_decision, handle_start, should_start
 from journey.orchestration import EVENT_OFFICER_DECISION, ORCHESTRATOR
+from shared.contracts import USD_V1
 
 ROOT = Path(__file__).resolve().parents[2] / "src" / "orchestrator"
+USD = USD_V1.model_dump()
 START = {
+    **USD,
     "application_id": "app-1",
     "applicant_id": "seller-dailylook-01",
-    "requested_amount_krw": 10_000_000,
+    "requested_amount_cents": 1_000_000,
     "requested_tenor_months": 6,
 }
 
@@ -64,7 +67,7 @@ def test_duplicate_start_is_ignored():
     assert client.started == []
 
 
-@pytest.mark.parametrize("body", ["not json", json.dumps({**START, "requested_amount_krw": -1}), json.dumps({**START, "x": 1}),
+@pytest.mark.parametrize("body", ["not json", json.dumps({**START, "requested_amount_cents": -1}), json.dumps({**START, "x": 1}),
                                   json.dumps({**START, "requested_tenor_months": 2}), json.dumps({**START, "requested_tenor_months": 12})])
 def test_invalid_start_is_dropped(body):
     client = FakeClient()
@@ -74,7 +77,7 @@ def test_invalid_start_is_dropped(body):
 
 def test_decision_raised_on_running_instance():
     client = FakeClient("Running")
-    decision = {"decision": "approve", "officer_id": "o-1", "amount_krw": 10_000_000}
+    decision = {**USD, "decision": "approve", "officer_id": "o-1", "amount_cents": 1_000_000}
     body = json.dumps({"application_id": "app-1", "decision": decision})
     assert run(handle_decision(client, body)) is True
     assert client.raised == [("app-1", EVENT_OFFICER_DECISION, decision)]
@@ -168,7 +171,7 @@ def test_pretranslate_triggers_only_with_cosmos_connection(monkeypatch):
             binding = json.loads(functions[f"pretranslate_{source}"].get_function_json())["bindings"][0]
             assert binding["type"] == "cosmosDBTrigger" and binding["connection"] == "CosmosDBConnection"
             assert binding["databaseName"] == "%COSMOS_DATABASE%" and binding["containerName"] == source
-            assert binding["leaseContainerName"] == "leases" and binding["leaseContainerPrefix"] == f"{source}-g2-"
+            assert binding["leaseContainerName"] == "leases" and binding["leaseContainerPrefix"] == f"{source}-g3-"
             assert binding["createLeaseContainerIfNotExists"] is False and binding["maxItemsPerInvocation"] == 20
             start = datetime.strptime(binding["startFromTime"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
             assert abs(datetime.now(UTC) - timedelta(days=7) - start) < timedelta(days=1)

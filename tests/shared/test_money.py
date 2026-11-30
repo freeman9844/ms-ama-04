@@ -3,7 +3,6 @@ from pydantic import ValidationError
 
 from console import customer
 from journey import validation
-from journey.models import StartRequest
 from shared import contracts
 
 
@@ -43,7 +42,8 @@ def test_ledger_minor_units_are_not_limited_to_product_amounts():
 def test_product_version_drives_currency():
     legacy = {**START, "requested_amount_krw": 500000}
     new = {**START, **USD, "requested_amount_cents": 500001}
-    assert isinstance(validation.parse_start_request(legacy), StartRequest)
+    with pytest.raises(ValidationError):
+        validation.parse_start_request(legacy)
     assert validation.parse_start_request(new).model_dump(exclude_defaults=True) == new
     for field in USD:
         with pytest.raises(ValidationError):

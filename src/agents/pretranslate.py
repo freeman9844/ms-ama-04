@@ -1,8 +1,8 @@
-"""영문 화면 사전 번역의 공유 단위(오케스트레이터 변경 피드 처리기와 콘솔이 함께 쓴다).
+"""다국어 데이터 사전 번역의 공유 단위(오케스트레이터 변경 피드 처리기와 콘솔이 함께 쓴다).
 
-- 어떤 문서의 어떤 경로가 번역 대상인지(ALLOWLIST)와 그 문구를 뽑는 규칙(extract).
+- 어떤 문서의 어떤 경로가 번역 대상인지(ALLOWLIST)와 대상 언어로 옮길 문구를 뽑는 규칙(extract).
 - 문구를 가명처리할 원천(프로필·거래)을 문서에서 찾아 읽는 규칙(load_case_raw).
-- 번역 문서의 키·모양(translation_id·translation_doc)과 토큰 보존 검사(tokens_kept), 배치 분할(batches).
+- 번역 문서의 키·모양(translation_id·translation_doc, 대상 언어별 한 문서)과 토큰 보존 검사(tokens_kept), 배치 분할(batches).
 `console`·`journey`는 가져오지 않는다. 두 이미지(콘솔·Functions)에 함께 실린다.
 """
 
@@ -11,8 +11,9 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Protocol
 
-from shared.contracts import ApplicantProfile, Transaction, UsdTransaction
-from shared.product_context import product_of
+from shared.contracts import UsdTransaction
+from shared.lang import needs_translation
+from shared.product_context import require_product
 from shared.usd_source import UsdProfile
 from shared.opinions import archived_reply, published_opinion
 from shared.pseudonymize import tokens
@@ -23,7 +24,7 @@ BATCH_CHARS = 8000
 
 # 컨테이너별 번역 대상 경로. 점으로 키를 따라가고 `[]`는 리스트의 모든 항목이다.
 # 콘솔 템플릿의 |mt·|mt_ref 대상을 저장 문서 경로로 되짚은 것이다. 정책 사유 메시지(reason_codes)는
-# 카탈로그(locales/en/data.json)에 있어 뺐고, 시스템 오류 문자열(analyst_error 등)과 코드가 만든 문구도 뺐다.
+# 카탈로그(locales/*/data.json)에 있어 뺐고, 시스템 오류 문자열(analyst_error 등)과 코드가 만든 문구도 뺐다.
 ALLOWLIST: dict[str, tuple[str, ...]] = {
     "applications": (
         "assessment.summary",  # detail: a.summary
@@ -34,12 +35,18 @@ ALLOWLIST: dict[str, tuple[str, ...]] = {
     ),
     "loans": (
         "repayment.plan_change.reason",  # loan: pc.reason(플랜 변경 결정 사유)
+        "monitoring.weeks[].watch.why_now",  # loan: 단계 기록(j.why_now)
+        "monitoring.weeks[].watch.outlook",  # loan: 단계 기록(j.outlook)
+        "monitoring.weeks[].watch.adjust_reason",  # loan: 단계 기록(j.adjust_reason)
     ),
     "alerts": (
         # 경보 문서
         "summary",  # loan: a.summary
         "check_action",  # 경보의 확인할 조치
         "signals[].text",  # loan: s.text
+        "why_now",  # loan: 경보 설명(a.why_now)
+        "outlook",  # loan: 경보 설명(a.outlook)
+        "adjust_reason",  # loan: 경보 설명(a.adjust_reason)
         "collections.reason",  # loan: collections_block(c.reason, 옛 문서)
         "restructure.note",  # loan: restructure_block(rs.note)
         "restructure.reason",  # loan: restructure_block(rs.reason, 심사역 결정 사유)
@@ -79,10 +86,6 @@ class RawStore(Protocol):
     def get_json(self, container: str, name: str) -> Any: ...
 
 
-def _has_korean(text: Any) -> bool:
-    return isinstance(text, str) and any("가" <= ch <= "힣" for ch in text)
-
-
 def _walk(node: Any, parts: Sequence[str]) -> Iterator[str]:
     if not parts:
         if isinstance(node, str):
@@ -98,12 +101,12 @@ def _walk(node: Any, parts: Sequence[str]) -> Iterator[str]:
             yield from _walk(item, rest)
 
 
-def extract(source: str, doc: Mapping[str, Any]) -> list[str]:
-    """허용 경로의 한국어 문자열을 처음 나온 순서로, 정확히 같은 문자열은 한 번만 돌려준다."""
+def extract(source: str, doc: Mapping[str, Any], target: str) -> list[str]:
+    """허용 경로에서 target 언어로 옮길 문자열을 처음 나온 순서로, 정확히 같은 문자열은 한 번만 돌려준다."""
     found: dict[str, None] = {}
     hide_reply = source == "grievances" and archived_reply(doc)
     if source == "applications":
-        doc = {**doc, "assessment": published_opinion(doc.get("assessment"), doc.get("requested_amount_krw"))}
+        doc = {**doc, "assessment": published_opinion(doc.get("assessment"))}
     elif source == "grievances":
         record = doc.get("record") or {}
         doc = {**doc, "record": {**record, "assessment": published_opinion(record.get("assessment"))}}
@@ -111,7 +114,7 @@ def extract(source: str, doc: Mapping[str, Any]) -> list[str]:
         if hide_reply and path.startswith("reply."):
             continue
         for text in _walk(doc, path.split(".")):
-            if _has_korean(text):
+            if needs_translation(text, target):
                 found.setdefault(text, None)
     return list(found)
 
@@ -145,15 +148,14 @@ def active_scope(scope: RawScope, consent: Callable[[str], Mapping[str, Any] | N
     return bool(scope)
 
 
-CaseRaw = tuple[ApplicantProfile, list[Transaction | UsdTransaction]]
+CaseRaw = tuple[UsdProfile, list[UsdTransaction]]
 
 
 def _validated(profile: Any, txns: Any, doc: Mapping[str, Any]) -> CaseRaw | None:
     if profile is None or txns is None:
         return None
-    if product_of(doc):
-        return UsdProfile.model_validate(profile), [UsdTransaction.model_validate(t) for t in txns]
-    return ApplicantProfile.model_validate(profile), [Transaction.model_validate(t) for t in txns]
+    require_product(doc)
+    return UsdProfile.model_validate(profile), [UsdTransaction.model_validate(t) for t in txns]
 
 
 def _application_raw(doc: Mapping[str, Any], raw: RawStore) -> CaseRaw | None:
@@ -192,13 +194,13 @@ def load_case_raw(
     raise ValueError(f"알 수 없는 소스: {source}")
 
 
-def translation_id(masked: str) -> str:
-    return hashlib.sha256(masked.encode("utf-8")).hexdigest()
+def translation_id(masked: str, lang: str) -> str:
+    return hashlib.sha256(f"{lang}\n{masked}".encode("utf-8")).hexdigest()
 
 
-def tokens_kept(masked: str, en: str) -> bool:
-    """영어 결과가 가명 토큰을 하나도 빼거나 바꾸거나 더하지 않았는지."""
-    return tokens(masked) == tokens(en)
+def tokens_kept(masked: str, translated: str) -> bool:
+    """번역 결과가 가명 토큰을 하나도 빼거나 바꾸거나 더하지 않았는지."""
+    return tokens(masked) == tokens(translated)
 
 
 def batches(texts: Sequence[str]) -> Iterator[list[str]]:
@@ -214,13 +216,16 @@ def batches(texts: Sequence[str]) -> Iterator[list[str]]:
         yield batch
 
 
-def translation_doc(owner: str, source: str, masked: str, en: str, model: str, at: datetime) -> dict[str, Any]:
-    """translations 컨테이너 문서(pk /owner_id). 원문은 저장하지 않는다."""
+def translation_doc(
+    owner: str, source: str, masked: str, lang: str, text: str, model: str, at: datetime
+) -> dict[str, Any]:
+    """translations 컨테이너 문서(pk /owner_id). 원문은 저장하지 않는다. lang은 번역 결과(text)의 언어다."""
     return {
-        "id": translation_id(masked),
+        "id": translation_id(masked, lang),
         "owner_id": owner,
         "source": source,
-        "en": en,
+        "lang": lang,
+        "text": text,
         "model": model,
         "translated_at": at.isoformat(),
     }

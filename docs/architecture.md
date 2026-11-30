@@ -36,7 +36,7 @@ flowchart LR
   mock -.->|운영 전환 시 대체| real
 ```
 
-고객(마켓플레이스 셀러)은 고객 콘솔에서 사업자를 고른 뒤(`/borrower`) 대출 신청 메뉴(`/apply?applicant_id=<사업자>`)에서 은행·세무·PG 데이터 3종에 모두 동의하고 금액(50만~1,000만 원)·기간(3~6개월, 기본 6개월)을 넣어 신청한다(`src/console/customer.py`). 이 신청은 심사역 콘솔과 같은 접수 큐로 들어가 같은 흐름을 탄다. 심사역·운영자는 콘솔로 들어온다. 콘솔 앱은 internal 환경 `cae-int`에 있고, 인터넷에서는 공용 IP → Application Gateway WAF v2(`snet-appgw`)를 거쳐서만 닿는다. WAF 사용자 지정 규칙이 운영자 공인 IP(`CONSOLE_IP`)가 아닌 요청을 403으로 막는다([ADR-011](adr/ADR-011-appgw-waf-entry.md); 데모 모드는 Easy Auth 꺼짐, [ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원). 운영자 데이터 평면 작업(Functions·Foundry·ACR 빌드)만 배포 창에서 잠시 열린다(아래 [네트워크](#네트워크)). 결정 탭의 심사 도우미 채팅은 콘솔이 가명 스냅샷을 만들어 콘솔 관리 ID로 Foundry 에이전트 `officer-assistant`를 부르고, 모델 호출은 APIM 연결 `gw-officer-chat`(gpt-6-luna)을 거친다([에이전트](agents.md#심사역-결정-채팅)). 영문 화면의 데이터 기계 번역도 같은 방식으로 `console-translator`를 `gw-translator`로 부른다([에이전트](agents.md#영문-화면-번역)). 새 신청·대출·경보·이의 문서는 오케스트레이터의 Cosmos 변경 피드 트리거(`pretranslate_<source>`)가 가명처리한 문구를 미리 번역해 `translations` 컨테이너에 저장하고(원문은 저장하지 않음), 콘솔은 영문 렌더 때 이를 먼저 읽는다. 저장 번역이 없는 문구만 브라우저 즉시 번역이 맡는다.
+고객(마켓플레이스 셀러)은 고객 콘솔에서 사업자를 고른 뒤(`/borrower`) 대출 신청 메뉴(`/apply?applicant_id=<사업자>`)에서 은행·세무·PG 데이터 3종에 모두 동의하고 금액($100\~$10,000)·기간(3\~6개월, 기본 6개월)을 넣어 신청한다(`src/console/customer.py`). 이 신청은 심사역 콘솔과 같은 접수 큐로 들어가 같은 흐름을 탄다. 심사역·운영자는 콘솔로 들어온다. 콘솔 앱은 internal 환경 `cae-int`에 있고, 인터넷에서는 공용 IP → Application Gateway WAF v2(`snet-appgw`)를 거쳐서만 닿는다. WAF 사용자 지정 규칙이 운영자 공인 IP(`CONSOLE_IP`)가 아닌 요청을 403으로 막는다([ADR-011](adr/ADR-011-appgw-waf-entry.md); 데모 모드는 Easy Auth 꺼짐, [ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원). 운영자 데이터 평면 작업(Functions·Foundry·ACR 빌드)만 배포 창에서 잠시 열린다(아래 [네트워크](#네트워크)). 결정 탭의 심사 도우미 채팅은 콘솔이 가명 스냅샷을 만들어 콘솔 관리 ID로 Foundry 에이전트 `officer-assistant`를 부르고, 모델 호출은 APIM 연결 `gw-officer-chat`(gpt-6-luna)을 거친다([에이전트](agents.md#심사역-결정-채팅)). 데이터 기계 번역도 같은 방식으로 `console-translator`를 `gw-translator`로 부른다. 원문은 영어이고 대상 언어는 `TRANSLATION_TARGETS`(기본 `ko`)다([에이전트](agents.md#다국어-데이터-번역), [ADR-012](adr/ADR-012-usd-only-english-i18n.md)). 새 신청·대출·경보·이의 문서는 오케스트레이터의 Cosmos 변경 피드 트리거(`pretranslate_<source>`)가 가명처리한 문구를 미리 번역해 `translations` 컨테이너에 저장하고(원문은 저장하지 않음), 콘솔은 한국어 렌더 때 이를 먼저 읽는다. 저장 번역이 없는 문구만 브라우저 즉시 번역이 맡는다.
 
 ## 컨테이너
 
@@ -228,17 +228,17 @@ flowchart LR
 
 ## 구성요소 계약
 
-모든 계약은 `src/shared/contracts.py`에 있고, `Contract` 기반(frozen, `extra="forbid"`)에 `schema_version="1"`을 붙인다.
+모든 계약은 `src/shared/contracts.py`(원천 계약은 `src/shared/usd_source.py`)에 있고, `Contract` 기반(frozen, `extra="forbid"`)에 `schema_version="1"`을 붙인다. 금액은 USD cents 정수이고, KRW 계약은 2026-11-29 코드에서 제거했다([ADR-012](adr/ADR-012-usd-only-english-i18n.md)).
 
 | 계약 | 용도 |
 |---|---|
 | `ConsentGrant` v1 | 동의 토큰(범위·만료) |
-| `ApplicantProfile` v1 | 사업자 프로필(업종·지역·업력) |
-| `Transaction` v1 | 거래(유형 코드·적요·금액) |
-| `TaxFiling` v1 | 세무 신고 |
-| `PgSettlement` v1 | 카드·PG 정산(`deduction_krw` 광고비·물류비 상계, `held_krw` 정산 보류, `released_krw` 보류 해제, 모두 기본값 0, `net = gross − fee − deduction − held + released`) |
-| `PgOrderDay` v1 | 플랫폼·일자별 주문 총액과 반품액(`returns ≤ gross`, 사후 원장) |
-| `PgFlow` v1 | 사후 PG 원장 묶음(`settlements`·`orders`, Mock `/pg/flow`) |
+| `UsdProfile` v1 | 사업자 프로필(업종·지역·업력, `src/shared/usd_source.py`) |
+| `UsdTransaction` v1 | 거래(유형 코드·적요·금액 cents) |
+| `UsdTaxFiling` v1 | 세무 신고 |
+| `UsdSettlement` v1 | 카드·PG 정산(`deduction_cents` 광고비·물류비 상계, `held_cents` 정산 보류, `released_cents` 보류 해제, 모두 기본값 0, `net = gross − fee − deduction − held + released`) |
+| `UsdOrderDay` v1 | 플랫폼·일자별 주문 총액과 반품액(`returns ≤ gross`, 사후 원장) |
+| `UsdPgFlow` v1 | 사후 PG 원장 묶음(`settlements`·`orders`, Mock `/pg/flow`) |
 | `UsdMarketFlow` v1 | USD 사후 마켓 주간 스냅샷 묶음(`weeks`: 플랫폼·주별 `UsdMarketWeek`, Mock `/marketplace/flow`). 없어도 재생은 계속된다 |
 | `CashFlowFeatures` v1 | 심사 지표(DSCR·버퍼·변동성 등) |
 | `PolicyDecision` v1 | 정책 판정(자격·한도·금리·`rules_version`·reason code) |

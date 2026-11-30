@@ -19,7 +19,7 @@ BASE_RETURN_RATE = Decimal(".02")
 # 사후 매출 부진(slump_on 이후): 영업일 주문이 평소의 이 비율로 줄고, 주문을 되살리려는 광고비가 영업일마다 나간다.
 SLUMP_SALES_PERCENT = 25
 SLUMP_AD_PERMILLE = 26  # 영업일 광고비(주 매출 대비 천분율)
-# KRW STRESSED·ASSIGNED 원형(mockapis.synth)과 같은 레버. 난수를 쓰지 않아 다른 셀러의 흐름은 그대로다.
+# 스트레스·양도 원형 레버(UsdSeller.risk). 난수를 쓰지 않아 다른 셀러의 흐름은 그대로다.
 STRESS_SALES_PERCENT = 60
 STRESS_PROCEEDS_PERCENT = 22  # 주 매출 대비 2주마다 받는 고비용 차입액(월 매출의 약 5%)
 STRESS_REPAYMENT_PERMILLE = 17  # 차입 1건마다 매주 금요일 상환액(주 매출 대비)
@@ -27,6 +27,27 @@ STRESS_LENDERS = ("Hanbit Credit high-cost", "Fundly P2P")
 ADVANCE_PERCENT = 85
 ADVANCE_LEAD_DAYS = 5
 ADVANCE_DESCRIPTION = "Hangyeol early payout advance"
+
+
+BRN_WEIGHTS = (1, 3, 7, 1, 3, 7, 1, 3, 5)
+
+
+def brn_check_digit(first9: str) -> int:
+    total = sum(int(c) * w for c, w in zip(first9, BRN_WEIGHTS))
+    total += int(first9[8]) * 5 // 10
+    return (10 - total % 10) % 10
+
+
+def business_reg_no(rng: random.Random) -> str:
+    """개인 과세사업자 형식(가운데 01~79) 사업자등록번호, 검증 숫자 포함."""
+    first9 = f"{rng.randint(101, 899)}{rng.randint(1, 79):02d}{rng.randint(0, 9999):04d}"
+    digits = first9 + str(brn_check_digit(first9))
+    return f"{digits[:3]}-{digits[3:5]}-{digits[5:]}"
+
+
+def is_valid_brn(value: str) -> bool:
+    digits = value.replace("-", "")
+    return len(digits) == 10 and digits.isdigit() and brn_check_digit(digits[:9]) == int(digits[9])
 
 
 def booked(value: Decimal) -> int:

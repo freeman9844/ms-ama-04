@@ -177,14 +177,21 @@ def test_build_deps_wires_env(monkeypatch):
 def test_cosmos_translations_queries_single_partition():
     from console.adapters import TRANSLATIONS_QUERY, CosmosTranslations
 
-    container = FakeContainer([{"id": "h1", "en": "Sales fell"}, {"id": "h2", "en": ""}])
-    assert CosmosTranslations(container).for_owner("app-1") == {"h1": "Sales fell"}
-    assert container.calls == [("query", TRANSLATIONS_QUERY, None, "app-1")]
-    assert TRANSLATIONS_QUERY == "SELECT c.id, c.en FROM c"
+    container = FakeContainer([
+        {"id": "h1", "lang": "ko", "text": "매출 감소"},
+        {"id": "h2", "lang": "ko", "text": ""},
+        {"id": "h3", "lang": "ja", "text": "売上減少"},
+        {"id": "old", "en": "Sales fell"},  # 대상 언어 전환 전 모양: 정리 전까지 남아 있어도 건너뛴다
+        {"id": "h4", "lang": "ko", "text": None},
+    ])
+    assert CosmosTranslations(container).for_owner("app-1", "ko") == {"h1": "매출 감소"}
+    assert container.calls == [("query", TRANSLATIONS_QUERY, [{"name": "@lang", "value": "ko"}], "app-1")]
+    assert TRANSLATIONS_QUERY == "SELECT c.id, c.lang, c.text FROM c WHERE c.lang = @lang"
 
 
 def test_cosmos_ops_lists_runs_and_projects_docs():
     from console.adapters import CosmosOps
+    from shared.contracts import USD_V1
 
     class Container:
         def __init__(self):
@@ -194,8 +201,8 @@ def test_cosmos_ops_lists_runs_and_projects_docs():
             self.queries.append((query, parameters, enable_cross_partition_query))
             if "DISTINCT" in query:
                 return iter(["load-20261102010000", "fault-20261102030000"])
-            return iter([{"id": "a", "application_id": "a", "run_id": "load-20261102010000",
-                          "assembly": {"secret": "x"}, "policy": {"decision": "eligible", "max_amount_krw": 1}}])
+            return iter([{"id": "a", "application_id": "a", "run_id": "load-20261102010000", **USD_V1.model_dump(),
+                          "assembly": {"secret": "x"}, "policy": {"decision": "eligible", "max_amount_cents": 1}}])
 
     c = Container()
     ops = CosmosOps(c)

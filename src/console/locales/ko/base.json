@@ -1,0 +1,21 @@
+{
+  "button|Approve": "승인",
+  "button|Decline": "거절",
+  "Underwriting Console": "심사 콘솔",
+  "Main menu": "주 메뉴",
+  "Applications": "신청",
+  "Post-loan monitoring": "사후 모니터링",
+  "Grievances": "이의제기",
+  "Ops metrics": "운영 지표",
+  "Sign out": "로그아웃",
+  "Dotted-underlined text is machine-translated. Hover to see the original, which is authoritative.": "점선 밑줄 문구는 기계 번역입니다. 마우스를 올리면 원문이 보입니다. 원문이 기준입니다.",
+  "button|Approve with edits": "수정 후 승인",
+  "button|Reject": "반려",
+  "Sign in": "로그인",
+  "User ID": "아이디",
+  "Password": "비밀번호",
+  "Ask the operator for the demo password.": "데모 비밀번호는 운영자에게 받으세요.",
+  "A demo account is pre-filled.": "데모 계정이 미리 입력돼 있습니다.",
+  "Incorrect user ID or password.": "아이디 또는 비밀번호가 올바르지 않습니다.",
+  "Machine translation · original: %(t)s": "기계 번역 · 원문: %(t)s"
+}

@@ -7,8 +7,6 @@ import math
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from console import i18n
-from console.i18n import _
 
 PAD_L, PAD_R, PAD_T, PAD_B = 56, 48, 10, 26
 GAUGE_ARC = "M 10 64 A 50 50 0 0 1 110 64"
@@ -32,18 +30,6 @@ def _pos(v: Any) -> float:
 
 def _plain(v: float) -> str:
     return f"{v:,.0f}" if float(v).is_integer() else f"{v:,.1f}"
-
-
-def won(v: Any) -> str:
-    """금액 표시(원). 영문은 ₩ 앞붙임."""
-    return _("%(n)s원", n=f"{v:,.0f}") if is_num(v) else "-"
-
-
-def man_won(v: Any) -> str:
-    """만 원 단위로 반올림해 둔 값의 표시. 영문은 원 단위로 풀어 쓴다."""
-    if not is_num(v):
-        return "-"
-    return f"₩{v * 10_000:,.0f}" if i18n.current() == "en" else _("%(n)s만", n=f"{v:,}")
 
 
 def _top(values: Sequence[float], vmax: Any) -> float:

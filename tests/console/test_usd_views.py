@@ -54,18 +54,15 @@ class QueryContainer:
             db.close()
 
 
-def test_archive_before_limit():
-    legacy = [dict(id=f"old-{n}", applicant_id=SELLER, requested_amount_krw=4000000,
+def test_old_records_do_not_crowd_usd_home_before_limit():
+    old = [dict(id=f"old-{n}", applicant_id=SELLER, requested_amount_krw=4000000,
                    status="approved", updated_at="2026-11-24") for n in range(100)]
     deps = fixtures.build_deps()
-    deps.store = CosmosApplications(QueryContainer([*legacy, DOC]))
+    deps.store = CosmosApplications(QueryContainer([*old, DOC]))
     client = TestClient(create_app(deps))
     home = client.get("/").text
     assert "usd-first" in home and "old-0" not in home and "$5000" in home
     assert "Daejeon Bakery" in home
-    archive = client.get("/legacy").text
-    assert "usd-first" not in archive and "₩4,000,000" in archive
-    assert all(f'href="/applications/old-{i}"' in archive for i in range(100))
     assert [x["status"] for x in deps.store.list_status_rows()] == ["awaiting_officer"]
 
 
@@ -83,15 +80,15 @@ def detail_panels(html):
 
 
 @pytest.mark.parametrize("lang", ["ko", "en"])
-def test_auditor_masks_case_display_alias_in_officer_text(lang, make_doc, fake_raw, raw_profile):
+def test_auditor_masks_case_display_alias_in_officer_text(lang, make_usd_doc, fake_raw, raw_profile):
     deps = fixtures.build_deps()
-    source, alias = "대전밀빵공방", "Daejeon Wheat Bakery"
+    source, alias = "해운대뷰티랩", "Haeundae Beauty Lab"
     decision = {"decision": "approve", "reason": f"Checked {source} and {alias}.",
                 "conditions": [f"Contact {alias.upper()}."]}
-    doc = make_doc("approved", officer_decision=decision, applicant_id="seller-bakery-20")
+    doc = make_usd_doc("approved", officer_decision=decision, applicant_id="seller-bakery-20")
     deps.store.docs[doc["id"]] = doc
-    deps.raw = fake_raw({("consent-c-1", "profile.json"): dict(raw_profile, applicant_id=doc["applicant_id"],
-                                                               business_name=source),
+    deps.raw = fake_raw({("consent-c-1", "profile.json"): dict(raw_profile, **USD_V1.model_dump(),
+                                                               applicant_id=doc["applicant_id"], business_name=source),
                          ("consent-c-1", "transactions.json"): []})
     client = TestClient(create_app(deps))
     url = f"/applications/{doc['id']}?lang={lang}"
@@ -104,35 +101,10 @@ def test_auditor_masks_case_display_alias_in_officer_text(lang, make_doc, fake_r
     assert "Checked [[BIZNAME_" in panel and "Contact [[BIZNAME_" in panel
 
 
-@pytest.mark.parametrize("received,stored,codes,verified", [
-    ("2026-11-09T09:00:00+09:00", 5_000_000, [], True),
-    ("2026-11-03T09:00:00+09:00", 5_000_000, [], False),  # v1 was amended in place.
-    ("2026-11-09T09:00:00+09:00", 4_900_000, [], False),
-    ("2026-11-09T09:00:00+09:00", 5_000_000, None, False),
-])
-def test_archived_krw_formula_requires_verified_version(received, stored, codes, verified, make_doc):
+def test_archived_transaction_changes_current_evidence_not_published_review(make_usd_doc, usd_raw):
     deps = fixtures.build_deps()
-    doc = make_doc(received_at=received, requested_amount_krw=8_000_000)
-    doc["underwriting"]["features"].update(application_id=doc["id"], requested_amount_krw=8_000_000,
-        avg_monthly_inflow_krw=12_000_000, requested_tenor_months=12, months_of_history=12, cash_buffer_days=30,
-        revenue_volatility=.2, tax_bank_match_ratio=.95, region="서울", business_age_months=38)
-    doc["policy"].update(reason_codes=codes, max_amount_krw=stored)
-    deps.store.docs[doc["id"]] = doc
-    panes = detail_panels(TestClient(create_app(deps)).get(f"/applications/{doc['id']}?lang=ko").text)
-    summary = panes["tab-summary"]
-    assert f"한도 {stored:,}원" in summary and f"한도 {stored:,}원" in panes["tab-policy"]
-    if verified:
-        assert "상품 최대 500만 원" in summary and "산출 한도 5,000,000원" in summary
-    else:
-        assert "한도 산정 후보" not in summary and "산출 근거를 확인할 수 없습니다" in summary
-    if codes is None:
-        assert "걸린 사유 코드가 없습니다." not in panes["tab-policy"]
-    assert doc["policy"]["max_amount_krw"] == stored and doc["policy"]["reason_codes"] == codes
-
-
-def test_archived_transaction_changes_current_evidence_not_published_review(make_doc, raw):
-    deps = fixtures.build_deps()
-    doc = make_doc()
+    raw = usd_raw
+    doc = make_usd_doc()
     doc["assessment"]["claims"] = [{"text": "Reviewed transfer.", "txn_ids": ["tx-archived"], "metric_ids": []}]
     doc["assessment"]["officer_checks"] = []
     deps.store.docs[doc["id"]] = doc
@@ -224,8 +196,8 @@ def test_shared_detail_navigation_and_native_values(lang, fake_raw, raw_profile)
 
 
 @pytest.mark.parametrize("lang", ["en", "ko"])
-@pytest.mark.parametrize("app_id", ["preview-usd-bakery", "app-20261103-p01"])
-def test_last_review_attempt_shows_outcomes_without_rejected_material(lang, app_id):
+def test_last_review_attempt_shows_outcomes_without_rejected_material(lang):
+    app_id = "preview-usd-bakery"
     deps = fixtures.build_deps()
     doc = deps.store.docs[app_id]
     doc["assessment_run"] = {"rounds": [
@@ -286,7 +258,7 @@ def test_monthly_expense_readouts_use_average_not_sum_and_handle_missing_install
     donut = re.search(r'<svg class="chart donut".*?</svg>', cash, re.S)[0]
     assert re.search(r"<title>[^<]+\$121 \(100(?:\.0)?%\)</title>", donut) and ">$121</text>" in donut
     assert "$21" in cash and "0/0" not in cash and "₩" not in cash
-    assert ("Insufficient data" if lang == "en" else "자료 부족") in cash
+    assert ("Insufficient data" if lang == "en" else "데이터 부족") in cash
     assert ("could not be verified" if lang == "en" else "산출 근거를 확인할 수 없습니다") in html
 
 
@@ -434,23 +406,9 @@ def test_usd_officer_detail_to_real_decision_consumer(enabled):
     durable.get_status.return_value = SimpleNamespace(runtime_status="Running")
     queue, msg = deps.queue.sent[-1]
     assert queue == "officer-decisions" and asyncio.run(handle_decision(durable, json.dumps(msg)))
-    decision, error = validate_officer_decision(durable.raise_event.await_args.args[-1], DOC["policy"], usd=True)
+    decision, error = validate_officer_decision(durable.raise_event.await_args.args[-1], DOC["policy"])
     assert not error and decision.amount_cents == 500001
 
-    old = dict(id="pending-old", application_id="pending-old", applicant_id=SELLER, status="awaiting_officer",
-               requested_amount_krw=5000000, policy=dict(decision="eligible", max_amount_krw=5000000))
-    deps.store.docs[old["id"]] = old
-    html = client.get("/applications/pending-old").text
-    assert "₩5,000,000" in html and 'name="amount_krw"' in html
-    result = client.post("/applications/pending-old/decision", data=dict(csrf=token(html), decision="approve",
-                         amount_krw="4500000", reason="Historical request"))
-    assert result.status_code == 202
-    queue, msg = deps.queue.sent[-1]
-    assert queue == "officer-decisions" and asyncio.run(handle_decision(durable, json.dumps(msg)))
-    payload = durable.raise_event.await_args.args[-1]
-    assert "currency" not in payload and "amount_cents" not in payload
-    decision, error = validate_officer_decision(payload, old["policy"])
-    assert not error and decision.amount_krw == 4500000
 
 
 def test_same_seller_loan_grievance_consent_and_run_scopes():
@@ -465,18 +423,16 @@ def test_same_seller_loan_grievance_consent_and_run_scopes():
         return QueryContainer([dict(row, application_id=row["id"], **{key: row["id"]}) for row in (legacy, usd)] + [malformed])
     monitoring, ops = CosmosMonitoring(container, None), CosmosOps(container)
     privacy = CosmosPrivacy(records("consent_id"), None, records("grievance_id"))
-    for archive, expected in [(True, "legacy"), (False, "usd-first")]:
-        for rows in (monitoring.list_loans(1, legacy=archive), privacy.list_grievances(1, legacy=archive),
-                     privacy.consents_for_applicant(SELLER, legacy=archive),
-                     privacy.grievances_for_applicant(SELLER, legacy=archive)):
-            assert [row["id"] for row in rows] == [expected]
-        assert len(ops.by_run("shared", legacy=archive)) == len(ops.recent(1, legacy=archive)) == 1
+    for rows in (monitoring.list_loans(1), privacy.list_grievances(1), privacy.consents_for_applicant(SELLER),
+                 privacy.grievances_for_applicant(SELLER)):
+        assert [row["id"] for row in rows] == ["usd-first"]
+    assert len(ops.by_run("shared")) == len(ops.recent(1)) == 1
     rows = ops.by_run("shared")
     assert rows[0]["approved_amount_cents"] == rows[0]["requested_amount_cents"] == 500001
     assert decision_funnel(rows)["agreement"]["rate"] == 1
-    legacy_job = CosmosRuns.__new__(CosmosRuns)
-    legacy_job._container = container
-    assert [d["id"] for d in legacy_job.by_run("shared")] == ["legacy"]
+    job = CosmosRuns.__new__(CosmosRuns)
+    job._container = container
+    assert [d["id"] for d in job.by_run("shared")] == ["usd-first"]
 
 
 def test_usd_loan_repayment_and_chart_are_native():
@@ -761,14 +717,13 @@ def test_watch_chart_one_tab_stop_per_week():
     assert [a for a in links if 'tabindex="-1"' not in a] == [f'<a href="#journal-w{n}">' for n in range(1, 6)]
 
 
-def test_krw_and_legacy_usd_layout_unchanged():
+def test_legacy_usd_layout_unchanged():
     weeks = [_track_week(1, [], [], []), _track_week(2, [], ["inflow_drop"], [{"trigger": "inflow_drop"}]),
              _track_week(3, ["basis_breach"], [], [])]
-    krw = TestClient(create_app(fixtures.build_deps())).get("/loans/app-20261103-p03?lang=en").text
-    for page in (_usd_page(weeks, "usd-legacy-layout"), krw):
-        for text in ("watch-chart", "ledger-all", "<details", "cell-warn"):
-            assert text not in page, text
-        assert "Weekly flow and detectors" in page and 'aria-label="Weekly revenue and cash buffer"' in page
+    page = _usd_page(weeks, "usd-legacy-layout")
+    for text in ("watch-chart", "ledger-all", "<details", "cell-warn"):
+        assert text not in page, text
+    assert "Weekly flow and detectors" in page and 'aria-label="Weekly revenue and cash buffer"' in page
 
 
 def test_journal_market_missing_shows_no_data_chip():
@@ -969,8 +924,6 @@ def test_borrower_portfolios_find_applications_before_consent_exists():
     path = f"/borrower/{SELLER}"
     usd = client.get(path + "?lang=ko").text
     assert "$5000" in usd and "usd-first" in usd and "old-case" not in usd
-    archive = client.get("/legacy" + path + "?lang=en").text
-    assert "₩4,500,000" in archive and "old-case" in archive and "usd-first" not in archive
 
 
 def test_offline_preview_presents_named_seller_and_original_human_and_agent_records():
@@ -980,7 +933,6 @@ def test_offline_preview_presents_named_seller_and_original_human_and_agent_reco
     detail = client.get("/applications/preview-usd-bakery").text
     assert "$5000" in detail and "Verified settlement receipts." in detail
     assert "Settlement receipts support the requested amount." in detail
-    assert "preview-usd-bakery" not in client.get("/legacy").text
     assert "$5000" in client.get("/apply/preview-usd-bakery").text
 
 
@@ -992,12 +944,9 @@ def test_grievance_submission_cannot_target_other_portfolio_for_same_seller():
     client = TestClient(create_app(deps))
     path = f"/borrower/{SELLER}/grievances"
     form = {"csrf": token(client.get(path).text), "application_id": DOC["id"], "text": "Please review."}
-    assert client.post("/legacy" + path, data=form).status_code == 404
     assert client.post(path, data=form).status_code == 202
     assert deps.queue.sent[-1][1]["currency"] == "USD"
     assert client.post(path, data={**form, "application_id": "old"}).status_code == 404
-    assert client.post("/legacy" + path, data={**form, "application_id": "old"}).status_code == 202
-    assert "currency" not in deps.queue.sent[-1][1]
 
 
 def test_usd_review_renders_stored_policy_seller_and_settlement_evidence():
@@ -1043,23 +992,10 @@ def test_usd_monitoring_reads_native_blobs_and_masks_referenced_transactions(fak
         assert ("Yun Boksun" in shown["description"]) is restore
 
 
-def test_officer_portfolio_navigation_keeps_archive_context_on_direct_links():
+def test_officer_portfolio_headings_show_usd():
     client = TestClient(create_app(fixtures.build_deps()))
-    for prefix, unit in (("", "USD"), ("/legacy", "KRW")):
-        for path in ("/loans", "/ops", "/grievances"):
-            page = client.get(prefix + path).text
-            assert unit in re.search(r"<h1>(.*?)</h1>", page)[1]
-    for path, crumb in (("/applications/app-20261103-p03", "/legacy"), ("/loans/app-20261103-p03", "/legacy/loans")):
-        page = client.get(path).text
-        assert f'class="crumb"><a href="{crumb}"' in page and 'href="/legacy/ops"' in page
-
-
-def test_archive_officer_reason_remains_visible_beside_reference_translation():
-    deps = fixtures.build_deps()
-    doc = deps.store.docs["app-20261103-p03"]
-    doc["officer_decision"]["reason"] = "승인"
-    page = TestClient(create_app(deps)).get("/applications/" + doc["id"]).text
-    assert '승인<span class="mt-ref">' in page
+    for path in ("/loans", "/ops", "/grievances"):
+        assert "USD" in re.search(r"<h1>(.*?)</h1>", client.get(path).text)[1]
 
 
 def test_policy_reason_displays_whole_cents_without_rounding_other_values():
@@ -1106,18 +1042,19 @@ def test_v2_decision_shows_alt_data_compare_and_unit_values(lang):
     assert reasons(policy) == [("R113", "5.9%p", "3.0%p"), ("R111", "13.0%", "8.0%"), ("R112", *count)]
 
 
-def test_reason_text_formats_ratio_and_day_features_only_for_usd():
+def test_reason_text_formats_ratio_and_day_features():
     from console.views import reason_text
 
-    assert reason_text("pg_reconciliation_ratio", 0.857, usd=True) == "85.7%"
-    assert reason_text("mkt_return_rate_90d", 0.18, usd=True) == "18.0%"
-    assert reason_text("tax_bank_match_ratio", 0.4, usd=True) == "40.0%"
-    assert reason_text("mkt_days_since_suspension", 30, usd=True) == "30일"
-    assert reason_text("mkt_rating", 3.9, usd=True) is None
-    assert reason_text("pg_reconciliation_ratio", 0.857) is None and reason_text("mkt_days_since_suspension", 30) is None
+    assert reason_text("pg_reconciliation_ratio", 0.857) == "85.7%"
+    assert reason_text("mkt_return_rate_90d", 0.18) == "18.0%"
+    assert reason_text("tax_bank_match_ratio", 0.4) == "40.0%"
+    assert reason_text("mkt_days_since_suspension", 30) == "30 days"
+    with console.i18n.use("ko"):
+        assert reason_text("mkt_days_since_suspension", 30) == "30일"
+    assert reason_text("mkt_rating", 3.9) is None
 
 
-def test_usd_page_shows_r108_as_percent_but_krw_page_keeps_raw_ratio():
+def test_usd_page_shows_r108_as_percent():
     from policy.engine import RuleCheck
 
     usd = fixtures.build_deps()
@@ -1125,13 +1062,6 @@ def test_usd_page_shows_r108_as_percent_but_krw_page_keeps_raw_ratio():
         RuleCheck("R108", "m", "refer", "pg_reconciliation_ratio", "lt", .857, .9, "hit").reason().model_dump()]
     shown = detail_panels(TestClient(create_app(usd)).get("/applications/preview-usd-bakery").text)["tab-policy"]
     assert reasons(shown) == [("R108", "85.7%", "90.0%")]
-
-    krw = fixtures.build_deps()
-    doc = krw.store.docs["app-20261103-p03"]
-    doc["policy"]["reason_codes"] = [
-        RuleCheck("R101", "m", "refer", "tax_bank_match_ratio", "lt", .7, .9, "hit").reason().model_dump()]
-    shown = detail_panels(TestClient(create_app(krw)).get("/applications/" + doc["id"]).text)["tab-policy"]
-    assert reasons(shown) == [("R101", "0.7", "0.9")] and "70.0%" not in shown
 
 
 def test_v1_decision_keeps_cash_flow_label_and_trace():
@@ -1206,16 +1136,13 @@ def test_v2_change_skips_settlement_note_when_request_sets_the_limit():
 
 
 
-@pytest.mark.parametrize("usd", [True, False], ids=["usd", "legacy"])
-def test_servicing_decisions_keep_the_original_officer_reason(usd):
-    from tests.console.test_monitoring import BASELINE, ROW
-
+def test_servicing_decisions_keep_the_original_officer_reason():
     deps = fixtures.build_deps()
-    amount = "amount_cents" if usd else "amount_krw"
+    amount = "amount_cents"
     src = dict(status="approved", officer_id="officer", decided_at="2026-10-01", reason="승인")
-    baseline = {"avg_weekly_revenue_cents": 484000, "cash_buffer_days": 12} if usd else BASELINE
-    week = {"week": 1, "revenue_cents": 404123, "buffer_days": 7} if usd else ROW
-    loan = dict(USD if usd else {}, id="loan", application_id="loan", applicant_id=SELLER, baseline=baseline,
+    baseline = {"avg_weekly_revenue_cents": 484000, "cash_buffer_days": 12}
+    week = {"week": 1, "revenue_cents": 404123, "buffer_days": 7}
+    loan = dict(USD, id="loan", application_id="loan", applicant_id=SELLER, baseline=baseline,
                 monitoring={"status": "completed", "replay_id": "rp", "weeks": [{"week": 1, "row": week}]},
                 repayment={"plan_change": dict(src, option="move", officer_id="plan-officer")}, **{amount: 500000})
     case = dict(id="rc-1", case_id="rc-1", kind="repayment_case", replay_id="rp", loan_id="loan", week=1,
@@ -1225,8 +1152,7 @@ def test_servicing_decisions_keep_the_original_officer_reason(usd):
     deps.monitoring = fixtures.MemoryMonitoring([loan], [case])
     page = TestClient(create_app(deps)).get("/loans/loan").text
     for actor in ("plan-officer", "collection-officer", "restructure-officer"):
-        suffix = "</p>" if usd else '<span class="mt-ref">Approved</span>'
-        assert f"{actor} · 2026-10-01 · 승인{suffix}" in page
+        assert f"{actor} · 2026-10-01 · 승인</p>" in page
 
 
 def test_usd_consent_management_available_during_monitoring_outage(monkeypatch):
@@ -1256,13 +1182,9 @@ def test_pickers_list_only_scene_sellers_but_hidden_sellers_still_apply():
     new = client.get("/applications/new").text
     assert re.findall(r'<option value="(seller-[^"]+)"', new) == listed
     assert client.get("/apply?applicant_id=seller-bakery-20", follow_redirects=False).status_code == 200
-    assert "/legacy/borrower/seller-bakery-20" in client.get("/legacy/borrower").text
 
 
-def test_usd_only_sellers_are_in_usd_picker_with_name_initial_but_not_in_legacy_picker():
+def test_usd_only_sellers_are_in_usd_picker_with_name_initial():
     client = TestClient(create_app(fixtures.build_deps()))
     usd = client.get("/borrower").text
     assert re.search(r'avatar av-\d" aria-hidden="true">M</span> <span class="seller-card-label">Mapo Snack Box', usd)
-    legacy = client.get("/legacy/borrower").text
-    assert "seller-snackbox-22" not in legacy and "seller-popup-29" not in legacy
-    assert "/legacy/borrower/seller-dailylook-01" in legacy

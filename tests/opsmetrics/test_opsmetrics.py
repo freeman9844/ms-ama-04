@@ -9,6 +9,7 @@ from opsmetrics.prices import load_prices
 from opsmetrics.projection import archetype_of, project
 from opsmetrics.slo import agent_success, latency, nearest_rank
 from opsmetrics.summary import summarize
+from shared.contracts import USD_V1
 
 T0 = datetime(2026, 11, 2, 1, 0, tzinfo=UTC)
 PRICES = {"m": {"input_per_1m": 1.0, "output_per_1m": 10.0}, "decision-1": {"input_per_1m": None, "output_per_1m": None}}
@@ -21,12 +22,12 @@ def doc(i=1, *, minutes=5, reached=True, submitted=True, arch="healthy", seg=Non
     if reached:
         timeline.append({"status": "awaiting_officer", "at": (sub + timedelta(minutes=minutes)).isoformat()})
     return {
-        "id": f"r-{i:02d}", "application_id": f"r-{i:02d}", "applicant_id": f"load-{arch}-{i:02d}",
+        **USD_V1.model_dump(), "id": f"r-{i:02d}", "application_id": f"r-{i:02d}", "applicant_id": f"load-{arch}-{i:02d}",
         "status": status, "submitted_at": sub.isoformat() if submitted else None,
         "received_at": (sub + timedelta(seconds=30)).isoformat(), "source": "load", "run_id": "r",
         "segment": seg or {"industry": "카페", "region": "서울", "business_age_band": "3년+"},
         "steps": steps if steps is not None else [], "timeline": timeline, "flags": [],
-        "policy": {"decision": decision, "reason_codes": ["R104"], "max_amount_krw": 1} if decision else None,
+        "policy": {"decision": decision, "reason_codes": ["R104"], "max_amount_cents": 1} if decision else None,
         "assessment": {"schema_version": "2", "review": {"passed": True}, "recommendation": rec, "narrative": "원문"} if rec else None,
         "officer_decision": {"decision": officer} if officer else None,
         "assembly": {"secret": "x"},
@@ -47,21 +48,21 @@ def test_past_opinion_is_not_a_full_request_approval():
 
 def test_project_keeps_only_allowed_fields():
     p = project(doc(officer="approve"))
-    assert set(p) == {"application_id", "applicant_id", "status", "submitted_at", "received_at", "source", "run_id",
+    assert set(p) == {*USD_V1.model_dump(), "application_id", "applicant_id", "status", "submitted_at", "received_at", "source", "run_id",
                       "segment", "steps", "timeline", "flags", "policy", "assessment", "officer_decision",
-                      "policy_override", "requested_amount_krw", "approved_amount_krw", "sla_escalated"}
+                      "policy_override", "requested_amount_cents", "approved_amount_cents", "sla_escalated"}
     assert p["policy"] == {"decision": "eligible", "reason_codes": ["R104"]}
     assert p["assessment"] == {"schema_version": "2", "review": {"passed": True}, "recommendation": "approve"} and p["officer_decision"] == "approve"
-    assert (p["policy_override"], p["requested_amount_krw"], p["sla_escalated"]) == (False, None, False)
+    assert (p["policy_override"], p["requested_amount_cents"], p["sla_escalated"]) == (False, None, False)
 
 
 def test_project_reads_override_amount_sla_and_trims_reason_codes():
     d = doc(officer="approve")
     d["officer_decision"]["policy_override"] = True
-    d["requested_amount_krw"], d["sla"] = 7_000_000, {"hours": 24, "escalated": True}
+    d["requested_amount_cents"], d["sla"] = 700_000, {"hours": 24, "escalated": True}
     d["policy"]["reason_codes"] = [{"code": "R101", "message": "매출 대사율 미달", "observed": 0.6, "threshold": 0.7}]
     p = project(d)
-    assert (p["policy_override"], p["requested_amount_krw"], p["sla_escalated"]) == (True, 7_000_000, True)
+    assert (p["policy_override"], p["requested_amount_cents"], p["sla_escalated"]) == (True, 700_000, True)
     assert p["policy"]["reason_codes"] == [{"code": "R101", "message": "매출 대사율 미달"}]
     assert "원문" not in json.dumps(p, ensure_ascii=False)
 
@@ -189,7 +190,7 @@ def test_controlled_gap_is_per_archetype():
 
 def test_summary_has_basis_and_sections():
     s = summarize([project(doc())], PRICES, fixed_monthly_usd=None, fixed_source="측정 불가(권한)")
-    assert s["basis"] == "합성 데이터 기준"
+    assert s["basis"] == "Synthetic data"
     assert {"latency", "agent_success", "ai_cost", "unit_economics", "fairness", "fixed", "funnel", "step_latency",
             "reason_codes", "flags", "throughput", "sla"} <= set(s)
 

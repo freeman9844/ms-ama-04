@@ -14,11 +14,12 @@ from typing import Any, Protocol
 
 from opsmetrics.cost import ai_cost
 from opsmetrics.projection import project
+from shared.contracts import USD_V1
 from shared.segments import LOAD_GRID
 
-# 부하 격자 밖 신청자(submit 모드)의 신청 금액. 격자 신청자는 격자 금액을 쓴다.
-DEFAULT_AMOUNT_KRW = 1_700_000
-_LOAD_AMOUNTS = {a.applicant_id: a.requested_amount_krw for a in LOAD_GRID}
+# 부하 격자 밖 신청자(submit 모드)의 신청 금액(센트, USD 장면과 같은 $5,000). 격자 신청자는 격자 금액을 쓴다.
+DEFAULT_AMOUNT_CENTS = 500_000
+_LOAD_AMOUNTS = {a.applicant_id: a.requested_amount_cents for a in LOAD_GRID}
 TENOR_MONTHS = 6
 MAX_COUNT = len(LOAD_GRID)
 GUARD_SAMPLE = 3
@@ -91,9 +92,10 @@ def config_from_env(env: Mapping[str, str], out_dir: Path = Path("/tmp/ops")) ->
 
 def message(run_id: str, i: int, applicant_id: str, now: datetime, source: str) -> dict[str, Any]:
     return {
+        **USD_V1.model_dump(),
         "application_id": f"{run_id.lower()}-{i:02d}",
         "applicant_id": applicant_id,
-        "requested_amount_krw": _LOAD_AMOUNTS.get(applicant_id, DEFAULT_AMOUNT_KRW),
+        "requested_amount_cents": _LOAD_AMOUNTS.get(applicant_id, DEFAULT_AMOUNT_CENTS),
         "requested_tenor_months": TENOR_MONTHS,
         "submitted_at": now.isoformat(),
         "source": source,

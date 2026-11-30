@@ -14,12 +14,14 @@
   const suggestions = document.querySelectorAll("[data-chat-suggest]");
   const history = [];
 
-  const append = (role, text) => {
+  const append = (role, text, html) => {
     const item = document.createElement("div");
     item.className = `chat-msg chat-${role}`;
-    item.textContent = text;
+    if (typeof html === "string") item.innerHTML = html; // 서버가 이스케이프해 그린 화면 언어 답
+    else item.textContent = text;
     log.appendChild(item);
     log.scrollTop = log.scrollHeight;
+    return item;
   };
 
   const setBusy = (busy) => {
@@ -44,7 +46,9 @@
       });
       const body = await response.json().catch(() => ({}));
       if (response.ok && typeof body.answer === "string") {
-        append("assistant", body.answer);
+        const item = append("assistant", body.answer, body.html);
+        // 인용 근거 중 아직 번역되지 않은 문구는 mt.js가 이 답 안의 mt-grant로 옮긴다.
+        if (typeof body.html === "string") item.dispatchEvent(new CustomEvent("mt:scan", { bubbles: true }));
         history.push({ role: "user", text: question.slice(0, MAX_TEXT) },
                      { role: "assistant", text: body.answer.slice(0, MAX_TEXT) });
         if (!topic) input.value = "";

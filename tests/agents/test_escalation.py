@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from agents.collections import message_issues
-from agents.escalation import TEMPLATES, auto_contact, next_stage, plan_link, sim_now, stage_message
+from agents.escalation import auto_contact, next_stage, plan_link, sim_now, stage_message
 
 
 @pytest.mark.parametrize("sev, esc, expected", [
@@ -20,33 +20,26 @@ def test_next_stage(sev, esc, expected):
     assert next_stage(sev, esc) == expected
 
 
-def test_templates_pass_message_policy():
-    for stage, bal in ((1, 900_000), (1, None), (2, None)):
-        _, text = stage_message(stage, due_on=date(2026, 12, 2), amount=1_170_000, balance=bal, link=plan_link("seller-x"))
+def test_stage_messages_pass_message_policy():
+    for stage, bal in ((1, 90_000), (1, None), (2, None)):
+        _, text = stage_message(stage, due_on=date(2026, 12, 2), amount=117_000, balance=bal, link=plan_link("seller-x"))
         assert message_issues(text) == []
         assert "2026-12-02" in text
 
 
-def test_every_template_passes_policy_and_uses_only_allowed_placeholders():
-    values = {"due_on": "2026-12-02", "amount": "1,170,000원", "balance": "900,000원", "link": plan_link("seller-x")}
-    assert set(TEMPLATES) == {"balance_warning", "balance_warning_plain", "early_reminder", "self_plan_offer"}
-    for text in TEMPLATES.values():
-        assert message_issues(text.format(**values)) == []
-    assert "{balance}" not in TEMPLATES["early_reminder"] and "{link}" not in TEMPLATES["early_reminder"]
-
-
 def test_stage_message_script_ids_and_balance():
-    sid, text = stage_message(1, due_on=date(2026, 12, 2), amount=1_170_000, balance=900_000, link="x")
-    assert sid == "balance_warning" and "900,000원" in text and "1,170,000원" in text
-    sid, text = stage_message(1, due_on=date(2026, 12, 2), amount=1_170_000, balance=None, link="x")
-    assert sid == "balance_warning" and text == TEMPLATES["balance_warning_plain"].format(
-        due_on="2026-12-02", amount="1,170,000원")
+    sid, text = stage_message(1, due_on=date(2026, 12, 2), amount=117_000, balance=90_000, link="x")
+    assert sid == "balance_warning" and "(projected balance: $900.00)" in text and "$1,170.00" in text
+    sid, text = stage_message(1, due_on=date(2026, 12, 2), amount=117_000, balance=None, link="x")
+    assert sid == "balance_warning" and "projected balance" not in text and "$1,170.00" in text
     assert stage_message(2, due_on=date(2026, 12, 2), amount=1, balance=None, link="x")[0] == "self_plan_offer"
+    with pytest.raises(ValueError):
+        stage_message(3, due_on=date(2026, 12, 2), amount=1, balance=None, link="x")
 
 
-def test_self_plan_offer_has_link_and_options():
+def test_self_plan_offer_has_link_and_keep_option():
     _, text = stage_message(2, due_on=date(2026, 12, 2), amount=1, balance=None, link="/borrower/s/plans")
-    assert "/borrower/s/plans" in text and "나눠" in text and "정산" in text
+    assert "/borrower/s/plans" in text and "keep the current schedule" in text
 
 
 def test_plan_link():

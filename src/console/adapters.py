@@ -34,25 +34,21 @@ PSEUDONYM_SECRET = "pseudonym-key"
 _OPINION = ('IIF(IS_OBJECT(c.assessment), {"schema_version": c.assessment.schema_version, '
             '"review": {"passed": c.assessment.review.passed = true AND NOT IS_DEFINED(c.assessment.proposed_structure)}, '
             '"recommendation": c.assessment.recommendation}, null) AS opinion')
-def _application_scope(legacy: bool) -> str:
-    return portfolio_sql(legacy, krw="requested_amount_krw", cents="requested_amount_cents")
-
-
-def _loan_scope(legacy: bool) -> str:
-    return portfolio_sql(legacy, krw="amount_krw", cents="amount_cents")
+APPLICATION_SCOPE = portfolio_sql(cents="requested_amount_cents")
+LOAN_SCOPE = portfolio_sql(cents="amount_cents")
 
 
 _LIST_QUERY = (
     "SELECT TOP @limit c.id, c.applicant_id, c.status, c.product_version, c.currency, c.language, "
-    "c.requested_amount_krw, c.requested_amount_cents, c.updated_at, c.source, "
+    "c.requested_amount_cents, c.updated_at, c.source, "
     f"{_OPINION} FROM c "
     "WHERE {scope} AND NOT STARTSWITH(c.id, 'smoke-') AND (NOT IS_STRING(c.source) OR c.source NOT IN ('load', 'fault')) "
     "ORDER BY c.updated_at DESC"
 )
 # 홈 통계는 모든 신청(테스트 포함)을 집계한다. 상태·권고만 읽는다.
 _STATUS_QUERY = f"SELECT c.status, {_OPINION} FROM c WHERE {{scope}}"
-LIST_QUERY = _LIST_QUERY.replace("{scope}", _application_scope(False))
-STATUS_QUERY = _STATUS_QUERY.replace("{scope}", _application_scope(False))
+LIST_QUERY = _LIST_QUERY.replace("{scope}", APPLICATION_SCOPE)
+STATUS_QUERY = _STATUS_QUERY.replace("{scope}", APPLICATION_SCOPE)
 
 
 def _opinion_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -65,20 +61,19 @@ class CosmosApplications:
     def __init__(self, container: Any) -> None:
         self._container = container
 
-    def list_recent(self, limit: int, *, legacy: bool = False) -> list[dict[str, Any]]:
+    def list_recent(self, limit: int) -> list[dict[str, Any]]:
         items = self._container.query_items(
-            query=_LIST_QUERY.replace("{scope}", _application_scope(legacy)),
+            query=LIST_QUERY,
             parameters=[{"name": "@limit", "value": limit}], enable_cross_partition_query=True
         )
         return [_opinion_row(row) for row in items]
 
-    def list_status_rows(self, *, legacy: bool = False) -> list[dict[str, Any]]:
-        query = _STATUS_QUERY.replace("{scope}", _application_scope(legacy))
-        return [_opinion_row(row) for row in self._container.query_items(query=query, enable_cross_partition_query=True)]
+    def list_status_rows(self) -> list[dict[str, Any]]:
+        return [_opinion_row(row) for row in self._container.query_items(query=STATUS_QUERY, enable_cross_partition_query=True)]
 
-    def for_applicant(self, applicant_id: str, *, legacy: bool = False) -> list[dict[str, Any]]:
+    def for_applicant(self, applicant_id: str) -> list[dict[str, Any]]:
         return list(self._container.query_items(
-            query=f"SELECT * FROM c WHERE c.applicant_id = @applicant AND {_application_scope(legacy)}",
+            query=f"SELECT * FROM c WHERE c.applicant_id = @applicant AND {APPLICATION_SCOPE}",
             parameters=[{"name": "@applicant", "value": applicant_id}], enable_cross_partition_query=True))
 
     def get(self, application_id: str) -> dict[str, Any] | None:
@@ -91,12 +86,12 @@ class CosmosApplications:
 
 
 _LOANS_QUERY = (
-    "SELECT TOP @limit c.id, c.applicant_id, c.industry, c.amount_krw, c.amount_cents, c.currency, "
+    "SELECT TOP @limit c.id, c.applicant_id, c.industry, c.amount_cents, c.currency, "
     "c.product_version, c.language, c.tenor_months, c.updated_at, "
     "c.monitoring.status AS monitoring_status, ARRAY_LENGTH(c.monitoring.alert_ids) AS alerts "
     "FROM c WHERE {scope} ORDER BY c.updated_at DESC"
 )
-LOANS_QUERY = _LOANS_QUERY.format(scope=_loan_scope(False))
+LOANS_QUERY = _LOANS_QUERY.format(scope=LOAN_SCOPE)
 # 같은 파티션(loan_id)에 연락 기록 문서(contacts-*)도 있어 id 접두사로 경보(ew-)와 미납 추심 건(rc-)만 고른다.
 ALERTS_QUERY = (
     "SELECT * FROM c WHERE c.replay_id = @replay AND (STARTSWITH(c.id, 'ew-') OR STARTSWITH(c.id, 'rc-'))"
@@ -108,9 +103,9 @@ class CosmosMonitoring:
         self._loans = loans
         self._alerts = alerts
 
-    def list_loans(self, limit: int, *, legacy: bool = False) -> list[dict[str, Any]]:
+    def list_loans(self, limit: int) -> list[dict[str, Any]]:
         items = self._loans.query_items(
-            query=_LOANS_QUERY.format(scope=_loan_scope(legacy)), parameters=[{"name": "@limit", "value": limit}],
+            query=LOANS_QUERY, parameters=[{"name": "@limit", "value": limit}],
             enable_cross_partition_query=True
         )
         return list(items)
@@ -136,7 +131,7 @@ class CosmosMonitoring:
 
 _CONSENTS_BY_APPLICANT = ("SELECT * FROM c WHERE {scope} AND IS_STRING(c.consent_id) AND IS_STRING(c.application_id) "
                          "AND c.applicant_id = @applicant ORDER BY c.granted_at DESC")
-CONSENTS_BY_APPLICANT = _CONSENTS_BY_APPLICANT.format(scope=portfolio_sql(False))
+CONSENTS_BY_APPLICANT = _CONSENTS_BY_APPLICANT.format(scope=portfolio_sql())
 CONSENTS_BY_APPLICATION = "SELECT * FROM c WHERE c.application_id = @application ORDER BY c.granted_at DESC"
 # 목록에는 차주가 쓴 이의 내용(text)을 싣지 않는다.
 _GRIEVANCES_QUERY = (
@@ -146,8 +141,8 @@ _GRIEVANCES_QUERY = (
 )
 _GRIEVANCES_BY_APPLICANT = ("SELECT * FROM c WHERE {scope} AND IS_STRING(c.grievance_id) AND IS_STRING(c.application_id) "
                            "AND c.applicant_id = @applicant ORDER BY c.submitted_at DESC")
-GRIEVANCES_QUERY = _GRIEVANCES_QUERY.format(scope=portfolio_sql(False))
-GRIEVANCES_BY_APPLICANT = _GRIEVANCES_BY_APPLICANT.format(scope=portfolio_sql(False))
+GRIEVANCES_QUERY = _GRIEVANCES_QUERY.format(scope=portfolio_sql())
+GRIEVANCES_BY_APPLICANT = _GRIEVANCES_BY_APPLICANT.format(scope=portfolio_sql())
 
 
 def _read_or_none(container: Any, item: str, partition_key: str) -> dict[str, Any] | None:
@@ -174,8 +169,8 @@ class CosmosPrivacy:
         )
         return list(items)
 
-    def consents_for_applicant(self, applicant_id: str, *, legacy: bool = False) -> list[dict[str, Any]]:
-        return self._query(self._consents, _CONSENTS_BY_APPLICANT.format(scope=portfolio_sql(legacy)), "@applicant", applicant_id)
+    def consents_for_applicant(self, applicant_id: str) -> list[dict[str, Any]]:
+        return self._query(self._consents, CONSENTS_BY_APPLICANT, "@applicant", applicant_id)
 
     def consents_for_application(self, application_id: str) -> list[dict[str, Any]]:
         return self._query(self._consents, CONSENTS_BY_APPLICATION, "@application", application_id)
@@ -191,28 +186,37 @@ class CosmosPrivacy:
                 for i in proof.get("items", [])]}
         return proof
 
-    def list_grievances(self, limit: int, *, legacy: bool = False) -> list[dict[str, Any]]:
-        return self._query(self._grievances, _GRIEVANCES_QUERY.format(scope=portfolio_sql(legacy)), "@limit", limit)
+    def list_grievances(self, limit: int) -> list[dict[str, Any]]:
+        return self._query(self._grievances, GRIEVANCES_QUERY, "@limit", limit)
 
-    def grievances_for_applicant(self, applicant_id: str, *, legacy: bool = False) -> list[dict[str, Any]]:
-        return self._query(self._grievances, _GRIEVANCES_BY_APPLICANT.format(scope=portfolio_sql(legacy)), "@applicant", applicant_id)
+    def grievances_for_applicant(self, applicant_id: str) -> list[dict[str, Any]]:
+        return self._query(self._grievances, GRIEVANCES_BY_APPLICANT, "@applicant", applicant_id)
 
     def get_grievance(self, application_id: str, grievance_id: str) -> dict[str, Any] | None:
         return _read_or_none(self._grievances, grievance_id, application_id)
 
 
-TRANSLATIONS_QUERY = "SELECT c.id, c.en FROM c"
+TRANSLATIONS_QUERY = "SELECT c.id, c.lang, c.text FROM c WHERE c.lang = @lang"
 
 
 class CosmosTranslations:
-    """사전 번역(translations, 파티션 /owner_id) 읽기 전용. 한 owner의 id → 영문."""
+    """사전 번역(translations, 파티션 /owner_id) 읽기 전용. 한 owner의 id → lang 언어 번역문.
+
+    lang이 없거나 옛 en 키만 있는 문서(대상 언어 전환 전 모양)는 정리 전까지 남아 있을 수 있어 건너뛴다.
+    """
 
     def __init__(self, container: Any) -> None:
         self._container = container
 
-    def for_owner(self, owner: str) -> dict[str, str]:
-        items = self._container.query_items(query=TRANSLATIONS_QUERY, partition_key=owner)
-        return {i["id"]: i["en"] for i in items if i.get("en")}
+    def for_owner(self, owner: str, lang: str) -> dict[str, str]:
+        items = self._container.query_items(
+            query=TRANSLATIONS_QUERY, parameters=[{"name": "@lang", "value": lang}], partition_key=owner
+        )
+        return {
+            i["id"]: i["text"]
+            for i in items
+            if i.get("lang") == lang and isinstance(i.get("text"), str) and i["text"] and isinstance(i.get("id"), str)
+        }
 
 
 RUNS_QUERY = "SELECT DISTINCT VALUE c.run_id FROM c WHERE {scope} AND IS_STRING(c.run_id)"
@@ -226,18 +230,18 @@ class CosmosOps:
     def __init__(self, applications: Any) -> None:
         self._applications = applications
 
-    def runs(self, *, legacy: bool = False) -> list[str]:
-        return list(self._applications.query_items(query=RUNS_QUERY.format(scope=_application_scope(legacy)), enable_cross_partition_query=True))
+    def runs(self) -> list[str]:
+        return list(self._applications.query_items(query=RUNS_QUERY.format(scope=APPLICATION_SCOPE), enable_cross_partition_query=True))
 
-    def by_run(self, run_id: str, *, legacy: bool = False) -> list[dict[str, Any]]:
+    def by_run(self, run_id: str) -> list[dict[str, Any]]:
         items = self._applications.query_items(
-            query=RUN_DOCS_QUERY.format(scope=_application_scope(legacy)), parameters=[{"name": "@run", "value": run_id}], enable_cross_partition_query=True
+            query=RUN_DOCS_QUERY.format(scope=APPLICATION_SCOPE), parameters=[{"name": "@run", "value": run_id}], enable_cross_partition_query=True
         )
         return [project(d) for d in items]
 
-    def recent(self, limit: int, *, legacy: bool = False) -> list[dict[str, Any]]:
+    def recent(self, limit: int) -> list[dict[str, Any]]:
         items = self._applications.query_items(
-            query=RECENT_DOCS_QUERY.format(scope=_application_scope(legacy)), parameters=[{"name": "@limit", "value": limit}], enable_cross_partition_query=True
+            query=RECENT_DOCS_QUERY.format(scope=APPLICATION_SCOPE), parameters=[{"name": "@limit", "value": limit}], enable_cross_partition_query=True
         )
         return [project(d) for d in items]
 
@@ -343,7 +347,7 @@ def demo_principal(env: Mapping[str, str]) -> Principal | None:
     role = env.get("CONSOLE_DEMO_ROLE", CREDIT_OFFICER)
     if role not in CONSOLE_ROLES:
         raise ValueError(f"CONSOLE_DEMO_ROLE은 {', '.join(CONSOLE_ROLES)} 중 하나입니다: {role}")
-    return Principal(user_id="demo-operator", name="데모 사용자", roles=frozenset({role}))
+    return Principal(user_id="demo-operator", name="Demo operator", roles=frozenset({role}))
 
 
 def build_deps(env: Mapping[str, str] = os.environ) -> ConsoleDeps:

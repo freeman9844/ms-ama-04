@@ -22,13 +22,13 @@ VALID = {
 
 
 @pytest.fixture
-def env(make_doc, raw, key):
+def env(make_usd_doc, usd_raw, key):
     store = FakeStore([
-        make_doc(id="app-cust", application_id="app-cust", source="customer"),
-        make_doc(id="app-console", application_id="app-console", source="console"),
+        make_usd_doc(id="app-cust", application_id="app-cust", source="customer"),
+        make_usd_doc(id="app-console", application_id="app-console", source="console"),
     ])
     queue = FakeQueue()
-    deps = ConsoleDeps(store=store, raw=raw, queue=queue, pseudonym_key=key,
+    deps = ConsoleDeps(store=store, raw=usd_raw, queue=queue, pseudonym_key=key,
                        usd_origination_enabled=True, new_application_id=lambda: "app-20261104-c0ffee", clock=lambda: NOW)
     return TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"}), store, queue
 
@@ -94,7 +94,7 @@ def test_status_page_opens_menu_of_its_applicant_and_points_declined_to_grievanc
     store.docs["app-cust"]["status"] = "declined"
     html = client.get("/apply/app-cust", headers=CUSTOMER).text
     applicant = store.docs["app-cust"]["applicant_id"]
-    assert f'<li class="n-status active"><a href="/legacy/borrower/{applicant}">' in html
+    assert f'<li class="n-status active"><a href="/borrower/{applicant}">' in html
     assert "이의제기 메뉴" in html and "고객센터" not in html
 
 
@@ -200,9 +200,9 @@ def test_status_mapping_hides_internal_evidence(env, status, label, refresh):
 
 def test_approved_status_shows_officer_amount(env):
     client, store, _ = env
-    store.docs["app-cust"].update(status="approved", officer_decision={"decision": "approve", "amount_krw": 6_000_000})
+    store.docs["app-cust"].update(status="approved", officer_decision={"decision": "approve", "amount_cents": 600_000})
     html = client.get("/apply/app-cust", headers=CUSTOMER).text
-    assert ">승인</p>" in html and "6,000,000원" in html
+    assert ">승인</p>" in html and "$6000" in html
 
 
 @pytest.mark.parametrize(("status", "current", "done"), [
@@ -249,7 +249,7 @@ def test_hero_shows_requested_amount_and_tenor(env, status):
     store.docs["app-cust"]["status"] = status
     html = client.get("/apply/app-cust", headers=CUSTOMER).text
     assert 'class="card hero-card"' in html
-    assert '<p class="hero-amount">30,000,000원</p>' in html and "12개월" in html
+    assert '<p class="hero-amount">$8000</p>' in html and "6개월" in html
     assert "신청 금액" in html.split('class="card hero-card">')[1].split("</section>")[0]
 
 
@@ -263,9 +263,9 @@ def test_missing_decision_amount_is_not_replaced_with_request(env, status):
 
 def test_hero_shows_officer_amount_when_approved(env):
     client, store, _ = env
-    store.docs["app-cust"].update(status="approved", officer_decision={"decision": "approve", "amount_krw": 6_000_000})
+    store.docs["app-cust"].update(status="approved", officer_decision={"decision": "approve", "amount_cents": 600_000})
     html = client.get("/apply/app-cust", headers=CUSTOMER).text
-    assert '<p class="hero-amount">6,000,000원</p>' in html and "step now tone-good" in html
+    assert '<p class="hero-amount">$6000</p>' in html and "step now tone-good" in html
 
 
 def test_waiting_hero_has_no_amount(env):

@@ -3,7 +3,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from opsjob.run import BUDGET_GUARD_USD, DEFAULT_AMOUNT_KRW, Config, done, message, run
+from journey.models import UsdStartRequest
+from opsjob.run import BUDGET_GUARD_USD, DEFAULT_AMOUNT_CENTS, Config, done, message, run
+from shared.contracts import USD_V1
+from shared.portfolio import in_portfolio
 from shared.segments import LOAD_GRID
 
 T0 = datetime(2026, 11, 2, 1, 0, tzinfo=UTC)
@@ -41,7 +44,7 @@ class FakeStore:
             if reached:
                 timeline.append({"status": "awaiting_officer", "at": m["submitted_at"]})
             usage = [{"model": self.model, "input_tokens": self.tokens, "output_tokens": 0, "calls": 1}]
-            out.append({"application_id": m["application_id"], "applicant_id": m["applicant_id"],
+            out.append({**USD_V1.model_dump(), "application_id": m["application_id"], "applicant_id": m["applicant_id"],
                         "status": "awaiting_officer" if reached else "underwritten", "run_id": run_id,
                         "submitted_at": m["submitted_at"], "timeline": timeline,
                         "business_name": "원문상호", "narrative": "에이전트서술",
@@ -73,15 +76,24 @@ def run_with(tmp_path, store_kw=None, **kw):
 
 def test_message_shape():
     m = message("load-1", 3, "load-healthy-01", T0, "load")
-    assert m == {"application_id": "load-1-03", "applicant_id": "load-healthy-01",
-                 "requested_amount_krw": LOAD_GRID[0].requested_amount_krw,
+    assert m == {**USD_V1.model_dump(), "application_id": "load-1-03", "applicant_id": "load-healthy-01",
+                 "requested_amount_cents": LOAD_GRID[0].requested_amount_cents,
                  "requested_tenor_months": 6, "submitted_at": T0.isoformat(), "source": "load", "run_id": "load-1"}
 
 
 def test_message_amount_follows_load_grid_and_defaults_otherwise():
-    amounts = {message("r", 1, a.applicant_id, T0, "load")["requested_amount_krw"] for a in LOAD_GRID}
-    assert amounts == {a.requested_amount_krw for a in LOAD_GRID} and len(amounts) > 1
-    assert message("r", 1, "seller-dailylook-01", T0, "fault")["requested_amount_krw"] == DEFAULT_AMOUNT_KRW
+    amounts = {message("r", 1, a.applicant_id, T0, "load")["requested_amount_cents"] for a in LOAD_GRID}
+    assert amounts == {a.requested_amount_cents for a in LOAD_GRID} and len(amounts) > 1
+    assert message("r", 1, "seller-dailylook-01", T0, "fault")["requested_amount_cents"] == DEFAULT_AMOUNT_CENTS
+
+
+@pytest.mark.parametrize("applicant_id", [a.applicant_id for a in LOAD_GRID] + ["seller-dailylook-01"])
+def test_message_is_usd_start_request_in_portfolio(applicant_id):
+    """오케스트레이터 진입 검증을 통과하고, 문서 태그가 by_run의 USD 포트폴리오 조건에 맞는다."""
+    m = message("load-20261102010000", 48, applicant_id, T0, "load")
+    start = UsdStartRequest.model_validate_json(json.dumps(m))
+    assert in_portfolio(m) and isinstance(m["requested_amount_cents"], int)
+    assert start.requested_amount_cents == m["requested_amount_cents"]
 
 
 def test_application_id_matches_entry_pattern():

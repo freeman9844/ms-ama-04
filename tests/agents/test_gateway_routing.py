@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from agents import collections, data_assembly, early_warning, notices, officer_chat, translator, txn_classify, underwriting
+from agents import collections, early_warning, notices, officer_chat, translator, underwriting
 from agents.gateway import (
     CONNECTIONS,
     DIRECT_AGENTS,
@@ -101,9 +101,11 @@ def test_connections_match_bicep_gateways():
 
 def test_connections_cover_agent_constants():
     agents = {
-        data_assembly.AGENT_NAME, underwriting.ANALYST_AGENT, underwriting.REVIEWER_AGENT, early_warning.EW_AGENT,
-        txn_classify.FALLBACK_AGENT, collections.COLLECTIONS_AGENT, notices.CONSENT_NOTICE_AGENT,
-        notices.GRIEVANCE_AGENT, officer_chat.OFFICER_AGENT, translator.TRANSLATOR_AGENT,
+        underwriting.ANALYST_AGENT, underwriting.REVIEWER_AGENT, early_warning.EW_AGENT,
+        collections.COLLECTIONS_AGENT, notices.CONSENT_NOTICE_AGENT, officer_chat.OFFICER_AGENT,
+        translator.TRANSLATOR_AGENT,
     }
+    # KRW 전용 에이전트는 코드에서 지웠지만 게이트웨이 연결은 인프라 정리 전까지 남아 있다.
+    agents |= {"data-assembly", "txn-classifier", "grievance-reply-agent"}
     assert set(CONNECTIONS) == agents | {PROBE_AGENT}
     assert JUDGE_AGENT in DIRECT_AGENTS and JUDGE_AGENT not in CONNECTIONS

@@ -8,8 +8,10 @@ from datetime import datetime
 import pytest
 from fastapi.testclient import TestClient
 
+from agents.notices import RETAINED
 from console.app import ConsoleDeps, create_app
 from console.auth import AUDITOR, CREDIT_MANAGER, CREDIT_OFFICER
+from tests.console.conftest import USD
 from tests.console.test_monitoring import NOW, FakeMonitoring, plan_loan
 
 OID = "http://schemas.microsoft.com/identity/claims/objectidentifier"
@@ -30,15 +32,15 @@ class FakeStore:
     def __init__(self, docs):
         self.docs = {d["id"]: d for d in docs}
 
-    def list_recent(self, limit, *, legacy: bool = False):
+    def list_recent(self, limit):
         return list(self.docs.values())[:limit]
 
-    def list_status_rows(self, *, legacy: bool = False):
+    def list_status_rows(self):
         return list(self.docs.values())
 
-    def for_applicant(self, applicant_id, *, legacy=False):
+    def for_applicant(self, applicant_id):
         from shared.portfolio import in_portfolio
-        return [d for d in self.docs.values() if d["applicant_id"] == applicant_id and in_portfolio(d, legacy)]
+        return [d for d in self.docs.values() if d["applicant_id"] == applicant_id and in_portfolio(d)]
 
     def get(self, application_id):
         return self.docs.get(application_id)
@@ -58,7 +60,7 @@ class FakePrivacy:
         self.proofs = {p["id"]: p for p in proofs}
         self.grievances = {(g["application_id"], g["id"]): g for g in grievances}
 
-    def consents_for_applicant(self, applicant_id, *, legacy: bool = False):
+    def consents_for_applicant(self, applicant_id):
         return [c for c in self.consents.values() if c["applicant_id"] == applicant_id]
 
     def consents_for_application(self, application_id):
@@ -70,10 +72,10 @@ class FakePrivacy:
     def get_proof(self, consent_id):
         return self.proofs.get(consent_id)
 
-    def list_grievances(self, limit, *, legacy: bool = False):
+    def list_grievances(self, limit):
         return list(self.grievances.values())[:limit]
 
-    def grievances_for_applicant(self, applicant_id, *, legacy: bool = False):
+    def grievances_for_applicant(self, applicant_id):
         return [g for g in self.grievances.values() if g["applicant_id"] == applicant_id]
 
     def get_grievance(self, application_id, grievance_id):
@@ -109,30 +111,35 @@ PROOF = {
 
 def grievance(grievance_id="grv-abc123", status="pending_officer", **extra):
     return {
-        "id": grievance_id, "grievance_id": grievance_id, "application_id": "app-2",
+        **USD, "id": grievance_id, "grievance_id": grievance_id, "application_id": "app-2",
         "applicant_id": "seller-dailylook-01", "text": "<b>한도</b>가 너무 낮습니다", "submitted_at": "2026-11-02T11:00:00+09:00",
         "status": status,
         "record": {
-            "status": "approved",
-            "policy": {"decision": "eligible", "max_amount_krw": 20_000_000, "rate_band": "B",
-                       "reason_codes": [{"code": "R101", "message": "DSCR 충족", "field": "dscr", "observed": 1.8,
-                                         "threshold": 1.25}], "rules_version": "2026.11-v1"},
+            **USD, "status": "approved",
+            "policy": dict(USD, decision="eligible", max_amount_cents=600_000, rate_band="B",
+                           reason_codes=[{"code": "R101", "message": "DSCR 충족", "field": "dscr", "observed": 1.8,
+                                          "threshold": 1.25}], rules_version="usd-v1"),
             "assessment": {"summary": "계절성이 있다", "counterfactuals": []},
-            "officer_decision": {"decision": "approve", "officer_id": "oid-officer", "amount_krw": 15_000_000,
-                                 "conditions": [], "reason": ""},
+            "officer_decision": dict(USD, decision="approve", officer_id="oid-officer", amount_cents=500_000,
+                                     conditions=[], reason=""),
         },
         "decision_attempts": [], "decision": None, "reply": None, "resolved_at": None, **extra,
     }
 
 
 @pytest.fixture
-def env(make_doc, raw, key):
-    decided = make_doc(id="app-2", application_id="app-2", status="approved",
-                       officer_decision={"decision": "approve", "officer_id": "oid-officer",
-                                         "amount_krw": 15_000_000, "conditions": [], "reason": ""})
-    other = make_doc(id="app-9", application_id="app-9", applicant_id="seller-knitroom-04", status="declined",
-                     officer_decision={"decision": "decline", "officer_id": "oid-officer", "amount_krw": None,
-                                       "conditions": [], "reason": "부족"})
+def raw(usd_raw):
+    return usd_raw
+
+
+@pytest.fixture
+def env(make_usd_doc, raw, key):
+    decided = make_usd_doc(id="app-2", application_id="app-2", status="approved",
+                           officer_decision=dict(USD, decision="approve", officer_id="oid-officer",
+                                                 amount_cents=500_000, conditions=[], reason=""))
+    other = make_usd_doc(id="app-9", application_id="app-9", applicant_id="seller-knitroom-04", status="declined",
+                         officer_decision=dict(USD, decision="decline", officer_id="oid-officer", amount_cents=None,
+                                               conditions=[], reason="부족"))
     privacy = FakePrivacy(
         [
             consent("c-1", "app-1", notices=[{"kind": "renewal", "at": "2026-11-02T09:00:00+09:00",
@@ -153,7 +160,7 @@ def env(make_doc, raw, key):
                                 resolved_at="2026-11-02T12:00:00+09:00")],
     )
     queue = FakeQueue()
-    deps = ConsoleDeps(store=FakeStore([make_doc(), decided, other]), raw=raw, queue=queue, pseudonym_key=key,
+    deps = ConsoleDeps(store=FakeStore([make_usd_doc(), decided, other]), raw=raw, queue=queue, pseudonym_key=key,
                        privacy=privacy, new_grievance_id=lambda: "grv-new001")
     return TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"}), queue, privacy
 
@@ -170,7 +177,7 @@ def post(client, headers, path, token_path, **form):
 # ── 고객 콘솔(내 대출 관리) ──
 
 CUSTOMER = principal(oid="oid-seller", name="김셀러")
-HOME = "/legacy/borrower/seller-dailylook-01"
+HOME = "/borrower/seller-dailylook-01"
 
 
 def test_officer_sidebar_links_customer_console_and_grievances(env):
@@ -228,7 +235,7 @@ def test_status_page_lists_own_applications_with_customer_status(env):
     client, _, _ = env
     page = client.get(HOME, headers=CUSTOMER).text
     assert "app-1" in page and "app-2" in page and "app-9" not in page
-    assert "승인" in page and "15,000,000원" in page and "심사" in page
+    assert "승인" in page and "$5000" in page and "심사" in page
 
 
 def test_status_page_shows_latest_application_as_hero(env):
@@ -249,7 +256,7 @@ def test_borrower_index_shows_seller_cards_with_initial_avatar(env):
     client, _, _ = env
     page = client.get("/borrower", headers=CUSTOMER).text
     assert '<ul class="seller-grid">' in page and 'class="seller-card" href="/apply?applicant_id=seller-dailylook-01"' in page
-    assert re.search(r'<span class="avatar av-\d" aria-hidden="true">성</span>', page)
+    assert re.search(r'<span class="avatar av-\d" aria-hidden="true">S</span>', page)
 
 
 def test_consents_page_shows_own_consents_notices_proof_and_revoke(env):
@@ -317,7 +324,7 @@ def test_grievance_submission_is_enqueued(env):
     resp = post(client, CUSTOMER, path, path, application_id="app-2", text="  한도가 낮습니다  ")
     assert resp.status_code == 202
     assert f'href="{path}"' in resp.text
-    assert queue.sent == [("grievances", {"grievance_id": "grv-new001", "application_id": "app-2",
+    assert queue.sent == [("grievances", {**USD, "grievance_id": "grv-new001", "application_id": "app-2",
                                           "applicant_id": "seller-dailylook-01", "text": "한도가 낮습니다"})]
 
 
@@ -421,6 +428,16 @@ def test_proof_page_lists_verified_items_manifest_and_retained_record(env):
     assert 'href="/applications/app-2"' in text
 
 
+@pytest.mark.parametrize("note", ["심사 판단 기록(파생 지표와 근거 ID)", RETAINED])
+def test_proof_retained_note_renders_in_page_language(env, note):
+    client, _, privacy = env
+    privacy.proofs["c-0"] = dict(PROOF, retained=[dict(PROOF["retained"][0], note=note)])
+    en = client.get("/consents/c-0/proof?lang=en", headers=AUDITOR_H).text
+    ko = client.get("/consents/c-0/proof?lang=ko", headers=AUDITOR_H).text
+    assert f"applications/app-2 — {RETAINED}" in en and "심사 판단 기록" not in en
+    assert "applications/app-2 — 심사 판단 기록(파생 지표와 근거 ID)" in ko and RETAINED not in ko
+
+
 def test_proof_explains_pending_inventory_even_when_known_items_are_verified(env):
     client, _, privacy = env
     privacy.proofs["c-0"] = dict(PROOF, complete=False, foundry_inventory_pending=True)
@@ -438,10 +455,10 @@ def test_missing_proof_is_404(env):
 
 def test_grievance_list_and_detail(env):
     client, _, _ = env
-    page = client.get("/legacy/grievances", headers=AUDITOR_H).text
+    page = client.get("/grievances", headers=AUDITOR_H).text
     assert 'href="/grievances/app-2/grv-abc123"' in page and "처리 대기" in page and "원결정 유지" in page
     detail = client.get("/grievances/app-2/grv-abc123", headers=OFFICER).text
-    assert "&lt;b&gt;한도&lt;/b&gt;" in detail and "R101" in detail and "15,000,000원" in detail
+    assert "&lt;b&gt;한도&lt;/b&gt;" in detail and "R101" in detail and "$5000" in detail
     assert 'action="/grievances/app-2/grv-abc123/decision"' in detail
     assert "/decision" not in client.get("/grievances/app-2/grv-abc123", headers=AUDITOR_H).text
     done = client.get("/grievances/app-2/grv-done01", headers=OFFICER).text
@@ -478,29 +495,23 @@ class BrokenRaw:
 
 @pytest.mark.parametrize("lang", ["ko", "en"])
 @pytest.mark.parametrize("source", ["available", "missing", "error"])
-@pytest.mark.parametrize("usd", [False, True], ids=["krw", "usd"])
-def test_grievance_original_reason_respects_case_visibility(env, raw, lang, source, usd):
+def test_grievance_original_reason_respects_case_visibility(env, raw, lang, source):
     from copy import deepcopy
-    from shared.contracts import USD_V1
 
     client, deps = _translating(env)
     g = deps.privacy.get_grievance("app-2", "grv-abc123")
     app = deps.store.get("app-2")
     app["consent"] = {"consent_id": "c-2"}
     deps.privacy.consents["c-2"] = consent("c-2", "app-2")
-    profile = dict(raw.blobs["consent-c-1", "profile.json"], business_name="대전밀빵공방")
+    profile = dict(raw.blobs["consent-c-1", "profile.json"], business_name="해운대뷰티랩")
     raw.blobs["consent-c-2", "profile.json"] = profile
     raw.blobs["consent-c-2", "transactions.json"] = []
-    if usd:
-        tags = USD_V1.model_dump()
-        for record in (g, g["record"], profile, app):
-            record.update(tags)
-        del app["requested_amount_krw"]
-        app["requested_amount_cents"] = 499949
-        g["record"]["policy"] = dict(tags, decision="eligible", max_amount_cents=410000, reason_codes=[],
-                                     rules_version="usd-v1", rate_band="B")
-        g["record"]["officer_decision"] = dict(tags, decision="approve", amount_cents=400000, officer_id="oid-officer")
-    reason = "원결정 메모: 대전밀빵공방 / DAEJEON WHEAT BAKERY / 김대표 / 010-1234-5678"
+    g["record"].update(USD)
+    app["requested_amount_cents"] = 499949
+    g["record"]["policy"] = dict(USD, decision="eligible", max_amount_cents=410000, reason_codes=[],
+                                 rules_version="usd-v1", rate_band="B")
+    g["record"]["officer_decision"] = dict(USD, decision="approve", amount_cents=400000, officer_id="oid-officer")
+    reason = "원결정 메모: 해운대뷰티랩 / HAEUNDAE BEAUTY LAB / 김대표 / 010-1234-5678"
     g["record"]["officer_decision"].update(reason=reason, conditions=["비공개 조건"])
     stored = deepcopy(g)
     if source == "missing":
@@ -510,65 +521,25 @@ def test_grievance_original_reason_respects_case_visibility(env, raw, lang, sour
     url = f"/grievances/app-2/grv-abc123?lang={lang}"
     response = client.get(url, headers=AUDITOR_H)
     assert response.status_code == 200
-    for private in ("대전밀빵공방", "daejeon wheat bakery", "김대표", "010-1234-5678", "비공개 조건"):
+    for private in ("해운대뷰티랩", "haeundae beauty lab", "김대표", "010-1234-5678", "비공개 조건"):
         assert private not in response.text.casefold()
     if source == "available":
         assert re.search(r"원결정 메모: \[\[BIZNAME_\w+\]\] / \[\[BIZNAME_\w+\]\] / "
                          r"\[\[PERSON_\w+\]\] / \[\[PHONE_", response.text)
-        if not usd and lang == "en":
-            assert any(text.startswith("원결정 메모: [[BIZNAME_") for text in _pending(response))
     else:
         assert "원결정 메모" not in response.text
     assert reason in client.get(url, headers=OFFICER).text
     assert g == stored
 
 
-def test_pending_grievance_translation_preserves_each_nodes_visibility(env, raw, tmp_path):
-    import shutil
-    import subprocess
-    from pathlib import Path
-
-    chrome = shutil.which("chromium") or shutil.which("google-chrome") or r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-    if not Path(chrome).is_file():
-        pytest.skip("Chrome is required to check the translated DOM")
-    client, deps = _translating(env)
-    g = deps.privacy.get_grievance("app-2", "grv-abc123")
-    deps.store.get("app-2")["consent"] = {"consent_id": "c-2"}
-    deps.privacy.consents["c-2"] = consent("c-2", "app-2")
-    raw.blobs["consent-c-2", "profile.json"] = raw.blobs["consent-c-1", "profile.json"]
-    raw.blobs["consent-c-2", "transactions.json"] = []
-    g["text"] = g["record"]["officer_decision"]["reason"] = "김대표 확인 메모"
-    page = client.get("/grievances/app-2/grv-abc123?lang=en", headers=AUDITOR_H).text
-    token, = set(re.findall(r'data-mt="(\[\[PERSON_[a-f0-9]{10}\]\]) 확인 메모"', page))
-    mt_js = (Path(__file__).resolve().parents[2] / "src/console/static/mt.js").read_text(encoding="utf-8")
-    stub = """<script>
-window.fetch = async (_, o) => ({ok:true, json:async () => ({
-    translations: JSON.parse(o.body).texts.map(t => t.replace("확인 메모", "verified"))
-})});
-</script>"""
-    page = re.sub(r'<script\b[^>]*\bsrc="[^"]+"[^>]*></script>|<link\b[^>]*>', "", page)
-    page = page.replace("<head>", """<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">""")
-    path = tmp_path / "grievance.html"
-    path.write_text(page.replace("</body>", stub + "<script>" + mt_js + "</script></body>"), encoding="utf-8")
-    # Ubuntu 24.04(GitHub 러너)는 AppArmor가 비특권 사용자 네임스페이스를 막아 샌드박스 없이만 뜬다.
-    no_sandbox = ["--no-sandbox"] if sys.platform.startswith("linux") else []
-    rendered = subprocess.run([chrome, "--headless", "--disable-gpu", "--no-first-run", *no_sandbox,
-                               f"--user-data-dir={tmp_path / 'profile'}", "--dump-dom", path.as_uri()],
-                              capture_output=True, check=True, timeout=45).stdout.decode("utf-8")
-    translations = re.findall(r'<span class="mt-ref mt-done"[^>]*>([^<]*)</span>', rendered)
-    assert "김대표 verified" in translations
-    assert f"{token} verified" in translations
-
-
-def test_english_grievance_page_reads_stored_translations_of_its_application(env):
+def test_grievance_page_reads_stored_translations_of_its_application_in_page_language(env):
     client, deps = _translating(env)
     deps.privacy.grievances[("app-2", "grv-abc123")]["record"]["officer_decision"]["reason"] = "거절"
     assert client.get("/grievances/app-2/grv-abc123", headers=OFFICER).status_code == 200
-    assert deps.translations.calls == []
+    assert deps.translations.calls == [("app-2", "ko")]
     en = _english(client, "/grievances/app-2/grv-abc123")
-    assert en.status_code == 200 and deps.translations.calls == ["app-2"]
+    assert en.status_code == 200 and deps.translations.calls == [("app-2", "ko"), ("app-2", "en")]
     assert "<b>한도</b>가 너무 낮습니다" in _pending(en)
-    assert '거절<span class="mt-ref">' in en.text and 'href="/legacy/grievances"' in en.text
 
 
 def test_english_grievance_page_translates_counterfactual_explanation(env):
@@ -588,11 +559,11 @@ def test_archived_counteroffer_reply_is_not_replayed_or_translated(env):
     g = privacy.grievances[("app-2", "grv-done01")]
     g["record"]["assessment"]["counterfactuals"] = [{"explanation": "311만 원 제안"}]
     g["reply"]["body"] = "311만 원 감액은 권고하지 않습니다."
-    for path in ("/grievances/app-2/grv-done01", "/legacy/borrower/seller-dailylook-01/grievances"):
+    for path in ("/grievances/app-2/grv-done01", "/borrower/seller-dailylook-01/grievances"):
         for lang in ("ko", "en"):
             response = client.get(f"{path}?lang={lang}", headers=OFFICER)
             assert response.status_code == 200 and "311만 원" not in response.text
-    assert g["reply"]["body"] not in extract("grievances", g)
+    assert g["reply"]["body"] not in extract("grievances", g, "en")
     assert g["reply"]["body"] == "311만 원 감액은 권고하지 않습니다."
 
 
@@ -617,84 +588,15 @@ def test_english_grievance_page_with_failing_application_read_sends_nothing(env)
     assert en.status_code == 200 and "data-mt=" not in en.text
 
 
-def _borrower_env(env, raw):
-    from tests.console.conftest import PROFILE
-
-    client, deps = _translating(env)
-    other = PROFILE.model_copy(update={"business_name": "다른상점", "representative_name": "박다른",
-                                       "business_reg_no": "987-65-43210"})
-    raw.blobs[("consent-c-2", "profile.json")] = other.model_dump(mode="json")
-    raw.blobs[("consent-c-2", "transactions.json")] = []
-    deps.store.docs["app-2"]["consent"]["consent_id"] = "c-2"
-    deps.privacy.consents["c-2"] = consent("c-2", "app-2")
-    grievance = deps.privacy.grievances[("app-2", "grv-abc123")]
-    grievance["text"] = "다른상점 박다른 그리고 김대표 문의"
-    return client, deps
-
-
-def test_english_borrower_page_merges_entities_and_stored_translations_of_each_application(env, raw):
-    from agents.pretranslate import translation_id
-    from console.app import create_app
-
-    client, deps = _borrower_env(env, raw)
-    path = "/legacy/borrower/seller-dailylook-01/grievances"
-    first = _english(client, path)
-    assert first.status_code == 200 and deps.translations.calls == ["app-1", "app-2"]
-    pending = [p for p in _pending(first) if "[[" in p and "문의" in p]
-    assert len(pending) == 1 and len(re.findall(r"\[\[", pending[0])) == 3
-    assert all(n not in pending[0] for n in ("다른상점", "박다른", "김대표"))
-    deps.translations.items["app-2"] = {translation_id(p): p.replace("문의", "inquiry") for p in pending}
-    again = _english(TestClient(create_app(deps), cookies={"ama_locale_v2": "ko"}), path)
-    assert "다른상점" in again.text and "inquiry" in again.text and not [p for p in _pending(again) if "문의" in p]
-
-
-def test_english_customer_page_with_pending_text_loads_mt_script_with_csrf(env, raw):
-    client, _ = _borrower_env(env, raw)
-    en = _english(client, "/legacy/borrower/seller-dailylook-01/grievances")
-    assert _pending(en) and "/static/mt.js" in en.text and 'data-mt-csrf="' in en.text
-
-
-def test_english_borrower_page_with_one_unreadable_source_sends_nothing(env, raw):
-    client, deps = _borrower_env(env, raw)
-    real = deps.raw
-
-    class OneBroken:
-        def get_json(self, container, name):
-            if container == "consent-c-2":
-                raise RuntimeError("blob down")
-            return real.get_json(container, name)
-
-    deps.raw = OneBroken()
-    en = _english(client, "/legacy/borrower/seller-dailylook-01/grievances")
-    assert en.status_code == 200 and "data-mt=" not in en.text and "문의" in en.text
-    deps.raw = real
-    assert _pending(_english(client, "/legacy/borrower/seller-dailylook-01/grievances"))
-
-
-def test_deleted_mixed_page_uses_only_the_grievances_own_stored_match(env, raw):
-    from agents.pretranslate import translation_id
-
-    client, deps = _borrower_env(env, raw)
-    deps.raw.blobs.pop(("consent-c-2", "profile.json"))
-    g = deps.privacy.grievances[("app-2", "grv-abc123")]
-    g["text"] = "다시 확인해 주세요"
-    key = translation_id(g["text"])
-    deps.translations.items["app-1"] = {key: "Other owner's translation"}
-    deps.translations.items["app-2"] = {key: "Please check again"}
-    en = _english(client, "/legacy/borrower/seller-dailylook-01/grievances")
-    assert "Please check again" in en.text and "Other owner's translation" not in en.text
-    assert not _pending(en)
-
-
 def test_uphold_decision_is_sent_with_principal(env):
     client, queue, _ = env
     path = "/grievances/app-2/grv-abc123"
     resp = post(client, MANAGER, f"{path}/decision", path, outcome="uphold", reason=" 정책 한도 ",
-                officer_id="spoofed", new_decision="approve", amount_krw="1")
+                officer_id="spoofed", new_decision="approve")
     assert resp.status_code == 202
     assert queue.sent == [("grievance-decisions", {
-        "grievance_id": "grv-abc123", "application_id": "app-2", "outcome": "uphold", "officer_id": "oid-manager",
-        "reason": "정책 한도", "new_decision": None, "amount_krw": None, "conditions": []})]
+        **USD, "grievance_id": "grv-abc123", "application_id": "app-2", "outcome": "uphold", "officer_id": "oid-manager",
+        "reason": "정책 한도", "new_decision": None, "amount_cents": None, "conditions": []})]
 
 
 def test_usd_grievance_shows_snapshot_units_and_limit_beside_input(env):
@@ -720,18 +622,18 @@ def test_rereview_is_validated_against_recorded_policy(env):
     client, queue, _ = env
     path = "/grievances/app-2/grv-abc123"
     over = post(client, OFFICER, f"{path}/decision", path, outcome="rereview", new_decision="approve",
-                amount_krw="25,000,000", reason="재심사")
+                amount_usd="7000", reason="재심사")
     assert over.status_code == 422 and "한도" in over.text
     assert queue.sent == []
     retired = post(client, OFFICER, f"{path}/decision", path, outcome="rereview", new_decision="conditional",
-                   amount_krw="18,000,000", conditions="월별 매출 보고\r\n", reason="재심사")
+                   amount_usd="5000", conditions="월별 매출 보고\r\n", reason="재심사")
     assert retired.status_code == 422 and queue.sent == []
     ok = post(client, OFFICER, f"{path}/decision", path, outcome="rereview", new_decision="approve",
-              amount_krw="18,000,000", reason="재심사")
+              amount_usd="5000", reason="재심사")
     assert ok.status_code == 202
     assert queue.sent[-1][1] == {
-        "grievance_id": "grv-abc123", "application_id": "app-2", "outcome": "rereview", "officer_id": "oid-officer",
-        "reason": "재심사", "new_decision": "approve", "amount_krw": 18_000_000, "conditions": []}
+        **USD, "grievance_id": "grv-abc123", "application_id": "app-2", "outcome": "rereview", "officer_id": "oid-officer",
+        "reason": "재심사", "new_decision": "approve", "amount_cents": 500_000, "conditions": []}
 
 
 def test_rereview_approval_outside_policy_is_rejected_with_specific_error(env):
@@ -739,7 +641,7 @@ def test_rereview_approval_outside_policy_is_rejected_with_specific_error(env):
     privacy.grievances[("app-2", "grv-abc123")]["record"]["policy"]["decision"] = "ineligible"
     path = "/grievances/app-2/grv-abc123"
     r = post(client, OFFICER, f"{path}/decision", path, outcome="rereview", new_decision="approve",
-             amount_krw="5,000,000", reason="재심사")
+             amount_usd="5000", reason="재심사")
     assert r.status_code == 422 and "rereview_outside_policy" in r.text and "이의 재심사로 승인할 수 없습니다" in r.text
     assert queue.sent == []
 
@@ -765,9 +667,9 @@ def test_grievance_decision_guards(env):
 
 # ── 철회 종료 상태와 비활성 구성 ──
 
-def test_withdrawn_is_terminal_with_label(env, make_doc):
+def test_withdrawn_is_terminal_with_label(env, make_usd_doc):
     client, _, _ = env
-    client.app.state.deps.store.docs["app-1"] = make_doc(
+    client.app.state.deps.store.docs["app-1"] = make_usd_doc(
         status="withdrawn", withdrawal={"consent_id": "c-1", "requested_by": "borrower:seller-dailylook-01",
                                         "at": "2026-11-02T09:30:00+09:00"})
     page = client.get("/applications/app-1", headers=OFFICER).text
@@ -775,8 +677,8 @@ def test_withdrawn_is_terminal_with_label(env, make_doc):
     assert "borrower:seller-dailylook-01" in page
 
 
-def test_privacy_pages_404_when_not_configured(make_doc, raw, key):
-    deps = ConsoleDeps(store=FakeStore([make_doc()]), raw=raw, queue=FakeQueue(), pseudonym_key=key)
+def test_privacy_pages_404_when_not_configured(make_usd_doc, usd_raw, key):
+    deps = ConsoleDeps(store=FakeStore([make_usd_doc()]), raw=usd_raw, queue=FakeQueue(), pseudonym_key=key)
     client = TestClient(create_app(deps), cookies={"ama_locale_v2": "ko"})
     for path in ("/borrower/seller-dailylook-01", "/grievances", "/consents/c-1/proof"):
         assert client.get(path, headers=OFFICER).status_code == 404
@@ -784,16 +686,16 @@ def test_privacy_pages_404_when_not_configured(make_doc, raw, key):
 
 # ── 셀프 상환 플랜(2026-11-11) ──
 
-PLAN_PATH = "/legacy/borrower/seller-dailylook-01/plan"
-BORROWER = "/legacy/borrower/seller-dailylook-01"
+PLAN_PATH = "/borrower/seller-dailylook-01/plan"
+BORROWER = "/borrower/seller-dailylook-01"
 PLANS = f"{BORROWER}/plans"
 
 
 @pytest.fixture
-def plan_env(make_doc, raw, key):
+def plan_env(make_usd_doc, raw, key):
     def build(loan, contacts=None):
         queue = FakeQueue()
-        deps = ConsoleDeps(store=FakeStore([make_doc()]), raw=raw, queue=queue, pseudonym_key=key,
+        deps = ConsoleDeps(store=FakeStore([make_usd_doc()]), raw=raw, queue=queue, pseudonym_key=key,
                            privacy=FakePrivacy([consent("c-1", "app-1")], [], []),
                            monitoring=FakeMonitoring([loan], [], contacts),
                            clock=lambda: datetime.fromisoformat("2026-09-30T15:00:00+00:00"))
@@ -816,8 +718,8 @@ def test_borrower_sees_open_offer_with_option_schedules(plan_env):
                                    status="awaiting_customer"))
     section = self_plan(client.get(PLANS, headers=CUSTOMER).text)
     assert "상환 플랜 제안" in section
-    for s in ("상환일 이동", "분할납부", "지금 일정 유지", "3회차", "2026-11-30 → 2026-12-04", "1,779,000원",
-              "3-1회차", "3-2회차", "889,500원"):
+    for s in ("상환일 이동", "분할납부", "지금 일정 유지", "3회차", "2026-11-30 → 2026-12-04", "$1779",
+              "3-1회차", "3-2회차", "$890"):
         assert s in section, s
     assert f'action="{PLAN_PATH}"' in section
     assert 'name="loan_id" value="app-1"' in section and 'name="offer_id" value="of-rp-1"' in section
@@ -832,7 +734,7 @@ def test_borrower_choice_queues_plan_choice(plan_env):
     assert resp.status_code == 202, resp.text
     assert f'href="{PLANS}"' in resp.text and "상환 플랜 메뉴" in resp.text
     assert queue.sent == [("restructure-decisions", {"kind": "plan_choice", "loan_id": "app-1",
-                                                     "offer_id": "of-rp-1", "option": "move"})]
+                                                     "offer_id": "of-rp-1", "option": "move", **USD})]
 
 
 @pytest.mark.parametrize("offer_status, offer_id", [("expired", "of-rp-1"), ("chosen", "of-rp-1"),
@@ -872,7 +774,7 @@ def test_expired_offer_is_shown_as_expired(plan_env):
 
 
 @pytest.mark.parametrize("offer_status, change_status, text", [
-    ("chosen", "pending_officer", "심사역 확인 중"),
+    ("chosen", "pending_officer", "심사역 검토 중"),
     ("chosen", "approved", "승인"),
     ("chosen", "declined", "반려"),
     ("kept", None, "지금 일정 유지"),

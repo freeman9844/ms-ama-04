@@ -1,18 +1,23 @@
-"""Policy Engine HTTP API. stateless이며 입력 검증 실패 시 422로 fail-closed 한다."""
+"""Policy Engine HTTP API. stateless이며 입력 검증 실패 시 422로 fail-closed 한다.
 
-from fastapi import FastAPI, Request
+USD 규정(`usd-v1`·`usd-v2`)만 싣는다. 신청의 `product_version`이 현행 규정에 없으면 400이다.
+"""
+
+from typing import Any
+
+from fastapi import Body, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from policy.engine import decision_payload, evaluate
-from policy.rules import RuleSet, UsdRuleSet, current_usd_rules
-from shared.contracts import CashFlowFeatures, UsdCashFlowFeatures
+from policy.rules import USD_CURRENT_RULES, current_usd_rules
+from shared.contracts import USD_V1, UsdCashFlowFeatures
 
 FAULT_MODES = ("none", "unavailable")
 
 
-def create_app(rules: RuleSet, fault: str = "none") -> FastAPI:
-    if isinstance(rules, UsdRuleSet):
-        raise ValueError("POLICY_RULES_PATH must select a legacy KRW ruleset; USD is selected by contract")
+def create_app(fault: str = "none") -> FastAPI:
     if fault not in FAULT_MODES:
         raise ValueError(f"FAULT_MODE: {fault}")
     app = FastAPI(title="Policy Engine")
@@ -27,11 +32,17 @@ def create_app(rules: RuleSet, fault: str = "none") -> FastAPI:
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
-        return {"status": "ok", "rules_version": rules.version}
+        return {"status": "ok", "rules_version": current_usd_rules(USD_V1.product_version).version}
 
     @app.post("/v1/decisions")
-    def decide(features: CashFlowFeatures | UsdCashFlowFeatures) -> dict:
-        selected = current_usd_rules(features.product_version) if isinstance(features, UsdCashFlowFeatures) else rules
-        return decision_payload(evaluate(features, selected))
+    def decide(payload: dict[str, Any] = Body(...)):
+        version = payload.get("product_version")
+        if not isinstance(version, str) or version not in USD_CURRENT_RULES:
+            return JSONResponse({"code": "unsupported_product_version", "product_version": version}, status_code=400)
+        try:
+            features = UsdCashFlowFeatures.model_validate(payload)
+        except ValidationError as e:
+            raise RequestValidationError(e.errors(include_url=False)) from e
+        return decision_payload(evaluate(features, current_usd_rules(features.product_version)))
 
     return app

@@ -8,6 +8,9 @@ from ops.azcli import OpsError, Runner, rest_post
 
 API = "2023-11-01"
 EXCLUDED = frozenset({"Foundry Models"})
+# Azure 청구 통화(운영 비용). 대출 상품 통화가 아니다.
+BILLING_CURRENCY = "KRW"
+FX_FLAG = f"--fx-{BILLING_CURRENCY.lower()}-per-usd"
 COST_COLUMNS = ("totalCost", "Cost", "PreTaxCost")
 DAYS = 7
 RETRIES = 5
@@ -74,8 +77,8 @@ def monthly_fixed_usd(az: Runner, env: dict[str, str], today: date, *, fx_krw_pe
     currencies = {r.get("Currency") for r in rows} - {None}
     note = ""
     if currencies - {"USD"}:
-        if currencies != {"KRW"} or not fx_krw_per_usd:
-            raise OpsError(f"비용 통화 {sorted(currencies)}: --fx-krw-per-usd로 원/달러 환율을 주세요")
+        if currencies != {BILLING_CURRENCY} or not fx_krw_per_usd:
+            raise OpsError(f"비용 통화 {sorted(currencies)}: {FX_FLAG}로 원/달러 환율을 주세요")
         total /= fx_krw_per_usd
         note = f", 환율 {fx_krw_per_usd:g}원/USD"
     monthly = round(total / len(days) * 30, 2)

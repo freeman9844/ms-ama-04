@@ -2,7 +2,7 @@
 
 from enum import StrEnum
 
-from shared.contracts import Transaction, UsdTransaction
+from shared.contracts import UsdTransaction
 
 RULES_VERSION = "classify-v1"
 
@@ -21,42 +21,23 @@ class Category(StrEnum):
     UNCLASSIFIED_OUT = "unclassified_out"
 
 
-# (유형 코드, 적요 키워드 또는 None, 분류). 위에서부터 처음 맞는 규칙을 쓴다.
-# '대부'·'P2P'를 '대출상환'보다 먼저 본다(고금리 대부 상환이 일반 상환으로 섞이지 않게).
-_RULES: tuple[tuple[str, str | None, Category], ...] = (
-    ("CARD_SETTLE", None, Category.REVENUE),
-    ("PG_SETTLE", None, Category.REVENUE),
-    ("TAX", None, Category.TAX),
-    ("AUTO_DEBIT", "국민건강보험", Category.SOCIAL_INSURANCE),
-    ("AUTO_DEBIT", "임대료", Category.RENT),
-    ("AUTO_DEBIT", "대부", Category.HIGH_COST_LENDER),
-    ("AUTO_DEBIT", "P2P", Category.HIGH_COST_LENDER),
-    ("AUTO_DEBIT", "대출상환", Category.LOAN_REPAYMENT),
-    ("TRANSFER_OUT", "급여", Category.PAYROLL),
-    ("TRANSFER_OUT", "개인이체", Category.OWNER_TRANSFER),
-    ("TRANSFER_IN", "대출금", Category.LOAN_PROCEEDS),
-    ("TRANSFER_IN", "대출실행", Category.LOAN_PROCEEDS),  # 자체 대출금 입금(사후 재생 1일차, 2026-11-11)
-    ("TRANSFER_IN", "선정산", Category.LOAN_PROCEEDS),
+# (유형 코드, 적요 키워드, 분류). 위에서부터 처음 맞는 규칙을 쓴다. 키워드는 소문자 적요에서 찾는다.
+# 고금리·P2P를 일반 대출 상환보다 먼저 본다(고금리 상환이 일반 상환으로 섞이지 않게).
+_RULES: tuple[tuple[str, str, Category], ...] = (
+    ("PG_SETTLE", "", Category.REVENUE), ("CARD_SETTLE", "", Category.REVENUE),
+    ("TAX", "", Category.TAX), ("AUTO_DEBIT", "rent", Category.RENT),
+    ("AUTO_DEBIT", "high-cost", Category.HIGH_COST_LENDER), ("AUTO_DEBIT", "p2p", Category.HIGH_COST_LENDER),
+    ("AUTO_DEBIT", "loan repayment", Category.LOAN_REPAYMENT), ("AUTO_DEBIT", "insurance", Category.SOCIAL_INSURANCE),
+    ("TRANSFER_OUT", "payroll", Category.PAYROLL), ("TRANSFER_OUT", "owner withdrawal", Category.OWNER_TRANSFER),
+    ("TRANSFER_IN", "loan proceeds", Category.LOAN_PROCEEDS), ("TRANSFER_IN", "advance", Category.LOAN_PROCEEDS),
+    ("TRANSFER_IN", "settlement", Category.REVENUE), ("TRANSFER_IN", "payout", Category.REVENUE),
 )
 
 
-def classify(txn: Transaction | UsdTransaction) -> Category:
-    if isinstance(txn, UsdTransaction):
-        if txn.platform_code and txn.txn_type_code == "TRANSFER_IN" and txn.amount_cents > 0:
-            return Category.REVENUE
-        for code, keyword, category in (
-            ("PG_SETTLE", "", Category.REVENUE), ("CARD_SETTLE", "", Category.REVENUE),
-            ("TAX", "", Category.TAX), ("AUTO_DEBIT", "rent", Category.RENT),
-            ("AUTO_DEBIT", "high-cost", Category.HIGH_COST_LENDER), ("AUTO_DEBIT", "p2p", Category.HIGH_COST_LENDER),
-            ("AUTO_DEBIT", "loan repayment", Category.LOAN_REPAYMENT), ("AUTO_DEBIT", "insurance", Category.SOCIAL_INSURANCE),
-            ("TRANSFER_OUT", "payroll", Category.PAYROLL), ("TRANSFER_OUT", "owner withdrawal", Category.OWNER_TRANSFER),
-            ("TRANSFER_IN", "loan proceeds", Category.LOAN_PROCEEDS), ("TRANSFER_IN", "advance", Category.LOAN_PROCEEDS),
-            ("TRANSFER_IN", "settlement", Category.REVENUE), ("TRANSFER_IN", "payout", Category.REVENUE),
-        ):
-            if code == txn.txn_type_code and keyword in txn.description.casefold():
-                return category
-        return Category.UNCLASSIFIED_IN if txn.amount_cents > 0 else Category.UNCLASSIFIED_OUT
+def classify(txn: UsdTransaction) -> Category:
+    if txn.platform_code and txn.txn_type_code == "TRANSFER_IN" and txn.amount_cents > 0:
+        return Category.REVENUE
     for code, keyword, category in _RULES:
-        if txn.txn_type_code == code and (keyword is None or keyword in txn.description):
+        if code == txn.txn_type_code and keyword in txn.description.casefold():
             return category
-    return Category.UNCLASSIFIED_IN if txn.amount_krw > 0 else Category.UNCLASSIFIED_OUT
+    return Category.UNCLASSIFIED_IN if txn.amount_cents > 0 else Category.UNCLASSIFIED_OUT

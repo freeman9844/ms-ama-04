@@ -5,7 +5,8 @@ from datetime import date, datetime, timezone
 import pytest
 
 from agents import collections, notices, underwriting as uw
-from agents.early_warning import EwContext, investigate
+from agents.early_warning import EwContext
+from agents.usd_early_warning import investigate_usd, usd_fallback_alert
 from agents.officer_facts import counteroffer, evidence_menu, reviewed_detail
 from console.officer_chat import build_snapshot
 from journey.pretranslate import _by_owner
@@ -128,7 +129,8 @@ def test_english_output_without_translator():
     assert "$700.01" in reply.body
     english(reply.body)
     assert decision["reason"] == "사람 원문"
-    assert not _by_owner("applications", [{**consent, "application_id": "app"}])
+    # 영어 USD 기록도 사전 번역 대상이다(대상 언어 TRANSLATION_TARGETS로 옮긴다).
+    assert list(_by_owner("applications", [{**consent, "application_id": "app"}])) == ["app"]
     masked = Pseudonymizer(b"x"*32, {"Daejeon Bakery": "BIZNAME"}).mask("DAEJEON BAKERY received $700.01")
     assert "[[BIZNAME_" in masked and "$700.01" in masked
 
@@ -148,8 +150,9 @@ def test_collection_fallback_is_a_checked_proposal_only():
 
 def test_detector_only_usd_alert():
     ctx = EwContext("alert", "loan", 1, date(2026, 11, 24), "retail", ["inflow_drop"],
-        [{"week": 1, "revenue_vs_expected": 0.5}], {}, [], {}, str, dict(META, amount_cents=500000))
-    alert = investigate(ctx, runner=None, model="e").alert.model_dump(mode="json")
+        [{"week": 1, "revenue_vs_expected": 0.5}], {}, [], {}, str, dict(META, amount_cents=500000),
+        signals=[{"source": "bank", "code": "inflow_drop", "metric_ids": ["W:1:revenue_vs_expected"]}])
+    alert = usd_fallback_alert(ctx, "medium").model_dump(mode="json")
     english(alert)
     assert alert["currency"] == "USD" and alert["severity"] == "medium"
     assert alert["signals"][0]["metric_ids"] == ["W:1:revenue_vs_expected"]
@@ -169,7 +172,7 @@ def test_snapshot_to_evidence_uses_native_amounts():
                     reason_codes=[], max_amount_cents=500000),
         officer_decision=dict(META, decision="approve", amount_cents=490001, reason="Private officer note."))
     snapshot = build_snapshot(detail_view(doc, None, b"test-key", restore=False))
-    menu = evidence_menu(snapshot, "en")
+    menu = evidence_menu(snapshot)
     assert "$5,000.00" in menu["application.requested_amount_cents"]
     assert "$4,900.01" in menu["officer_decision.amount_cents"]
     assert "_krw" not in json.dumps(snapshot) and "Private officer note." not in json.dumps(snapshot)
@@ -355,11 +358,12 @@ def test_alert_rejected_tool_arguments_are_not_a_stored_system_narrative():
         def run(self, spec, text, handlers):
             args = {"summary": "Unverified private text", "signals": []}
             rejected = handlers["raise_alert"](args)
-            return AgentRun(spec.name, "1", "", spec.output_model(decision="no_alert", reason="No verified alert."),
-                            [ToolCall("raise_alert", args, rejected)], 10, 1)
+            out = spec.output_model(stage="watch", why_now="No verified change.", outlook="Keep watching.",
+                                    reason="No verified alert.")
+            return AgentRun(spec.name, "1", "", out, [ToolCall("raise_alert", args, rejected)], 10, 1)
 
-    result = investigate(ctx, runner=Runner(), model="e")
-    assert result.decision == "fallback_alert"
+    result = investigate_usd(ctx, runner=Runner(), model="e")
+    assert result.alert is None and result.record["tool_calls"] == [{"name": "raise_alert", "error": True}]
     assert "Unverified private text" not in str(result.record)
     english(result.record)
 

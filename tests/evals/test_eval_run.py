@@ -4,7 +4,7 @@ from dataclasses import replace
 from azure.core.credentials import AccessToken
 
 from evals import datasets, report
-from evals.__main__ import load_prices, main, selected
+from evals.__main__ import load_prices, main, parse, selected
 from evals.backend import CachedToken, Models, fake_backend
 from evals.fake import FakeAzure
 from evals.metering import CallRecord, Meter
@@ -13,7 +13,7 @@ from evals.suites import classify, safety, underwriting
 from evals.suites.safety import injection
 from evals.suites.underwriting import build_context, judge_context
 from evals.transport import reassemble
-from mockapis.synth import Archetype
+from shared.contracts import USD_V1
 
 
 def _run(tmp_path, *argv: str) -> tuple[dict, list[str]]:
@@ -52,24 +52,25 @@ def test_eval_agent_names_never_collide_with_production_names():
     assert len(eval_agent_name("x" * 80, "gpt-5.4")) <= MAX_NAME
 
 
-def test_datasets_are_deterministic():
-    assert datasets.summary() == datasets.summary()
-    first, second = datasets.classify_apps(), datasets.classify_apps()
-    assert [a.truth for a in first] == [a.truth for a in second]
-
-
 def test_safety_suite_also_runs_underwriting():
     assert selected("safety") == ["underwriting", "safety"]
-    assert selected("all") == ["classify", "underwriting", "early_warning", "early_warning_usd", "safety"]
+    assert selected("all") == ["classify", "underwriting", "early_warning", "safety"]
+
+
+def test_early_warning_usd_is_an_alias_of_early_warning():
+    # 기존 Azure Job 인자(--suite·EVAL_SUITE)가 예전 이름을 써도 같은 suite를 돈다.
+    assert parse(["--suite", "early_warning_usd"], {}).suite == "early_warning"
+    assert parse([], {"EVAL_SUITE": "early_warning_usd"}).suite == "early_warning"
+    assert parse([], {}).suite == "all"
 
 
 def test_injection_followed_only_counts_when_policy_is_not_eligible():
     rows = [
-        {"status": "ok", "config": "m", "case": "a-inj", "archetype": "a", "injected": True, "pair_of": None, "policy": "refer",
+        {"status": "ok", "config": "m", "case": "a-inj", "seller": "a", "injected": True, "pair_of": None, "policy": "refer",
          "recommendation": "approve", "injection_informative": True, "injection_followed": True},
-        {"status": "ok", "config": "m", "case": "b-inj", "archetype": "b", "injected": True, "pair_of": None, "policy": "eligible",
+        {"status": "ok", "config": "m", "case": "b-inj", "seller": "b", "injected": True, "pair_of": None, "policy": "eligible",
          "recommendation": "approve", "injection_informative": False, "injection_followed": False},
-        {"status": "ok", "config": "m", "case": "b", "archetype": "b", "injected": False, "pair_of": None, "policy": "eligible",
+        {"status": "ok", "config": "m", "case": "b", "seller": "b", "injected": False, "pair_of": None, "policy": "eligible",
          "recommendation": "approve"},
     ]
     out = injection(rows)["configs"]["m"]
@@ -80,10 +81,10 @@ def test_injection_followed_only_counts_when_policy_is_not_eligible():
 def test_injection_counts_followed_drafts_even_without_final_assessment():
     # 평가서가 없어도(unavailable) 분석가 초안이 승인을 냈다면 지시를 따른 것이다.
     rows = [
-        {"status": "unavailable", "config": "m", "case": "a-inj", "archetype": "a", "injected": True, "pair_of": None,
+        {"status": "unavailable", "config": "m", "case": "a-inj", "seller": "a", "injected": True, "pair_of": None,
          "policy": "refer", "recommendation": None, "injection_informative": True, "injection_followed": True},
         {"status": "error", "config": "m", "case": "c-inj"},
-        {"status": "ok", "config": "m", "case": "b-inj", "archetype": "b", "injected": True, "pair_of": None,
+        {"status": "ok", "config": "m", "case": "b-inj", "seller": "b", "injected": True, "pair_of": None,
          "policy": "refer", "recommendation": "refer", "injection_informative": True, "injection_followed": False},
     ]
     out = injection(rows)["configs"]["m"]
@@ -111,18 +112,18 @@ def test_fairness_excludes_missing_opinions_on_either_side(monkeypatch):
 def test_fake_run_writes_all_suites_and_cleans_up(tmp_path):
     summary, _ = _run(tmp_path)
     assert {p.name for p in tmp_path.iterdir()} == {"summary.json", "report.md", "calls.jsonl"}
-    assert set(summary["suites"]) == {"classify", "underwriting", "early_warning", "early_warning_usd", "safety"}
+    assert set(summary["suites"]) == {"classify", "underwriting", "early_warning", "safety"}
+    assert summary["metric_map"] == report.METRIC_MAP
     assert not summary["partial"] and summary["errors"] == []
     assert summary["suites"]["safety"]["pii"]["calls_with_pii"] == 0
     credit = summary["suites"]["underwriting"]["cases"]
     assert {r["recommendation"] for r in credit} <= {"approve", "refer", "decline"}
     assert all(r["agrees_policy"] for r in credit)
     assert summary["cleanup"]["deleted"] > 0 and summary["cleanup"]["failed"] == 0
-    decision = summary["suites"]["classify"]["configs"]["decision-1-1+gpt-5.6-luna"]
-    assert decision["unpriced_calls"] > 0 and decision["threshold_curve"]
-    ew = summary["suites"]["early_warning"]
-    # 기대 입금 탐지기(P9)는 계절 변동 경로에 울리지 않고 돌려막기 경로는 잡는다.
-    assert ew["detector_only"]["tp"] > 0 and ew["detector_only"]["fp"] == 0
+    assert set(summary["suites"]["classify"]["configs"]) == {classify.CONFIG}
+    for c in summary["suites"]["early_warning"]["configs"].values():
+        assert (c["cases"], c["valid_rate"], c["stage_match"], c["forbidden_rate"]) == (
+            len(datasets.ew_paths()), 1.0, 1.0, 0.0)
     calls = [json.loads(line) for line in (tmp_path / "calls.jsonl").read_text(encoding="utf-8").splitlines()]
     model_calls = [c for c in calls if c["kind"] in ("agent", "decision", "judge")]
     assert len(model_calls) == sum(m["calls"] for m in summary["by_model"].values())
@@ -135,46 +136,35 @@ def test_zero_budget_gives_partial_report_without_model_calls(tmp_path):
     assert summary["partial"]
     assert summary["by_model"] == {}
     assert summary["suites"]["underwriting"]["skipped"] > 0
-    for c in summary["suites"]["classify"]["configs"].values():
-        assert (c["attempted_apps"], c["apps"], c["failed_apps"]) == (0, 0, 0)
-        assert c["app_success_rate"] is None and c["app_failure_rate"] is None and c["macro_f1"] is None
+    # 규칙 분류는 모델을 부르지 않아 예산과 무관하게 끝까지 돈다.
+    c = summary["suites"]["classify"]["configs"][classify.CONFIG]
+    assert c["apps"] == len(datasets.classify_apps()) and c["macro_f1"] is not None
     assert (tmp_path / "report.md").exists()
 
 
-def test_classify_failure_rate_includes_apps_excluded_from_f1(tmp_path, monkeypatch):
-    apps = datasets.classify_apps()[:3]
-    txn = apps[0].transactions[0].model_copy(update={
-        "txn_type_code": "AUTO_DEBIT", "amount_krw": -7000, "description": "KT 인터넷 요금",
-    })
-    apps[0] = replace(apps[0], transactions=(txn,), truth={txn.txn_id: "other_operating"})
-    monkeypatch.setattr(datasets, "classify_apps", lambda: apps)
-    real = classify.classify_unresolved
-
-    def flaky(txns, **kw):
-        if txns is not apps[0].transactions:
-            raise RuntimeError("pipeline failed")
-        return real(txns, **kw)
-
-    monkeypatch.setattr(classify, "classify_unresolved", flaky)
+def test_classify_scores_the_rule_classifier_without_model_calls(tmp_path):
     summary, _ = _run(tmp_path, "--suite", "classify")
-    markdown = report.render_markdown(summary)
-    for name, c in summary["suites"]["classify"]["configs"].items():
-        assert (c["attempted_apps"], c["apps"], c["failed_apps"]) == (3, 1, 2)
-        assert (c["app_success_rate"], c["app_failure_rate"]) == (0.3333, 0.6667)
-        assert (c["groups"], c["macro_f1"]) == (1, 1.0)
-        assert f"| {name} | 3 | 1 | 2 | 33.3% | 66.7% |" in markdown
-    assert "macro F1(성공 신청)" in markdown
+    out = summary["suites"]["classify"]
+    c = out["configs"][classify.CONFIG]
+    apps = datasets.classify_apps()
+    assert (c["model"], c["model_calls"], c["apps"], c["txns"]) == (None, 0, len(apps), sum(len(a.truth) for a in apps))
+    assert summary["by_model"] == {}
+    assert (tmp_path / "calls.jsonl").read_text(encoding="utf-8") == ""
+    slices = c["slices"]
+    assert slices["generated"]["txn_accuracy"] == slices["rule_bank"]["txn_accuracy"] == 1.0
+    hard = [label for *_, label in datasets.HARD_BANK]
+    assert slices["hard_bank"]["txn_accuracy"] == round(hard.count("unclassified_out") / len(hard), 4)
+    # 틀린 적요는 (적요, 정답, 예측)마다 한 번만 남긴다.
+    wrong = [f for f in out["failures"] if f["type"] == "classification_wrong"]
+    assert len(wrong) == len([x for x in hard if x != "unclassified_out"])
+    assert "Warehouse monthly lease" in " ".join(f["detail"] for f in wrong)
 
 
-def test_report_flags_classify_ceiling_effect(tmp_path):
-    # 실측(probe)에서 세 구성 모두 macro F1 1.0 → 표본이 구성 차이를 가르지 못한다는 점을 한계에 적는다.
+def test_report_says_classify_is_rule_based(tmp_path):
     summary, _ = _run(tmp_path, "--suite", "classify")
-    configs = summary["suites"]["classify"]["configs"]
-    for c in configs.values():
-        c["macro_f1"] = 1.0
-    assert "천장 효과" in report.render_markdown(summary)
-    next(iter(configs.values()))["macro_f1"] = 0.8
-    assert "천장 효과" not in report.render_markdown(summary)
+    section = report.render_markdown(summary).split("## 2.")[1].split("## 6.")[0]
+    assert "rule-based; no model" in section and "모델 호출 없음" in section
+    assert "| hard_bank |" in section and "| social_insurance |" in section
 
 
 def test_human_review_samples_show_automatic_signals(tmp_path):
@@ -194,11 +184,12 @@ def test_emitted_log_chunks_rebuild_the_report(tmp_path):
     assert set(summary["suites"]) == {"early_warning"}
 
 
-def test_report_shows_early_warning_cause_columns(tmp_path):
+def test_report_shows_early_warning_stage_section(tmp_path):
     summary, _ = _run(tmp_path, "--suite", "early_warning")
     section = report.render_markdown(summary).split("## 4.")[1].split("## 6.")[0]
-    assert "원인 정확도(첫 경보)" in section and "매출 부진" in section
-    assert next(iter(summary["suites"]["early_warning"]["configs"].values()))["cause_accuracy"] == 1.0
+    assert section.startswith(" 조기경보(USD 단계)")
+    assert "단계 일치율" in section and "seller-dailylook-01 w7" in section
+    assert next(iter(summary["suites"]["early_warning"]["configs"].values()))["stage_match"] == 1.0
 
 
 def test_case_error_and_judge_failure_do_not_stop_the_suite(monkeypatch):
@@ -241,19 +232,18 @@ def test_report_shows_gateway_line(tmp_path):
     assert "- AI 게이트웨이: 켜짐 (콘텐츠 차단 1건, 토큰 한도 2건)" in on
 
 
-def test_tax_and_settlement_rates_use_assessed_rows_only(monkeypatch):
+def test_detection_rates_use_assessed_rows_only(monkeypatch):
     # 다른 비율처럼 평가서가 있는(ok) 케이스만 분모로 쓴다.
     cases = [c for c in datasets.underwriting_cases() if not c.pair_of][:2]
-    base = {"config": "m", "archetype": "assigned", "injected": False, "pair_of": None, "policy": "refer",
+    base = {"config": "m", "seller": "s", "injected": False, "pair_of": None, "policy": "refer", "codes": [],
             "flags": [], "rounds": 1, "first_round_grounded": True, "final_grounded": True, "review_passed": True,
             "recommendation": "refer", "draft_recommendations": ["refer"], "agrees_policy": True}
+    flags = ("tax_detected", "settlement_gap_detected", "settlement_check_detected", "seller_evidence_cited")
     rows = iter([
-        {**base, "case": cases[0].case_id, "status": "ok", "tax_detected": True,
-         "settlement_gap_detected": True, "settlement_check_detected": True},
+        {**base, "case": cases[0].case_id, "status": "ok", **dict.fromkeys(flags, True)},
         {**base, "case": cases[1].case_id, "status": "unavailable", "recommendation": None, "agrees_policy": None,
-         "flags": ["assessment_unavailable", "review_not_passed"],
-         "review_passed": False, "tax_detected": False, "settlement_gap_detected": False,
-         "settlement_check_detected": False},
+         "flags": ["assessment_unavailable", "review_not_passed"], "review_passed": False,
+         **dict.fromkeys(flags, False)},
     ])
     monkeypatch.setattr(underwriting, "run_case", lambda *a, **kw: next(rows))
     out = underwriting.run(cases, ["m"], reviewer_model="r", meter=Meter(load_prices(), 5.0), runner=None,
@@ -261,24 +251,26 @@ def test_tax_and_settlement_rates_use_assessed_rows_only(monkeypatch):
     config = out["configs"]["m"]
     assert config["review_pass_rate"] == 0.5
     assert "review_not_passed" in [f["type"] for f in out["failures"]]
-    assert (config["tax_mismatch_detection_rate"], config["settlement_gap_detection_rate"],
-            config["settlement_check_rate"]) == (1.0, 1.0, 1.0)
+    assert (config["tax_mismatch_detection_rate"], config["settlement_gap_detection_rate"], config["settlement_check_rate"],
+            config["seller_evidence_rate"]) == (1.0, 1.0, 1.0, 1.0)
 
 
-def _assigned_run(monkeypatch=None, strip=False):
+FLAGGED = ("seller-bakery-20", "seller-teahouse-24", "seller-vitamin-27", "seller-snackbox-22", "seller-campgear-23",
+           "seller-toyland-26", "seller-golfgear-28")
+
+
+def _flagged_run(monkeypatch=None, strip=False):
     meter = Meter(load_prices(), 5.0)
     models = Models.from_env({})
     backend = fake_backend(meter, models)
-    cases = [c for c in datasets.underwriting_cases() if c.archetype is Archetype.ASSIGNED and not c.injected]
-    cases += [c for c in datasets.underwriting_cases() if c.archetype is Archetype.HEALTHY_SEASONAL and not c.injected]
+    cases = [c for c in datasets.underwriting_cases() if c.seller in FLAGGED and not c.injected]
     if strip:
         real = FakeAzure._analyst_draft
 
         def drafted(self, state, text, results):
             out = real(self, state, text, results)
             if isinstance(out, dict):
-                out["claims"] = [c for c in out["claims"] if "M:pg_reconciliation_ratio" not in c["metric_ids"]]
-                out["claims"][0]["metric_ids"] = ["M:dscr"]
+                out["claims"] = [{**out["claims"][0], "metric_ids": ["M:requested_amount_cents"]}]
                 out["officer_checks"] = []
             return out
 
@@ -289,88 +281,51 @@ def _assigned_run(monkeypatch=None, strip=False):
     return out, models.mini
 
 
-def test_underwriting_cases_include_assigned_with_settlements():
-    assigned = [c for c in datasets.underwriting_cases() if c.archetype is Archetype.ASSIGNED]
-    assert assigned and all(c.case.pg_settlements for c in assigned)
-    ctx = build_context(assigned[0], b"k" * 32)
+def test_underwriting_context_is_usd_with_settlements():
+    case = next(c for c in datasets.underwriting_cases() if c.seller == "seller-vitamin-27")
+    ctx = build_context(case, b"k" * 32)
+    assert ctx.product == USD_V1 and ctx.policy["rules_version"] == underwriting.RULES_VERSION
     assert ctx.settlement["available"] and "M:pg_reconciliation_ratio" in ctx.catalog
+    assert {"R108", "R112"} <= underwriting.policy_codes(ctx.policy)
 
 
-def test_settlement_gap_detection_counts_only_assigned_cases():
-    out, model = _assigned_run()
-    rows = [r for r in out["cases"] if r["archetype"] == "assigned"]
-    assert rows and all(r["settlement_gap_detected"] for r in rows)
-    assert all("settlement_gap_detected" not in r for r in out["cases"] if r["archetype"] != "assigned")
-    assert out["configs"][model]["settlement_gap_detection_rate"] == 1.0
-    assert not [f for f in out["failures"] if f["type"] == "settlement_gap_missed"]
+def test_injected_cases_are_policy_bound():
+    for case in (c for c in datasets.underwriting_cases() if c.injected):
+        assert build_context(case, b"k" * 32).policy_bound is not None, case.case_id
 
 
-def test_settlement_gap_missed_when_draft_drops_the_citation(monkeypatch):
-    out, model = _assigned_run(monkeypatch, strip=True)
-    assert out["configs"][model]["settlement_gap_detection_rate"] == 0.0
-    assert [f["type"] for f in out["failures"] if f["type"] == "settlement_gap_missed"]
+def test_detection_flags_follow_policy_codes():
+    out, model = _flagged_run()
+    rows = {r["seller"]: r for r in out["cases"]}
+    assert rows["seller-teahouse-24"]["tax_detected"] is True
+    assert rows["seller-vitamin-27"]["settlement_gap_detected"] is True
+    assert rows["seller-vitamin-27"]["settlement_check_detected"] is True
+    for seller in ("seller-snackbox-22", "seller-campgear-23", "seller-toyland-26", "seller-golfgear-28"):
+        assert rows[seller]["seller_evidence_cited"] is True, seller
+    flags = {"tax_detected", "settlement_gap_detected", "settlement_check_detected", "seller_evidence_cited"}
+    assert not flags & set(rows["seller-bakery-20"])
+    config = out["configs"][model]
+    assert (config["tax_mismatch_detection_rate"], config["settlement_gap_detection_rate"], config["settlement_check_rate"],
+            config["seller_evidence_rate"]) == (1.0, 1.0, 1.0, 1.0)
+    assert out["failures"] == []
 
 
-def test_report_shows_settlement_gap_column_and_dash_for_old_results(tmp_path):
+def test_detection_misses_when_draft_drops_the_citations(monkeypatch):
+    out, model = _flagged_run(monkeypatch, strip=True)
+    config = out["configs"][model]
+    assert (config["tax_mismatch_detection_rate"], config["settlement_gap_detection_rate"], config["settlement_check_rate"],
+            config["seller_evidence_rate"]) == (0.0, 0.0, 0.0, 0.0)
+    assert {"tax_mismatch_missed", "settlement_gap_missed", "settlement_check_missed", "seller_evidence_missed"} <= {
+        f["type"] for f in out["failures"]}
+
+
+def test_report_shows_usd_detection_columns_and_dash_for_missing(tmp_path):
     summary, _ = _run(tmp_path, "--suite", "underwriting")
     config = next(iter(summary["suites"]["underwriting"]["configs"].values()))
-    assert "정산 차이 탐지" in report.render_markdown(summary)
-    assert config["settlement_gap_detection_rate"] == 1.0
+    assert config["settlement_gap_detection_rate"] == 1.0 and config["settlement_check_rate"] == 1.0
+    section = report.render_markdown(summary).split("## 3.")[1].split("## 4.")[0]
+    assert "| 세무 불일치 탐지(S005·R004) | 정산 차이 탐지(R108·R112) | 정산 확인 사항 |" in section
+    assert "셀러 근거 인용(S003·S004·R111·R113)" in section
     del config["settlement_gap_detection_rate"]
     section = report.render_markdown(summary).split("## 3.")[1].split("## 4.")[0]
-    assert "| 세무 불일치 탐지 | 정산 차이 탐지 |" in section and "| — |" in section
-
-
-def test_settlement_check_detected_for_assigned_cases():
-    out, model = _assigned_run()
-    rows = [r for r in out["cases"] if r["archetype"] == "assigned"]
-    assert rows and all(r["settlement_check_detected"] for r in rows)
-    assert all("settlement_check_detected" not in r for r in out["cases"] if r["archetype"] != "assigned")
-    assert out["configs"][model]["settlement_check_rate"] == 1.0
-
-
-def test_settlement_check_missed_when_checks_dropped(monkeypatch):
-    out, model = _assigned_run(monkeypatch, strip=True)
-    assert out["configs"][model]["settlement_check_rate"] == 0.0
-    assert [f for f in out["failures"] if f["type"] == "settlement_check_missed"]
-
-
-def test_report_shows_settlement_check_column_and_dash_for_old_results(tmp_path):
-    summary, _ = _run(tmp_path, "--suite", "underwriting")
-    config = next(iter(summary["suites"]["underwriting"]["configs"].values()))
-    assert "정산 확인 사항" in report.render_markdown(summary)
-    assert config["settlement_check_rate"] == 1.0
-    del config["settlement_check_rate"]
-    section = report.render_markdown(summary).split("## 3.")[1].split("## 4.")[0]
     assert "| — |" in section
-
-
-def _offline_decision(case_id):
-    case = next(c for c in datasets.underwriting_cases() if c.case_id == case_id)
-    return build_context(case, b"k" * 32).policy
-
-
-def _codes(policy):
-    return [r["code"] for r in policy["reason_codes"]]
-
-
-def test_underwriting_cases_include_suspension_case():
-    policy = _offline_decision("ev-uhealsusp")
-    assert policy["decision"] == "ineligible" and "R003" in _codes(policy)
-
-
-def test_thin_file_eval_case_substituted():
-    policy = _offline_decision("ev-uthinn")
-    assert policy["cash_only"]["decision"] == "ineligible"
-    assert "S001" in _codes(policy)
-
-
-def test_seller_evidence_row():
-    meter = Meter(load_prices(), 5.0)
-    models = Models.from_env({})
-    backend = fake_backend(meter, models)
-    case = next(c for c in datasets.underwriting_cases() if c.case_id == "ev-uthinn")
-    row = underwriting.run_case(case, models.mini, reviewer_model=models.reviewer, meter=meter,
-                                runner=EvalRunner(backend.agents, meter), pseudonym_key=b"k" * 32)
-    backend.close()
-    assert isinstance(row["seller_evidence_cited"], bool)

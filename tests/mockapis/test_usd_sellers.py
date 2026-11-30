@@ -1,3 +1,4 @@
+import random
 from datetime import date, datetime, timedelta, timezone
 from functools import cache
 
@@ -9,11 +10,13 @@ from agents import features, pg_ledger
 from agents.classify import Category, classify
 from mockapis import demo, postloan
 from mockapis.app import create_app as mock_app
+from mockapis.sellerdata.usd import business_reg_no, is_valid_brn
 from policy.app import create_app
 from policy.engine import explain
-from policy.rules import load_rules, rules_for_version
-from shared.contracts import Transaction, UsdPolicyDecision, UsdTransaction
-from shared.sellers import DEMO_SELLERS, USD_SELLERS
+from policy.rules import rules_for_version
+from shared.contracts import UsdPolicyDecision, UsdTransaction
+from shared.segments import LOAD_GRID
+from shared.sellers import LOAD_SELLERS, USD_SCENE_SELLER_IDS, USD_SELLERS
 from shared.usd_source import UsdSettlement
 
 AS_OF = date(2026, 11, 24)
@@ -30,13 +33,13 @@ def case_for(seller):
     return cases()[seller]
 
 
-def test_usd_catalog_keeps_demo_identities_and_channels():
-    codes = {"쿠팡": "coupang", "스마트스토어": "naver_smart_store", "자사몰": "own_store", "11번가": "11st"}
-    for seller in DEMO_SELLERS:
-        case = case_for(seller.applicant_id)
+def test_usd_catalog_keeps_scene_identities_and_channels():
+    assert set(cases()) == set(USD_SCENE_SELLER_IDS)
+    for applicant_id in USD_SCENE_SELLER_IDS:
+        case = case_for(applicant_id)
         assert all(value.isascii() for value in (case.profile.business_name, case.profile.representative_name,
                                                   case.profile.region, case.profile.industry))
-        assert {s.platform_code for s in case.pg_settlements} == {codes[channel] for channel in seller.channels}
+        assert {s.platform_code for s in case.pg_settlements} == dict(USD_SELLERS[applicant_id].channel_percent).keys()
 
 
 def underwrite(case, principal=500_000):
@@ -73,25 +76,39 @@ def test_usd_seller_paths(seller, outcome, codes):
     assert "_krw" not in str(uw) and "_krw" not in decision.model_dump_json()
 
 
-@cache
-def krw_cases():
-    return demo.build_demo_cases(AS_OF)
+# 데모 셀러별 위험 원형이 USD 장부에서 내는 usd-v1 판정과 사유.
+USD_ARCHETYPES = {
+    "seller-dailylook-01": ("eligible", set()),
+    "seller-mangwon-02": ("eligible", set()),
+    "seller-glowlab-03": ("refer", {"R105", "R106"}),
+    "seller-knitroom-04": ("refer", {"R107", "S001"}),
+    "seller-candle-05": ("refer", {"R107"}),
+    "seller-gearstore-06": ("eligible", set()),
+    "seller-petfood-07": ("ineligible", {"R003"}),
+    "seller-ceramic-08": ("refer", {"R107", "R109"}),
+    "seller-kimchi-09": ("eligible", set()),
+    "seller-linen-10": ("eligible", set()),
+    "seller-skinlab-11": ("refer", {"R105", "R106"}),
+    "seller-kitchen-12": ("eligible", set()),
+    "seller-cable-13": ("refer", {"R105", "R106"}),
+    "seller-leather-14": ("refer", {"R107", "S001"}),
+    "seller-tangerine-15": ("eligible", set()),
+    "seller-petcare-16": ("eligible", set()),
+    "seller-tint-17": ("refer", {"R107", "S001"}),
+    "seller-sofa-18": ("refer", {"R105", "R106"}),
+    "seller-streetfit-19": ("ineligible", {"R001", "R002", "R104", "R110", "R901"}),
+    "seller-bakery-20": ("eligible", set()),
+    "seller-mugshop-21": ("ineligible", {"R002", "R106", "R108", "R901"}),
+}
 
 
-@pytest.mark.parametrize("seller", [a for a, *_ in demo.DEMO_APPLICANTS])
-def test_usd_policy_outcome_mirrors_the_krw_archetype(seller):
-    """Same seller, same v4 rules: the USD books must carry the KRW risk archetype into the policy decision.
-
-    KRW reasons must all reappear in USD; USD may add a borderline one (cable-13's R106 depends on the KRW as-of day).
-    """
-    k = krw_cases()[seller]
-    krw = explain(features.compute_underwriting(
-        "app-krw", k.profile, k.transactions, k.tax_filings, as_of=AS_OF, requested_amount_krw=5_000_000,
-        requested_tenor_months=6, pg_settlements=k.pg_settlements, marketplace=k.marketplace,
-    ).features, rules_for_version("2026.11-v4")).decision
+@pytest.mark.parametrize("seller", list(USD_ARCHETYPES))
+def test_usd_policy_outcome_matches_the_seller_archetype(seller):
+    """The USD books must carry each demo seller's risk archetype into the policy decision."""
+    decision, codes = USD_ARCHETYPES[seller]
     usd = explain(underwrite(case_for(seller)).features, rules_for_version("usd-v1")).decision
-    assert usd.decision == krw.decision
-    assert {r.code for r in krw.reason_codes} <= {r.code for r in usd.reason_codes}
+    assert usd.decision == decision
+    assert {r.code for r in usd.reason_codes} == codes
 
 
 def test_usd_exact_match_and_currency_isolation():
@@ -99,13 +116,11 @@ def test_usd_exact_match_and_currency_isolation():
     s = next(s for s in case.pg_settlements if s.settled_on.month == 10 and s.settled_on.year == AS_OF.year)
     t = next(t for t in case.transactions if t.amount_cents == s.net_cents and t.platform_code == s.platform_code
              and t.booked_on == s.settled_on)
-    legacy = Transaction(txn_id=t.txn_id, booked_on=t.booked_on, amount_krw=t.amount_cents,
-                         balance_after_krw=t.amount_cents, description="쿠팡(주) 주정산", txn_type_code="PG_SETTLE")
     def summary(*txns):
         return pg_ledger.usd_ledger_summary([s], txns, AS_OF)
     assert summary(t.model_copy(update={"description": "Settlement"}))["unmatched_count"] == 0
     assert summary(t.model_copy(update={"platform_code": None}))["unmatched_count"] == 0
-    assert summary(t.model_copy(update={"amount_cents": t.amount_cents + 1}), legacy)["unmatched_count"] == 1
+    assert summary(t.model_copy(update={"amount_cents": t.amount_cents + 1}))["unmatched_count"] == 1
     assert classify(t) == Category.REVENUE
     assert classify(t.model_copy(update={"txn_type_code": "TRANSFER_IN", "description": "Payout"})) == Category.REVENUE
 
@@ -121,7 +136,7 @@ def test_refunds_reduce_settleable_sales_not_advertising_deductions():
 
 def test_actual_policy_endpoint_selects_by_contract():
     f = underwrite(case_for(BAKERY)).features.model_dump(mode="json")
-    client = TestClient(create_app(load_rules()))
+    client = TestClient(create_app())
     d = client.post("/v1/decisions", json=f)
     assert d.status_code == 200 and d.json()["max_amount_cents"] == 500_000
     for bad in [dict(f, currency="KRW"), dict(f, requested_amount_krw=500000),
@@ -129,11 +144,6 @@ def test_actual_policy_endpoint_selects_by_contract():
         assert client.post("/v1/decisions", json=bad).status_code == 422
     with pytest.raises(ValidationError):
         UsdPolicyDecision.model_validate(d.json() | {"decision": "ineligible"})
-
-
-def test_usd_rules_cannot_be_configured_as_the_legacy_policy():
-    with pytest.raises(ValueError, match="legacy"):
-        create_app(rules_for_version("usd-v1"))
 
 
 def test_usd_flow_rejects_a_gap_that_would_drop_pending_receipts():
@@ -154,18 +164,16 @@ def test_zero_gross_settlement_has_no_concentration_evidence():
     assert summary["platforms"][0]["share"] is None
 
 
-def test_signed_consent_selects_source_and_flow_cache():
-    from mockapis.synth import Archetype, generate_case
-    legacy = {BAKERY: generate_case(BAKERY, Archetype.HEALTHY_SEASONAL, AS_OF, 120)}
-    now = datetime(2026, 11, 24, tzinfo=timezone.utc)
-    client = TestClient(mock_app(legacy, bytes(32), lambda: now, flows=demo.FlowStore(legacy, AS_OF)))
+def test_signed_consent_serves_usd_source_and_flow():
+    client = _consent_client()
     req = dict(applicant_id=BAKERY, purpose="test", scopes=["account", "tax", "pg", "marketplace"])
     meta = dict(product_version="usd-v1", language="en", currency="USD")
     def auth(body):
         res = client.post("/consents", json=body)
         assert res.status_code == 201
         return {"Authorization": "Bearer " + res.json()["token"]}
-    usd, krw = auth(req | meta), auth(req)
+    usd = auth(req | meta)
+    assert client.post("/consents", json=req).status_code == 422
     for path in ("/mydata/profile", "/mydata/transactions", "/pg/settlements", "/tax/filings", "/marketplace/store"):
         raw = client.get(path, headers=usd)
         assert raw.status_code == 200 and "_krw" not in raw.text
@@ -175,9 +183,7 @@ def test_signed_consent_selects_source_and_flow_cache():
     assert client.get("/mydata/flow", params=flow, headers=usd).json()[0]["amount_cents"] == 500000
     assert client.get("/pg/flow", params=flow, headers=usd).json()["orders"][0]["gross_cents"] > 0
     assert "prior_year_orders" in client.get("/pg/flow", params=flow, headers=usd).json()
-    assert client.get("/mydata/flow", params=flow, headers=krw).status_code == 422
     assert client.get("/pg/flow", params={"amount_krw": 500000, "installment_krw": 84000}, headers=usd).status_code == 422
-    assert "amount_krw" in client.get("/mydata/transactions", headers=krw).json()[0]
 
 
 @pytest.mark.parametrize("seller,slump", [(BAKERY, False), (DAILY, True)])
@@ -223,10 +229,8 @@ def test_usd_postloan_cause_reaches_the_detector(seller, cause):
 
 
 def _consent_client():
-    from mockapis.synth import Archetype, generate_case
-    legacy = {BAKERY: generate_case(BAKERY, Archetype.HEALTHY_SEASONAL, AS_OF, 120)}
     now = datetime(2026, 11, 24, tzinfo=timezone.utc)
-    return TestClient(mock_app(legacy, bytes(32), lambda: now, flows=demo.FlowStore(legacy, AS_OF)))
+    return TestClient(mock_app(demo.FlowStore(AS_OF), bytes(32), lambda: now))
 
 
 def test_usd_only_seller_consent_is_usd_only():
@@ -274,6 +278,53 @@ def test_old_pg_flow_payload_without_prior_year_still_validates():
 @pytest.mark.parametrize("seller", ["seller-snackbox-22", "seller-campgear-23", "seller-popup-29"])
 def test_approved_scene_sellers_generate_stable_postloan(seller):
     # "stable" here means the flow is complete, not that the cause is STABLE: snackbox runs ADVANCE_AFTER_LOAN.
-    flow = demo.FlowStore(demo.build_demo_cases(AS_OF), AS_OF).usd_flow(seller, "loan", 500_000, 83_333, 6)
+    flow = demo.FlowStore(AS_OF).usd_flow(seller, "loan", 500_000, 83_333, 6)
     assert flow is not None and len({t.booked_on.isocalendar()[1] for t in flow.transactions}) >= 13
     assert any(t.description == "AMALend loan repayment" for t in flow.transactions)
+
+
+def test_load_applicants_resolve_to_usd_sellers():
+    """부하 실행 신청자(load-*)도 USD 장부를 받는다. 예전에는 KRW 생성기로만 응답했다."""
+    store = demo.FlowStore(AS_OF)
+    assert set(LOAD_SELLERS) == {a.applicant_id for a in LOAD_GRID}
+    assert not set(LOAD_SELLERS) & set(USD_SELLERS)
+    for a in LOAD_GRID:
+        case = store.usd_case(a.applicant_id)
+        p = case.profile
+        assert (p.currency, p.industry, p.region, p.business_age_months) == (
+            "USD", a.industry, a.region, a.business_age_months)
+        assert all(v.isascii() for v in (p.business_name, p.representative_name, p.region, p.industry))
+    names = [store.usd_case(a.applicant_id).profile.business_name for a in LOAD_GRID]
+    assert len(set(names)) == len(names)
+    assert not set(names) & {s.business_name for s in USD_SELLERS.values()}
+    assert store.usd_case("load-healthy-01") == store.usd_case("load-healthy-01")
+    assert store.usd_case("load-unknown-99") is None
+
+
+def test_load_applicant_consent_serves_usd_data_and_flow():
+    client = _consent_client()
+    body = dict(applicant_id="load-stress-03", purpose="load", scopes=["account", "pg"],
+                product_version="usd-v1", language="en", currency="USD")
+    res = client.post("/consents", json=body)
+    assert res.status_code == 201, res.text
+    auth = {"Authorization": "Bearer " + res.json()["token"]}
+    profile = client.get("/mydata/profile", headers=auth).json()
+    assert profile["currency"] == "USD" and profile["applicant_id"] == "load-stress-03"
+    flow = {"loan_id": "load-loan", "amount_cents": 500000, "installment_cents": 84000}
+    txns = client.get("/mydata/flow", params=flow, headers=auth)
+    assert txns.status_code == 200 and any(t["loan_id"] == "load-loan" for t in txns.json())
+
+
+@pytest.mark.parametrize("archetype,outcome", [("healthy", "eligible"), ("stress", "refer"), ("thin", "refer")])
+def test_load_archetypes_keep_their_policy_signal(archetype, outcome):
+    case = demo.FlowStore(AS_OF).usd_case(f"load-{archetype}-01")
+    assert explain(underwrite(case).features, rules_for_version("usd-v1")).decision.decision == outcome
+
+
+def test_business_reg_no_checksum():
+    assert is_valid_brn("123-45-67891") and not is_valid_brn("123-45-67892")
+    rng = random.Random(9)
+    for _ in range(200):
+        brn = business_reg_no(rng)
+        assert is_valid_brn(brn) and 1 <= int(brn[4:6]) <= 79
+    assert all(is_valid_brn(c.profile.business_reg_no) for c in cases().values())

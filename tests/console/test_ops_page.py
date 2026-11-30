@@ -42,14 +42,14 @@ class FakeOps:
         self.data = runs
         self.asked = []
 
-    def runs(self, *, legacy: bool = False):
+    def runs(self):
         return list(self.data)
 
-    def by_run(self, run_id, *, legacy: bool = False):
+    def by_run(self, run_id):
         self.asked.append(run_id)
         return self.data[run_id]
 
-    def recent(self, limit, *, legacy: bool = False):
+    def recent(self, limit):
         self.asked.append(("recent", limit))
         return [d for run in self.data.values() for d in run][:limit]
 
@@ -147,14 +147,12 @@ def test_ops_page_selects_run_and_rejects_unknown():
     assert c.get("/ops?run=nope", headers=AUDITOR_H).status_code == 404
 
 
-def test_ops_page_without_runs_explains_how_to_load():
+def test_ops_page_without_runs_says_the_scope_is_empty():
     ops = FakeOps({})
     c = client(ops)
-    html = c.get("/legacy/ops", headers=AUDITOR_H).text
-    assert "측정 실행이 없습니다" in html and "python -m ops load" in html and "선택한 범위에 신청이 없습니다" in html
     usd = c.get("/ops", headers=AUDITOR_H).text
     assert "선택한 범위에 신청이 없습니다" in usd and "python -m ops load" not in usd
-    assert ops.asked == [("recent", 100), ("recent", 100)]
+    assert ops.asked == [("recent", 100)]
 
 
 def test_ops_page_offers_recent_first_and_reads_recent_scope():
@@ -171,9 +169,9 @@ def test_ops_page_offers_recent_first_and_reads_recent_scope():
 
 def test_ops_page_renders_insight_panels():
     docs = skewed()
-    docs[0].update(officer_decision="approve", requested_amount_krw=5_000_000, approved_amount_krw=5_000_000,
+    docs[0].update(officer_decision="approve", requested_amount_cents=500_000, approved_amount_cents=500_000,
                    policy_override=True, status="approved")
-    docs[1].update(officer_decision="decline", requested_amount_krw=5_000_000, status="declined")
+    docs[1].update(officer_decision="decline", requested_amount_cents=500_000, status="declined")
     docs[5]["policy"] = {"decision": "refer", "reason_codes": [{"code": "R101", "message": "매출 대사율 미달"}]}
     docs[6].update(flags=["agent_fallback"], status="escalated", sla_escalated=True)
     for d in docs:
@@ -208,10 +206,13 @@ def test_ops_view_reads_fairness_gap_override(monkeypatch):
 
 
 def test_ops_page_and_report_use_timeline_step_terms():
+    from console import i18n
     from console.app import STATUS_LABELS
     from console.ops import AXIS_LABELS, STEP_LABELS
-    from ops.opsreport import AXIS_LABELS as REPORT_AXES, STEP_LABELS as REPORT_STEPS
+    from ops.opsreport import AXIS_NAMES, STEP_NAMES
 
-    assert (STEP_LABELS, AXIS_LABELS) == (REPORT_STEPS, REPORT_AXES)
-    assert STEP_LABELS["assemble"] == STATUS_LABELS["data_assembled"]  # "데이터 수집"
-    assert STEP_LABELS["underwrite"] == STATUS_LABELS["underwritten"]  # "심사 지표 산출"
+    with i18n.use("ko"):
+        assert {k: i18n.gettext(v) for k, v in STEP_LABELS.items()} == STEP_NAMES
+        assert {k: i18n.gettext(v) for k, v in AXIS_LABELS.items()} == AXIS_NAMES
+    assert STEP_LABELS["assemble"] == STATUS_LABELS["data_assembled"]  # "Data collection"
+    assert STEP_LABELS["underwrite"] == STATUS_LABELS["underwritten"]  # "Underwriting metrics"

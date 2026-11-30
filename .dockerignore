@@ -13,3 +13,6 @@ src/orchestrator
 !src/orchestrator/journey/models.py
 !src/orchestrator/journey/validation.py
 src/ops
+# 일회성 KRW 삭제 Job 이미지(src/ops/Dockerfile.purge)
+!src/ops/__init__.py
+!src/ops/purge_krw.py

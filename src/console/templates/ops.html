@@ -1,72 +1,69 @@
 {% extends "base.html" %}
 {% set nav = "ops" %}
 {% macro gap(value) -%}{{ value|num ~ "%p" if value is number else "—" }}{%- endmacro %}
-{% macro cost_value(amount) -%}{{ amount|usd if amount is not none else _("단가 미확인") }}{%- endmacro %}
+{% macro cost_value(amount) -%}{{ amount|usd if amount is not none else _("Price unknown") }}{%- endmacro %}
 {% macro cost_scope(amount, unpriced) -%}
-{%- if unpriced -%}{{ _("단가 확인분만") ~ " · " if amount is not none else "" }}{{ _("단가 미확인 %(n)s회", n=unpriced) }}{%- endif -%}
+{%- if unpriced -%}{{ _("Priced calls only") ~ " · " if amount is not none else "" }}{{ _("Unpriced calls: %(n)s", n=unpriced) }}{%- endif -%}
 {%- endmacro %}
 {% import "_charts.html" as ch %}
-{% block title %}{{ _("운영 지표") }} · AMA Lending {{ _("심사 콘솔") }}{% endblock %}
+{% block title %}{{ _("Ops metrics") }} · AMA Lending {{ _("Underwriting Console") }}{% endblock %}
 {% block main %}
 <div class="page-head">
   <div>
-    <p class="crumb">{{ _("홈 › 운영 지표") }}</p>
-    <h1>{{ _("운영 지표") }} · {{ "KRW" if prefix else "USD" }} <small>{{ _("합성 데이터 기준") }}</small></h1>
+    <p class="crumb">{{ _("Home › Ops metrics") }}</p>
+    <h1>{{ _("Ops metrics") }} · USD <small>{{ _("Synthetic data") }}</small></h1>
   </div>
   <div class="actions">
-    <form method="get" action="{{ prefix }}/ops">
-      <label>{{ _("보기 범위") }}
+    <form method="get" action="/ops">
+      <label>{{ _("Scope") }}
         <select name="run">
         {% for value, text in options %}<option value="{{ value }}"{% if value == selected %} selected{% endif %}>{{ text }}</option>{% endfor %}
         </select>
       </label>
-      <button type="submit">{{ _("보기") }}</button>
+      <button type="submit">{{ _("View") }}</button>
     </form>
   </div>
 </div>
 {% if not s %}
-{% if prefix and not runs %}
-<p>{{ _("측정 실행이 없습니다. 운영자 PC에서 <code>python -m ops load</code>(기본 48건=균형 격자 전체)로 합성 신청을 제출하면 여기에 표시됩니다.") }}</p>
-{% endif %}
-<p class="note">{{ _("선택한 범위에 신청이 없습니다.") }}</p>
+<p class="note">{{ _("No applications in the selected scope.") }}</p>
 {% else %}
 {% if recent %}
-<p class="note">{{ _("최근 신청 %(n)s건(고객 신청·데모·부하 측정 등 전체 채널, 접수 시각 최신순) · %(basis)s.", n=s.applications, basis=s.basis) }}</p>
+<p class="note">{{ _("Latest %(n)s applications (all channels including customer, demo, and load runs; newest first) · %(basis)s.", n=s.applications, basis=s.basis) }}</p>
 {% else %}
-<p class="note">{{ _("실행 <code>%(run)s</code> · 신청 %(n)s건 · %(basis)s. 고정비·건당 총비용은 <code>ops/reports/%(run)s/report.md</code>를 봅니다.", run=selected, n=s.applications, basis=s.basis) }}</p>
+<p class="note">{{ _("Run <code>%(run)s</code> · %(n)s applications · %(basis)s. For fixed costs and total cost per application, see <code>ops/reports/%(run)s/report.md</code>.", run=selected, n=s.applications, basis=s.basis) }}</p>
 {% endif %}
 
 {% for axis in s.fairness.alerts %}
-<p class="ops-alert">{{ _("공정성 경보: %(axis)s 전액 승인 권고율 격차 %(gap)s &gt; 임계값 %(threshold)s. 원형 통제 최대 격차: %(controlled)s.", axis=AXIS_LABELS.get(axis, axis), gap=gap(s.fairness.axes[axis].gap_pp), threshold=gap(s.fairness.threshold_pp), controlled=gap(s.fairness.axes[axis].controlled.max_pp)) }}</p>
+<p class="ops-alert">{{ _("Fairness alert: %(axis)s full-approval recommendation rate gap %(gap)s &gt; threshold %(threshold)s. Archetype-controlled max gap: %(controlled)s.", axis=AXIS_LABELS.get(axis, axis), gap=gap(s.fairness.axes[axis].gap_pp), threshold=gap(s.fairness.threshold_pp), controlled=gap(s.fairness.axes[axis].controlled.max_pp)) }}</p>
 {% endfor %}
 
-{% set latency_status = _("측정 전") if s.latency.p95_min is none else _("충족") if s.latency.met else _("미충족") %}
+{% set latency_status = _("Not measured yet") if s.latency.p95_min is none else _("met") if s.latency.met else _("not met") %}
 {% set per_app = cost_value(s.ai_cost.per_application_usd) %}
 {% set scope_note = cost_scope(s.ai_cost.per_application_usd, s.ai_cost.unpriced_calls) %}
 <div class="grid-4">
-  {{ ch.gauge(ui.latency, _("접수 → 심사역 대기 p95"), _("%(n)s분", n=s.latency.p95_min|num) if s.latency.p95_min is not none else s.latency.p95_min|num, _("목표 ≤ %(n)s분", n=s.latency.target_min|num(0)) ~ " · " ~ latency_status, ui.latency_tone) }}
-  {{ ch.gauge(ui.success, _("에이전트 단계 성공률"), s.agent_success.rate|pct, _("목표 %(v)s", v=s.agent_success.target|pct), ui.success_tone) }}
-  {{ ch.kpi(_("측정 표본"), _("%(n)s건", n=s.latency.n), _("표본 부족(20건 미만)") if s.latency.insufficient else _("p50 %(p50)s분 · 최대 %(max)s분", p50=s.latency.p50_min|num, max=s.latency.max_min|num), "neutral" if s.latency.insufficient else "blue") }}
-  {{ ch.kpi(_("AI 비용(건당)"), per_app, (scope_note ~ " · " if scope_note else "") ~ _("캐시 할인 미반영"), "purple") }}
+  {{ ch.gauge(ui.latency, _("Received → awaiting officer p95"), _("%(n)s min", n=s.latency.p95_min|num) if s.latency.p95_min is not none else s.latency.p95_min|num, _("Target ≤ %(n)s min", n=s.latency.target_min|num(0)) ~ " · " ~ latency_status, ui.latency_tone) }}
+  {{ ch.gauge(ui.success, _("Agent step success rate"), s.agent_success.rate|pct, _("target %(v)s", v=s.agent_success.target|pct), ui.success_tone) }}
+  {{ ch.kpi(_("Sample size"), _("%(n)s", n=s.latency.n), _("Too few samples (under 20)") if s.latency.insufficient else _("p50 %(p50)s min · max %(max)s min", p50=s.latency.p50_min|num, max=s.latency.max_min|num), "neutral" if s.latency.insufficient else "blue") }}
+  {{ ch.kpi(_("AI cost (per application)"), per_app, (scope_note ~ " · " if scope_note else "") ~ _("Excludes cache discounts"), "purple") }}
 </div>
 
 <div class="grid-4">
-  {{ ch.kpi(_("심사역 대기 중"), _("%(n)s건", n=s.sla.awaiting), _("SLA 초과 상태 포함"), "amber" if s.sla.awaiting else "neutral") }}
-  {{ ch.kpi(_("SLA 초과(누적)"), _("%(n)s건", n=s.sla.escalated), _("결정 기한을 넘긴 적이 있는 신청"), "red" if s.sla.escalated else "green") }}
-  {{ ch.kpi(_("권고·결정 일치율"), s.funnel.agreement.rate|pct, _("전액 승인 여부 기준: 비교 %(compared)s건 중 일치 %(agreed)s건(보류·과거 의견·금액 미상 제외)", compared=s.funnel.agreement.compared, agreed=s.funnel.agreement.agreed) if s.funnel.agreement.compared else _("비교 가능한 현행 권고와 결정이 없습니다"), "blue") }}
-  {{ ch.kpi(_("정책 예외 승인"), _("%(n)s건", n=s.funnel.overrides.count), _("심사역 승인 %(n)s건 중 %(rate)s", n=s.funnel.overrides.approved, rate=s.funnel.overrides.rate|pct) if s.funnel.overrides.approved else _("심사역 승인 없음"), "purple" if s.funnel.overrides.count else "neutral") }}
+  {{ ch.kpi(_("Awaiting officer now"), _("%(n)s", n=s.sla.awaiting), _("Includes SLA-breached"), "amber" if s.sla.awaiting else "neutral") }}
+  {{ ch.kpi(_("SLA breaches (cumulative)"), _("%(n)s", n=s.sla.escalated), _("Applications that ever passed the decision deadline"), "red" if s.sla.escalated else "green") }}
+  {{ ch.kpi(_("Recommendation–decision agreement"), s.funnel.agreement.rate|pct, _("%(agreed)s of %(compared)s agree on approval of the full amount (excluding deferrals, historical opinions and unknown amounts)", compared=s.funnel.agreement.compared, agreed=s.funnel.agreement.agreed) if s.funnel.agreement.compared else _("No comparable current recommendation and decision"), "blue") }}
+  {{ ch.kpi(_("Override approval"), _("%(n)s", n=s.funnel.overrides.count), _("%(rate)s of %(n)s officer approvals", n=s.funnel.overrides.approved, rate=s.funnel.overrides.rate|pct) if s.funnel.overrides.approved else _("No officer approvals"), "purple" if s.funnel.overrides.count else "neutral") }}
 </div>
 
 <section class="card">
-<h2>{{ _("결정 퍼널") }}</h2>
-<p class="note">{{ _("같은 신청들이 정책 판정 → 에이전트 권고 → 심사역 결정을 거치며 어떻게 갈리는지 봅니다. 막대에 마우스를 올리면 건수가 보입니다.") }}</p>
-{{ ch.stacked(ui.funnel, _("결정 퍼널")) }}
-{{ ch.legend([(_("적격·승인"), "green"), (_("정책 회부"), "amber"), (_("에이전트 회부"), "purple"), (_("조건 제안(P9 이전)"), "blue"), (_("부적격·거절"), "red"), (_("없음·미결정"), "neutral")]) }}
-<details><summary>{{ _("퍼널 표") }}</summary>
+<h2>{{ _("Decision funnel") }}</h2>
+<p class="note">{{ _("Shows how the same applications split across the policy check → agent recommendation → officer decision. Hover over a bar to see counts.") }}</p>
+{{ ch.stacked(ui.funnel, _("Decision funnel")) }}
+{{ ch.legend([(_("Eligible / approved"), "green"), (_("Policy referral"), "amber"), (_("Agent referral"), "purple"), (_("Proposed terms (before P9)"), "blue"), (_("Ineligible / declined"), "red"), (_("None / undecided"), "neutral")]) }}
+<details><summary>{{ _("Funnel table") }}</summary>
 <table>
-  <thead><tr><th>{{ _("단계") }}</th><th>{{ _("분포") }}</th></tr></thead>
+  <thead><tr><th>{{ _("Stage") }}</th><th>{{ _("Distribution") }}</th></tr></thead>
   <tbody>
-  {% for row in ui.funnel %}<tr><td>{{ row.label }}</td><td>{% for p in row.parts %}{{ _("%(part)s %(n)s건", part=p.part, n=p.value) }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>{% endfor %}
+  {% for row in ui.funnel %}<tr><td>{{ row.label }}</td><td>{% for p in row.parts %}{{ _("%(part)s %(n)s", part=p.part, n=p.value) }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>{% endfor %}
   </tbody>
 </table>
 </details>
@@ -74,13 +71,13 @@
 
 <div class="grid-2">
 <section class="card">
-<h2>{{ _("단계별 처리 시간") }}</h2>
+<h2>{{ _("Processing time by step") }}</h2>
 {% if ui.step_latency %}
-{{ ch.columns(ui.step_latency, _("단계별 처리 시간 p50·p95")) }}
-{{ ch.legend([(_("p50(중앙값)"), "blue"), ("p95", "purple")]) }}
-<details><summary>{{ _("단계별 표") }}</summary>
+{{ ch.columns(ui.step_latency, _("Processing time by step, p50 and p95")) }}
+{{ ch.legend([(_("p50 (median)"), "blue"), ("p95", "purple")]) }}
+<details><summary>{{ _("Table by step") }}</summary>
 <table>
-  <thead><tr><th>{{ _("단계") }}</th><th>{{ _("횟수") }}</th><th>{{ _("p50(초)") }}</th><th>{{ _("p95(초)") }}</th></tr></thead>
+  <thead><tr><th>{{ _("Stage") }}</th><th>{{ _("Runs") }}</th><th>{{ _("p50 (s)") }}</th><th>{{ _("p95 (s)") }}</th></tr></thead>
   <tbody>
   {% for name, r in s.step_latency.items() %}<tr><td>{{ STEP_LABELS.get(name, name) }}</td><td>{{ r.n }}</td><td>{{ (r.p50_ms / 1000)|num }}</td><td>{{ (r.p95_ms / 1000)|num }}</td></tr>{% endfor %}
   </tbody>
@@ -90,35 +87,35 @@
 </section>
 
 <section class="card">
-<h2>{{ _("시간대별 처리량") }} <small>{{ _("10분 단위 · KST") }}</small></h2>
+<h2>{{ _("Throughput over time") }} <small>{{ _("10-minute buckets · KST") }}</small></h2>
 {% if ui.throughput %}
-{{ ch.columns(ui.throughput, _("10분 단위 접수와 심사역 대기 도달")) }}
-{{ ch.legend([(_("접수"), "blue"), (_("심사역 대기 도달"), "green")]) }}
-{% if s.throughput.earlier.received or s.throughput.earlier.reached %}<p class="note">{{ _("최근 6시간 이전 접수 %(received)s건 · 도달 %(reached)s건은 그래프에서 뺐습니다.", received=s.throughput.earlier.received, reached=s.throughput.earlier.reached) }}</p>{% endif %}
+{{ ch.columns(ui.throughput, _("Received and reached officer queue per 10 minutes")) }}
+{{ ch.legend([(_("Received"), "blue"), (_("Reached officer queue"), "green")]) }}
+{% if s.throughput.earlier.received or s.throughput.earlier.reached %}<p class="note">{{ _("%(received)s received and %(reached)s reached more than 6 hours ago are left out of the chart.", received=s.throughput.earlier.received, reached=s.throughput.earlier.reached) }}</p>{% endif %}
 {% else %}{{ ch.empty() }}{% endif %}
 </section>
 </div>
 
 <div class="grid-2">
 <section class="card">
-<h2>{{ _("AI 비용") }} <small>{{ _("모델별·단계별, 캐시 할인 미반영") }}</small></h2>
+<h2>{{ _("AI cost") }} <small>{{ _("by model and step, excluding cache discounts") }}</small></h2>
 {% if scope_note %}<p class="note">{{ scope_note }}</p>{% endif %}
-<h3>{{ _("모델별") }}</h3>
+<h3>{{ _("By model") }}</h3>
 <div class="chart-row">
-{{ ch.donut(ui.model_cost, _("모델별 AI 비용"), "USD") }}
+{{ ch.donut(ui.model_cost, _("AI cost by model"), "USD") }}
 {{ ch.legend(ui.model_colors) }}
 </div>
-<h3>{{ _("단계별") }}</h3>
-{{ ch.hbars(ui.step_cost, _("단계별 AI 비용"), " USD") }}
-<details><summary>{{ _("모델·단계별 토큰") }}</summary>
+<h3>{{ _("By step") }}</h3>
+{{ ch.hbars(ui.step_cost, _("AI cost by step"), " USD") }}
+<details><summary>{{ _("Tokens by model and step") }}</summary>
 <table>
-  <thead><tr><th>{{ _("모델") }}</th><th>{{ _("호출") }}</th><th>{{ _("입력 토큰") }}</th><th>{{ _("출력 토큰") }}</th><th>{{ _("비용") }}</th></tr></thead>
+  <thead><tr><th>{{ _("Model") }}</th><th>{{ _("Calls") }}</th><th>{{ _("Input tokens") }}</th><th>{{ _("Output tokens") }}</th><th>{{ _("Cost") }}</th></tr></thead>
   <tbody>
   {% for name, m in s.ai_cost.by_model|dictsort %}<tr><td>{{ name }}</td><td>{{ m.calls }}</td><td>{{ "{:,}".format(m.input_tokens) }}</td><td>{{ "{:,}".format(m.output_tokens) }}</td><td>{{ cost_value(m.cost_usd) }}</td></tr>{% endfor %}
   </tbody>
 </table>
 <table>
-  <thead><tr><th>{{ _("단계") }}</th><th>{{ _("호출") }}</th><th>{{ _("입력 토큰") }}</th><th>{{ _("출력 토큰") }}</th><th>{{ _("비용") }}</th></tr></thead>
+  <thead><tr><th>{{ _("Stage") }}</th><th>{{ _("Calls") }}</th><th>{{ _("Input tokens") }}</th><th>{{ _("Output tokens") }}</th><th>{{ _("Cost") }}</th></tr></thead>
   <tbody>
   {% for name, m in s.ai_cost.by_step.items() %}<tr><td>{{ STEP_LABELS.get(name, name) }}</td><td>{{ m.calls }}</td><td>{{ "{:,}".format(m.input_tokens) }}</td><td>{{ "{:,}".format(m.output_tokens) }}</td><td>{{ cost_value(m.cost_usd) }}{% if m.unpriced_calls %} · {{ cost_scope(m.cost_usd, m.unpriced_calls) }}{% endif %}</td></tr>{% endfor %}
   </tbody>
@@ -127,43 +124,43 @@
 </section>
 
 <section class="card">
-<h2>{{ _("정책 사유 코드 빈도") }}</h2>
-<p class="note">{{ _("사유 코드가 붙은 신청 수입니다. 주황은 심사역 회부 기준, 빨강은 거절 기준입니다.") }}</p>
-{{ ch.hbars(ui.reasons, _("정책 사유 코드 빈도")) }}
+<h2>{{ _("Policy reason code frequency") }}</h2>
+<p class="note">{{ _("Number of applications with each reason code. Orange codes refer to an officer; red codes decline.") }}</p>
+{{ ch.hbars(ui.reasons, _("Policy reason code frequency")) }}
 {% if s.reason_codes %}
-<details><summary>{{ _("사유 코드 설명") }}</summary>
+<details><summary>{{ _("Reason code descriptions") }}</summary>
 <table>
-  <thead><tr><th>{{ _("코드") }}</th><th>{{ _("설명") }}</th><th>{{ _("신청") }}</th></tr></thead>
+  <thead><tr><th>{{ _("Code") }}</th><th>{{ _("Explanation") }}</th><th>{{ _("Applications") }}</th></tr></thead>
   <tbody>{% for r in s.reason_codes %}<tr><td>{{ r.key }}</td><td>{{ r.message|mt if r.message else "-" }}</td><td>{{ r.count }}</td></tr>{% endfor %}</tbody>
 </table>
 </details>
 {% endif %}
-<h3>{{ _("처리 플래그 빈도") }}</h3>
-<p class="note">{{ _("에이전트 대체 경로, 검토 미통과, 데이터 부족처럼 사람이 한 번 더 볼 이유가 생긴 신청 수입니다.") }}</p>
-{{ ch.hbars(ui.flags, _("처리 플래그 빈도")) }}
+<h3>{{ _("Processing flag frequency") }}</h3>
+<p class="note">{{ _("Number of applications that gave a person a reason to take another look, such as an agent fallback path, a failed review, or insufficient data.") }}</p>
+{{ ch.hbars(ui.flags, _("Processing flag frequency")) }}
 </section>
 </div>
 
 <section class="card">
 <h2>SLO</h2>
-<details><summary>{{ _("SLO 상세") }}</summary>
+<details><summary>{{ _("SLO details") }}</summary>
 <table class="kv">
-  <tr><th>{{ _("접수 → 심사역 대기 p50 / p95 / 최대(분)") }}</th><td>{{ s.latency.p50_min|num }} / {{ s.latency.p95_min|num }} / {{ s.latency.max_min|num }} ({{ _("목표 p95 ≤ %(n)s분", n=s.latency.target_min|num(0)) }}, {{ latency_status }})</td></tr>
-  <tr><th>{{ _("측정 표본") }}</th><td>{{ _("%(n)s건", n=s.latency.n) }}{% if s.latency.insufficient %} · {{ _("표본 부족(20건 미만)") }}{% endif %}{% if s.latency.unreached %} · {{ _("미도달 %(n)s건", n=s.latency.unreached) }}{% endif %}{% if s.latency.received_only %} · {{ _("접수 시각 기준 %(n)s건", n=s.latency.received_only) }}{% endif %}</td></tr>
-  <tr><th>{{ _("에이전트 단계 성공률") }}</th><td>{{ s.agent_success.rate|pct }} ({{ _("목표 %(v)s", v=s.agent_success.target|pct) }}, ok {{ s.agent_success.ok }} · degraded {{ s.agent_success.degraded }} · failed {{ s.agent_success.failed }})</td></tr>
-  <tr><th>{{ _("AI 비용(건당, 캐시 할인 미반영)") }}</th><td>{{ per_app }}{% if scope_note %} · {{ scope_note }}{% endif %}</td></tr>
+  <tr><th>{{ _("Received → awaiting officer p50 / p95 / max (min)") }}</th><td>{{ s.latency.p50_min|num }} / {{ s.latency.p95_min|num }} / {{ s.latency.max_min|num }} ({{ _("target p95 ≤ %(n)s min", n=s.latency.target_min|num(0)) }}, {{ latency_status }})</td></tr>
+  <tr><th>{{ _("Sample size") }}</th><td>{{ _("%(n)s", n=s.latency.n) }}{% if s.latency.insufficient %} · {{ _("Too few samples (under 20)") }}{% endif %}{% if s.latency.unreached %} · {{ _("%(n)s not reached", n=s.latency.unreached) }}{% endif %}{% if s.latency.received_only %} · {{ _("%(n)s timed from receipt", n=s.latency.received_only) }}{% endif %}</td></tr>
+  <tr><th>{{ _("Agent step success rate") }}</th><td>{{ s.agent_success.rate|pct }} ({{ _("target %(v)s", v=s.agent_success.target|pct) }}, ok {{ s.agent_success.ok }} · degraded {{ s.agent_success.degraded }} · failed {{ s.agent_success.failed }})</td></tr>
+  <tr><th>{{ _("AI cost (per application, excluding cache discounts)") }}</th><td>{{ per_app }}{% if scope_note %} · {{ scope_note }}{% endif %}</td></tr>
 </table>
 </details>
 </section>
 
 {% if s.agent_success.by_step %}
 <section class="card">
-<h2>{{ _("에이전트 단계별 결과") }}</h2>
-{{ ch.stacked(ui.steps, _("에이전트 단계별 결과")) }}
+<h2>{{ _("Agent results by step") }}</h2>
+{{ ch.stacked(ui.steps, _("Agent results by step")) }}
 {{ ch.legend([("ok", "green"), ("degraded", "amber"), ("failed", "red")]) }}
-<details><summary>{{ _("단계별 표") }}</summary>
+<details><summary>{{ _("Table by step") }}</summary>
 <table>
-  <thead><tr><th>{{ _("단계") }}</th><th>ok</th><th>degraded</th><th>failed</th></tr></thead>
+  <thead><tr><th>{{ _("Stage") }}</th><th>ok</th><th>degraded</th><th>failed</th></tr></thead>
   <tbody>
   {% for name, c in s.agent_success.by_step|dictsort %}
   <tr><td>{{ STEP_LABELS.get(name, name) }}</td><td>{{ c.ok }}</td><td>{{ c.degraded }}</td><td>{{ c.failed }}</td></tr>
@@ -175,23 +172,23 @@
 {% endif %}
 
 <section class="card">
-<h2>{{ _("공정성(세그먼트별)") }}</h2>
-<p>{{ _("격차는 표본 %(n)s건 이상 세그먼트의 전액 승인 권고율 최대 − 최소입니다. 임계값 %(threshold)s%%p. 회색 막대는 표본 부족 세그먼트로 격차 계산에서 빠집니다.", n=s.fairness.min_samples, threshold=s.fairness.threshold_pp|num) }}</p>
+<h2>{{ _("Fairness (by segment)") }}</h2>
+<p>{{ _("The gap is the max − min full-approval recommendation rate across segments with at least %(n)s samples. Threshold %(threshold)s%%p. Gray bars are segments with too few samples and are excluded from the gap.", n=s.fairness.min_samples, threshold=s.fairness.threshold_pp|num) }}</p>
 <div class="grid-2">
 {% for axis, a in s.fairness.axes.items() %}
 <div class="axis-block">
-<h3>{{ AXIS_LABELS.get(axis, axis) }} — {{ _("격차 %(gap)s · eligible 격차 %(eligible)s · 원형 통제 최대 %(controlled)s", gap=gap(a.gap_pp), eligible=gap(a.eligible_gap_pp), controlled=gap(a.controlled.max_pp)) }}
-{% if a.policy_explained %}<small>{{ _("(규칙 R104로 설명되는 축, 경보 대상 아님)") }}</small>{% endif %}</h3>
-{% if ui.fairness[axis] %}{{ ch.columns(ui.fairness[axis], _("%(axis)s 전액 승인 권고율", axis=AXIS_LABELS.get(axis, axis))) }}{% endif %}
-<details><summary>{{ _("세그먼트 표") }}</summary>
+<h3>{{ AXIS_LABELS.get(axis, axis) }} — {{ _("gap %(gap)s · eligible gap %(eligible)s · archetype-controlled max %(controlled)s", gap=gap(a.gap_pp), eligible=gap(a.eligible_gap_pp), controlled=gap(a.controlled.max_pp)) }}
+{% if a.policy_explained %}<small>{{ _("(axis explained by rule R104; not alerted)") }}</small>{% endif %}</h3>
+{% if ui.fairness[axis] %}{{ ch.columns(ui.fairness[axis], _("%(axis)s full-approval recommendation rate", axis=AXIS_LABELS.get(axis, axis))) }}{% endif %}
+<details><summary>{{ _("Segment table") }}</summary>
 <table>
-  <thead><tr><th>{{ _("값") }}</th><th>{{ _("신청") }}</th><th>{{ _("현행 검토 의견") }}</th><th>{{ _("전액 승인 권고율") }}</th><th>{{ _("정책 eligible율") }}</th><th>{{ _("전액 승인 권고") }} / {{ _("판단 보류") }} / {{ _("전액 승인 비권고") }}</th><th>{{ _("심사역 승인율") }}</th><th></th></tr></thead>
+  <thead><tr><th>{{ _("Value") }}</th><th>{{ _("Applications") }}</th><th>{{ _("Assessed") }}</th><th>{{ _("Full-approval recommendation rate") }}</th><th>{{ _("Policy eligible rate") }}</th><th>{{ _("Recommend full approval") }} / {{ _("Defer judgment") }} / {{ _("Do not recommend full approval") }}</th><th>{{ _("Officer approval rate") }}</th><th></th></tr></thead>
   <tbody>
   {% for value, r in a["values"].items() %}
   <tr>
-    <td>{{ value|dt }}</td><td>{{ r.n }}</td><td>{{ r.assessed }}</td><td>{{ r.approve_rate|pct }}</td><td>{{ r.eligible_rate|pct }}</td>
+    <td>{{ value|segment_value }}</td><td>{{ r.n }}</td><td>{{ r.assessed }}</td><td>{{ r.approve_rate|pct }}</td><td>{{ r.eligible_rate|pct }}</td>
     <td>{{ r.recommendations.approve }} / {{ r.recommendations.refer }} / {{ r.recommendations.decline }}</td>
-    <td>{{ r.officer_approve_rate|pct }}</td><td>{% if r.insufficient %}{{ _("표본 부족") }}{% endif %}</td>
+    <td>{{ r.officer_approve_rate|pct }}</td><td>{% if r.insufficient %}{{ _("Too few samples") }}{% endif %}</td>
   </tr>
   {% endfor %}
   </tbody>

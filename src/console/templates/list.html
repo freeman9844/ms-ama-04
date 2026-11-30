@@ -4,31 +4,31 @@
 {% block main %}
 <div class="page-head">
   <div>
-    <p class="crumb">{{ _("홈 › 신청") }}</p>
-    <h1>{{ _("신청 대시보드") }} · {{ "KRW" if prefix else "USD" }}</h1>
+    <p class="crumb">{{ _("Home › Applications") }}</p>
+    <h1>{{ _("Applications dashboard") }} · USD</h1>
   </div>
-  <div class="actions">{% if user.can_decide %}<a class="button" href="/applications/new">{{ _("새 신청") }}</a>{% endif %}</div>
+  <div class="actions">{% if user.can_decide %}<a class="button" href="/applications/new">{{ _("New application") }}</a>{% endif %}</div>
 </div>
-<p class="note">{{ _("통계는 smoke·부하 측정을 포함한 모든 신청을 집계합니다.") }}</p>
+<p class="note">{{ _("Statistics cover every application, including smoke and load-test runs.") }}</p>
 <div class="grid-4">
-  {{ ch.kpi(_("전체 신청"), _("%(n)s건", n=ui.total), _("모든 채널 포함"), "blue") }}
-  {{ ch.kpi(_("심사역 대기"), _("%(n)s건", n=ui.awaiting), _("SLA 초과 %(n)s건", n=ui.escalated), "amber" if ui.awaiting else "neutral") }}
-  {{ ch.kpi(_("진행 중"), _("%(n)s건", n=ui.in_progress), _("에이전트 파이프라인"), "blue") }}
-  {{ ch.kpi(_("승인율"), "-" if ui.approval_rate is none else "%.0f%%"|format(ui.approval_rate * 100),
-            _("승인 %(approved)s · 거절 %(declined)s", approved=ui.approved, declined=ui.declined), "green") }}
+  {{ ch.kpi(_("All applications"), _("%(n)s", n=ui.total), _("All channels"), "blue") }}
+  {{ ch.kpi(_("Awaiting officer"), _("%(n)s", n=ui.awaiting), _("%(n)s past SLA", n=ui.escalated), "amber" if ui.awaiting else "neutral") }}
+  {{ ch.kpi(_("In progress"), _("%(n)s", n=ui.in_progress), _("Agent pipeline"), "blue") }}
+  {{ ch.kpi(_("Approval rate"), "-" if ui.approval_rate is none else "%.0f%%"|format(ui.approval_rate * 100),
+            _("Approved %(approved)s · Declined %(declined)s", approved=ui.approved, declined=ui.declined), "green") }}
 </div>
 <div class="grid-2">
   <section class="card">
-    <h2>{{ _("상태 분포") }}</h2>
+    <h2>{{ _("Status distribution") }}</h2>
     <div class="chart-row">
-      {{ ch.donut(ui.donut, _("상태 분포")) }}
+      {{ ch.donut(ui.donut, _("Status distribution")) }}
       {{ ch.legend(ui.groups) }}
     </div>
   </section>
   <section class="card">
-    <h2>{{ _("에이전트 권고") }}</h2>
+    <h2>{{ _("Agent recommendation") }}</h2>
     {% set peak = ui.recommendations | map(attribute=1) | max %}
-    <ul class="recommendation-bars" aria-label="{{ _('에이전트 권고 분포') }}">
+    <ul class="recommendation-bars" aria-label="{{ _('Agent recommendation distribution') }}">
       {% for label, count, color in ui.recommendations %}
       <li>
         <span>{{ label }}</span><b>{{ count }}</b>
@@ -42,11 +42,11 @@
   </section>
 </div>
 <section class="card">
-  <h2>{{ _("신청 목록") }}</h2>
-  <p class="note">{{ _("최신 %(n)s건 · 배포 smoke·부하 측정·장애 주입 신청 제외", n=limit) }}</p>
+  <h2>{{ _("Applications") }}</h2>
+  <p class="note">{{ _("Latest %(n)s · excludes deployment smoke, load-test, and fault-injection applications", n=limit) }}</p>
   <table>
-    <thead><tr><th>{{ _("신청 ID") }}</th><th>{{ _("신청인") }}</th><th>{{ _("상태") }}</th><th>{{ _("신청 금액") }}</th><th>{{ _("에이전트 권고") }}</th><th>{{ _("갱신 시각") }}</th></tr></thead>
-    <tbody hx-get="{{ prefix }}/applications/rows" hx-trigger="every 3s" hx-swap="innerHTML">
+    <thead><tr><th>{{ _("Application ID") }}</th><th>{{ _("Applicant") }}</th><th>{{ _("Status") }}</th><th>{{ _("Requested amount") }}</th><th>{{ _("Agent recommendation") }}</th><th>{{ _("Updated at") }}</th></tr></thead>
+    <tbody hx-get="/applications/rows" hx-trigger="every 3s" hx-swap="innerHTML">
 {% include "_rows.html" %}
     </tbody>
   </table>

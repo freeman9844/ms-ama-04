@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from agents import usd_language
 from agents.early_warning import (
     _BREACH_SIGNAL,
-    _TRIGGER_TEXT,
+    _TRIGGER_KIND,
     _USD_TRIGGERS,
     EW_AGENT,
     EW_THROTTLE_RETRIES,
@@ -240,9 +240,9 @@ def _fallback_signal(ctx: EwContext, signal: Mapping[str, Any]) -> dict[str, Any
     elif signal.get("source") == "market":
         kind = "other"
     elif code == "basis_breach":
-        kind = _BREACH_SIGNAL.get(_first_breach_code(ctx), (_TRIGGER_TEXT[code][0],))[0]
+        kind = _BREACH_SIGNAL.get(_first_breach_code(ctx), (_TRIGGER_KIND[code],))[0]
     else:
-        kind = _TRIGGER_TEXT[code][0] if code in _TRIGGER_TEXT else "other"
+        kind = _TRIGGER_KIND.get(code, "other")
     ids = [str(m) for m in signal.get("metric_ids") or ()]
     text = (_SIGNAL_TEXT.get(code) or _USD_TRIGGERS.get(code) or _DEFAULT_TEXT)[0]
     return {"kind": kind, "text": text, "metric_ids": [m for m in ids if m in ctx.catalog] or ids, "txn_ids": []}

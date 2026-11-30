@@ -25,7 +25,9 @@ AUDIENCE_FOUNDRY = "https://ai.azure.com"
 AUDIENCE_STORAGE = "https://storage.azure.com"
 AUDIENCE_KEYVAULT = "https://vault.azure.net"
 AUDIENCE_SERVICEBUS = "https://servicebus.azure.net"
-E2E_REQUESTED_KRW = 3_300_000
+# 인라인 실행(stdlib만)이라 shared.contracts.USD_V1을 import하지 않고 같은 값을 둔다.
+E2E_PRODUCT = {"product_version": "usd-v1", "currency": "USD", "language": "en"}
+E2E_REQUESTED_CENTS = 500_000
 E2E_TENOR_MONTHS = 6
 E2E_INTERVAL_SECONDS = 10.0
 E2E_ENDED = ("failed", "closed_no_decision", "approved", "conditionally_approved", "declined", "withdrawn")
@@ -256,8 +258,8 @@ def check_journey(cfg: dict, http: Http, token: TokenProvider, sleep: Callable[[
     사후 13주 재생(LLM 비용·수 분)은 smoke에서 돌리지 않습니다. 콘솔의 재생 버튼으로 시연합니다.
     """
     enqueue(cfg, http, token, cfg["start_queue"], {
-        "application_id": application_id, "applicant_id": cfg["e2e_applicant"],
-        "requested_amount_krw": E2E_REQUESTED_KRW, "requested_tenor_months": E2E_TENOR_MONTHS})
+        **E2E_PRODUCT, "application_id": application_id, "applicant_id": cfg["e2e_applicant"],
+        "requested_amount_cents": E2E_REQUESTED_CENTS, "requested_tenor_months": E2E_TENOR_MONTHS})
 
     def read() -> dict | None:
         return read_application(cfg, http, token, application_id)
@@ -270,16 +272,16 @@ def check_journey(cfg: dict, http: Http, token: TokenProvider, sleep: Callable[[
     if not assessment:
         raise CheckFailed(f"심사 에이전트 결과 없음: flags={doc.get('flags')} run={doc.get('assessment_run')}")
     review = assessment["review"]
-    amount = min(E2E_REQUESTED_KRW, int(policy["max_amount_krw"]))
+    amount = min(E2E_REQUESTED_CENTS, int(policy["max_amount_cents"]))
     enqueue(cfg, http, token, cfg["decision_queue"], {"application_id": application_id, "decision": {
-        "decision": "approve", "officer_id": "smoke", "amount_krw": amount, "reason": "smoke e2e"}})
+        **E2E_PRODUCT, "decision": "approve", "officer_id": "smoke", "amount_cents": amount, "reason": "smoke e2e"}})
     doc = wait_for_status(read, "approved", sleep, decision_attempts)
     steps = len(doc.get("timeline", []))
     wait_for_monitoring(doc, read, sleep, decision_attempts)
     loan = read_doc(cfg, http, token, "loans", application_id)
     if not loan or not loan.get("baseline"):
         raise CheckFailed(f"loans 문서가 없거나 기준선이 비었습니다: {application_id}")
-    return (f"{application_id} approved {amount:,} KRW ({steps} steps); "
+    return (f"{application_id} approved ${amount / 100:,.2f} ({steps} steps); "
             f"assessment {assessment['recommendation']}, "
             f"review {'passed' if review['passed'] else 'not passed'} in {review['rounds']} rounds; "
             f"monitoring registered ({loan.get('industry')})")
@@ -297,7 +299,7 @@ def check_consent_deletion(cfg: dict, http: Http, token: TokenProvider, sleep: C
     consent_id = (doc.get("consent") or {}).get("consent_id")
     if not consent_id:
         raise CheckFailed(f"신청에 consent가 없습니다: {application_id}")
-    enqueue(cfg, http, token, cfg["consent_command_queue"], {
+    enqueue(cfg, http, token, cfg["consent_command_queue"], {**E2E_PRODUCT,
         "consent_id": consent_id, "action": "expire_now", "requested_by": "smoke", "application_id": application_id})
     proof = None
     for _ in range(attempts):

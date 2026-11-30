@@ -19,9 +19,8 @@ from journey.entry import handle_decision, handle_start
 from journey.metering import STEPS, run_metered
 from journey.monitoring import handle_replay, handle_restructure_decision
 from mockapis.app import create_app as mock_app
-from mockapis.demo import FlowStore, build_demo_cases
+from mockapis.demo import FlowStore
 from policy.app import create_app as policy_app
-from policy.rules import load_rules
 from shared.contracts import USD_V1
 from tests.console.test_usd_views import token
 from tests.orchestrator.conftest import FakeContext, drive
@@ -55,7 +54,7 @@ def test_native_decline_with_principal_rejected_at_queue_and_projection():
     durable = AsyncMock()
     durable.get_status.return_value = SimpleNamespace(runtime_status="Running")
     assert not asyncio.run(handle_decision(durable, json.dumps(dict(application_id="app-1", decision=bad))))
-    assert validate_officer_decision(bad, None, usd=True)[0] is None
+    assert validate_officer_decision(bad, None)[0] is None
     row = project(dict(USD_V1.model_dump(), officer_decision=bad))
     assert row["approved_amount_cents"] is None and decision_funnel([row])["overrides"]["approved"] == 0
 
@@ -68,18 +67,14 @@ def test_native_decline_with_principal_rejected_at_queue_and_projection():
 ])
 def test_four_seller_cutover(seller, policy, codes, decision):
     now = NOW.replace(day=24)
-    sellers = build_demo_cases(now.date())
     outbox = Outbox()
-    worker = make_deps(mock_app(sellers, SECRET, lambda: now, flows=FlowStore(sellers, now.date())), outbox)
-    worker = replace(worker, policy=HttpPolicyApi(client=TestClient(policy_app(load_rules()))), clock=lambda: now)
+    worker = make_deps(mock_app(FlowStore(now.date()), SECRET, lambda: now), outbox)
+    worker = replace(worker, policy=HttpPolicyApi(client=TestClient(policy_app())), clock=lambda: now)
     app_id = "rehearsal-" + seller
     ui = build_deps()
     ui.clock, ui.new_application_id = lambda: now, lambda: app_id
     ui.raw, ui.usd_origination_enabled = worker.raw, True
     client = TestClient(console_app(ui), follow_redirects=False)
-    archive = "/applications/app-20261103-p03"
-    assert "₩5,000,000" in client.get(archive).text
-    legacy_rows = ui.store.list_status_rows(legacy=True)
     csrf = token(client.get("/apply", params={"applicant_id": seller}).text)
     form = dict(applicant_id=seller, csrf=csrf, requested_amount_usd="5000.00", requested_tenor_months="6",
                 consent_account="on", consent_tax="on", consent_pg="on")
@@ -123,8 +118,7 @@ def test_four_seller_cutover(seller, policy, codes, decision):
     doc = worker.store.read("applications", app_id, app_id)
     ui.store.docs[app_id] = doc
     assert doc["status"] == {None: "awaiting_officer", "approve": "approved", "decline": "declined"}[decision]
-    assert app_id in client.get("/").text and app_id not in client.get("/legacy").text
-    assert ui.store.list_status_rows(legacy=True) == legacy_rows and "₩5,000,000" in client.get(archive).text
+    assert app_id in client.get("/").text and client.get("/legacy").status_code == 404
     assert "$5000" in client.get("/apply/" + app_id).text
     loan = worker.store.read("loans", app_id, app_id)
     if decision != "approve":

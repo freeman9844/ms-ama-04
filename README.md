@@ -34,9 +34,9 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 
 콘솔은 Application Gateway WAF v2 뒤에 있다. 첫 `window open`은 인증서·게이트웨이를 만들려고 두 번 프로비저닝하므로 smoke는 그 뒤에 실행한다([ADR-011](docs/adr/ADR-011-appgw-waf-entry.md), [setup](docs/runbook/setup.md)). 게이트웨이 서브넷은 `Microsoft.Network/applicationGateways`로 위임하고 NSG `nsg-appgw`(인터넷 80/443 허용)를 둔다. IP 제한은 WAF 규칙이 맡는다. 모바일 회선 등으로 공인 IP가 바뀌어 콘솔이 403이면 `CONSOLE_IP`를 갱신한다([deploy](docs/runbook/deploy.md#콘솔-waf-운영자-ip-규칙)).
 
-이 버전의 콘솔 기본 화면은 영어이며 USD 신청·대출·이의와 운영 지표만 조회한다. 기존 원화 건은 **Legacy records (KRW)** (`/legacy`, 고객은 `/legacy/borrower`) 또는 기존 신청·대출 번호 링크에서 조회·처리한다. 신규 USD 신청은 전환 검증 전까지 닫혀 있다. `python -m consolepreview`로 로컬 합성 USD·KRW 화면을 확인할 수 있다.
+이 버전의 콘솔 기본 화면은 영어이며 USD 신청·대출·이의와 운영 지표를 조회한다. 신규 USD 신청은 전환 검증 전까지 닫혀 있다. `python -m consolepreview`로 로컬 합성 USD 화면을 확인할 수 있다.
 
-두 콘솔 모두 사이드바의 `한국어 · English` 링크나 `?lang=ko`로 언어를 바꿀 수 있다. 명시적 선택은 `ama_locale_v2` 쿠키에 1년 남고 이전 `lang` 쿠키와 브라우저 언어는 무시한다. 언어를 바꿔도 금액·상품·원문은 바뀌지 않는다. 기존 원화 기록의 참고 번역 규칙은 [src/console/locales/README.md](src/console/locales/README.md)에 있다.
+두 콘솔 모두 사이드바의 `English · 한국어` 링크나 `?lang=ko`로 언어를 바꿀 수 있다. 언어는 `?lang=` → `ama_locale_v2` 쿠키(1년) → 영어 순으로 정하고 이전 `lang` 쿠키와 브라우저 언어는 무시한다. 화면 문구의 원문은 영어이고 한국어는 카탈로그(`src/console/locales/ko/*.json`)에서 온다. 데이터 문구는 저장 번역이나 기계 번역으로 화면 언어에 맞춘다. 언어를 바꿔도 금액·상품·원문은 바뀌지 않는다. 번역 규칙과 새 언어 추가 방법은 [src/console/locales/README.md](src/console/locales/README.md)에 있다.
 
 ## 문서 지도
 
@@ -45,7 +45,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [비즈니스 케이스](docs/business-case.md) | 이해관계자·사업 목표와 데모 측정값 대조, 단위 경제, 미추진 비용, 파일럿 지표 |
 | [아키텍처](docs/architecture.md) | 컨테이너·네트워크·신청 흐름·사후 흐름·계약·장애 도메인·확장 경로 |
 | [에이전트](docs/agents.md) | 에이전트별 역할·도구·가드레일과 공통 런타임 |
-| [ADR 색인](docs/adr/README.md) | 아키텍처 결정 기록 ADR-001~011(오케스트레이션·모델 배포·결정론 정책·네트워크·인증·AI 게이트웨이·App Gateway WAF 진입 등) |
+| [ADR 색인](docs/adr/README.md) | 아키텍처 결정 기록 ADR-001\~012(오케스트레이션·모델 배포·결정론 정책·네트워크·인증·AI 게이트웨이·App Gateway WAF 진입·USD 단일 상품과 i18n 등) |
 | [위협 모델](docs/security/threat-model.md) | STRIDE + AI 위험, 통제와 잔여 위험 |
 | [비용 모델](docs/cost-model.md) | 건당 AI 비용·월 고정비·월 물량별 건당 총비용 |
 | [한계와 운영 전환](docs/limitations.md) | as-built 한계, 상위 Spec 위험 현황, 운영 전환 체크리스트 |
@@ -53,10 +53,11 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [사고 리더십 초안](docs/thought-leadership.md) | 구축·측정에서 얻은 7가지 설계 원칙과 체크리스트(발행 전 초안, 영역 D) |
 | [환경 준비](docs/runbook/setup.md) | 로컬 개발, Azure 준비, 최초 배포, 데모 모드 |
 | [배포](docs/runbook/deploy.md) | 배포 창, 구성요소별 배포, 운영자 IP 변경 대응 |
-| [USD 전환 승인 절차](docs/runbook/usd-cutover.md) | 신규 접수 기본 차단, 소비자 교체·검증 및 롤백 |
+| [USD 전환 승인 절차](docs/runbook/usd-cutover.md) | 신규 접수 기본 차단, 소비자 교체·검증 및 롤백(이력) |
+| [KRW 데이터 삭제](docs/runbook/krw-purge.md) | KRW 데이터를 백업 없이 지운 절차와 실행 기록(2026-11-29) |
 | [운영](docs/runbook/operate.md) | 일시 정지·재개, smoke, 평가, 운영 지표·장애 주입, 비용 관리 |
 | [문제 해결](docs/runbook/troubleshooting.md) | 증상별 원인과 대응 |
-| [운영 실행 기록](docs/runbook/deploy-history.md) | P2~App Gateway WAF 배포·실측 원문 기록(이전 README 본문 보존) |
+| [운영 실행 기록](docs/runbook/deploy-history.md) | P2\~App Gateway WAF 배포·실측 원문 기록(이전 README 본문 보존) |
 
 ## 알려진 한계(요약)
 

@@ -4,14 +4,17 @@ import pytest
 from pydantic import ValidationError
 
 from journey.metering import METER_KEY
-from journey.models import StartRequest
+from journey.models import UsdStartRequest
+from shared.contracts import USD_V1
 
 # test_journey.py와 같은 상수(importlib 모드라 테스트 모듈끼리 import할 수 없다).
+USD = USD_V1.model_dump()
 START = {
+    **USD,
     "application_id": "app-1",
     "applicant_id": "seller-dailylook-01",
-    "requested_amount_krw": 10_000_000,
-    "requested_tenor_months": 12,
+    "requested_amount_cents": 1_000_000,
+    "requested_tenor_months": 6,
 }
 CONSENT = {
     "consent_id": "c-1",
@@ -26,9 +29,9 @@ UNDERWRITING = {
     "signals": {},
     "flags": ["high_cost_lender_detected"],
 }
-ELIGIBLE = {"application_id": "app-1", "decision": "eligible", "max_amount_krw": 20_000_000, "rate_band": "A"}
-APPROVE = {"decision": "approve", "officer_id": "officer-1", "amount_krw": 20_000_000}
-DECLINE = {"decision": "decline", "officer_id": "officer-1", "reason": "정책 부적격"}
+ELIGIBLE = {**USD, "application_id": "app-1", "decision": "eligible", "max_amount_cents": 1_000_000, "rate_band": "A"}
+APPROVE = {**USD, "decision": "approve", "officer_id": "officer-1", "amount_cents": 1_000_000}
+DECLINE = {**USD, "decision": "decline", "officer_id": "officer-1", "reason": "정책 부적격"}
 ASSESSMENT = {"application_id": "app-1", "recommendation": "approve", "review": {"passed": True, "rounds": 1}}
 ASSESSED = {"assessment": ASSESSMENT, "flags": [], "record": {"rounds": [{"round": 1}]}}
 
@@ -63,15 +66,15 @@ FEATURES = {**UNDERWRITING["features"], "industry": "카페", "region": "서울 
 
 
 def test_start_request_accepts_optional_meta():
-    req = StartRequest.model_validate({**START, "submitted_at": "2026-11-01T14:59:00+00:00", "source": "load",
+    req = UsdStartRequest.model_validate({**START, "submitted_at": "2026-11-01T14:59:00+00:00", "source": "load",
                                        "run_id": "load-20261102010000"})
     assert req.source == "load" and req.submitted_at.tzinfo is not None
-    naive = StartRequest.model_validate({**START, "submitted_at": "2026-11-01T14:59:00"})
+    naive = UsdStartRequest.model_validate({**START, "submitted_at": "2026-11-01T14:59:00"})
     assert naive.submitted_at.isoformat() == "2026-11-01T14:59:00+00:00"
     with pytest.raises(ValidationError):
-        StartRequest.model_validate({**START, "run_id": "bad id!"})
+        UsdStartRequest.model_validate({**START, "run_id": "bad id!"})
     with pytest.raises(ValidationError):
-        StartRequest.model_validate({**START, "source": "other"})
+        UsdStartRequest.model_validate({**START, "source": "other"})
 
 
 def test_steps_are_recorded_from_meter(run_journey):

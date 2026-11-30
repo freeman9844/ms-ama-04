@@ -12,7 +12,7 @@ from typing import TextIO
 from . import pilot
 
 FIELDS = ("case_id", "evidence_version", "policy_result", "reviewer", "arm", "hands_on_minutes",
-          "labor_krw_per_hour", "nonlabor_krw", "requests", "errors", "decision", "override_reason")
+          pilot.LABOR_RATE, pilot.NONLABOR, "requests", "errors", "decision", "override_reason")
 ARMS = ("no_memo", "memo")
 DECISIONS = ("eligible", "refer", "ineligible")
 REASONS = ("verified_evidence", "missing_evidence", "policy_exception", "other")
@@ -39,7 +39,7 @@ def compare(stream: TextIO, *, basis: str) -> dict:
         for field in ("requests", "errors"):
             if not row[field].isascii() or not row[field].isdecimal():
                 raise ValueError(f"{where}: {field} must be a nonnegative integer")
-        for field in ("hands_on_minutes", "labor_krw_per_hour", "nonlabor_krw"):
+        for field in ("hands_on_minutes", pilot.LABOR_RATE, pilot.NONLABOR):
             pilot._quantity(row[field], field)
         pair = cases.setdefault(row["case_id"], {})
         if arm in pair:
@@ -71,13 +71,13 @@ def compare(stream: TextIO, *, basis: str) -> dict:
         for pair in complete:
             row = pair[arm]
             writer.writerow([row["case_id"], "other_unfunded", row["hands_on_minutes"],
-                             row["labor_krw_per_hour"], row["nonlabor_krw"]])
+                             row[pilot.LABOR_RATE], row[pilot.NONLABOR]])
             requests += int(row["requests"])
             errors += int(row["errors"])
             if row["override_reason"]:
                 reasons[row["override_reason"]] += 1
         costs.seek(0)
-        metrics = pilot.summarize(costs, fixed_krw="0", basis=basis)
+        metrics = pilot.summarize(costs, fixed="0", basis=basis)
         result[arm] = {k: metrics[k] for k in ("minutes_per_application", "krw_per_application")}
         result[arm].update(requests=requests if complete else None, errors=errors if complete else None,
                            overrides=sum(reasons.values()) if complete else None, override_reasons=dict(reasons) if complete else None)

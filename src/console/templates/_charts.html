@@ -16,15 +16,13 @@
 </ul>
 {%- endmacro %}
 
-{% macro empty() -%}<p class="note">{{ _("표시할 데이터가 없습니다.") }}</p>{%- endmacro %}
+{% macro empty() -%}<p class="note">{{ _("No data to show.") }}</p>{%- endmacro %}
 
-{# 값+단위 표시. unit: none=건수, "krw"=원, "krw10k"=만 원(영문은 원으로 풀어 씀), "times"=회, 그 밖은 문자열을 그대로 붙인다. #}
+{# 값+단위 표시. unit: none=건수, "usd_cents"=센트(달러로 표시), "times"=회, 그 밖은 문자열을 그대로 붙인다. #}
 {% macro amount(value, unit=none) -%}
-{%- if unit is none -%}{{ _("%(n)s건", n=value) }}
+{%- if unit is none -%}{{ _("%(n)s", n=value) }}
 {%- elif unit == "usd_cents" -%}{{ value|usd_tick }}
-{%- elif unit == "krw" -%}{{ _("%(n)s원", n="{:,.0f}".format(value)) }}
-{%- elif unit == "krw10k" -%}{% if locale() == "en" %}₩{{ "{:,.0f}".format(value * 10000) }}{% else %}{{ _("%(n)s만 원", n=value) }}{% endif %}
-{%- elif unit == "times" -%}{{ _("%(n)s회", n=value) }}
+{%- elif unit == "times" -%}{{ _("%(n)s×", n=value) }}
 {%- else -%}{{ value }}{{ unit }}{%- endif -%}
 {%- endmacro %}
 
@@ -35,11 +33,9 @@
   {% for a in d.arcs %}<circle class="arc stroke-{{ a.color }}" cx="60" cy="60" r="{{ d.r }}" stroke-dasharray="{{ a.dash }} {{ a.gap }}" stroke-dashoffset="{{ a.offset }}" transform="rotate(-90 60 60)"><title>{{ a.label }} {{ a.text if a.text is defined else amount(a.value, caption) }} ({{ a.pct }}%)</title></circle>{% endfor %}
   {% if d.total_text is defined %}
   <text class="donut-total" x="60" y="62" text-anchor="middle">{{ d.total_text }}</text>
-  {% elif caption == "krw10k" and locale() == "en" %}
-  <text class="donut-total" x="60" y="62" text-anchor="middle">₩{{ "{:,.1f}".format(d.total / 100) }}M</text>
   {% else %}
   <text class="donut-total" x="60" y="62" text-anchor="middle">{{ d.total }}</text>
-  <text class="donut-caption" x="60" y="78" text-anchor="middle">{% if caption is none %}{{ _("건") }}{% elif caption == "krw10k" %}{{ _("만 원") }}{% else %}{{ caption }}{% endif %}</text>
+  <text class="donut-caption" x="60" y="78" text-anchor="middle">{% if caption is none %}{{ _("cases") }}{% else %}{{ caption }}{% endif %}</text>
   {% endif %}
 </svg>
 {% else %}{{ empty() }}{% endif %}
@@ -72,16 +68,16 @@
 
 {% macro line_overlay(l, label, color="purple", axis=true, unit="") -%}
 {% for d in l.segments %}<path class="line stroke-{{ color }}" d="{{ d }}" pathLength="100"></path>{% endfor %}
-{% for p in l.points %}<circle class="dot fill-{{ 'red' if p.negative else color }}" cx="{{ p.x }}" cy="{{ p.y }}" r="3.5"><title>{{ label }} {% if unit %}{{ amount(p.value, unit) if unit in ("usd_cents", "krw") else "{:,.0f}".format(p.value) ~ unit }}{% else %}{{ p.value }}{% endif %}</title></circle>{% endfor %}
+{% for p in l.points %}<circle class="dot fill-{{ 'red' if p.negative else color }}" cx="{{ p.x }}" cy="{{ p.y }}" r="3.5"><title>{{ label }} {% if unit %}{{ amount(p.value, unit) if unit == "usd_cents" else "{:,.0f}".format(p.value) ~ unit }}{% else %}{{ p.value }}{% endif %}</title></circle>{% endfor %}
 {% if axis %}{% for t in l.ticks %}<text class="axis-label" x="{{ l.x + 6 }}" y="{{ t.y + 4 }}">{{ t.text }}</text>{% endfor %}{% endif %}
 {%- endmacro %}
 
-{% macro signed_line(s, label, unit="krw") -%}
+{% macro signed_line(s, label, unit="usd_cents") -%}
 <svg class="chart columns" viewBox="0 0 {{ s.width }} {{ s.height }}" role="img" aria-label="{{ label }}">
   {% for t in s.ticks %}<line class="gridline" x1="{{ s.x0 }}" x2="{{ s.x1 }}" y1="{{ t.y }}" y2="{{ t.y }}"></line><text class="axis-label" x="{{ s.x0 - 6 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.text }}</text>{% endfor %}
   <line class="ref stroke-red" x1="{{ s.x0 }}" x2="{{ s.x1 }}" y1="{{ s.zero_y }}" y2="{{ s.zero_y }}"><title>{{ amount(0, unit) }}</title></line>
   {% for d in s.segments %}<path class="line stroke-purple" d="{{ d }}" pathLength="100"></path>{% endfor %}
-  {% for p in s.points %}<circle class="dot fill-{{ 'red' if p.negative else 'purple' }}" cx="{{ p.x }}" cy="{{ p.y }}" r="2.5"><title>{{ p.label }} {{ amount(p.value, unit) if unit in ("usd_cents", "krw") else "{:,.0f}".format(p.value) ~ unit }}</title></circle>{% endfor %}
+  {% for p in s.points %}<circle class="dot fill-{{ 'red' if p.negative else 'purple' }}" cx="{{ p.x }}" cy="{{ p.y }}" r="2.5"><title>{{ p.label }} {{ amount(p.value, unit) if unit == "usd_cents" else "{:,.0f}".format(p.value) ~ unit }}</title></circle>{% endfor %}
   {% for lb in s.labels %}<text class="axis-label" x="{{ lb.x }}" y="{{ s.label_y }}" text-anchor="middle">{{ lb.text }}</text>{% endfor %}
 </svg>
 {%- endmacro %}
@@ -155,50 +151,50 @@
 <svg class="chart watch-chart" viewBox="0 0 {{ c.width }} {{ c.height }}" role="group" aria-label="{{ label }}">
   {% for s in c.slots if s.current %}<rect class="slot-current" x="{{ s.x }}" y="{{ top }}" width="{{ s.w }}" height="{{ c.height - top }}"></rect>{% endfor %}
   {% for t in c.ratio.ticks %}<line class="gridline" x1="{{ c.x0 }}" x2="{{ c.x1 }}" y1="{{ t.y }}" y2="{{ t.y }}"></line><text class="axis-label" x="{{ c.x0 - 6 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.text }}</text>{% endfor %}
-  <line class="ref-dashed" x1="{{ c.x0 }}" x2="{{ c.x1 }}" y1="{{ c.ratio.threshold_y }}" y2="{{ c.ratio.threshold_y }}"></line><text class="ref-label" x="{{ c.x1 }}" y="{{ c.ratio.threshold_y - 4 }}" text-anchor="end">{{ _("탐지 기준 %(v)s", v=c.ratio.threshold_text) }}</text>
+  <line class="ref-dashed" x1="{{ c.x0 }}" x2="{{ c.x1 }}" y1="{{ c.ratio.threshold_y }}" y2="{{ c.ratio.threshold_y }}"></line><text class="ref-label" x="{{ c.x1 }}" y="{{ c.ratio.threshold_y - 4 }}" text-anchor="end">{{ _("Detection threshold %(v)s", v=c.ratio.threshold_text) }}</text>
   {% for t in c.cash.ticks %}<line class="gridline" x1="{{ c.x0 }}" x2="{{ c.x1 }}" y1="{{ t.y }}" y2="{{ t.y }}"></line><text class="axis-label" x="{{ c.x0 - 6 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.text_cents|usd_tick }}</text>{% endfor %}
   <line class="ref-dashed" x1="{{ c.x0 }}" x2="{{ c.x1 }}" y1="{{ c.cash.zero_y }}" y2="{{ c.cash.zero_y }}"></line>
   {% for s in c.slots %}
-  {% if s.done %}<a href="{{ s.href }}"><rect class="slot-hit" x="{{ s.x }}" y="{{ top }}" width="{{ s.w }}" height="{{ c.height - top }}"></rect><rect class="stage-{{ s.stage or 'none' }}" x="{{ s.x + 1 }}" y="{{ c.band.y }}" width="{{ s.w - 2 }}" height="{{ c.band.h }}" rx="3"><title>{{ _("%(week)s주차 · %(stage)s", week=s.week, stage=s.stage|stage_label) }}</title></rect>{% if s.alert_stage %}<text class="alert-mark" x="{{ s.cx }}" y="{{ c.band.y - 5 }}" text-anchor="middle">🔔 {{ s.alert_stage|stage_label }}</text>{% endif %}<text class="axis-label{% if s.current %} axis-current{% endif %}" x="{{ s.cx }}" y="{{ c.label_y }}" text-anchor="middle">{{ _("%(n)s주", n=s.week) }}</text></a>
-  {% else %}<rect class="slot-empty" x="{{ s.x + 1 }}" y="{{ c.band.y }}" width="{{ s.w - 2 }}" height="{{ c.band.h }}" rx="3"></rect><text class="axis-label" x="{{ s.cx }}" y="{{ c.label_y }}" text-anchor="middle">{{ _("%(n)s주", n=s.week) }}</text>{% endif %}
+  {% if s.done %}<a href="{{ s.href }}"><rect class="slot-hit" x="{{ s.x }}" y="{{ top }}" width="{{ s.w }}" height="{{ c.height - top }}"></rect><rect class="stage-{{ s.stage or 'none' }}" x="{{ s.x + 1 }}" y="{{ c.band.y }}" width="{{ s.w - 2 }}" height="{{ c.band.h }}" rx="3"><title>{{ _("Week %(week)s · %(stage)s", week=s.week, stage=s.stage|stage_label) }}</title></rect>{% if s.alert_stage %}<text class="alert-mark" x="{{ s.cx }}" y="{{ c.band.y - 5 }}" text-anchor="middle">🔔 {{ s.alert_stage|stage_label }}</text>{% endif %}<text class="axis-label{% if s.current %} axis-current{% endif %}" x="{{ s.cx }}" y="{{ c.label_y }}" text-anchor="middle">{{ _("W%(n)s", n=s.week) }}</text></a>
+  {% else %}<rect class="slot-empty" x="{{ s.x + 1 }}" y="{{ c.band.y }}" width="{{ s.w - 2 }}" height="{{ c.band.h }}" rx="3"></rect><text class="axis-label" x="{{ s.cx }}" y="{{ c.label_y }}" text-anchor="middle">{{ _("W%(n)s", n=s.week) }}</text>{% endif %}
   {% endfor %}
-  {% for b in c.cash.bars %}<a href="#journal-w{{ b.week }}" tabindex="-1"><rect class="bar-v {{ 'bar-outline stroke-orange' if b.kind == 'orders' else 'fill-blue' }}" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}"><title>{% if b.kind == "orders" %}{{ _("%(week)s주차 PG 주문 %(v)s", week=b.week, v=b.value|usd_cents) }}{% else %}{{ _("%(week)s주차 은행 입금 %(v)s", week=b.week, v=b.value|usd_cents) }}{% endif %}</title></rect></a>{% endfor %}
-  {% call(p) _watch_series(c.ratio.lines.orders1, "stroke-orange line-dotted line-faint", "fill-orange line-faint", 2.5, false) %}{{ _("%(week)s주차 정산 주문(한 주) %(v)s", week=p.week, v=p.value|pct) }}{% endcall %}
-  {% call(p) _watch_series(c.ratio.lines.revenue3, "stroke-blue", "fill-blue") %}{{ _("%(week)s주차 은행 매출(3주) %(v)s", week=p.week, v=p.value|pct) }}{% endcall %}
-  {% call(p) _watch_series(c.ratio.lines.orders3, "stroke-orange", "fill-orange") %}{{ _("%(week)s주차 정산 주문(3주) %(v)s", week=p.week, v=p.value|pct) }}{% endcall %}
+  {% for b in c.cash.bars %}<a href="#journal-w{{ b.week }}" tabindex="-1"><rect class="bar-v {{ 'bar-outline stroke-orange' if b.kind == 'orders' else 'fill-blue' }}" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}"><title>{% if b.kind == "orders" %}{{ _("Week %(week)s PG orders %(v)s", week=b.week, v=b.value|usd_cents) }}{% else %}{{ _("Week %(week)s bank inflow %(v)s", week=b.week, v=b.value|usd_cents) }}{% endif %}</title></rect></a>{% endfor %}
+  {% call(p) _watch_series(c.ratio.lines.orders1, "stroke-orange line-dotted line-faint", "fill-orange line-faint", 2.5, false) %}{{ _("Week %(week)s settlement orders (1 wk) %(v)s", week=p.week, v=p.value|pct) }}{% endcall %}
+  {% call(p) _watch_series(c.ratio.lines.revenue3, "stroke-blue", "fill-blue") %}{{ _("Week %(week)s bank revenue (3 wks) %(v)s", week=p.week, v=p.value|pct) }}{% endcall %}
+  {% call(p) _watch_series(c.ratio.lines.orders3, "stroke-orange", "fill-orange") %}{{ _("Week %(week)s settlement orders (3 wks) %(v)s", week=p.week, v=p.value|pct) }}{% endcall %}
   {% for d in c.cash.balance.segments %}<path class="line stroke-purple" d="{{ d }}" pathLength="100"></path>{% endfor %}
-  {% for p in c.cash.balance.points %}<a href="#journal-w{{ p.week }}" tabindex="-1"><circle class="dot fill-{{ 'red' if p.negative else 'purple' }}" cx="{{ p.x }}" cy="{{ p.y }}" r="3.5"><title>{{ _("%(week)s주차 예상 최저 잔액 %(v)s", week=p.week, v=p.value|usd_cents) }}{% if p.shortfall_date %} · {{ _("%(date)s 부족", date=p.shortfall_date) }}{% endif %} ({{ _("28일 전망, 실제 잔고 아님") }})</title></circle></a>{% endfor %}
-  {% for g in c.grades %}<a href="#journal-w{{ g.week }}" tabindex="-1">{% if g.score is not none %}<g class="market-chip tone-{{ g.tone }}{% if g.signal %} grade-signal{% endif %}"><rect x="{{ (g.cx - g.w / 2)|round(2) }}" y="{{ g.y - 8 }}" width="{{ g.w }}" height="16" rx="8"></rect><text x="{{ g.cx }}" y="{{ g.y + 4 }}" text-anchor="middle">{{ g.score }}</text><title>{{ _("%(week)s주차 마켓 점수 %(v)s", week=g.week, v=g.score) }}{% if g.worst %} · {% if g.share_pct is not none %}{{ _("%(platform)s %(score)s(비중 %(share)s)", platform=g.worst.platform|platform_label, score=g.worst.score, share=g.share_pct ~ "%") }}{% else %}{{ _("%(platform)s %(score)s", platform=g.worst.platform|platform_label, score=g.worst.score) }}{% endif %}{% endif %}{% for p in g.parts %} · {{ _("%(platform)s %(metric)s −%(points)s", platform=p.platform|platform_label, metric=p.metric|metric_label, points="%.1f"|format(p.points)) }}{% else %} · {{ _("감점 없음") }}{% endfor %}</title></g>{% else %}<g class="grade-chip{% if g.signal %} grade-signal{% endif %}"><rect x="{{ (g.cx - g.w / 2)|round(2) }}" y="{{ g.y - 8 }}" width="{{ g.w }}" height="16" rx="8"></rect><text x="{{ g.cx }}" y="{{ g.y + 4 }}" text-anchor="middle"{% if g.fit_w %} textLength="{{ g.fit_w }}" lengthAdjust="spacingAndGlyphs"{% endif %}>{{ g.grade or "–" }}</text><title>{{ _("%(week)s주차 마켓 등급 %(v)s", week=g.week, v=g.grade or "–") }}</title></g>{% endif %}</a>{% endfor %}
-  {% for d in c.dues %}<text class="due-mark due-{{ d.state }}" x="{{ d.cx }}" y="{{ c.due_y }}" text-anchor="middle">💵 {{ (d.due_on|string)[5:10] }}<title>{{ _("%(date)s 상환", date=d.due_on) }}{% if d.state != "future" %} · {{ d.state|repayment_label }}{% endif %}</title></text>{% endfor %}
+  {% for p in c.cash.balance.points %}<a href="#journal-w{{ p.week }}" tabindex="-1"><circle class="dot fill-{{ 'red' if p.negative else 'purple' }}" cx="{{ p.x }}" cy="{{ p.y }}" r="3.5"><title>{{ _("Week %(week)s projected min balance %(v)s", week=p.week, v=p.value|usd_cents) }}{% if p.shortfall_date %} · {{ _("short on %(date)s", date=p.shortfall_date) }}{% endif %} ({{ _("28-day forecast, not the actual balance") }})</title></circle></a>{% endfor %}
+  {% for g in c.grades %}<a href="#journal-w{{ g.week }}" tabindex="-1">{% if g.score is not none %}<g class="market-chip tone-{{ g.tone }}{% if g.signal %} grade-signal{% endif %}"><rect x="{{ (g.cx - g.w / 2)|round(2) }}" y="{{ g.y - 8 }}" width="{{ g.w }}" height="16" rx="8"></rect><text x="{{ g.cx }}" y="{{ g.y + 4 }}" text-anchor="middle">{{ g.score }}</text><title>{{ _("Week %(week)s market score %(v)s", week=g.week, v=g.score) }}{% if g.worst %} · {% if g.share_pct is not none %}{{ _("%(platform)s %(score)s (share %(share)s)", platform=g.worst.platform|platform_label, score=g.worst.score, share=g.share_pct ~ "%") }}{% else %}{{ _("%(platform)s %(score)s", platform=g.worst.platform|platform_label, score=g.worst.score) }}{% endif %}{% endif %}{% for p in g.parts %} · {{ _("%(platform)s %(metric)s −%(points)s", platform=p.platform|platform_label, metric=p.metric|metric_label, points="%.1f"|format(p.points)) }}{% else %} · {{ _("no deductions") }}{% endfor %}</title></g>{% else %}<g class="grade-chip{% if g.signal %} grade-signal{% endif %}"><rect x="{{ (g.cx - g.w / 2)|round(2) }}" y="{{ g.y - 8 }}" width="{{ g.w }}" height="16" rx="8"></rect><text x="{{ g.cx }}" y="{{ g.y + 4 }}" text-anchor="middle"{% if g.fit_w %} textLength="{{ g.fit_w }}" lengthAdjust="spacingAndGlyphs"{% endif %}>{{ g.grade or "–" }}</text><title>{{ _("Week %(week)s market grade %(v)s", week=g.week, v=g.grade or "–") }}</title></g>{% endif %}</a>{% endfor %}
+  {% for d in c.dues %}<text class="due-mark due-{{ d.state }}" x="{{ d.cx }}" y="{{ c.due_y }}" text-anchor="middle">💵 {{ (d.due_on|string)[5:10] }}<title>{{ _("Due %(date)s", date=d.due_on) }}{% if d.state != "future" %} · {{ d.state|repayment_label }}{% endif %}</title></text>{% endfor %}
 </svg>
 {%- endmacro %}
 
 {% macro watch_legend(c) -%}
 <ul class="legend watch-legend">
-<li><span class="swatch swatch-line bg-orange"></span>{{ _("정산 주문(3주 합)") }}</li>
-<li><span class="swatch swatch-line swatch-dotted"></span>{{ _("정산 주문(한 주)") }}</li>
-<li><span class="swatch swatch-line bg-blue"></span>{{ _("은행 매출(3주 합)") }}</li>
-<li><span class="swatch swatch-line swatch-dashed"></span>{{ _("탐지 기준 %(v)s", v=c.ratio.threshold_text) }}</li>
-<li><span class="swatch swatch-outline"></span>{{ _("PG 주문") }}</li>
-<li><span class="swatch bg-blue"></span>{{ _("은행 입금") }}</li>
-<li><span class="swatch swatch-line bg-purple"></span>{{ _("예상 최저 잔액") }} ({{ _("28일 전망, 실제 잔고 아님") }})</li>
-{% if c.grades|selectattr("score", "number")|list %}<li><button type="button" class="legend-help" popovertarget="market-score-help" aria-haspopup="dialog"><span class="swatch swatch-chip">100</span>{{ _("마켓 점수(대출 시점 = 100)") }} <span class="legend-help-mark" aria-hidden="true">ⓘ</span></button>
+<li><span class="swatch swatch-line bg-orange"></span>{{ _("Settlement orders (3 wks)") }}</li>
+<li><span class="swatch swatch-line swatch-dotted"></span>{{ _("Settlement orders (1 wk)") }}</li>
+<li><span class="swatch swatch-line bg-blue"></span>{{ _("Bank revenue (3 wks)") }}</li>
+<li><span class="swatch swatch-line swatch-dashed"></span>{{ _("Detection threshold %(v)s", v=c.ratio.threshold_text) }}</li>
+<li><span class="swatch swatch-outline"></span>{{ _("PG orders") }}</li>
+<li><span class="swatch bg-blue"></span>{{ _("Bank inflow") }}</li>
+<li><span class="swatch swatch-line bg-purple"></span>{{ _("Projected min balance") }} ({{ _("28-day forecast, not the actual balance") }})</li>
+{% if c.grades|selectattr("score", "number")|list %}<li><button type="button" class="legend-help" popovertarget="market-score-help" aria-haspopup="dialog"><span class="swatch swatch-chip">100</span>{{ _("Market score (100 = at loan)") }} <span class="legend-help-mark" aria-hidden="true">ⓘ</span></button>
 <div id="market-score-help" class="legend-pop" popover role="dialog" aria-labelledby="market-score-help-title">
-<h3 id="market-score-help-title">{{ _("마켓 점수란?") }}</h3>
-<p>{{ _("입점한 마켓(쿠팡·네이버 등)마다 판매 성과를 0–100 한 숫자로 줄인 값입니다. 대출 전 주차들의 평균 수준을 100으로 두고, 그 주 지표가 나빠진 만큼만 뺍니다(좋아져도 가점은 없음).") }}</p>
+<h3 id="market-score-help-title">{{ _("What is the market score?") }}</h3>
+<p>{{ _("One 0–100 number for the seller's performance on each marketplace (Coupang, Naver, etc.). The average of the pre-loan weeks is 100, and points come off only for what got worse that week (improvement earns nothing).") }}</p>
 <ul>
-<li>{{ _("취소율: 1%%p 오를 때마다 −%(p)s(최대 −%(cap)s)", p=msr.cancel_per_pp, cap=msr.cancel_cap) }}</li>
-<li>{{ _("반품률: 1%%p 오를 때마다 −%(p)s(최대 −%(cap)s)", p=msr.returns_per_pp, cap=msr.returns_cap) }}</li>
-<li>{{ _("평점: 0.1점 내릴 때마다 −%(p)s(최대 −%(cap)s)", p=msr.rating_per_tenth, cap=msr.rating_cap) }}</li>
-<li>{{ _("판매자 등급: 한 단계 내릴 때마다 −%(p)s(최대 −%(cap)s)", p=msr.grade_per_step, cap=msr.grade_cap) }}</li>
-<li>{{ _("판매 경고 −%(w)s · 판매 정지 −%(s)s, 그 주 포함 %(weeks)s주 유지(최대 −%(cap)s)", w=msr.warning, s=msr.suspension, weeks=msr.penalty_weeks, cap=msr.penalty_cap) }}</li>
+<li>{{ _("Cancel rate: −%(p)s per 1%%p increase (max −%(cap)s)", p=msr.cancel_per_pp, cap=msr.cancel_cap) }}</li>
+<li>{{ _("Return rate: −%(p)s per 1%%p increase (max −%(cap)s)", p=msr.returns_per_pp, cap=msr.returns_cap) }}</li>
+<li>{{ _("Rating: −%(p)s per 0.1 drop (max −%(cap)s)", p=msr.rating_per_tenth, cap=msr.rating_cap) }}</li>
+<li>{{ _("Seller grade: −%(p)s per step down (max −%(cap)s)", p=msr.grade_per_step, cap=msr.grade_cap) }}</li>
+<li>{{ _("Seller warning −%(w)s · suspension −%(s)s, kept for %(weeks)s weeks including that week (max −%(cap)s)", w=msr.warning, s=msr.suspension, weeks=msr.penalty_weeks, cap=msr.penalty_cap) }}</li>
 </ul>
-<p>{{ _("마켓별 점수를 대출 전 매출 비중으로 가중 평균해 칩 하나로 보여 줍니다.") }}</p>
-<p>{{ _("경보 반영: 가중 점수나 주요 마켓(대출 전 비중 %(share)s%% 이상) 최저 점수가 %(drop)s 이하면 약한 신호(황색), %(crash)s 이하면 강한 신호(적색)로 경보 단계 판단에 들어갑니다.", share=msr.major_share_pct, drop=msr.drop, crash=msr.crash) }}</p>
-<p class="note">{{ _("칩에 마우스를 올리면 그 주 감점 내역이 보입니다.") }}</p>
-<button type="button" class="button secondary" popovertarget="market-score-help" popovertargetaction="hide">{{ _("닫기") }}</button>
+<p>{{ _("Each market's score is weighted by its share of pre-loan sales and shown as one chip.") }}</p>
+<p>{{ _("Alert input: if the weighted score or the lowest major market (pre-loan share %(share)s%% or more) is %(drop)s or below, it adds a weak signal (amber); at %(crash)s or below, a strong signal (red) to the alert-stage decision.", share=msr.major_share_pct, drop=msr.drop, crash=msr.crash) }}</p>
+<p class="note">{{ _("Hover over a chip to see that week's deductions.") }}</p>
+<button type="button" class="button secondary" popovertarget="market-score-help" popovertargetaction="hide">{{ _("Close") }}</button>
 </div></li>{% endif %}
-<li>💵 {{ _("상환일") }}</li>
+<li>💵 {{ _("Due date") }}</li>
 {% for st in ("normal", "watch", "medium", "high", "resolved") %}<li><span class="swatch stage-{{ st }}"></span>{{ st|stage_label }}</li>{% endfor %}
 </ul>
 {%- endmacro %}

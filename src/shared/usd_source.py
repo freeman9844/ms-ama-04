@@ -4,11 +4,18 @@ from datetime import date
 
 from pydantic import Field, model_validator
 
-from shared.contracts import ApplicantProfile, Cents, PlatformCode, StorePenalty, UsdProduct
+from shared.contracts import Cents, PlatformCode, SchemaV1, StorePenalty, UsdProduct
 
 
-class UsdProfile(ApplicantProfile, UsdProduct):
-    pass
+class UsdProfile(UsdProduct):
+    schema_version: SchemaV1 = "1"
+    applicant_id: str = Field(min_length=1)
+    business_name: str = Field(min_length=1)
+    business_reg_no: str = Field(pattern=r"^\d{3}-\d{2}-\d{5}$")
+    representative_name: str = Field(min_length=1)
+    industry: str
+    region: str
+    business_age_months: int = Field(ge=0)
 
 
 class UsdTaxFiling(UsdProduct):

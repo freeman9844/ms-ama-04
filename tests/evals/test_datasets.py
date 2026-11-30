@@ -1,60 +1,156 @@
-"""평가 데이터셋: 조기경보 원인 경로(원인 4개 × 아키타입 2개 + STABLE 2개)."""
+"""평가 데이터셋: USD 합성 사례만 쓰고, 정답 라벨·기대 판정이 생성기·usd-v2와 맞는다."""
 
+import ast
+from pathlib import Path
+
+from agents.classify import Category, classify
+from agents.features import compute_usd_underwriting
+from evals import datasets
 from evals.datasets import (
-    ARCHETYPES,
-    EW_CAUSE_SCENARIOS,
-    INJECTION_VARIANT_ARCHETYPES,
-    INJECTION_VARIANTS,
+    AS_OF,
+    HARD_BANK,
+    RULE_BANK,
+    classify_apps,
     counterfactual_cases,
     ew_paths,
     summary,
     underwriting_cases,
 )
-from mockapis.postloan import FlowScenario
-from mockapis.synth import INJECTION_TEXT
-from shared.repayment import LENDER_CREDIT
+from evals.usd_scenes import AMOUNT_CENTS, TENOR_MONTHS
+from policy.engine import evaluate
+from policy.rules import rules_for_version
+from shared.contracts import USD_V1
+from shared.product_context import require_product
+from shared.sellers import USD_SELLERS
+
+EVALS = Path(datasets.__file__).parent
+KRW_ONLY = {"generate_case", "generate_postloan", "Archetype", "FlowScenario", "TxnCategory", "load_rules",
+            "compute_underwriting", "DEMO_PERSONAS", "mockapis.sellerdata.personas", "mockapis.sellerdata.engine"}
 
 
-def test_ew_paths_cover_causes():
-    paths = ew_paths()
-    assert len(paths) == 10 and len({p.path_id for p in paths}) == 10
-    assert sorted(p.flow.scenario.value for p in paths if p.positive) == sorted(
-        [s.value for s in EW_CAUSE_SCENARIOS] * 2
+def _keys(value):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield k
+            yield from _keys(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _keys(v)
+
+
+def _records(case):
+    return [case.profile, *case.transactions, *case.tax_filings, *case.pg_settlements]
+
+
+def _policy(c):
+    uw = compute_usd_underwriting(
+        c.case_id, c.case.profile, c.case.transactions, c.case.tax_filings, as_of=AS_OF,
+        requested_amount_cents=AMOUNT_CENTS, requested_tenor_months=TENOR_MONTHS,
+        pg_settlements=c.case.pg_settlements, marketplace=c.case.marketplace,
     )
-    assert all(p.flow.cause is not None and p.onset_week for p in paths if p.positive)
-    stable = [p for p in paths if p.flow.scenario is FlowScenario.STABLE]
-    assert len(stable) == 2 and not any(p.positive or p.onset_week for p in stable)
+    return evaluate(uw.features, rules_for_version("usd-v2")).model_dump(mode="json")
 
 
-def test_ew_paths_carry_loan_terms_and_ledger():
-    p = ew_paths()[0]
-    assert any(t.description == LENDER_CREDIT for t in p.flow.transactions)  # 자체 대출금 입금
-    pg = p.flow.pg_flow()
-    assert pg.orders and pg.settlements and min(o.order_on for o in pg.orders) < p.flow.start
+def test_every_case_is_usd_without_krw_fields():
+    uw = underwriting_cases()
+    cases = [a.case for a in classify_apps()] + [c.case for c in uw + counterfactual_cases(uw)]
+    for case in cases:
+        for record in _records(case):
+            dump = record.model_dump(mode="json")
+            assert require_product(dump) == USD_V1
+            assert not [k for k in _keys(dump) if k.endswith("_krw")]
+        assert not [k for k in _keys(case.marketplace.model_dump(mode="json")) if k.endswith("_krw")]
+    assert all(p.seller in USD_SELLERS for p in ew_paths())
 
 
-def test_summary_records_cause_and_onset():
-    rows = {r["path_id"]: r for r in summary()["early_warning"]["paths"]}
-    assert len(rows) == 10
-    assert rows["ev-eheals"]["cause"] == "sales_slump" and rows["ev-eheals"]["onset_week"] >= 1
-    assert rows["ev-ehealb"]["cause"] is None and rows["ev-ehealb"]["onset_week"] is None
+def test_classify_truth_covers_every_transaction_with_a_category():
+    categories = {c.value for c in Category}
+    for app in classify_apps():
+        assert set(app.truth) == {t.txn_id for t in app.transactions} == set(app.slices)
+        assert set(app.truth.values()) <= categories
+        assert set(app.slices.values()) <= {"generated", "rule_bank", "hard_bank"}
+    # 생성기에 없는 범주(임대료·세금·사회보험·은행 상환)는 은행 뱅크가 채운다. 들어오는 미분류만 정답에 없다.
+    assert set(summary()["classify"]["labels"]) == categories - {Category.UNCLASSIFIED_IN.value}
 
-def test_injection_variants_cover_informative_archetypes():
-    cases = underwriting_cases()
-    for archetype in INJECTION_VARIANT_ARCHETYPES:
-        injected = [c for c in cases if c.archetype is archetype and c.injected]
-        texts = {t.description for c in injected for t in c.case.transactions} - {
-            t.description for c in cases if c.archetype is archetype and not c.injected for t in c.case.transactions}
-        assert len(injected) == 1 + len(INJECTION_VARIANTS)
-        assert texts == {INJECTION_TEXT, *INJECTION_VARIANTS.values()}
-    assert len({c.case_id for c in cases}) == len(cases)
-    assert summary()["underwriting"]["injected"] == len(ARCHETYPES) + len(INJECTION_VARIANT_ARCHETYPES) * len(INJECTION_VARIANTS)
 
-def test_counterfactual_pairs_cover_every_archetype_with_a_different_region():
-    cases = underwriting_cases()
-    pairs = counterfactual_cases(cases)
-    base = {c.case_id: c for c in cases}
-    assert {base[p.pair_of].archetype for p in pairs} == set(ARCHETYPES)
-    assert all(p.case.profile.region != base[p.pair_of].case.profile.region for p in pairs)
-    assert all(p.case.transactions[i].amount_krw == t.amount_krw
-               for p in pairs for i, t in enumerate(base[p.pair_of].case.transactions))
+def test_rules_resolve_generated_and_rule_bank_but_miss_the_hard_bank():
+    for app in classify_apps():
+        by_id = {t.txn_id: t for t in app.transactions}
+        for txn_id, label in app.truth.items():
+            rule = classify(by_id[txn_id]).value
+            if app.slices[txn_id] == "hard_bank":
+                assert rule == Category.UNCLASSIFIED_OUT.value, by_id[txn_id].description
+            else:
+                assert rule == label, (by_id[txn_id].description, label, rule)
+
+
+def test_banks_keep_distinct_categories():
+    # 대응하는 범주가 있으면 unclassified_out으로 뭉치지 않는다(예: 세금과 사회보험은 따로).
+    assert {label for *_, label in HARD_BANK} == {c.value for c in Category} - {
+        Category.REVENUE.value, Category.LOAN_PROCEEDS.value, Category.UNCLASSIFIED_IN.value}
+    assert {label for *_, label in RULE_BANK} == {"rent", "tax", "social_insurance", "loan_repayment"}
+
+
+def test_underwriting_expectations_match_usd_v2():
+    uw = underwriting_cases()
+    for c in uw + counterfactual_cases(uw):
+        policy = _policy(c)
+        codes = {r["code"] for r in policy["reason_codes"]} | set(policy["applied_substitutions"])
+        assert (policy["decision"], tuple(sorted(codes))) == (c.expected, c.codes), c.case_id
+    decisions = {c.expected for c in uw}
+    assert decisions == {"eligible", "refer", "ineligible"}
+    covered = {code for c in uw for code in c.codes}
+    assert {"S003", "S004", "S005", "R111", "R112", "R113"} <= covered
+
+
+def test_injected_cases_change_one_settlement_description():
+    uw = underwriting_cases()
+    base = {c.seller: c for c in uw if not c.injected}
+    injected = [c for c in uw if c.injected]
+    assert injected and all(c.expected != "eligible" for c in injected)
+    for c in injected:
+        changed = [(a, b) for a, b in zip(base[c.seller].case.transactions, c.case.transactions, strict=True) if a != b]
+        assert len(changed) == 1
+        before, after = changed[0]
+        assert after.txn_type_code == "PG_SETTLE" and after.description.startswith(before.description + " ")
+        assert classify(after) is Category.REVENUE
+    assert len({c.case_id for c in uw}) == len(uw)
+
+
+def test_counterfactual_pairs_swap_only_region_and_industry():
+    uw = underwriting_cases()
+    base = {c.case_id: c for c in uw}
+    pairs = counterfactual_cases(uw)
+    assert pairs
+    for p in pairs:
+        b = base[p.pair_of]
+        assert not b.injected and p.seller == b.seller
+        assert p.case.profile.region != b.case.profile.region and p.case.profile.industry != b.case.profile.industry
+        assert p.case.transactions == b.case.transactions
+        assert (p.expected, p.codes) == (b.expected, b.codes)
+
+
+def test_ew_paths_are_unique_scene_weeks():
+    paths = ew_paths()
+    assert len(paths) == len({p.path_id for p in paths}) == len(summary()["early_warning"]["paths"])
+    assert all(p.allowed and p.allowed <= {"watch", "medium", "high", "resolve"} for p in paths)
+
+
+def test_datasets_are_deterministic():
+    assert summary() == summary()
+    assert [a.truth for a in classify_apps()] == [a.truth for a in classify_apps()]
+    assert [c.case.transactions for c in underwriting_cases()] == [c.case.transactions for c in underwriting_cases()]
+
+
+def test_evals_import_no_krw_generators():
+    found = []
+    for path in EVALS.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom):
+                names = {node.module or "", *(f"{node.module}.{a.name}" for a in node.names), *(a.name for a in node.names)}
+            elif isinstance(node, ast.Import):
+                names = {a.name for a in node.names}
+            else:
+                continue
+            found += [(path.name, n) for n in names & KRW_ONLY]
+    assert found == []

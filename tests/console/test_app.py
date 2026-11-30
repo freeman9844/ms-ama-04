@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from console.app import ConsoleDeps, create_app
 from console.auth import AUDITOR, CREDIT_MANAGER, CREDIT_OFFICER
 from journey.models import KST
+from tests.console.conftest import USD
 
 OID = "http://schemas.microsoft.com/identity/claims/objectidentifier"
 
@@ -30,15 +31,15 @@ class FakeStore:
     def __init__(self, docs):
         self.docs = {d["id"]: d for d in docs}
 
-    def list_recent(self, limit, *, legacy: bool = False):
+    def list_recent(self, limit):
         return list(self.docs.values())[:limit]
 
-    def list_status_rows(self, *, legacy: bool = False):
+    def list_status_rows(self):
         return list(self.docs.values())
 
-    def for_applicant(self, applicant_id, *, legacy=False):
+    def for_applicant(self, applicant_id):
         from shared.portfolio import in_portfolio
-        return [d for d in self.docs.values() if d["applicant_id"] == applicant_id and in_portfolio(d, legacy)]
+        return [d for d in self.docs.values() if d["applicant_id"] == applicant_id and in_portfolio(d)]
 
     def get(self, application_id):
         return self.docs.get(application_id)
@@ -53,10 +54,10 @@ class FakeQueue:
 
 
 @pytest.fixture
-def env(make_doc, raw, key):
-    docs = [make_doc(), make_doc(id="app-2", application_id="app-2", status="approved")]
+def env(make_usd_doc, usd_raw, key):
+    docs = [make_usd_doc(), make_usd_doc(id="app-2", application_id="app-2", status="approved")]
     queue = FakeQueue()
-    deps = ConsoleDeps(store=FakeStore(docs), raw=raw, queue=queue, pseudonym_key=key,
+    deps = ConsoleDeps(store=FakeStore(docs), raw=usd_raw, queue=queue, pseudonym_key=key,
                        usd_origination_enabled=True, new_application_id=lambda: "app-20261101-abc123")
     return TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"}), queue
 
@@ -67,13 +68,39 @@ def csrf(client, headers, path="/applications/app-1"):
 
 
 def decide(client, headers, token, path="/applications/app-1/decision", **fields):
-    form = {"csrf": token, "decision": "approve", "amount_krw": "15000000", "conditions": "", "reason": ""} | fields
+    form = {"csrf": token, "decision": "approve", "amount_usd": "5000", "conditions": "", "reason": ""} | fields
     return client.post(path, data=form, headers=headers)
 
 
 def test_healthz_needs_no_login(env):
     client, _ = env
     assert client.get("/healthz").json() == {"status": "ok"}
+
+
+@pytest.mark.parametrize("path", ["/legacy", "/legacy/loans", "/legacy/borrower", "/legacy/grievances", "/legacy/ops"])
+def test_legacy_routes_are_gone(path):
+    from consolepreview.fixtures import build_deps
+
+    client = TestClient(create_app(build_deps()), follow_redirects=False)
+    assert client.get(path.removeprefix("/legacy") or "/").status_code == 200
+    assert client.get(path).status_code == 404
+
+
+@pytest.mark.parametrize("path", ["/applications/krw-1", "/loans/krw-1", "/apply/krw-1", "/grievances/krw-1/grv-krw"])
+def test_krw_records_are_not_served_on_detail_pages(path):
+    from consolepreview.fixtures import build_deps
+    from tests.console.test_privacy import FakePrivacy
+
+    deps = build_deps()
+    krw = {"id": "krw-1", "application_id": "krw-1", "applicant_id": "seller-bakery-20", "status": "approved",
+           "source": "customer", "requested_amount_krw": 5_000_000, "received_at": "2026-11-03T09:00:00+09:00"}
+    deps.store.docs["krw-1"] = krw
+    deps.monitoring.loans["krw-1"] = dict(krw, amount_krw=5_000_000)
+    deps.privacy = FakePrivacy([], [], [dict(id="grv-krw", grievance_id="grv-krw", application_id="krw-1",
+                                             applicant_id="seller-bakery-20", status="pending_officer",
+                                             record=dict(krw, policy={"max_amount_krw": 5_000_000}))])
+    client = TestClient(create_app(deps), follow_redirects=False)
+    assert client.get(path).status_code == 404
 
 
 @pytest.mark.parametrize("path", ["/", "/applications/rows", "/applications/app-1", "/applications/new"])
@@ -96,11 +123,11 @@ def test_list_shows_recent_applications_with_polling(env):
     assert "app-1" in rows.text and "<html" not in rows.text
 
 
-def test_home_lists_latest_20_but_counts_every_application(env, make_doc):
+def test_home_lists_latest_20_but_counts_every_application(env, make_usd_doc):
     client, _ = env
     store = client.app.state.deps.store
     for i in range(3, 33):
-        store.docs[f"app-{i}"] = make_doc(id=f"app-{i}", application_id=f"app-{i}", status="approved")
+        store.docs[f"app-{i}"] = make_usd_doc(id=f"app-{i}", application_id=f"app-{i}", status="approved")
     page = client.get("/", headers=AUDITOR_H).text
     assert page.count('<a href="/applications/app-') == 20
     assert "32건" in page and "승인 31 · 거절 0" in page
@@ -130,15 +157,15 @@ def test_decision_tab_opens_for_officer_and_on_error_rerender(env):
     client, _ = env
     assert 'data-default-tab="tab-decision"' in client.get("/applications/app-1", headers=OFFICER).text
     assert 'data-default-tab="tab-summary"' in client.get("/applications/app-2", headers=OFFICER).text
-    resp = decide(client, OFFICER, csrf(client, OFFICER), amount_krw="25000000")
+    resp = decide(client, OFFICER, csrf(client, OFFICER), amount_usd="7000")
     assert resp.status_code == 422 and 'data-default-tab="tab-decision"' in resp.text
     assert "data-tab-reset" in resp.text
     assert "data-tab-reset" not in client.get("/applications/app-1", headers=OFFICER).text
 
 
-def test_model_text_is_html_escaped(env, make_doc):
+def test_model_text_is_html_escaped(env, make_usd_doc):
     client, _ = env
-    doc = make_doc()
+    doc = make_usd_doc()
     doc["assessment"]["summary"] = '<script>alert(1)</script><img src=x onerror=alert(2)>'
     client.app.state.deps.store.docs["app-1"] = doc
     page = client.get("/applications/app-1", headers=OFFICER).text
@@ -155,12 +182,12 @@ def test_unknown_application_shows_pending_page(env):
 
 def test_officer_decision_is_sent_with_principal_as_officer(env):
     client, queue = env
-    resp = decide(client, OFFICER, csrf(client, OFFICER), officer_id="spoofed", amount_krw="15,000,000")
+    resp = decide(client, OFFICER, csrf(client, OFFICER), officer_id="spoofed", amount_usd="5,000")
     assert resp.status_code == 202
     assert queue.sent == [(
         "officer-decisions",
-        {"application_id": "app-1", "decision": {"decision": "approve", "officer_id": "oid-officer",
-                                                  "amount_krw": 15_000_000, "conditions": [], "reason": "",
+        {"application_id": "app-1", "decision": {**USD, "decision": "approve", "officer_id": "oid-officer",
+                                                  "amount_cents": 500_000, "conditions": [], "reason": "",
                                                   "policy_override": False}},
     )]
 
@@ -173,7 +200,7 @@ def test_conditional_decision_is_retired_and_decline_drops_amount(env):
     assert queue.sent == []
     assert decide(client, MANAGER, token, decision="decline", reason="상환 여력 부족").status_code == 202
     assert queue.sent[-1][1]["decision"]["officer_id"] == "oid-manager"
-    assert queue.sent[-1][1]["decision"]["amount_krw"] is None
+    assert queue.sent[-1][1]["decision"]["amount_cents"] is None
 
 
 def test_auditor_cannot_decide_or_submit(env):
@@ -195,13 +222,13 @@ def test_decision_requires_csrf_token_of_same_user(env, token):
 
 def test_decision_over_policy_limit_is_rejected_before_queue(env):
     client, queue = env
-    resp = decide(client, OFFICER, csrf(client, OFFICER), amount_krw="25000000")
+    resp = decide(client, OFFICER, csrf(client, OFFICER), amount_usd="7000")
     assert resp.status_code == 422
     assert "amount_exceeds_policy" in resp.text or "한도" in resp.text
     assert queue.sent == []
 
 
-@pytest.mark.parametrize("fields", [{"decision": "conditional"}, {"decision": "decline"}, {"amount_krw": "abc"},
+@pytest.mark.parametrize("fields", [{"decision": "conditional"}, {"decision": "decline"}, {"amount_usd": "abc"},
                                     {"decision": "maybe"}])
 def test_invalid_decisions_are_rejected(env, fields):
     client, queue = env
@@ -212,16 +239,16 @@ def test_invalid_decisions_are_rejected(env, fields):
 def test_decision_form_defaults_amount_to_requested(env):
     client, _ = env
     page = client.get("/applications/app-1", headers=OFFICER).text
-    assert 'name="amount_krw" inputmode="numeric" value="30000000"' in page
+    assert 'name="amount_usd" inputmode="decimal" value="8000"' in page
     assert "data-policy-blocked" not in page
     assert 'value="conditional"' not in page and 'name="conditions"' not in page
 
 
 @pytest.fixture
-def blocked(env, make_doc):
+def blocked(env, make_usd_doc):
     client, queue = env
-    doc = make_doc()
-    doc["policy"] = {**doc["policy"], "decision": "ineligible", "max_amount_krw": 0}
+    doc = make_usd_doc()
+    doc["policy"] = {**doc["policy"], "decision": "ineligible", "max_amount_cents": 0}
     client.app.state.deps.store.docs["app-1"] = doc
     return client, queue
 
@@ -237,27 +264,27 @@ def test_policy_blocked_form_carries_confirm_hook(blocked):
 def test_policy_blocked_approval_needs_override_confirmation(blocked):
     client, queue = blocked
     token = csrf(client, OFFICER)
-    resp = decide(client, OFFICER, token, amount_krw="5000000", reason="매출 소명")
+    resp = decide(client, OFFICER, token, amount_usd="5000", reason="매출 소명")
     assert resp.status_code == 422 and "override_required" in resp.text
     assert queue.sent == []
-    resp = decide(client, OFFICER, token, amount_krw="5000000", reason="매출 소명", policy_override="1")
+    resp = decide(client, OFFICER, token, amount_usd="5000", reason="매출 소명", policy_override="1")
     assert resp.status_code == 202 and "정책 예외 승인" in resp.text
     assert queue.sent[-1][1]["decision"]["policy_override"] is True
 
 
-def test_override_decision_is_labelled_on_detail(env, make_doc):
+def test_override_decision_is_labelled_on_detail(env, make_usd_doc):
     client, _ = env
-    doc = make_doc(status="approved")
-    doc["officer_decision"] = {"decision": "approve", "officer_id": "oid-officer", "amount_krw": 5_000_000,
+    doc = make_usd_doc(status="approved")
+    doc["officer_decision"] = {"decision": "approve", "officer_id": "oid-officer", **USD, "amount_cents": 500_000,
                                "conditions": [], "reason": "매출 소명", "policy_override": True, "at": "x"}
     client.app.state.deps.store.docs["app-1"] = doc
     assert "정책 예외 승인" in client.get("/applications/app-1", headers=OFFICER).text
 
 
-def test_past_conditional_decision_still_renders(env, make_doc):
+def test_past_conditional_decision_still_renders(env, make_usd_doc):
     client, _ = env
-    doc = make_doc(status="conditionally_approved")
-    doc["officer_decision"] = {"decision": "conditional", "officer_id": "oid-officer", "amount_krw": 5_000_000,
+    doc = make_usd_doc(status="conditionally_approved")
+    doc["officer_decision"] = {"decision": "conditional", "officer_id": "oid-officer", **USD, "amount_cents": 500_000,
                                "conditions": ["월별 매출 보고"], "reason": "", "policy_override": False, "at": "x"}
     client.app.state.deps.store.docs["app-1"] = doc
     page = client.get("/applications/app-1", headers=OFFICER).text
@@ -360,11 +387,11 @@ def test_htmx_is_pinned_with_sri(env):
 # ── 데모 모드(Easy Auth 끔): 운영자 IP만 허용하고 고정 데모 주체로 동작 ──
 
 @pytest.fixture
-def demo_env(make_doc, raw, key):
+def demo_env(make_usd_doc, usd_raw, key):
     from console.auth import Principal
     queue = FakeQueue()
     demo = Principal(user_id="demo-officer", name="데모 심사역", roles=frozenset({CREDIT_OFFICER}))
-    deps = ConsoleDeps(store=FakeStore([make_doc()]), raw=raw, queue=queue, pseudonym_key=key,
+    deps = ConsoleDeps(store=FakeStore([make_usd_doc()]), raw=usd_raw, queue=queue, pseudonym_key=key,
                        usd_origination_enabled=True, new_application_id=lambda: "app-20261101-demo01", demo_principal=demo)
     return TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"}), queue
 
@@ -398,11 +425,11 @@ def test_easy_auth_mode_has_no_demo_banner(env):
 # ── 데모 로그인 화면(CONSOLE_DEMO_LOGIN): 장면용 로그인. 인증이 아니며 주체는 그대로 데모 주체 ──
 
 @pytest.fixture
-def login_env(make_doc, raw, key):
+def login_env(make_usd_doc, usd_raw, key):
     from console.auth import Principal
     now = {"t": datetime(2026, 11, 26, 9, 0, tzinfo=KST)}
     demo = Principal(user_id="demo-operator", name="데모 사용자", roles=frozenset({CREDIT_OFFICER}))
-    deps = ConsoleDeps(store=FakeStore([make_doc()]), raw=raw, queue=FakeQueue(), pseudonym_key=key,
+    deps = ConsoleDeps(store=FakeStore([make_usd_doc()]), raw=usd_raw, queue=FakeQueue(), pseudonym_key=key,
                        demo_principal=demo, demo_login=True, clock=lambda: now["t"])
     client = TestClient(create_app(deps), follow_redirects=False, base_url="https://testserver",
                         cookies={"ama_locale_v2": "ko"})
@@ -501,12 +528,12 @@ def test_demo_login_page_in_english(login_env):
     assert "Sign in" in page and "아이디" not in page
 
 
-def test_demo_password_required_when_configured(make_doc, raw, key):
+def test_demo_password_required_when_configured(make_usd_doc, usd_raw, key):
     # WAF IP 규칙을 끈 테스트 기간: 설정된 비밀번호와 같아야 들어오고, 화면에 미리 채우지 않습니다.
     from console.auth import Principal
     demo = Principal(user_id="demo-operator", name="데모 사용자", roles=frozenset({CREDIT_OFFICER}))
     pw = secrets.token_urlsafe(16)  # 코드에 비밀번호 문자열을 남기지 않습니다(비밀 탐지 오탐 방지).
-    deps = ConsoleDeps(store=FakeStore([make_doc()]), raw=raw, queue=FakeQueue(), pseudonym_key=key,
+    deps = ConsoleDeps(store=FakeStore([make_usd_doc()]), raw=usd_raw, queue=FakeQueue(), pseudonym_key=key,
                        demo_principal=demo, demo_login=True, demo_password=pw)
     client = TestClient(create_app(deps), follow_redirects=False, base_url="https://testserver",
                         cookies={"ama_locale_v2": "ko"})
@@ -532,7 +559,7 @@ def test_login_routes_absent_when_demo_login_off(env, demo_env):
         assert 'href="/logout"' not in client.get("/", headers=headers).text
 
 
-def test_decision_sent_page_forwards_to_detail_until_the_decision_lands(env, make_doc):
+def test_decision_sent_page_forwards_to_detail_until_the_decision_lands(env, make_usd_doc):
     client, _ = env
     resp = decide(client, OFFICER, csrf(client, OFFICER))
     m = re.search(r'http-equiv="refresh" content="1;url=(/applications/app-1\?since=[0-9a-f]{12})"', resp.text)
@@ -542,7 +569,7 @@ def test_decision_sent_page_forwards_to_detail_until_the_decision_lands(env, mak
     assert "반영을 기다리는 중" in waiting and "10초마다" in waiting
     assert 'http-equiv="refresh"' in client.get(m.group(1) + "&n=11", headers=OFFICER).text
     assert 'http-equiv="refresh"' not in client.get(m.group(1) + "&n=12", headers=OFFICER).text
-    client.app.state.deps.store.docs["app-1"] = make_doc(status="approved")
+    client.app.state.deps.store.docs["app-1"] = make_usd_doc(status="approved")
     landed = client.get(m.group(1), headers=OFFICER).text
     assert 'http-equiv="refresh"' not in landed and "반영을 기다리는 중" not in landed
 
@@ -559,7 +586,7 @@ def test_decision_form_is_locked_while_the_sent_decision_is_pending(env):
     assert '<textarea name="reason" rows="3" disabled>' in waiting and 'value="decline" disabled>' in waiting
 
 
-def test_second_decision_on_the_same_document_is_rejected(env, make_doc):
+def test_second_decision_on_the_same_document_is_rejected(env, make_usd_doc):
     client, queue = env
     assert decide(client, OFFICER, csrf(client, OFFICER)).status_code == 202
     second = decide(client, MANAGER, csrf(client, MANAGER), decision="decline", reason="상환 여력 부족")
@@ -570,19 +597,19 @@ def test_second_decision_on_the_same_document_is_rejected(env, make_doc):
         "/applications/app-1", headers=MANAGER).text
     assert len(queue.sent) == 1
     # 오케스트레이터가 첫 결정을 거부해 문서가 바뀌면 다시 결정할 수 있다.
-    doc = make_doc()
+    doc = make_usd_doc()
     doc["decision_attempts"] = [{"at": "2026-11-01T09:00:00+09:00", "error": "amount_exceeds_policy"}]
     client.app.state.deps.store.docs["app-1"] = doc
     assert decide(client, MANAGER, csrf(client, MANAGER), decision="decline", reason="x").status_code == 202
     assert len(queue.sent) == 2
 
 
-def test_decision_from_a_stale_page_is_rejected(env, make_doc):
+def test_decision_from_a_stale_page_is_rejected(env, make_usd_doc):
     client, queue = env
     page = client.get("/applications/app-1", headers=OFFICER).text
     state = re.search(r'name="state" value="([0-9a-f]{12})"', page).group(1)
     token = csrf(client, OFFICER)
-    doc = make_doc()
+    doc = make_usd_doc()
     doc["decision_attempts"] = [{"at": "2026-11-01T09:00:00+09:00", "error": "amount_exceeds_policy"}]
     client.app.state.deps.store.docs["app-1"] = doc
     resp = decide(client, OFFICER, token, state=state, reason="재검토")
@@ -592,9 +619,9 @@ def test_decision_from_a_stale_page_is_rejected(env, make_doc):
     assert fresh != state and decide(client, OFFICER, token, state=fresh).status_code == 202
 
 
-def test_application_detail_pages_refresh_every_ten_seconds(env, make_doc):
+def test_application_detail_pages_refresh_every_ten_seconds(env, make_usd_doc):
     client, _ = env
-    client.app.state.deps.store.docs["app-1"] = make_doc(status="received")
+    client.app.state.deps.store.docs["app-1"] = make_usd_doc(status="received")
     assert '<meta http-equiv="refresh" content="10">' in client.get("/applications/app-1", headers=OFFICER).text
     pending = client.get("/applications/app-9", headers=OFFICER).text
     assert '<meta http-equiv="refresh" content="10;url=/applications/app-9?n=1">' in pending and "10초마다" in pending
@@ -612,15 +639,15 @@ def test_unknown_application_stops_refreshing_after_watch_limit(env):
 def test_list_shows_business_name_to_deciders_and_id_to_auditors(env):
     client, _ = env
     rows = client.get("/applications/rows", headers=OFFICER).text
-    assert "성수데일리룩" in rows and "seller-dailylook-01" in rows
-    assert "성수데일리룩" not in client.get("/applications/rows", headers=AUDITOR_H).text
-    assert "성수데일리룩" in client.get("/applications/app-1", headers=OFFICER).text
+    assert "Seongsu Daily Look" in rows and "seller-dailylook-01" in rows
+    assert "Seongsu Daily Look" not in client.get("/applications/rows", headers=AUDITOR_H).text
+    assert "Seongsu Daily Look" in client.get("/applications/app-1", headers=OFFICER).text
 
 
-def test_detail_shows_gateway_block_badge(env, make_doc):
+def test_detail_shows_gateway_block_badge(env, make_usd_doc):
     client, _ = env
     assert "AI 게이트웨이" not in client.get("/applications/app-1", headers=OFFICER).text
-    doc = make_doc()
+    doc = make_usd_doc()
     doc["steps"] = [*(doc.get("steps") or []), {
         "step": "assemble", "outcome": "degraded", "started_at": "2026-11-05T01:00:00+00:00",
         "ended_at": "2026-11-05T01:00:05+00:00", "duration_ms": 5000, "agent": True,
@@ -632,36 +659,36 @@ def test_detail_shows_gateway_block_badge(env, make_doc):
     assert "<dt>AI 게이트웨이</dt>" in page and "콘텐츠 차단 · 데이터 수집" in page
 
 
-def test_summary_tab_shows_officer_decision_once_decided(env, make_doc):
+def test_summary_tab_shows_officer_decision_once_decided(env, make_usd_doc):
     client, _ = env
     assert "summary-officer" not in client.get("/applications/app-1", headers=OFFICER).text
-    doc = make_doc(status="approved")
-    doc["officer_decision"] = {"decision": "approve", "amount_krw": 5_000_000, "officer_id": "o1", "conditions": [],
+    doc = make_usd_doc(status="approved")
+    doc["officer_decision"] = {"decision": "approve", **USD, "amount_cents": 500_000, "officer_id": "o1", "conditions": [],
                                "reason": "", "policy_override": False, "at": "2026-11-09T05:00:00+00:00"}
     client.app.state.deps.store.docs["app-1"] = doc
     page = client.get("/applications/app-1", headers=OFFICER).text
     card = page[page.index('id="tab-summary"'):page.index('id="tab-cashflow"')]
     assert 'class="card summary-officer"' in card and "심사역 결정" in card and ">승인<" in card
-    assert "신청 금액" in card and "승인 금액" in card and "5,000,000원" in card
+    assert "신청 금액" in card and "승인 금액" in card and "<strong>$5000</strong>" in card
 
 
-def test_detail_shows_kst_times_and_decision_label(env, make_doc):
+def test_detail_shows_kst_times_and_decision_label(env, make_usd_doc):
     client, _ = env
-    doc = make_doc(status="approved", received_at="2026-10-31T00:00:00+00:00")
+    doc = make_usd_doc(status="approved", received_at="2026-10-31T00:00:00+00:00")
     doc["sla"] = {**doc["sla"], "deadline": "2026-11-01T00:00:00Z"}
-    doc["officer_decision"] = {"decision": "approve", "amount_krw": 5_000_000, "officer_id": "o1", "conditions": [],
+    doc["officer_decision"] = {"decision": "approve", **USD, "amount_cents": 500_000, "officer_id": "o1", "conditions": [],
                                "reason": "", "policy_override": False, "at": "2026-11-09T05:00:00+00:00"}
     client.app.state.deps.store.docs["app-1"] = doc
     page = client.get("/applications/app-1", headers=OFFICER).text
-    assert "<dd>2026-10-31 09:00</dd>" in page and "<dd>2026-11-01 09:00</dd>" in page
+    assert "<dd>2026-10-31 09:00 KST</dd>" in page and "<dd>2026-11-01 09:00</dd>" in page
     assert "마감 2026-11-01 09:00" in page and "T00:00:00" not in page
     tab = page[page.index('id="tab-decision"'):]
-    assert "승인 · 5,000,000원" in tab and "approve ·" not in tab
+    assert "승인 · $5000" in tab and "approve ·" not in tab
 
 
-def test_escalated_detail_shows_undecided_close_time(env, make_doc):
+def test_escalated_detail_shows_undecided_close_time(env, make_usd_doc):
     client, _ = env
-    doc = make_doc(status="escalated")
+    doc = make_usd_doc(status="escalated")
     doc["sla"] = {"hours": 24, "close_hours": 168, "deadline": "2026-11-08T00:00:00Z", "escalated": True}
     client.app.state.deps.store.docs["app-1"] = doc
     page = client.get("/applications/app-1", headers=OFFICER).text
