@@ -9,7 +9,7 @@
 | 에이전트 | 단계 | 자율성 | 모델(기본) | 도구(handler) | 쓰기 권한 | 실패 시 동작 | 코드 |
 |---|---|---|---|---|---|---|---|
 | `data-assembly` | 데이터 수집 | L3 | `gpt-5.6-luna` | `fetch_source` | 없음(읽기) | 안전망 수집 + `agent_fallback` 플래그 | `src/agents/data_assembly.py` |
-| `txn-classifier` | 거래 분류 | L2 | `gpt-5.6-luna`(폴백), `decision-1-1`(주) | 없음(구조화 출력) | 없음 | 규칙 분류만으로 심사 계속 | `src/agents/txn_classify.py`, `src/agents/classify.py` |
+| `txn-classifier` | 거래 분류 | L2 | USD 여정: 없음(규칙 `classify-v1`만). 재도입 대비 경로: `decision-1-1`(주), `gpt-5.6-luna`(폴백) | 없음(구조화 출력) | 없음 | 규칙 분류만으로 심사 계속 | `src/agents/txn_classify.py`, `src/agents/classify.py` |
 | `underwriting-analyst` | 신용 평가 | L2 | `gpt-5.6-sol` | `get_metrics`, `get_monthly_series`, `get_settlement_summary`, `query_transactions`, `code_interpreter` | 없음 | 1라운드 실패 시 평가 없음 → 1회 재시도 후 신청 `failed` | `src/agents/underwriting.py` |
 | `underwriting-reviewer` | 신용 평가 | L2 | `gpt-5.6-luna` | 없음 | 없음 | 검토 미통과 시 의견 없음 | `src/agents/underwriting.py` |
 | `early-warning-investigator` | 사후 조기경보 | L4 | `gpt-5.6-luna` | `get_weekly_series`, `get_baseline`, `get_peer_cohort`, `get_settlement_ledger`, `query_transactions`, `raise_alert` | 경보(`raise_alert`). 높음 경보의 단계별 자동 안내는 LLM 밖 결정적 정책(`src/agents/escalation.py`) | 탐지기 단독 medium 경보(fail-safe) | `src/agents/early_warning.py` |
@@ -36,6 +36,7 @@
 ## 거래 분류
 
 - **목적:** 규칙으로 못 나눈 비정형 적요를 고정 카테고리로 분류한다. 거래마다 LLM을 호출하지 않는다(심사 지표 산출 단계의 하위 단계).
+- **USD 여정(현행):** 규칙 `classify-v1`만 쓰고 아래 Decision 경로는 부르지 않는다(`src/orchestrator/journey/activities.py`의 USD 심사가 `semantic_labels={}`·`classification: None`으로 넘김). 분류 평가 `job-eval-g4nnrya`도 규칙만 쟀다(모델 비용 $0). 아래 경로는 재도입에 대비해 코드로 남아 있다.
 - **Decision 경로(`src/agents/classify.py` → `src/agents/txn_classify.py`):**
   1. 결정적 규칙 `classify-v1`(`classify` 함수, 거래유형 코드 + 적요 키워드)로 먼저 분류하고 미분류(`unclassified_in/out`)만 대상으로 한다.
   2. 가명처리 → 정규화 → (업종, 방향, 거래유형, 적요) 단위 중복 제거.
