@@ -13,6 +13,7 @@
 import hashlib
 import json
 import re
+import time
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -91,6 +92,11 @@ def normalize(text: str) -> str:
     return _SPACES.sub(" ", text).strip()
 
 
+# 평가 전송(evals.metering.MeteredTransport)과 같은 재시도: 429·502·503·504를 2·4·8초 백오프로 최대 3회.
+DECISION_RETRY_STATUS = frozenset({429, 502, 503, 504})
+DECISION_BACKOFF_S = 2.0
+
+
 class DecisionClient:
     """Microsoft-Decision systemone 호출(probe 2026-10-31 확인 형태, 1.1도 같은 형식 2026-11-28 확인)."""
 
@@ -102,11 +108,14 @@ class DecisionClient:
         *,
         client: httpx.Client | None = None,
         timeout: float = 20.0,
+        retries: int = 3,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._url = account_endpoint.rstrip("/") + SYSTEMONE_PATH
         self._deployment = deployment
         self._token = token
         self._client = client or httpx.Client(timeout=timeout)
+        self._retries, self._sleep = retries, sleep
 
     def choose(self, state: dict[str, str]) -> tuple[str, float]:
         body = {
@@ -116,10 +125,16 @@ class DecisionClient:
                 "category": {"type": "choice", "instructions": DECISION_INSTRUCTIONS, "criteria": CRITERIA}
             },
         }
-        try:
-            r = self._client.post(self._url, json=body, headers={"Authorization": f"Bearer {self._token()}"})
-        except httpx.HTTPError as e:
-            raise DecisionError(type(e).__name__) from e
+        attempt = 0
+        while True:
+            try:
+                r = self._client.post(self._url, json=body, headers={"Authorization": f"Bearer {self._token()}"})
+            except httpx.HTTPError as e:
+                raise DecisionError(type(e).__name__) from e
+            if r.status_code not in DECISION_RETRY_STATUS or attempt >= self._retries:
+                break
+            self._sleep(DECISION_BACKOFF_S * 2**attempt)
+            attempt += 1
         if r.status_code != 200:
             raise DecisionError(f"HTTP {r.status_code} {r.text[:200]}")
         try:

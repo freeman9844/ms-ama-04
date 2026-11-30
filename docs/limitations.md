@@ -93,8 +93,9 @@
 - **USD 의미 분류의 남은 한계(2026-11-30).** USD 심사는 규칙 `classify-v1` 뒤 미분류 적요만 Decision-1.1 + luna 폴백으로 분류한다([ADR-005](adr/ADR-005-classification-model.md#usd-경로-복원2026-11-30)). 평가(`eval/reports/job-eval-xv9ktac/report.md`)에서 어려운 영문 은행 적요(hard_bank 144건) 정확도는 규칙만 쓸 때 22.2%(기준선 `eval/reports/job-eval-g4nnrya/report.md`, 이력)에서 84.7%가 됐지만 다음이 남는다.
   - 분류 라벨에 `social_insurance`가 없고 `tax_or_insurance`를 `tax`로 매핑해, 4대보험류 적요 4건(`Workers comp premium`, `National pension contribution`, `Health plan premium`, `Unemployment fund contribution`)이 `tax`로 갔다.
   - `Leadcorp installment`·`MoneyMove Capital` 2건은 `high_cost_lender` 대신 `unclassified_out`으로 남아 고금리 대출 상환으로 잡히지 않았다.
+  - 평가 정확도는 라벨 정확도다. 심사에는 출금 `loan_repayment`·`high_cost_lender` override만 DSCR에 반영되므로 DSCR 영향과 같지 않다.
   - 합성 거래와 사람이 라벨을 붙인 영문 적요로만 쟀다. 실제 거래 분포의 기권·폴백 비율(평가 7.3%)은 다를 수 있다.
-  - 데모 셀러의 규칙 미분류 거래는 공급업체 재고 이체(`TRANSFER_OUT`) 1종뿐이라 신청당 Decision 약 1회이고, 이체는 캐시하지 않아 데모 데이터에서 캐시 적중률은 0에 가깝다. 데모 DSCR·결정은 바뀌지 않는다.
+  - 데모 셀러의 규칙 미분류 거래는 공급업체 재고 이체(`TRANSFER_OUT`) 1종뿐이라 신청당 Decision 약 1회이고, 이체는 캐시하지 않아 데모 데이터에서 캐시 적중률은 0에 가깝다. 그 이체가 `loan_repayment`·`high_cost_lender`로 가지 않는 한 데모 DSCR·결정은 바뀌지 않는다. 운영에서 붙은 라벨은 Cosmos가 사설망 전용이라 관찰하지 못했다.
 - **쓰지 않는 설정(이월 M7):** `DATA_ASSEMBLY_MODEL` 설정이 남아 있다. 동작에는 영향이 없고 후속 정리 대상이다. `CLASSIFIER_MODEL`과 `classifications` 컨테이너(KRW 분류 118건은 삭제함)는 2026-11-30부터 USD 분류 경로가 다시 쓴다.
 - 수치 근거 검사는 숫자 일치만 본다. 해석의 타당성은 검토 에이전트 판정에 의존한다. (P4a)
 - `demo-stress-003`은 고금리 대출이 감지되어도 정책상 eligible이고, 분석가는 이를 claim·counterfactual로 드러낸다. (P4a)

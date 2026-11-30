@@ -107,6 +107,7 @@
 - 흐름: 규칙 `classify-v1` → 규칙 미분류 거래만 (업종, 방향, 거래유형, 가명·정규화 적요)로 묶음 → 고유 적요마다 Decision-1.1(`decision-1-1`, APIM decision API) 질의(임계값 0.7, 동시 8개) → 기권·저신뢰·오류 항목만 `txn-classifier` 에이전트(`gpt-5.6-luna`, 게이트웨이 연결 `gw-txn-classifier`)에 한 번 묻기 → 그래도 모르면 미분류. 적요는 `build_pseudonymizer(...).mask`로 가명 처리한 뒤 나간다. 캐시 키는 SHA-256 해시이고, 가명 토큰(`[[`)이 남은 적요와 `TRANSFER_IN/OUT` 거래는 캐시에 넣지 않는다.
 - 심사 반영: 출금 `loan_repayment`·`high_cost_lender`만 범주 override가 되어 DSCR의 부채상환에 들어간다(보수적). `owner_transfer`는 건수만 세고, 나머지 라벨은 기록만 한다. 신청 문서의 `underwriting.classification`(`decision_calls`·`fallback_items` 등 지표)과 `underwriting.category_overrides`에 남는다.
 - 실패 처리: 어떤 예외든 규칙 분류만으로 심사를 계속하고 `classification = {"error": "..."}`를 남긴다. 결정을 막지 않는다. 폴백 대화는 동의 문서의 `foundry_conversations`에 기록해 동의와 함께 지운다.
+- 재시도: 운영 `DecisionClient`(`src/agents/txn_classify.py`)는 평가 전송 계층(`src/evals/metering.py`)과 같은 정책으로 429·502·503·504를 최대 3회(2·4·8초) 재시도한 뒤 실패하면 그 항목을 luna 폴백으로 넘긴다. 평가는 전송 계층이 재시도·계량하므로 클라이언트 재시도를 끈다(`retries=0`). 아래 "오류 0"은 재시도 뒤 값이다.
 - 평가(`src/evals/suites/classify.py`, `eval/reports/job-eval-xv9ktac/report.md` 2장·6장, 2026-11-30, 신청 10건·거래 9,737건): 규칙만 쓴 구성과 운영 구성을 같은 정답 라벨로 비교했다. 규칙으로 범주가 정해진 거래 비율은 75.1%로 같다.
 
 | 지표 | `rules:classify-v1`(기준선) | `decision-1-1+gpt-5.6-luna`(운영 구성) |
@@ -116,13 +117,13 @@
 | 미해결 | 1.15% | 0.06% |
 | hard_bank(144건) 정확도 | 22.2% | 84.7% |
 | generated / rule_bank | 100% / 100% | 100% / 100%(규칙 결과 유지) |
-| 모델 호출 | 0 | 88(Decision 82, 오류 0·제한 재시도 13 / luna 6) |
+| 모델 호출 | 0 | 88(Decision 82, 재시도 뒤 오류 0·제한 재시도 13 / luna 6) |
 | 폴백 항목(비율) | - | 6(7.3%) |
 | `classification_wrong` | 28 | 6 |
 | 비용 | $0 | $0.002438(Decision $0.001004 + luna $0.001434), 신청당 약 $0.00024 |
 
 - 남은 오답 6건: 4대보험류 적요 4건(`Workers comp premium`, `National pension contribution`, `Health plan premium`, `Unemployment fund contribution`)이 `tax`로 갔다. 분류 라벨에 `social_insurance`가 없고 `tax_or_insurance`를 `tax`로 매핑하기 때문이다. `Leadcorp installment`·`MoneyMove Capital`은 `high_cost_lender` 대신 `unclassified_out`으로 남았다.
-- 데모 셀러: 규칙 미분류 거래가 공급업체 재고 이체(`TRANSFER_OUT`, 예: "Dongdaemun Fabric inventory") 1종뿐이라 신청당 Decision 호출이 약 1회다. supplier로 분류되고 이체라 캐시하지 않으며, 데모 DSCR·결정은 바뀌지 않는다. 효과는 어려운 적요에서 난다.
+- 데모 셀러: 규칙 미분류 거래가 공급업체 재고 이체(`TRANSFER_OUT`, 예: "Dongdaemun Fabric inventory") 1종뿐이라 신청당 Decision 호출이 약 1회다. 이체라 캐시하지 않는다. 출금 override는 `loan_repayment`·`high_cost_lender`뿐이라, 이 이체가 그 두 라벨로 가지 않는 한 데모 DSCR·결정은 바뀌지 않는다. 운영에서 실제로 붙은 라벨은 관찰하지 못했다(신청 문서가 있는 Cosmos가 사설망 전용이라 배포 확인은 App Insights 의존성 200과 smoke까지만 봤다). 효과는 어려운 적요에서 난다.
 - 배포 확인(2026-11-30): 오케스트레이터 Functions 코드와 평가 이미지를 다시 배포했다. 실제 USD 신청 1건(`python -m ops load --count 1`, 실행 `load-20261130065900`)이 심사역 대기열에 도착했고, APIM을 거친 Decision 호출 1건이 성공했다(App Insights 의존성 `POST /providers/microsoft/v1/systemone` 200). smoke `job-smoke-ynm94m6` 통과.
 
 ## 재검토 조건
