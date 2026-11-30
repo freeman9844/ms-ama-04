@@ -13,6 +13,12 @@ lang: en
   <li><a href="{{ "/ko/" | relative_url }}" lang="ko">한국어로 읽기</a></li>
 </ul>
 
+<h2>White paper / 백서</h2>
+<ul>
+  <li><a href="{{ "/en/white-paper/" | relative_url }}">Putting Agents on the Lending Decision Path</a> — seven design principles from building a cash-flow lending agent on Azure</li>
+  <li><a href="{{ "/ko/white-paper/" | relative_url }}" lang="ko">에이전트를 대출 결정 경로에 넣을 때</a> — Azure에서 현금흐름 대출 에이전트를 구축하며 얻은 7가지 설계 원칙</li>
+</ul>
+
 <h2>Field notes / 개발 기록</h2>
 <ol class="timeline">
 {%- for ep in site.data.episodes reversed -%}

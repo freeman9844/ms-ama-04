@@ -4,6 +4,7 @@ title: 한국어
 lang: ko
 permalink: /ko/
 ---
+<p>백서: <a href="{{ "/ko/white-paper/" | relative_url }}">에이전트를 대출 결정 경로에 넣을 때</a></p>
 {%- assign listed = 0 -%}
 <ul class="post-list">
 {%- for ep in site.data.episodes reversed -%}
