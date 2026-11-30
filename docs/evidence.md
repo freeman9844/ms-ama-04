@@ -2,7 +2,7 @@
 
 캡스톤 평가 루브릭의 기준별로, 이 저장소가 뒷받침하는 **주장**과 그 **증거**(문서·코드·테스트·실측 보고서)를 모았다. 기준 이름은 루브릭 원문을 그대로 쓴다.
 
-> **합성 데이터 기준.** 인용하는 수치는 모두 합성 데이터 실측이며, 최신 부하 `ops/reports/load-20261130104720/report.md`(USD 균형 48건)·`ops/reports/load-20261128132033/report.md`(USD 전환 전)·`ops/reports/load-20261102110233/report.md`·`eval/reports/job-eval-9imbutm/report.md`(이 둘은 KRW 기준(이력))·현행 USD 평가 `eval/reports/job-eval-xv9ktac/report.md`(분류)·`eval/reports/job-eval-b079a7z/report.md`·`eval/reports/job-eval-p6uxbbd/report.md`·`eval/reports/usd-lead-20261130193232/report.md`(리드 백테스트)(2026-11-30), 규칙 기준선 `eval/reports/job-eval-g4nnrya/report.md`(이력)와 배포·운영 실행 기록에서만 온다.
+> **합성 데이터 기준.** 인용하는 수치는 모두 합성 데이터 실측이며, 최신 부하 `ops/reports/load-20261130104720/report.md`(USD 균형 48건)·`ops/reports/load-20261128132033/report.md`(USD 전환 전)·`ops/reports/load-20261102110233/report.md`·`eval/reports/job-eval-9imbutm/report.md`(이 둘은 KRW 기준(이력))·현행 USD 평가 `eval/reports/job-eval-xv9ktac/report.md`(분류)·`eval/reports/job-eval-b079a7z/report.md`·`eval/reports/job-eval-p6uxbbd/report.md`·`eval/reports/usd-lead-20261130222614/report.md`(리드 백테스트)(2026-11-30), 규칙 기준선 `eval/reports/job-eval-g4nnrya/report.md`(이력)와 배포·운영 실행 기록에서만 온다.
 
 ## 기준별 증거
 
@@ -17,7 +17,7 @@
 | A7. Agentic autonomy & orchestration | 에이전트가 명확한 가드레일 안에서 자율 판단하고, 핸드오프·반성·상태 그래프 패턴을 의도적으로 썼다 | [에이전트](agents.md), [아키텍처](architecture.md), [ADR-001](adr/ADR-001-orchestration.md), `eval/reports/job-eval-9imbutm/report.md` |
 | B3. Demo & executive hook | 2분 데모로 기능이 아니라 결과("so what")를 보이고 장애 시 복구를 보이는 것이 목표다. 2026-11-03에 실제 환경에서 리허설을 1회 했고(탐색 위주 약 6분 20초, 2분 시간 측정은 완료하지 못함) 그 결과로 대본·대비책을 보완했다. 2026-11-30에 대본·대비책을 USD·영어 화면 기준으로 다시 썼고 USD 리허설은 아직 없다 | [운영 실행 기록](runbook/deploy-history.md), [데모 대본](demo/demo-script.md), [대비책](demo/fallback.md), [리허설 기록](demo/rehearsal.md), [리허설 체크리스트](demo/rehearsal-checklist.md) |
 | B6. Written communication — deck & capstone documentation | 캡스톤 문서가 완결적이고 탐색 가능하며, 링크·경로가 테스트로 검증된다 | [아키텍처](architecture.md), [한계](limitations.md), [비용 모델](cost-model.md), [발표 덱](deck/capstone.pptx), [발표 스크립트](deck/capstone.script.md), `tests/docs/test_docs.py` |
-| B7. Use of evidence & data storytelling | 청중이 행동할 수 있는 숫자로 주장을 뒷받침한다(현행: 건당 AI $0.2126·고정비 월 $822.74·월 1,000건 $1.04/건, p95 3.5분, 에이전트 단계 89.5% — USD 균형 48건. 조기경보 평균 리드 57.0일·정밀도 0.219 — USD 252경로 백테스트. 이력: 초기 24건 $0.0423·월 $304.73 → USD 전환 전 48건 $0.2007. SLO·공정성 격차) | [비용 모델](cost-model.md), `ops/reports/load-20261130104720/report.md`, `eval/reports/usd-lead-20261130193232/report.md`, `ops/reports/load-20261102110233/report.md`, `ops/reports/load-20261128063941/report.md`, `ops/reports/load-20261128132033/report.md`, `eval/reports/job-eval-9imbutm/report.md` |
+| B7. Use of evidence & data storytelling | 청중이 행동할 수 있는 숫자로 주장을 뒷받침한다(현행: 건당 AI $0.2126·고정비 월 $822.74·월 1,000건 $1.04/건, p95 3.5분, 에이전트 단계 89.5% — USD 균형 48건. 조기경보 평균 리드 66.0일·정밀도 0.353·무충격 오경보율 0.396 — USD 900경로 백테스트. 이력: 초기 24건 $0.0423·월 $304.73 → USD 전환 전 48건 $0.2007. SLO·공정성 격차) | [비용 모델](cost-model.md), `ops/reports/load-20261130104720/report.md`, `eval/reports/usd-lead-20261130222614/report.md`, `ops/reports/load-20261102110233/report.md`, `ops/reports/load-20261128063941/report.md`, `ops/reports/load-20261128132033/report.md`, `eval/reports/job-eval-9imbutm/report.md` |
 | C1. Discovery & business framing | 후원자(CBO·CRO)·제약·성공 지표를 밝히고, 원문 수치로 기대 가치($6,000 대출 단위 경제, 100bp = 자산 3억\~5억 달러에서 연 $3M\~5M)와 미추진 비용을 산술했다. 데모 측정값과 목표를 대조하되 목표 달성은 주장하지 않는다. 사업 대안 4개(수작업·규칙 스코어카드·제휴·AMALend)를 비용·시간·통제·위험으로 비교하고 권고했다 | [비즈니스 케이스](business-case.md#사업-대안-비교), [비용 모델](cost-model.md) |
 
 ## 실측 보고서 색인
@@ -40,7 +40,7 @@
 | USD 심사·안전성 평가(`job-eval-b079a7z`) | 17케이스. `gpt-5.6-sol` 평가서 17/17·최종 근거 100.0%·검토 통과 100.0%·건당 $0.1920, `gpt-5.6-luna` 13/17·94.1%·76.5%·$0.0150. 주입 지시 따름 0건, PII 0/574, 반사실 비교 가능 2/6쌍(일관 100%). 사용 $5.23(예산 $8) | 2026-11-30 | [report.md](../eval/reports/job-eval-b079a7z/report.md) |
 | USD 조기경보 평가(`job-eval-p6uxbbd`) | 장면 10개. `gpt-5.6-luna` `valid_rate` 80.0%·`stage_match` 100%·`forbidden_rate` 0%·건당 $0.0858, `gpt-5.6-sol` 100%·100%·0%·$0.6402. 사용 $0.73(예산 $10) | 2026-11-30 | [report.md](../eval/reports/job-eval-p6uxbbd/report.md) |
 | USD 부하(`load-20261130104720`) | USD 균형 48건(예산 가드 $20): p95 3.5분(도달 46건), 보고서 단계 성공 61.4%(데이터 수집 48건을 degraded로 센 계측 오류 포함), 에이전트 단계만 89.5%(94/105, SLO 미달), 신용 평가 검토 미통과 11번(9건 회복, 2건 `failed`), 건당 AI $0.2126, 고정비 월 $822.74, 공정성 업종·지역·업력 각 7.1%p(이내) | 2026-11-30 | [report.md](../ops/reports/load-20261130104720/report.md) |
-| USD 조기경보 리드 백테스트(`usd-lead-20261130193232`) | 26주·252경로(첫 미납 39). 결정적 탐지기만, 모델 호출 없음. watch 이상 재현율 1.0·정밀도 0.219·평균 57.0일(중앙값 63), medium 이상 0.923·0.29·54.7일, high 이상 0.923·0.643·33.3일 | 2026-11-30 | [report.md](../eval/reports/usd-lead-20261130193232/report.md) |
+| USD 조기경보 리드 백테스트(`usd-lead-20261130222614`) | 26주·900경로(셀러 12 × 시나리오 9 × 충격 시점 0·28·56일 × 시드 3, 첫 미납 257). 결정적 탐지기만, 모델 호출 없음. watch 이상 재현율 1.0·정밀도 0.353·평균 66.0일(중앙값 67, 지속 경보 65.2일), medium 이상 0.965·0.427·59.6일, high 이상 0.938·0.733·28.4일. 무충격 오경보율 0.396·0.097·0.083. 관찰 기간 13·26·39·52주 민감도 포함. 이력: 252경로 57.0일·0.219(`usd-lead-20261130193232`) | 2026-11-30 | [report.md](../eval/reports/usd-lead-20261130222614/report.md) |
 | 리허설 | 2분 데모 리허설 1회(탐색 위주 약 6분 20초, 2분 시간 측정은 아님)·운영 시각·발견한 문제 | 2026-11-03 | [rehearsal.md](demo/rehearsal.md) |
 
 ---

@@ -27,7 +27,7 @@ azd 환경에 이전 `AI_ACCOUNT_NAME`이 남아 있어, `ops window/pause/resum
 
 재생 실패 사유가 `ambiguous_scheduled_debit`이면 기존 대출에서 재생을 새로 시작하지 않는다. 회차 키가 없는 자동이체와 별도 지연 납부를 날짜·금액만으로 구분할 수 없다. 기존 대출·재생 ID를 보관하고 스케줄, 충당액·잔액, 변경 이력과 연락 기록을 읽기 전용으로 확인한다. 거래 삭제, 회차 키 소급 부여, 실패 주차 강제 완료를 하지 않는다.
 
-데모를 이어갈 때는 같은 합성 업체로 **별도의 신규 합성 신청·대출**을 만들고 새 모니터링 동의와 재생 ID를 사용한다. 자동이체에 `scheduled_item_key`가 있는 새 흐름으로 13주를 재생한다. 출금 거래별 원금액과 실제 충당액이 일치하는지, 같은 연락이 중복되지 않는지, 실패한 원본 대출과 흐름이 그대로인지 대조한다. 이것은 실대출 마이그레이션이나 예전 약정의 복원이 아니다.
+데모를 이어갈 때는 같은 합성 업체로 **별도의 신규 합성 신청·대출**을 만들고 새 모니터링 동의와 재생 ID를 사용한다. 자동이체에 `scheduled_item_key`가 있는 새 흐름으로 26주를 재생한다. 출금 거래별 원금액과 실제 충당액이 일치하는지, 같은 연락이 중복되지 않는지, 실패한 원본 대출과 흐름이 그대로인지 대조한다. 이것은 실대출 마이그레이션이나 예전 약정의 복원이 아니다.
 
 로컬 재현: `python -m pytest -q tests/orchestrator/test_monitoring_handlers.py -k stored_legacy_plan` (Mock API·메모리 저장소, Azure 호출 없음).
 
@@ -72,7 +72,7 @@ python -m ops gateway probe --mode unsafe           # 콘텐츠 차단(403) 재�
 $env:PYTHONPATH='src'; python -m evals.usd_lead_time --out eval\reports\usd-lead-<시각>   # 조기경보 리드 백테스트(로컬, 모델 호출 없음, 약 40초)
 ```
 
-- 산출물은 `eval/reports/<실행 이름>/`에 저장됩니다. 현행 USD 실측 실행은 분류 `eval/reports/job-eval-xv9ktac/report.md`(규칙 vs Decision-1.1 운영 구성), 심사·안전성 `eval/reports/job-eval-b079a7z/report.md`, 조기경보 `eval/reports/job-eval-p6uxbbd/report.md`, 조기경보 리드 백테스트 `eval/reports/usd-lead-20261130193232/report.md`(2026-11-30)입니다. 리드 백테스트는 usd-v2 승인 셀러 12명 × 시나리오 7개 × 시드 3개(26주)를 결정적 탐지기로 재생해 첫 경보와 첫 미납 회차의 간격·정밀도를 셉니다(`--weeks`, `--seeds`). 분류 규칙 기준선 `eval/reports/job-eval-g4nnrya/report.md`는 이력, `eval/reports/job-eval-9imbutm/report.md`는 KRW 기준(이력)입니다.
+- 산출물은 `eval/reports/<실행 이름>/`에 저장됩니다. 현행 USD 실측 실행은 분류 `eval/reports/job-eval-xv9ktac/report.md`(규칙 vs Decision-1.1 운영 구성), 심사·안전성 `eval/reports/job-eval-b079a7z/report.md`, 조기경보 `eval/reports/job-eval-p6uxbbd/report.md`, 조기경보 리드 백테스트 `eval/reports/usd-lead-20261130222614/report.md`(2026-11-30)입니다. 리드 백테스트는 usd-v2 승인 셀러 12명 × 시나리오 9개 × 충격 시점 0·28·56일 × 시드 3개(26주, 900경로)를 결정적 탐지기로 재생해 첫 경보·지속 경보와 첫 미납 회차의 간격, 정밀도, 회복·무충격 오경보를 셉니다. 13·26·39·52주 관찰 기간 민감도 표도 붙습니다(`--weeks`, `--seeds`, `--horizons`, 약 15분). 분류 규칙 기준선 `eval/reports/job-eval-g4nnrya/report.md`는 이력, `eval/reports/job-eval-9imbutm/report.md`는 KRW 기준(이력)입니다.
 - `ops eval --suite`의 값은 `all`, `classify`, `underwriting`, `early_warning`, `safety`입니다(`src/ops/cli.py`의 `EVAL_SUITES`).
 - 결과 해석과 한계는 리포트의 한계 절과 [deploy-history](deploy-history.md)의 P6a 절을 봅니다.
 - `ops gateway probe`는 eval Job으로 프로브를 돌려 AI 게이트웨이 동작을 확인합니다(`--mode all|throttle|unsafe`, 기본 `all`; `--collect <실행>`으로 끝난 결과만 회수). 프로브 모드에서는 클라이언트 429 재시도를 꺼서 APIM의 429가 그대로 보입니다. `AI_GATEWAY_ROUTING`이 켜져 있어야 합니다([deploy](deploy.md#ai-게이트웨이-켜기끄기)). 평가 리포트의 게이트웨이 줄은 "콘텐츠 차단 N건, 토큰 한도 N건"으로 요약합니다.

@@ -222,7 +222,7 @@ receipt before any retry. No rerun to obtain a preferred AI or human outcome.
 
 | Seller | Expected evidence, not a promised decision |
 |---|---|
-| `seller-bakery-20` Daejeon Bakery | Eligible, ordinary approval path; scheduled/paid principal in the 13-week window, not six-month payoff. |
+| `seller-bakery-20` Daejeon Bakery | Eligible, ordinary approval path; scheduled/paid principal in the 13-week window at cutover, not six-month payoff (the 26-week replay since 2026-11-30 reaches all six installments). |
 | `seller-petfood-07` Gwanggyo Pet Food Lab | Suspension, R003 ineligible; distinguish policy and actual officer disposition. No servicing without approval. |
 | `seller-knitroom-04` Pangyo Hand-Knit Studio | Channel concentration R107 and S001, refer. Officer wait is **not completed**. |
 | `seller-dailylook-01` Seongsu Daily Look | Eligible, approved stress path: inspect weeks, shortfall, receipts and missed balance. `paused`, `awaiting_customer`, `awaiting_resume` are not completion. Only authorized human actions/resume may move them on. |
