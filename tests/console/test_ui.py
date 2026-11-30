@@ -216,14 +216,14 @@ def test_withdrawn_detail_marks_failed_step(client):
 def test_loans_list_has_kpis(client):
     html = page(client, "/loans")
     assert html.count('class="card kpi ') == 4
-    assert "13주 완주" in html
+    assert "26주 완주" in html
 
 
 def test_loan_has_chart_triggers_and_alert_steppers(client):
     html = page(client, "/loans/app-20261103-p03")
     assert html.count('class="card kpi ') == 7  # 상단 4 + 4주 잔고 전망 3
     assert 'class="chart columns"' in html and 'class="line ' in html
-    for text in ("주간 흐름과 탐지기", "경보 5주차", "경보 7주차", "사후 13주 재생", "결정 보내기"):
+    for text in ("주간 흐름과 탐지기", "경보 5주차", "경보 7주차", "사후 26주 재생", "결정 보내기"):
         assert text in html, text
     assert 'class="stepper compact"' in html
     table = html.split("주간 흐름과 탐지기", 1)[1]

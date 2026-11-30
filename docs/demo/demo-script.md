@@ -49,7 +49,7 @@
 3. **WAF 허용 IP.** WAF 정책 `waf-amalend`의 사용자 규칙 `allowOperatorOnly`가 허용 IP 밖의 요청을 403으로 막습니다([ADR-011](../adr/ADR-011-appgw-waf-entry.md)). 상태는 `python -m ops waf ip-filter status`. 발표 장소의 공인 IP를 미리 알면 `python -m ops waf ip-filter on --ip <IP>`로 영구 반영합니다(프로비저닝, 실측 약 4분 23초). 당일에 알게 되면 T-30분의 임시 추가를 씁니다. 절차 원문은 [배포 — 운영자 IP가 바뀔 때](../runbook/deploy.md#운영자-ip가-바뀔-때)입니다.
 4. **사전 준비 건 확인·생성.** [fallback의 사전 준비 건](fallback.md#사전-준비-건-usd) 표의 각 건을 콘솔에서 열어 "기대 상태"와 같은지 확인합니다. 특히:
    - O3(`app-20261125-2db997`)·R2(`app-20261126-c66727`)가 아직 `Awaiting officer`인지.
-   - 사전 대출 L1을 만들고, 재생을 돌려 **추심 제안이 `Awaiting officer approval`(심사역 승인 대기)인 채로 재생이 멈춘** 상태로 둡니다(만드는 법은 fallback 표). 13주 재생은 주마다 최소 3초(`REPLAY_WEEK_SECONDS`)에 에이전트 시간이 더해져 2분 안에 라이브로 보일 수 없습니다.
+   - 사전 대출 L1을 만들고, 재생을 돌려 **추심 제안이 `Awaiting officer approval`(심사역 승인 대기)인 채로 재생이 멈춘** 상태로 둡니다(만드는 법은 fallback 표). 26주 재생은 주마다 최소 3초(`REPLAY_WEEK_SECONDS`)에 에이전트 시간이 더해져 2분 안에 라이브로 보일 수 없습니다.
    - 사전 증명 P: 버리는 신청 1건의 동의를 만료시켜 `Deletion proof`가 `Complete`인 증명 주소를 적어 둡니다.
 5. **녹화본.** 리허설 때 대본대로 화면을 녹화해 발표 PC에 둡니다(저장소에 넣지 않음, 합성 데이터 화면만).
 6. **리허설.** [rehearsal-checklist](rehearsal-checklist.md)로 최소 2회 시간을 잽니다.

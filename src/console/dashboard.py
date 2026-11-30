@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from agents.features import EXPENSE_GROUPS
+from agents.monitoring import WEEKS
 from console import charts, i18n
 from console.i18n import _
 from console.monitoring import CONTACT_STATUS_LABELS, PROPOSAL_LABELS, SEVERITY_LABELS, TRIGGER_LABELS
@@ -75,8 +76,8 @@ EXPENSE_COLORS = {
 }
 NET_LABEL = "Net cash flow (revenue − spending)"
 RESTRUCTURE_NOTES = {"pending_officer": "Awaiting officer", "approved": "Approved", "declined": "Declined"}
-REPLAY_WEEKS = 13
-LOAN_CHART = {"width": 960, "height": 300}  # 13주 막대와 버퍼 선이 같은 칸을 쓰도록 크기를 맞춘다.
+REPLAY_WEEKS = WEEKS
+LOAN_CHART = {"width": 960, "height": 300}  # 26주 막대와 버퍼 선이 같은 칸을 쓰도록 크기를 맞춘다.
 FORECAST_CHART = {"width": 960, "height": 260}
 SHORT_OF_EXPECTED = 0.85  # 한 주 단위 주의 색. 탐지(inflow_drop)는 3주 합 0.75로 더 넓게 본다
 

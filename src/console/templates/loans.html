@@ -10,11 +10,11 @@
     <h1>{{ _("Post-loan monitoring") }} · USD</h1>
   </div>
 </div>
-<p class="note">{{ _("Replays 13 weeks of post-loan transactions for approved loans to demonstrate the early-warning and collections agents. Based on the latest %(limit)s loans.", limit=limit) }}</p>
+<p class="note">{{ _("Replays %(n)s weeks of post-loan transactions for approved loans to demonstrate the early-warning and collections agents. Based on the latest %(limit)s loans.", n=replay_weeks, limit=limit) }}</p>
 <div class="grid-4">
   {{ ch.kpi(_("Monitored loans"), _("%(n)s", n=ui.total), _("Latest %(n)s", n=limit), "blue") }}
   {{ ch.kpi(_("Replays in progress"), _("%(n)s", n=ui.replaying), _("Detail page refreshes every %(n)s s", n=replay_refresh_seconds), "blue" if ui.replaying else "neutral") }}
-  {{ ch.kpi(_("Completed 13 weeks"), _("%(n)s", n=ui.completed), _("Not run: %(n)s", n=ui.not_started), "green") }}
+  {{ ch.kpi(_("Completed %(n)s weeks", n=replay_weeks), _("%(n)s", n=ui.completed), _("Not run: %(n)s", n=ui.not_started), "green") }}
   {{ ch.kpi(_("Total alerts"), _("%(n)s", n=ui.alerts), _("Raised by the early-warning agent"), "red" if ui.alerts else "neutral") }}
 </div>
 <section class="card">

@@ -141,7 +141,7 @@
   "The message exceeds %(max)s characters (%(n)s).": "문구가 %(max)s자를 넘습니다(%(n)s자).",
   "Contains the banned phrase '%(phrase)s'.": "금지 표현 '%(phrase)s'이(가) 들어 있습니다.",
   "Another decision has already been submitted. Please wait until it is applied.": "이미 다른 결정이 접수되었습니다. 반영될 때까지 기다려 주세요.",
-  "Sent the 13-week post-loan replay request to the queue. Alerts appear as each week is processed.": "사후 13주 재생 요청을 큐에 보냈습니다. 주차별 처리가 끝나면 경보가 표시됩니다.",
+  "Sent the %(n)s-week post-loan replay request to the queue. Alerts appear as each week is processed.": "사후 %(n)s주 재생 요청을 큐에 보냈습니다. 주차별 처리가 끝나면 경보가 표시됩니다.",
   "Requested to continue replaying the remaining %(n)s weeks.": "남은 %(n)s주 재생을 이어서 요청했습니다.",
   "Requested to end the remaining replay.": "남은 재생을 종료하도록 요청했습니다.",
   "Sent the restructuring decision (%(decision)s) to the queue.": "재조정 결정(%(decision)s)을 큐에 보냈습니다.",

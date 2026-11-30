@@ -31,6 +31,7 @@ def usd_installments(start: date, principal: int, months: int) -> list[tuple[dat
             or type(principal) is not int or not MIN_REQUEST_CENTS <= principal <= MAX_REQUEST_CENTS):
         raise ValueError("Invalid USD principal or tenor")
     base, remainder = divmod(principal, months)
-    # The 13-week replay settles its third installment before its window closes.
+    # The first three dues keep the 13-week window's roll-back rule, so older ledgers keep their dates; the
+    # 26-week replay still sees a 6-month loan's sixth installment, which months * 30 + 1 days keeps inside.
     dates = due_dates(start, 91) + due_dates(start, months * CYCLE_DAYS + 1)[3:]
     return [(d, base + (remainder if n == months else 0)) for n, d in enumerate(dates, 1)]

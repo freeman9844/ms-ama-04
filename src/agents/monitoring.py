@@ -7,7 +7,7 @@
 
 from datetime import date, timedelta
 
-WEEKS = 13
+WEEKS = 26  # 사후 재생 주차 수(6개월 상환 기간의 6회차까지 본다)
 WEEK_FIELDS = (
     "revenue",
     "revenue_ratio",

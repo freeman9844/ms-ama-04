@@ -148,7 +148,7 @@ class OfficerMessage(BaseModel):
 
 
 class ReplayRequest(BaseModel):
-    """monitoring-replay 큐 메시지. start는 13주 재생을 새로 시작하고, resume·stop은 재조정 결정으로
+    """monitoring-replay 큐 메시지. start는 26주 재생을 새로 시작하고, resume·stop은 재조정 결정으로
     멈춘(awaiting_resume) 재생을 이어 가거나 끝낸다. resume·stop은 멈춘 재생의 replay_id가 있어야 한다."""
 
     model_config = ConfigDict(extra="forbid")

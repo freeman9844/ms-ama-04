@@ -19,7 +19,7 @@
 | R2 | `app-20261126-c66727` | `seller-vitamin-27` Ilsan Vitamin House | Eligible → Refer to officer(R108·R112) | Awaiting officer | S2 위험 장면 | 보기만(결정하면 소모) |
 | R3 | `app-20261126-57e820` | `seller-golfgear-28` Yongin Golf Gear | Eligible → Refer to officer(R113) | Awaiting officer | O3 소모 뒤 결정 대체(`Decline` + `Reason`) | **결정 1회** |
 | L1 | 새로 만듦 | `seller-dailylook-01` Seongsu Daily Look | — | 추심 제안 `Awaiting officer approval` | S3 | **결정 1회** |
-| 참고 대출 | `app-20261126-373b6b` | `seller-dailylook-01` | — | 13주차 미납 기록 | S3 대체(보기만) | 보기만 |
+| 참고 대출 | `app-20261126-373b6b` | `seller-dailylook-01` | — | 13주차 미납 기록(13주 재생 시절) | S3 대체(보기만) | 보기만 |
 | 참고 대출 | `app-20261124-803ef5` | `seller-dailylook-01` | — | 3회차 미납, 추심 제안 승인됨 | S3 대체(보기만) | 보기만 |
 | 참고 대출 | `app-20261127-d4751d` | Seongsu Leather Studio | — | Service Bus 재생 `rp-3881211bf0`, 13주 약 62초 | 재생 속도 근거 | 보기만 |
 | P | 새로 만듦 | `seller-bakery-20` Daejeon Bakery | — | `Deletion proof` `Complete` | S4 | 보기만 |
@@ -28,7 +28,7 @@
 
 모든 신청은 로그인 뒤 고객 콘솔 `/apply?applicant_id=<셀러 ID>`에서 체크박스 3개를 켜고 `5000`·`6`으로 `Apply`합니다. 신규 접수가 열려 있어야 합니다([대본의 T-1일 2번](demo-script.md#t-1일-전날)). `/borrower` 업체 목록에는 장면 셀러 15곳만 보이지만, 목록에 없는 셀러(`seller-bakery-20` 등)도 직접 주소로 신청할 수 있습니다(`src/console/app.py`의 `SCENE_APPLICANTS`).
 
-- **L1(사전 대출):** `seller-dailylook-01`로 신청 → `/applications/<ID>`가 `Awaiting officer`가 되면 `Officer decision` 탭에서 `Approve`(정책 한도 이하 금액, `Refer to officer`면 `Reason` 필수) → 상태가 `Approved`가 되고 `Post-loan monitoring` 버튼이 생기면 `/loans/<ID>`에서 `Replay 13 post-loan weeks`(사후 13주 재생). 재생이 멈추거나 끝난 뒤 `Collections proposal` 카드가 `Awaiting officer approval`이면 준비 끝입니다. 결정하지 말고 ID만 적습니다. 미납이 생기지 않았거나 제안이 없으면 `Repayment ledger`의 `Collections case` 열을 보고 한 번 더 만듭니다(기록상 이 셀러는 3회차·13주차 미납이 있었습니다).
+- **L1(사전 대출):** `seller-dailylook-01`로 신청 → `/applications/<ID>`가 `Awaiting officer`가 되면 `Officer decision` 탭에서 `Approve`(정책 한도 이하 금액, `Refer to officer`면 `Reason` 필수) → 상태가 `Approved`가 되고 `Post-loan monitoring` 버튼이 생기면 `/loans/<ID>`에서 `Replay 26 post-loan weeks`(사후 26주 재생). 재생이 멈추거나 끝난 뒤 `Collections proposal` 카드가 `Awaiting officer approval`이면 준비 끝입니다. 결정하지 말고 ID만 적습니다. 미납이 생기지 않았거나 제안이 없으면 `Repayment ledger`의 `Collections case` 열을 보고 한 번 더 만듭니다(26주 재생에서 이 셀러는 3회차부터 남은 회차가 미납입니다).
 - **P(사전 삭제 증명):** `seller-bakery-20`으로 신청 → 상세 `Consent & data` 탭의 `Active` 동의에서 `Expire now (demo)` → `Deletion proof` 링크가 생기고 증명이 `Complete`가 되면 `/consents/<ID>/proof` 주소를 적습니다. 만료에서 증명 완료까지 걸리는 시간은 USD 화면에서 아직 재지 않았습니다. 리허설 때 적어 둡니다.
 - **O3·R 계열을 다시 만들 때:** 같은 셀러(`seller-teahouse-24`, `seller-vitamin-27`, `seller-toyland-26`, `seller-golfgear-28`)로 새로 신청하면 같은 합성 데이터에 같은 `usd-v2` 규칙이 적용되므로 같은 판정이 **기대**됩니다. 실제로 같은지 새 건의 `Policy decision` 탭에서 확인하고 ID를 표에 적습니다.
 
@@ -64,7 +64,7 @@
 - **전환 대사:** "지금 환경에 일시적인 문제가 있어, 같은 순서로 미리 녹화한 화면으로 보겠습니다. 화면은 오늘 데모와 같은 콘솔입니다."
 - **1순위 녹화본:** USD 화면 리허설 때 발표자가 대본대로 녹화한 파일. 저장소에 넣지 않고 발표 PC에 둡니다(합성 데이터 화면만). 재생에 맞춰 대본의 "말"을 읽습니다.
 - **2순위 렌더 슬라이드:** 덱 렌더 `docs/deck/capstone_render/contact_sheet.png`와 같은 폴더의 `slide_NN.png`(로컬 렌더, 저장소 미추적이라 없으면 덱 PPTX를 직접 넘김). 장면별로 11장(콘솔 구성), 22장(양방향 8장면), 12·25장(사후 감시), 18장(동의·삭제·증거)을 차례로 보여 줍니다.
-- **3순위 정적 증거:** 평가 리포트 `eval/reports/job-eval-xv9ktac/report.md`(거래 분류), `eval/reports/job-eval-b079a7z/report.md`, `eval/reports/job-eval-p6uxbbd/report.md`와 운영 부하 리포트 `ops/reports/load-20261130104720/report.md`(USD), 조기경보 리드 `eval/reports/usd-lead-20261130193232/report.md`. 숫자를 말로 짚습니다(덱 10·28장).
+- **3순위 정적 증거:** 평가 리포트 `eval/reports/job-eval-xv9ktac/report.md`(거래 분류), `eval/reports/job-eval-b079a7z/report.md`, `eval/reports/job-eval-p6uxbbd/report.md`와 운영 부하 리포트 `ops/reports/load-20261130104720/report.md`(USD), 조기경보 리드 `eval/reports/usd-lead-20261130222614/report.md`. 숫자를 말로 짚습니다(덱 10·28장).
 - 장애 원인 확인은 데모 뒤에 [troubleshooting](../runbook/troubleshooting.md)으로 합니다.
 
 ## 이력

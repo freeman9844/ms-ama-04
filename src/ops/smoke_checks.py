@@ -255,7 +255,7 @@ def check_journey(cfg: dict, http: Http, token: TokenProvider, sleep: Callable[[
                   application_id: str, start_attempts: int = 120, decision_attempts: int = 30) -> str:
     """신청 접수 → 동의 → 데이터 조립(에이전트) → 심사 → 정책 → 심사 에이전트 → 심사역 승인 → 모니터링 등록.
 
-    사후 13주 재생(LLM 비용·수 분)은 smoke에서 돌리지 않습니다. 콘솔의 재생 버튼으로 시연합니다.
+    사후 26주 재생(LLM 비용·수 분)은 smoke에서 돌리지 않습니다. 콘솔의 재생 버튼으로 시연합니다.
     """
     enqueue(cfg, http, token, cfg["start_queue"], {
         **E2E_PRODUCT, "application_id": application_id, "applicant_id": cfg["e2e_applicant"],

@@ -1,6 +1,7 @@
 """Seeded USD order, payout and cash books for the opt-in synthetic product."""
 
 import random
+from collections.abc import Callable
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -75,7 +76,8 @@ def simulate_usd(seller: UsdSeller, key: str, start: date, end: date, seed: int,
                  pending=(), slump_on=None, loan_id=None, principal=0, installments=None,
                  return_rate=None, deduction_rate=None, hold: UsdPayoutHold | None = None,
                  stress_from: date | None = None, advance_from: date | None = None,
-                 advance_to: date | None = None, growth_from: date | None = None) -> UsdBooks:
+                 advance_to: date | None = None, growth_from: date | None = None,
+                 sales_percent: Callable[[date], int] | None = None) -> UsdBooks:
     """Inclusive period. Materialize a payout once; that same net books the bank credit.
 
     return_rate(order_day) and deduction_rate(payout_day) return Decimal shares; hold withholds one platform's payouts.
@@ -83,6 +85,7 @@ def simulate_usd(seller: UsdSeller, key: str, start: date, end: date, seed: int,
     early-payout lender, so the settlement is paid out but the bank sees a smaller, earlier advance instead.
     The lender buys payouts settling through advance_to (default end).
     The seller's season_percent and, from growth_from on, growth_percent scale daily sales and inventory purchases.
+    sales_percent(order_day) scales daily sales only (inventory purchases keep their pace).
     """
     rng = random.Random(seed)
     meta = USD_V1.model_dump()
@@ -124,6 +127,8 @@ def simulate_usd(seller: UsdSeller, key: str, start: date, end: date, seed: int,
                 daily = daily * SLUMP_SALES_PERCENT // 100
             if stress_from and d >= stress_from:
                 daily = daily * STRESS_SALES_PERCENT // 100
+            if sales_percent:
+                daily = daily * sales_percent(d) // 100
             daily = scaled(daily)
             for platform, percent in seller.channel_percent:
                 gross = daily * percent // 100

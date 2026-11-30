@@ -232,11 +232,11 @@ def test_marketplace_flow_returns_usd_weeks(client, store):
     assert r.status_code == 200
     body = r.json()
     assert body["currency"] == "USD"
-    assert len(body["weeks"]) == 21 * len(platforms)
+    assert len(body["weeks"]) == 34 * len(platforms)
 
     flow_start = next_business_day(AS_OF)
     week = client.get("/marketplace/flow", headers=h, params=TERMS | {"start": flow_start.isoformat()}).json()
-    assert len(week["weeks"]) == 13 * len(platforms)
+    assert len(week["weeks"]) == 26 * len(platforms)
     assert all(w["week_end"] >= flow_start.isoformat() for w in week["weeks"])
 
 

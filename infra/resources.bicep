@@ -836,7 +836,7 @@ module opsJob 'modules/eval-job.bicep' = {
 // gw-reviewer 50K: 15K에서 7일간 호출의 27%가 429였고 성공 호출의 1분 피크가 25.4K였습니다(2026-11-28 App Insights).
 // gw-analyst 250K·gw-data-assembly 40K: 2026-11-28 44건 부하(4건/분)에서 150K·17K 한도에 호출의 29%·48%가 429였고
 // 1분 피크가 162K·36.5K였습니다(ops/reports/load-20261128052837).
-// 인라인 재생은 13주 조사를 몇 분 안에 연달아 돌려 429가 나기 쉽습니다(2026-11-08, gpt-5.4 1분 피크 85.9K).
+// 인라인 재생은 13주(2026-11-30부터 26주) 조사를 몇 분 안에 연달아 돌려 429가 나기 쉽습니다(2026-11-08, gpt-5.4 1분 피크 85.9K).
 // 조기경보 조사는 429를 지수 백오프로 최대 5번 다시 보냅니다(src/agents/early_warning.py EW_THROTTLE_RETRIES).
 // gw-officer-chat 200K + gw-translator 50K(콘솔 영문 화면 기계 번역, 캐시됨) = gpt-6-luna 배포 용량 250K(main.bicep).
 // DataZoneStandard는 배포 용량이 100K라 APIM TPM보다 배포 한도가 먼저 걸립니다.
