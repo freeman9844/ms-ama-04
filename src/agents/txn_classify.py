@@ -142,8 +142,11 @@ class DecisionClient:
             choice, confidence = answer["choice"], answer["confidence"]
         except (KeyError, TypeError, ValueError) as e:
             raise DecisionError("응답 형식 오류") from e
-        if choice not in CRITERIA or not isinstance(confidence, int | float):
+        if choice not in CRITERIA:
             raise DecisionError(f"알 수 없는 선택지: {choice!r}")
+        if isinstance(confidence, bool) or not isinstance(confidence, int | float) or not 0 <= confidence <= 1:
+            # NaN은 비교가 모두 False라 임곗값 검사를 통과하므로 여기서 막는다.
+            raise DecisionError(f"신뢰도 값 오류: {confidence!r}")
         return choice, float(confidence)
 
 
