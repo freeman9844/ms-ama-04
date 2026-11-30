@@ -50,7 +50,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [비용 모델](docs/cost-model.md) | 건당 AI 비용·월 고정비·월 물량별 건당 총비용 |
 | [한계와 운영 전환](docs/limitations.md) | as-built 한계, 상위 Spec 위험 현황, 운영 전환 체크리스트 |
 | [증거 색인](docs/evidence.md) | 평가 루브릭 기준별 주장과 증거, 실측 보고서 목록 |
-| [사고 리더십 초안](docs/thought-leadership.md) | 구축·측정에서 얻은 7가지 설계 원칙과 체크리스트(발행 전 초안, 영역 D) |
+| [사고 리더십](docs/thought-leadership.md) · [English](docs/thought-leadership.en.md) | 구축·측정에서 얻은 7가지 설계 원칙과 체크리스트(발행본 v1.1, USD 전환 반영, 영역 D) |
 | [환경 준비](docs/runbook/setup.md) | 로컬 개발, Azure 준비, 최초 배포, 데모 모드 |
 | [배포](docs/runbook/deploy.md) | 배포 창, 구성요소별 배포, 운영자 IP 변경 대응 |
 | [USD 전환 승인 절차](docs/runbook/usd-cutover.md) | 신규 접수 기본 차단, 소비자 교체·검증 및 롤백(이력) |

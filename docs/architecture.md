@@ -2,9 +2,9 @@
 
 동의 기반 합성 데이터로 SME 현금흐름 대출을 심사·모니터링·추심하는 에이전트 시스템의 as-built 아키텍처다. 신청 건별 흐름은 Durable Functions 오케스트레이터가 결정론적 상태 그래프로 관리하고, 각 단계 안에서 Foundry 프롬프트 에이전트가 도구를 써서 자율 판단한다. 신용 규칙은 LLM 밖의 결정론적 Policy Engine이 판정하고, 최종 결정은 심사역이 콘솔에서 내린다. 데이터·제어 평면은 VNet 격리 + Private Endpoint로 닫혀 있고 무키(managed identity) 인증을 쓰며, 외부로 열린 진입점은 Application Gateway WAF v2 앞단의 콘솔뿐이고 WAF가 운영자 IP가 아닌 요청을 막는다([ADR-011](adr/ADR-011-appgw-waf-entry.md); 데모 모드는 Easy Auth 꺼짐, [ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원).
 
-> **합성 데이터 기준.** 실제 마이데이터·홈택스·PG API 대신 합성 데이터와 Mock API를 쓴다. 실측 수치는 `ops/reports/load-20261102110233/report.md`, `eval/reports/job-eval-9imbutm/report.md`에서 인용하며, 배포·운영 실행 기록은 [runbook/deploy-history.md](runbook/deploy-history.md)에 있다.
+> **합성 데이터 기준.** 실제 마이데이터·홈택스·PG API 대신 합성 데이터와 Mock API를 쓴다. 현행 USD 평가 수치는 `eval/reports/job-eval-b079a7z/report.md`(심사·안전성), `eval/reports/job-eval-g4nnrya/report.md`(분류), `eval/reports/job-eval-p6uxbbd/report.md`(조기경보)에서, 부하·비용 수치는 USD 전환 전 최신 측정 `ops/reports/load-20261128132033/report.md`(균형 48건)에서 인용한다. 그보다 앞선 보고서(`load-20261102110233`, `job-eval-9imbutm` 등)는 이력이다. 배포·운영 실행 기록은 [runbook/deploy-history.md](runbook/deploy-history.md)에 있다.
 
-> 상위 Spec 대비: 설계 Spec(`docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md`)은 에이전트를 5종으로 묶었으나, 구현은 역할을 8개 `AgentSpec`으로 분리했다(아래 [에이전트](agents.md) 참고). 코드가 기준이다.
+> 상위 Spec 대비: 설계 Spec(`docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md`)은 에이전트를 5종으로 묶었으나, 구현은 역할을 10개 `AgentSpec`으로 분리했다(아래 [에이전트](agents.md) 참고). 코드가 기준이다.
 
 ## 시스템 컨텍스트
 
@@ -70,7 +70,7 @@ flowchart TB
   queues --> orch
   orch -->|에이전트 실행| foundry
   foundry -->|모델 호출, BYOM 연결 gw-*| apim
-  orch -->|거래 분류 Decision-1| apim
+  orch -.->|거래 분류 Decision-1.1, USD 경로 미사용| apim
   apim -->|MI 인증, 모델 배포| foundry
   foundry -.->|벡터 저장소| search
   orch --> policy
@@ -265,7 +265,7 @@ flowchart LR
 |---|---|---|
 | 처리량 | Functions Flex `maximumInstanceCount: 40`, Container Apps 수평 확장 | 인스턴스 상한 상향, 동시성 조정 |
 | 데이터 | Cosmos DB 기본 RU | 컨테이너별 RU 상향·자동 확장 |
-| 모델 | Global Standard, 배포 `gpt-5.4`/`gpt-5.6-luna`(소형 에이전트, 2026-11-08 `gpt-5.4-mini`에서 변경)/`gpt-5.6-sol`(분석가·평가)/`gpt-6.1-sol`(보유만)/`decision-1-1`(2026-11-28 `decision-1`에서 변경) | TPM 쿼터 상향 |
+| 모델 | Global Standard, 배포 `gpt-5.4`/`gpt-5.6-luna`(소형 에이전트, 2026-11-08 `gpt-5.4-mini`에서 변경)/`gpt-5.6-sol`(분석가·평가)/`gpt-6.1-sol`(보유만)/`decision-1-1`(2026-11-28 `decision-1`에서 변경). 실 계정에는 Bicep 밖 배포 `gpt-5.4-mini`·`decision-1`이 증분 배포로 남아 총 8개다(호출 없음, 되돌리기용 보유, 2026-11-30 확인) | TPM 쿼터 상향 |
 | 분류 비용 | 규칙(classify-v1) 선분류 + 정규화·중복 제거 + 캐시 + Decision-1, 폴백만 mini LLM | 규칙 커버리지 80.0%(최신 평가(`job-eval-yprpqzo`, 거래 6,718건)는 76.3%)·캐시 적중 25.0%. `decision-1+mini` 구성은 범용 LLM 폴백 비율 25.0%(mini 단독 100.0%)로 범용 LLM 호출을 줄인다. `decision-1+mini` 구성의 분류 호출은 신청당 8.375회(Decision-1 7.5회 + mini 폴백)지만 Decision-1 단가 미확인이라 총비용 효과는 미검증(`eval/reports/job-eval-9imbutm/report.md` 2장) |
 | 지연·단가 | Global Standard | PTU 전환(예측 가능 지연·단가, [ADR-002](adr/ADR-002-model-deployment.md)) |
 | 가용성 | 단일 리전(Korea Central) | 다중 리전 DR(문서만) |
