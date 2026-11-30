@@ -32,9 +32,9 @@ python -m ops window close                # 작업 뒤 반드시 닫기
 azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/ (자체 서명 인증서 경고는 넘긴다)
 ```
 
-콘솔은 Application Gateway WAF v2 뒤에 있다. 첫 `window open`은 인증서·게이트웨이를 만들려고 두 번 프로비저닝하므로 smoke는 그 뒤에 실행한다([ADR-011](docs/adr/ADR-011-appgw-waf-entry.md), [setup](docs/runbook/setup.md)). 게이트웨이 서브넷은 `Microsoft.Network/applicationGateways`로 위임하고 NSG `nsg-appgw`(인터넷 80/443 허용)를 둔다. IP 제한은 WAF 규칙이 맡는다. 모바일 회선 등으로 공인 IP가 바뀌어 콘솔이 403이면 `CONSOLE_IP`를 갱신한다([deploy](docs/runbook/deploy.md#콘솔-waf-운영자-ip-규칙)).
+콘솔은 Application Gateway WAF v2 뒤에 있다. 첫 `window open`은 인증서·게이트웨이를 만들려고 두 번 프로비저닝하므로 smoke는 그 뒤에 실행한다([ADR-011](docs/adr/ADR-011-appgw-waf-entry.md), [setup](docs/runbook/setup.md)). 게이트웨이 서브넷은 `Microsoft.Network/applicationGateways`로 위임하고 NSG `nsg-appgw`(인터넷 80/443 허용)를 둔다. IP 제한은 WAF 규칙이 맡는다. 모바일 회선 등으로 공인 IP가 바뀌어 콘솔이 403이면 `CONSOLE_IP`를 갱신한다([deploy](docs/runbook/deploy.md#콘솔-waf-운영자-ip-규칙)). WAF 규칙은 Bicep에서 IP 하나만 받으므로 `azd provision` 뒤에는 손으로 추가한 IP가 사라지고 `CONSOLE_IP`만 남는다.
 
-이 버전의 콘솔 기본 화면은 영어이며 USD 신청·대출·이의와 운영 지표를 조회한다. 신규 USD 신청은 전환 검증 전까지 닫혀 있다. `python -m consolepreview`로 로컬 합성 USD 화면을 확인할 수 있다.
+이 버전의 콘솔 기본 화면은 영어이며 USD 신청·대출·이의와 운영 지표를 조회한다. 신규 USD 신청 스위치 `USD_ORIGINATION_ENABLED`는 Bicep 기본값이 닫힘(`false`)이고, 데모 환경은 전환 검증 뒤 열어 두었다(2026-11-30 확인 `true`, [USD 전환 승인 절차](docs/runbook/usd-cutover.md)). `python -m consolepreview`로 로컬 합성 USD 화면을 확인할 수 있다.
 
 두 콘솔 모두 사이드바의 `English · 한국어` 링크나 `?lang=ko`로 언어를 바꿀 수 있다. 언어는 `?lang=` → `ama_locale_v2` 쿠키(1년) → 영어 순으로 정하고 이전 `lang` 쿠키와 브라우저 언어는 무시한다. 화면 문구의 원문은 영어이고 한국어는 카탈로그(`src/console/locales/ko/*.json`)에서 온다. 데이터 문구는 저장 번역이나 기계 번역으로 화면 언어에 맞춘다. 언어를 바꿔도 금액·상품·원문은 바뀌지 않는다. 번역 규칙과 새 언어 추가 방법은 [src/console/locales/README.md](src/console/locales/README.md)에 있다.
 
@@ -51,6 +51,10 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [한계와 운영 전환](docs/limitations.md) | as-built 한계, 상위 Spec 위험 현황, 운영 전환 체크리스트 |
 | [증거 색인](docs/evidence.md) | 평가 루브릭 기준별 주장과 증거, 실측 보고서 목록 |
 | [사고 리더십](docs/thought-leadership.md) · [English](docs/thought-leadership.en.md) | 구축·측정에서 얻은 7가지 설계 원칙과 체크리스트(발행본 v1.1, USD 전환 반영, 영역 D) |
+| [발표 장표](docs/deck/capstone.pptx) · [대본](docs/deck/capstone.script.md) | 캡스톤 발표 33장과 장별 발표 대본(약 43분) |
+| [데모 대본](docs/demo/demo-script.md) · [폴백](docs/demo/fallback.md) · [리허설 체크리스트](docs/demo/rehearsal-checklist.md) | USD·영문 콘솔 기준 2분 라이브 데모 장면, 장애 시 대체 경로, 리허설 시간·판정 기준 |
+| [다국어(i18n)](src/console/locales/README.md) | 영어 원문·한국어 카탈로그 구조, 번역 규칙, 새 언어 추가 방법 |
+| [개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/) | 에이전트와 함께 만든 과정을 날짜별로 기록한 영문·한글 글([원본](blog/README.md)) |
 | [환경 준비](docs/runbook/setup.md) | 로컬 개발, Azure 준비, 최초 배포, 데모 모드 |
 | [배포](docs/runbook/deploy.md) | 배포 창, 구성요소별 배포, 운영자 IP 변경 대응 |
 | [USD 전환 승인 절차](docs/runbook/usd-cutover.md) | 신규 접수 기본 차단, 소비자 교체·검증 및 롤백(이력) |
@@ -62,8 +66,9 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 ## 알려진 한계(요약)
 
 - 실데이터·실사용자 대신 모의 API와 합성 데이터로 전 구간을 돌린 데모다(마이데이터·홈택스·PG는 Mock API).
-- 콘솔 인증은 데모 모드(Easy Auth 꺼짐, WAF 운영자 IP 규칙만)이고 심사역 ID가 고정 값이라 감사 추적에 실제 신원이 없다. 심사역 화면 앞의 데모 로그인 화면(`/login`)은 장면용이며 인증이 아니다([ADR-007](docs/adr/ADR-007-demo-auth-mode.md)).
-- 측정 표본이 작아(SLO 24건, 평가 케이스 소수) 수치는 경향으로만 읽고, 공정성 경보 하나는 표본 잡음일 수 있다.
+- 콘솔 인증은 데모 모드(Easy Auth 꺼짐, WAF 운영자 IP 규칙 + 데모 비밀번호 로그인)이고 심사역 ID가 고정 값이라 감사 추적에 실제 신원이 없다. 로그인(`/login`)은 공유 비밀번호 한 개를 확인할 뿐 사용자 인증이 아니며 시도 횟수 제한이 없다([ADR-007](docs/adr/ADR-007-demo-auth-mode.md)).
+- 측정 표본이 작아(부하 48건, USD 심사 평가 17건) 수치는 경향으로만 읽고, 공정성 경보 하나는 표본 잡음일 수 있다. 부하·비용 실측은 USD 전환 전 값이고 USD 경로는 다시 재지 않았다.
+- USD 거래 분류는 규칙만 쓴다. 전체 정확도 98.9%지만 규칙 키워드 밖 영문 은행 적요 144건은 22.2%라 분류 근거가 약하다([ADR-005](docs/adr/ADR-005-classification-model.md), [`job-eval-g4nnrya`](eval/reports/job-eval-g4nnrya/report.md)).
 - 동의·삭제·이의제기 수명주기는 구현했으나 갱신·재조정·회신은 기록·시뮬레이션에 그치고, 데모 시나리오에 동의 철회 장면은 없다.
 - 콘솔 진입은 자체 서명 인증서의 App Gateway WAF라 브라우저 경고가 뜬다. 운영 전환 과제(Entra 복원·공인 인증서·분산 서킷·다중 리전·모델 처리 위치)는 [한계와 운영 전환](docs/limitations.md)의 체크리스트에 모았다.
 
@@ -89,3 +94,14 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | AI 게이트웨이 | 모든 LLM 호출을 APIM으로(에이전트별 TPM·Prompt Shields·토큰 지표) | [Spec](docs/superpowers/specs/2026-11-05-ai-gateway-apim-design.md) · [Plan](docs/superpowers/plans/2026-11-05-ai-gateway-apim.md) |
 | 결정 반영 단축 | 심사역 결정 반영 약 11초 → 2.6초(큐 폴링 2초·always ready) | [기록](docs/runbook/deploy-history.md#2026-11-05-심사역-결정-반영-지연-단축) |
 | App Gateway WAF | 콘솔 단일 진입점 App Gateway WAF v2(DRS 2.1, 운영자 IP), `cae-web` 제거 | [Spec](docs/superpowers/specs/2026-11-06-appgw-waf-design.md) · [Plan](docs/superpowers/plans/2026-11-06-appgw-waf.md) |
+| 상환·추심 | 상환 일정·연체 추심 흐름 | [Spec](docs/superpowers/specs/2026-11-07-repayment-collections-design.md) · [Plan](docs/superpowers/plans/2026-11-07-repayment-collections.md) |
+| 심사 도우미 | 심사역 채팅, 정책 결정 설명 | [Spec](docs/superpowers/specs/2026-11-08-officer-chat-design.md) · [Plan](docs/superpowers/plans/2026-11-08-officer-chat.md) · [정책 설명 Spec](docs/superpowers/specs/2026-11-09-officer-chat-policy-explain-design.md) |
+| 정산 원장 | 정산 원장 대사·정책 v3, 정산 인사이트와 심사역 확인 항목 | [Spec](docs/superpowers/specs/2026-11-08-settlement-ledger-policy-v3-design.md) · [인사이트 Spec](docs/superpowers/specs/2026-11-10-settlement-insights-officer-checks-design.md) |
+| 사후 관리 고도화 | 단계 상향 승인, 재생 현실화 | [승인 Spec](docs/superpowers/specs/2026-11-11-postloan-escalation-approval-design.md) · [재생 Spec](docs/superpowers/specs/2026-11-11-postloan-replay-realism-design.md) |
+| 셀러 심사 | 마켓 셀러 심사, 고객 콘솔 셀러 맥락, 판매 성과·현금흐름 대조 의견(PR #2) | [셀러 Spec](docs/superpowers/specs/2026-11-17-marketplace-seller-underwriting-design.md) · [의견 Spec](docs/superpowers/specs/2026-11-19-seller-opinion-design.md) |
+| 콘솔·평가 케이스 | 콘솔 시각 개편, 평가 케이스 작성, 전액 신청 검토, 상환 파일럿 | [디자인 Spec](docs/superpowers/specs/2026-11-18-console-visual-redesign-design.md) · [케이스 Spec](docs/superpowers/specs/2026-11-19-author-cases-design.md) · [전액 검토 Spec](docs/superpowers/specs/2026-11-20-full-request-review-design.md) |
+| 영어·USD 상품 | 영어 기본 USD 상품, 콘솔 동등성(PR #3\~5) | [Spec](docs/superpowers/specs/2026-11-24-english-usd-service-design.md) · [동등성 Spec](docs/superpowers/specs/2026-11-25-console-parity-design.md) |
+| USD 대체 데이터 | 정책 v2 대체 규칙 장면, 사후 이중 감시, 단계형 조기경보 에이전트, 감시 그래프, 마켓 점수(PR #6\~7, #9, #11, #13, #15) | [정책 Spec](docs/superpowers/specs/2026-11-25-usd-policy-alt-data-scenes-design.md) · [감시 Spec](docs/superpowers/specs/2026-11-26-usd-postloan-agent-watch-design.md) · [마켓 점수 Spec](docs/superpowers/specs/2026-11-27-usd-market-score-design.md) |
+| 데모 로그인·배포 단축 | 데모 로그인 화면, 배포 단축과 WAF IP 규칙 토글(PR #12, #17) | [로그인 Spec](docs/superpowers/specs/2026-11-26-console-demo-login-design.md) · [배포 Plan](docs/superpowers/plans/2026-11-27-deploy-speedup-waf-toggle.md) |
+| 증거 재측정 | TPM 상향·경보, Decision-1.1 전환, suite 분리 평가·48건 균형 부하(PR #20, #22, #23) | [기록](docs/runbook/deploy-history.md) |
+| USD 단일·i18n | KRW 상품·데이터 삭제, 영어 원문 + 한국어 카탈로그(PR #26, [ADR-012](docs/adr/ADR-012-usd-only-english-i18n.md)) | [Spec](docs/superpowers/specs/2026-11-29-usd-only-english-i18n-design.md) · [Plan](docs/superpowers/plans/2026-11-29-usd-only-english-i18n.md) |

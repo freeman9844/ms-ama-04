@@ -5,6 +5,15 @@
 > [KRW purge runbook](krw-purge.md). Product is USD only and the KRW code paths
 > are removed. KRW counts, KRW archive checks and the "dual contract" rollback
 > are kept as the record of the rehearsal design, not as steps still applicable.
+>
+> **Current origination state (2026-11-30):** the Bicep default stays closed
+> (`infra/main.bicepparam`: `USD_ORIGINATION_ENABLED` defaults to `false`), but
+> the demo environment runs **open** after cutover verification: intake was
+> reopened on 2026-11-25 (`ca-console--0000058`), the azd env value was set to
+> `true` on 2026-11-27 so that provisioning no longer resets it, and the running
+> `ca-console` revision is still `true` as of 2026-11-30. Check the running
+> revision and the azd env before any provision (see
+> [deploy history](deploy-history.md)).
 
 `USD_ORIGINATION_ENABLED` is a console **producer** setting. Only `true` opens
 `POST /apply` and `POST /applications`; missing, `false` or an unrecognized

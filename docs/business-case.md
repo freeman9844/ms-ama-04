@@ -20,7 +20,7 @@
 | 신용비용 100bp 이상 절감 | 직접 측정 불가 | KRW 기준(이력): 조기경보 precision·recall 1.000, 원인 정확도 100%(최신 10경로). 이전 6경로에서는 탐지기 단독 precision 0.500. USD 단계 평가는 다른 지표라 직접 비교하지 않는다 | 간접 근거만. 경보 뒤 재조정·회수 성과는 재지 않았다 |
 | 대출자산 3억\~5억 달러 확대 | 측정 범위 밖 | — | 사업 계획 수치. 데모로 검증할 수 없다 |
 
-출처: SLO1은 `ops/reports/load-20261102110233/report.md` 1장, 게이트웨이 경로는 [비용 모델](cost-model.md#게이트웨이-경로-건당-ai-비용), 조기경보는 현행 USD 평가 `eval/reports/job-eval-p6uxbbd/report.md`(2026-11-30)와 KRW 기준(이력)인 `eval/reports/job-eval-bwyuy87/report.md` 4장(2026-11-28)·`eval/reports/job-eval-9imbutm/report.md` 4장(이전), 재생 실측은 [운영 실행 기록](runbook/deploy-history.md).
+출처: SLO1은 최신 `ops/reports/load-20261128132033/report.md` 1장(이전 1.2분은 `ops/reports/load-20261102110233/report.md` 1장, 이력), 게이트웨이 경로는 [비용 모델](cost-model.md#게이트웨이-경로-건당-ai-비용), 조기경보는 현행 USD 평가 `eval/reports/job-eval-p6uxbbd/report.md`(2026-11-30)와 KRW 기준(이력)인 `eval/reports/job-eval-bwyuy87/report.md` 4장(2026-11-28)·`eval/reports/job-eval-9imbutm/report.md` 4장(이전), 재생 실측은 [운영 실행 기록](runbook/deploy-history.md).
 
 ## 단위 경제(건당 USD 6,000 대출)
 
@@ -34,7 +34,7 @@
 | 남는 예산 | 약 $1,399/건 | 심사역 검토·운영·조달 비용이 이 안에 들어와야 한다. **이 부분이 비용 목표의 실제 승부처이고 데모는 재지 않았다** |
 | 신용비용 100bp의 가치 | 대출 1건 연 $60, 자산 3억\~5억 달러면 연 $3M\~5M | $6,000 × 1%, $300M\~500M × 1% |
 
-- 기술 비용은 물량에 민감하다: 같은 계산으로 월 100건이면 약 $6.91/건, 10,000건이면 약 $0.26/건이다. 대부분 고정비(App Gateway·Service Bus Premium 등)라 물량이 늘면 빠르게 준다([비용 모델](cost-model.md)).
+- 기술 비용은 물량에 민감하다: 같은 계산으로 월 100건이면 약 $6.91/건, 10,000건이면 약 $0.27/건이다. 대부분 고정비(App Gateway·Service Bus Premium 등)라 물량이 늘면 빠르게 준다([비용 모델](cost-model.md)).
 - 건당 AI 비용은 2026-11-07 $0.0738(n=10)에서 2026-11-28 $0.1919(n=36)로 올랐다. 분석가 `gpt-5.6-sol` 호출이 신청당 4.3회에서 6.8회로, 입력이 약 10K에서 29K 토큰으로 늘었기 때문이며 원인은 아직 규명하지 않았다([비용 모델](cost-model.md#게이트웨이-경로-건당-ai-비용)).
 - 수작업 원가는 미국 문헌값이다. 실제 원가는 대출기관의 활동기준원가(ABC)로 바꿔 넣어야 한다.
 

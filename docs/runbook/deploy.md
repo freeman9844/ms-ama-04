@@ -67,7 +67,7 @@ python -m ops smoke                      # 배포 뒤 확인
 ```
 
 - APIM(Developer, 내부 VNet 모드)은 처음 만들 때 30–60분이 걸립니다(실측 27분 19초, `docs/runbook/deploy-history.md`의 "AI 게이트웨이(APIM) 도입" 절). 이미 있는 상태에서 라우팅만 켜는 프로비저닝은 약 4분이었습니다.
-- 끄면(`false`) Decision-1을 포함한 모든 LLM 호출이 직접 호출로 돌아갑니다(롤백). 롤백 뒤에도 APIM 리소스와 월 약 $51 고정비는 남습니다. 지우려면 [비용 모델](../cost-model.md#절감-레버)을 봅니다.
+- 끄면(`false`) Decision-1.1(`decision-1-1`, USD 심사 경로는 호출하지 않음)을 포함한 모든 LLM 호출이 직접 호출로 돌아갑니다(롤백). 롤백 뒤에도 APIM 리소스와 월 약 $51 고정비는 남습니다. 지우려면 [비용 모델](../cost-model.md#절감-레버)을 봅니다.
 - APIM 자체가 비정상이면 `AI_GATEWAY_ROUTING=false` 프로비저닝이 실패할 수 있습니다. 연결 모듈이 여전히 APIM 키(`listSecrets`)를 읽기 때문입니다. 이때는 앱 설정을 직접 바꾸는 빠른 경로를 씁니다(앱은 `AI_GATEWAY == "apim"`일 때만 게이트웨이를 씁니다, `src/agents/gateway.py`).
 
   ```powershell
@@ -93,7 +93,7 @@ az network application-gateway waf-policy custom-rule match-condition add `
   --match-variables RemoteAddr --operator IPMatch --values <추가 IP>/32 --negate true
 ```
 
-- 다음 프로비저닝(`window open|close --provision`, `deploy ... --provision`, `waf ip-filter on` 등)이 Bicep 정의로 되돌려 임시 조건이 사라집니다. 사라지면 다시 추가하거나 `waf ip-filter on --ip`로 `CONSOLE_IP`를 바꿉니다.
+- 다음 프로비저닝(`window open|close --provision`, `deploy ... --provision`, `waf ip-filter on`, 그냥 `azd provision` 등)이 Bicep 정의로 되돌려 임시 조건이 사라집니다. `infra/modules/appgw.bicep`의 `allowedIp`는 IP 하나(`CONSOLE_IP`)만 받으므로 허용 목록은 그 IP 하나로 돌아갑니다. 사라지면 다시 추가하거나 `waf ip-filter on --ip`로 `CONSOLE_IP`를 바꿉니다.
 - 403이 WAF 때문인지는 Log Analytics의 `AGWFirewallLogs`로 확인합니다.
 
 ### 콘솔: 테스트 기간에 IP 규칙 끄기
