@@ -1,8 +1,8 @@
 # 2분 데모 대본 (demo-script)
 
-발표 덱 10장(`docs/deck/capstone.script.md`의 "10. 심사역 콘솔 · 2분 데모 (B3)")에서 라이브 데모로 넘어갈 때 발표자가 읽고 클릭하는 순서입니다. 지금 콘솔(USD 전용·영어 기본, [ADR-012](../adr/ADR-012-usd-only-english-i18n.md)) 기준입니다. 화면·버튼 이름은 콘솔 템플릿(`src/console/templates/`)의 **영어 원문**을 그대로 적고, 괄호 안에 한국어 화면(`?lang=ko`)의 번역(`src/console/locales/ko/`)을 붙였습니다. 장애·지연 때의 전환은 [fallback](fallback.md), 시간 측정은 [rehearsal-checklist](rehearsal-checklist.md), 지난 리허설(원화 시절)은 [rehearsal](rehearsal.md)에 있습니다.
+발표 덱 11장(`docs/deck/capstone.script.md`의 "11. 심사역 콘솔 · 2분 데모 (B3)")에서 라이브 데모로 넘어갈 때 발표자가 읽고 클릭하는 순서입니다. 지금 콘솔(USD 전용·영어 기본, [ADR-012](../adr/ADR-012-usd-only-english-i18n.md)) 기준입니다. 화면·버튼 이름은 콘솔 템플릿(`src/console/templates/`)의 **영어 원문**을 그대로 적고, 괄호 안에 한국어 화면(`?lang=ko`)의 번역(`src/console/locales/ko/`)을 붙였습니다. 장애·지연 때의 전환은 [fallback](fallback.md), 시간 측정은 [rehearsal-checklist](rehearsal-checklist.md), 지난 리허설(원화 시절)은 [rehearsal](rehearsal.md)에 있습니다.
 
-> **합성 데이터 · 계획값.** 신청인·거래·대출은 모두 합성 데이터입니다. 아래 장면 시간은 덱 10장의 계획값이며 USD 화면으로는 아직 한 번도 재지 않았습니다. 사전 준비 건의 상태는 `docs/runbook/deploy-history.md`의 2026-11-25\~27 기록 기준이고, 발표 전날 콘솔에서 다시 확인합니다([사전 준비](#t-1일-전날)).
+> **합성 데이터 · 계획값.** 신청인·거래·대출은 모두 합성 데이터입니다. 아래 장면 시간은 덱 11장의 계획값이며 USD 화면으로는 아직 한 번도 재지 않았습니다. 사전 준비 건의 상태는 `docs/runbook/deploy-history.md`의 2026-11-25\~27 기록 기준이고, 발표 전날 콘솔에서 다시 확인합니다([사전 준비](#t-1일-전날)).
 
 ## 한눈에 보기
 
@@ -106,7 +106,7 @@
 - **라이브 건이 `Awaiting officer`이면:** `Policy decision` 탭에서 O1과 같은 대조가 나온 것을 한 번 보이고, `Officer decision`(심사역 결정) 탭 → `Approve` 선택, `Approved amount` `5000`, `Reason`에 한 줄(예: "Reconciled settlements offset thin buffer") → `Send decision`(결정 보내기). "Decision (approve) sent to the queue. The orchestrator re-checks the policy limit before changing the status."가 뜨고 1초 뒤 상세로 돌아가면 끝입니다.
 - **아니면(기본 경로로 예상):** 탭 5의 O3(`app-20261125-2db997`, Boseong Tea House, 은행만 볼 때 R004 → 반영 후 S005로 `Refer to officer`, 한도 $5,000) → `Officer decision` 탭 → `Approve`, 금액 `5000`, `Reason` 입력 → `Send decision`.
 - **말:** "에이전트는 추천만 합니다. 결정은 심사역이 하고, 사람 검토 판정을 승인할 때는 사유가 없으면 코드가 받지 않습니다. 정책 한도를 넘는 금액도 막습니다. 결정은 큐로 오케스트레이터에 전달됩니다."
-- **보여 주는 것:** 양방향 8장면은 `tests/mockapis/test_usd_scenes.py`로 고정(덱 21장). 결정 규칙은 `src/orchestrator/journey/validation.py`(`Refer to officer` 승인은 `Reason` 필수, 금액은 정책 한도 이하, `Ineligible` 승인은 override 확인과 사유 필요). 기준: A2(결정론 정책), A3·A7(사람 결정 관문), B7(같은 셀러의 판정 차이를 숫자로).
+- **보여 주는 것:** 양방향 8장면은 `tests/mockapis/test_usd_scenes.py`로 고정(덱 22장). 결정 규칙은 `src/orchestrator/journey/validation.py`(`Refer to officer` 승인은 `Reason` 필수, 금액은 정책 한도 이하, `Ineligible` 승인은 override 확인과 사유 필요). 기준: A2(결정론 정책), A3·A7(사람 결정 관문), B7(같은 셀러의 판정 차이를 숫자로).
 - **전환 지점:** S2 시작(0:20) 때 라이브 건이 `Awaiting officer`가 아니면 기다리지 않고 O3로 결정합니다. 2026-11-03 리허설에서 제출부터 심사역 대기까지 62초였으므로(원화 시절), O3 경로가 사실상 기본입니다. `Send decision` 뒤 10초 넘게 `Waiting for the decision to apply`면 "결정은 큐를 거쳐 반영됩니다"라고 말하고 S3로 넘어갑니다.
 
 ## S3 · 1:05\~1:40 사후 감시와 추심 제안 승인 (35초)
@@ -125,16 +125,16 @@
 - **클릭(8초):** 라이브 건 상세(탭 2에서 연 화면)의 `Consent & data`(동의·데이터) 탭 → `Consent` 표에서 상태 `Active` 행의 `Expire now (demo)`(지금 만료(데모)). 접수 화면이 뜹니다.
 - **클릭(12초):** 탭 7(사전 증명 P, `/consents/<ID>/proof`)의 `Deletion proof <ID>` **Complete**, `Deleted items` 표(`Source data (Blob)` 등 항목마다 `Verified`), 삭제 전 원천 파일의 sha256 목록, `Retained items`(심사 판단 기록: 파생 지표와 근거 ID)를 보여 줍니다. 라이브 건의 `Deletion proof` 링크가 이미 생겼으면 그쪽을 엽니다.
 - **말:** "동의가 끝나면 원천 데이터는 항목마다 지우고 지운 것을 다시 확인해 증명으로 남깁니다. 설명 책임을 위해 판단 근거 ID와 파생 지표만 남깁니다."
-- **보여 주는 것:** 동의 수명주기와 항목별 삭제 검증([ADR-009](../adr/ADR-009-deletion-vs-explainability.md), 덱 17장). `Expire now (demo)`는 신청 상태를 바꾸지 않습니다. 기준: A3, A4.
+- **보여 주는 것:** 동의 수명주기와 항목별 삭제 검증([ADR-009](../adr/ADR-009-deletion-vs-explainability.md), 덱 18장). `Expire now (demo)`는 신청 상태를 바꾸지 않습니다. 기준: A3, A4.
 - **전환 지점:** 라이브 건이 없거나(S1 실패) 동의 행에 버튼이 없으면 클릭은 건너뛰고 탭 7만 보여 줍니다.
 
 ## 마무리
 
-"마켓 데이터로 은행만으로는 막히던 셀러의 대출을 열고, 숨은 위험은 거르고, 결정과 발송은 사람이 하고, 동의가 끝나면 지운 증거까지 남깁니다." 한 문장으로 2:00 안에 닫고 덱 11장으로 돌아갑니다.
+"마켓 데이터로 은행만으로는 막히던 셀러의 대출을 열고, 숨은 위험은 거르고, 결정과 발송은 사람이 하고, 동의가 끝나면 지운 증거까지 남깁니다." 한 문장으로 2:00 안에 닫고 덱 12장으로 돌아갑니다.
 
 ## 부록: 질문이 나올 때 쓰는 보조 장면 (2분 밖)
 
-- **채팅 제안 칩:** 신청 상세의 채팅 입력창 위 제안 칩 7종은 모델을 부르지 않고 저장된 근거로 서버가 바로 답합니다(덱 10장).
+- **채팅 제안 칩:** 신청 상세의 채팅 입력창 위 제안 칩 7종은 모델을 부르지 않고 저장된 근거로 서버가 바로 답합니다(덱 11장).
 - **한도 상향 장면:** O6(`app-20261125-18b2a8`, popup-29)은 판정은 같고 한도만 $6,100 → $7,900으로 오른 장면입니다(`Why the decision changed`의 limit 문장).
 - **AI 게이트웨이**([ADR-010](../adr/ADR-010-ai-gateway.md)): "모든 에이전트의 모델 호출은 API Management 게이트웨이를 지납니다. 에이전트마다 분당 토큰 한도가 있고, 프롬프트 인젝션은 콘텐츠 안전 검사가 막습니다."
   - 에이전트별 토큰: Log Analytics AppMetrics의 `Total Tokens`를 `Properties.agent`로 나눠 1분 합계를 봅니다.

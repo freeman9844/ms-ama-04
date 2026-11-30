@@ -212,14 +212,14 @@ def test_assessment_retry_recovers_and_reaches_officer(run_journey):
 
 
 def test_incomplete_data_skips_underwriting_and_waits_for_officer(run_journey):
-    incomplete = {**COMPLETE, "status": "incomplete", "missing_sources": ["transactions"], "flags": ["agent_fallback"]}
+    incomplete = {**COMPLETE, "status": "incomplete", "missing_sources": ["transactions"], "flags": []}
     result, ctx = run_journey(
         START, acts(assemble_data=lambda _: incomplete), [("event", APPROVE), ("event", DECLINE)]
     )
     assert result["status"] == "declined"
     assert statuses(ctx)[:4] == ["received", "consent_granted", "data_incomplete", "awaiting_officer"]
     assert not ctx.called("underwrite") and not ctx.called("evaluate_policy") and not ctx.called("assess_credit")
-    assert ctx.saved[-1]["flags"] == ["agent_fallback", FLAG_DATA_INCOMPLETE]
+    assert ctx.saved[-1]["flags"] == [FLAG_DATA_INCOMPLETE]
 
 
 @pytest.mark.parametrize(

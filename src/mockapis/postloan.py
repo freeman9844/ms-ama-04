@@ -93,17 +93,22 @@ class UsdPostLoanFlow:
 
 
 def generate_usd_postloan(case: UsdCase, start: date, seed: int, *, loan_id: str, amount_cents: int,
-                          installment_cents: int, tenor_months: int | None = None) -> UsdPostLoanFlow:
+                          installment_cents: int, tenor_months: int | None = None,
+                          scenario: FlowScenario | None = None, days: int = POSTLOAN_DAYS) -> UsdPostLoanFlow:
+    """`scenario`·`days`는 조기경보 선행 일수 백테스트가 셀러에 원인을 바꿔 얹고 기간을 늘릴 때만 쓴다."""
     if (not loan_id or type(amount_cents) is not int or not MIN_REQUEST_CENTS <= amount_cents <= MAX_REQUEST_CENTS
             or type(installment_cents) is not int or not 0 < installment_cents <= amount_cents):
         raise ValueError("Invalid USD loan terms")
+    if type(days) is not int or days < POSTLOAN_DAYS:
+        raise ValueError(f"days must be an int >= {POSTLOAN_DAYS}")
     start = next_business_day(start)
     if start != next_business_day(case.transactions[-1].booked_on + timedelta(days=1)):
         raise ValueError("USD flow start must be contiguous with the account history")
-    end = start + timedelta(days=POSTLOAN_DAYS-1)
+    end = start + timedelta(days=days-1)
     seller_id = case.profile.applicant_id
-    scenario = USD_POSTLOAN_SCENARIOS.get(seller_id, FlowScenario.STABLE)
-    installments = {day: (i, installment_cents) for i, day in enumerate(due_dates(start, POSTLOAN_DAYS), 1)}
+    if scenario is None:
+        scenario = USD_POSTLOAN_SCENARIOS.get(seller_id, FlowScenario.STABLE)
+    installments = {day: (i, installment_cents) for i, day in enumerate(due_dates(start, days), 1)}
     if tenor_months is not None:
         from shared.repayment import usd_installments
         dues = usd_installments(start, amount_cents, tenor_months)

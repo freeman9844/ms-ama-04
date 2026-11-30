@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from journey.models import UsdStartRequest
-from opsjob.run import BUDGET_GUARD_USD, DEFAULT_AMOUNT_CENTS, Config, done, message, run
+from opsjob.run import BUDGET_GUARD_USD, DEFAULT_AMOUNT_CENTS, Config, config_from_env, done, message, run
 from shared.contracts import USD_V1
 from shared.portfolio import in_portfolio
 from shared.segments import LOAD_GRID
@@ -122,6 +122,22 @@ def test_budget_guard_stops_submission(tmp_path):
     assert len(q.sent) == 3 and summary["aborted"] is True
     assert summary["guard"]["projected_usd"] == pytest.approx(24.0)
     assert summary["guard"]["limit_usd"] == BUDGET_GUARD_USD
+
+
+def test_raised_budget_lets_same_load_finish(tmp_path):
+    summary, q, _ = run_with(tmp_path, store_kw={"tokens": 1_000_000}, count=24, budget_usd=25.0)
+    assert len(q.sent) == 24 and summary["aborted"] is False
+    assert summary["guard"]["limit_usd"] == 25.0 and summary["guard"]["reason"] is None
+
+
+@pytest.mark.parametrize(("value", "ok"), [(None, BUDGET_GUARD_USD), ("20", 20.0), ("0", None), ("31", None)])
+def test_budget_from_env_is_bounded(tmp_path, value, ok):
+    env = {"OPS_MODE": "load", "OPS_RUN_ID": "load-1", **({"OPS_BUDGET_USD": value} if value else {})}
+    if ok is None:
+        with pytest.raises(ValueError, match="OPS_BUDGET_USD"):
+            config_from_env(env, tmp_path)
+    else:
+        assert config_from_env(env, tmp_path).budget_usd == ok
 
 
 def test_submit_mode_uses_given_applicants(tmp_path):

@@ -90,7 +90,8 @@ def test_steps_are_recorded_from_meter(run_journey):
     _, ctx = run_journey(START, a, [("event", APPROVE)])
     doc = ctx.saved[-1]
     assert [s["step"] for s in doc["steps"]] == ["consent", "assemble", "underwrite", "classify", "policy", "assess"]
-    assert doc["steps"][1]["usage"] == USAGE and doc["steps"][1]["agent"] is True
+    assert doc["steps"][1]["agent"] is False and doc["steps"][3]["agent"] is True
+    assert doc["steps"][5]["usage"] == USAGE and doc["steps"][5]["agent"] is True
     assert doc["steps"][3]["duration_ms"] == 1000
     assert doc["segment"] == {"industry": "카페", "region": "서울", "business_age_band": "3년+"}
 

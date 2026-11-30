@@ -63,7 +63,6 @@ def test_failed_agent_call_counts_call_only():
     ("step", "result", "outcome"),
     [
         ("assemble", {"status": "complete", "flags": []}, "ok"),
-        ("assemble", {"status": "complete", "flags": ["agent_fallback"]}, "degraded"),
         ("assemble", {"status": "partial", "flags": []}, "degraded"),
         ("assess", {"assessment": {"recommendation": "approve"}}, "ok"),
         ("assess", {"assessment": None, "record": {"error": "agents_disabled"}}, "failed"),
@@ -166,7 +165,7 @@ def test_step_records_shape_and_fallback():
     assert rec == {"step": "policy", "outcome": "ok", "started_at": t1.isoformat(), "ended_at": t2.isoformat(),
                    "duration_ms": 3000, "agent": False, "usage": []}
     (bad,) = step_records("assemble", "garbage", {"status": "partial"}, t1, t2)
-    assert (bad["outcome"], bad["usage"], bad["duration_ms"], bad["agent"]) == ("degraded", [], 3000, True)
+    assert (bad["outcome"], bad["usage"], bad["duration_ms"], bad["agent"]) == ("degraded", [], 3000, False)
 
 
 def test_failed_record_keeps_only_exception_type():
