@@ -10,7 +10,7 @@ from evals.metering import CallRecord
 FILES = ("summary.json", "report.md", "calls.jsonl")
 DISCLAIMER = "합성 데이터 기준 결과다. 실제 고객·실제 성능을 나타내지 않으며, 수치는 같은 시드에서도 LLM 응답 변동이 있다."
 FAILURE_ACTIONS = {
-    "classification_wrong": "규칙 분류기(classify-v1)의 USD 키워드를 보강할지, 규칙 밖 적요로 남길지 정한다",
+    "classification_wrong": "규칙 구성은 classify-v1 USD 키워드 보강을, 운영 구성은 Decision 기준 문구·폴백 지시문을 점검한다",
     "agent_error": "calls.jsonl의 상태 코드·재시도를 보고 쿼터·타임아웃을 조정한다",
     "grounding_failed": "분석가 지시문에 근거 ID 규칙 예시를 더하고 라운드 한도를 검토한다",
     "review_not_passed": "검토자 지적 사유를 보고 분석가 지시문을 보강한다",
@@ -39,7 +39,7 @@ METRIC_MAP: dict[str, str | None] = {
     "classify.unresolved_rate": "classify.unresolved_rate",
     "classify.accuracy": None,
     "classify.cache_hit_rate": None,
-    "classify.fallback_rate": None,
+    "classify.fallback_rate": "classify.fallback_rate",
     "classify.threshold_curve": None,
     "classify.app_success_rate": None,
     "classify.model_calls_per_app": None,
@@ -122,17 +122,20 @@ def build_summary(
 
 
 def _classify(s: dict[str, Any]) -> list[str]:
-    out = ["## 2. 거래 분류(규칙 분류기, 모델 호출 없음)", "",
-           "rule-based; no model. USD 운영 심사는 의미 분류를 쓰지 않고 거래마다 규칙 분류기(classify-v1)만 쓴다. "
-           "이 suite는 그 규칙 분류기를 USD 합성 거래의 정답 라벨(규칙 범주)과 거래 단위로 비교한다. "
+    out = ["## 2. 거래 분류(규칙 vs Decision-1.1 운영 구성)", "",
+           "USD 운영 심사는 규칙 분류기(classify-v1)로 먼저 범주를 정하고, 규칙이 못 푼 적요만 가명 처리 후 Decision-1.1에 "
+           "보낸다(신뢰도 0.7 미만·기권·오류는 mini 모델 폴백 한 번). 이 suite는 규칙만 쓴 구성과 운영 구성을 USD 합성 거래의 "
+           "정답 라벨(규칙 범주)과 거래 단위로 비교한다. "
            f"규칙으로 범주가 정해진 거래 비율: {_pct(s.get('rule_resolved_ratio'))} (전체 {s.get('total_txns', 0)}건).", ""]
     configs = s["configs"].items()
-    out += _table(["구성", "신청", "거래", "macro F1", "거래 정확도", "미해결", "모델 호출"],
+    out += _table(["구성", "신청", "거래", "macro F1", "거래 정확도", "미해결", "모델 호출", "Decision 호출", "폴백 항목", "비용"],
                   [[name, c["apps"], c["txns"], _fmt(c["macro_f1"]), _pct(c["txn_accuracy"]), _pct(c["unresolved_rate"]),
-                    c["model_calls"]] for name, c in configs])
+                    c["model_calls"], c.get("decision_calls", 0), c.get("fallback_items", 0),
+                    _usd(c["cost_usd"]) if "cost_usd" in c else "-"] for name, c in configs])
     out += ["구간: generated=생성기 거래, rule_bank=규칙이 풀어야 하는 적요, hard_bank=규칙 키워드에 걸리지 않는 적요"
-            "(규칙의 빈틈).", ""]
+            "(의미 분류가 메우는 빈틈).", ""]
     for name, c in configs:
+        out += [f"### {name}", ""]
         out += _table(["구간", "거래", "거래 정확도", "macro F1"],
                       [[k, v["txns"], _pct(v["txn_accuracy"]), _fmt(v["macro_f1"])] for k, v in c["slices"].items()])
         out += ["라벨별 F1:", ""]
@@ -237,7 +240,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- 단가 출처: {summary['prices_source']}", "",
         "## 1. 데이터셋", "",
         f"기준일 {summary['dataset']['as_of']}, 시드 {json.dumps(summary['dataset']['seeds'])}. "
-        f"분류 신청 {summary['dataset']['classify']['apps']}건(라벨 거래 {summary['dataset']['classify']['labelled_txns']}건, 규칙 분류기만), "
+        f"분류 신청 {summary['dataset']['classify']['apps']}건(라벨 거래 {summary['dataset']['classify']['labelled_txns']}건, 규칙·Decision 운영 구성), "
         f"심사 {summary['dataset']['underwriting']['cases']}건(주입 {summary['dataset']['underwriting']['injected']}건, "
         f"반사실 쌍 {summary['dataset']['underwriting']['counterfactual_pairs']}개), "
         f"조기경보 장면 {len(summary['dataset']['early_warning']['paths'])}개. USD 합성 셀러만 쓴다.", "",
@@ -262,7 +265,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
     lines += ["## 9. 한계", "",
               f"- USD 합성 데이터와 사람이 라벨을 붙인 영문 적요(규칙 뱅크 {summary['dataset']['classify'].get('rule_bank', 0)}종, "
               f"어려운 적요 {summary['dataset']['classify']['hard_bank']}종)로 측정했다. 실제 거래 분포와 다르다.",
-              "- 심사·조기경보는 규칙 분류 카테고리만 쓴다. 분류 suite도 규칙 분류기만 재며, 의미 분류(txn_classify)는 이번 평가에서 재지 않는다.",
+              "- 심사·조기경보 suite는 규칙 분류 카테고리로 입력을 만든다. 의미 분류(Decision-1.1)의 효과는 분류 suite에서 따로 잰다.",
               "- 반사실·주입은 케이스당 1회 실행이라 LLM 변동과 구분되지 않는다.",
               "- 판정자 점수는 LLM 평가라 참고값이며 사람 검토 표본과 같이 본다."]
     if summary["errors"]:
