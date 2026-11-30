@@ -46,7 +46,7 @@ azd 환경에 이전 `AI_ACCOUNT_NAME`이 남아 있어, `ops window/pause/resum
 | `health:mockapi` | `check_health` | Mock API 상태 |
 | `servicebus` | `check_servicebus` | Service Bus 토픽에 메시지 전송(Service Bus가 켜져 있을 때만) |
 | `agent` | `check_agent` | Foundry 프롬프트 에이전트 생성·호출·삭제(capability host 경로 포함) |
-| `decision` | `check_decision` | Decision-1(`systemone`) 질문 1건 |
+| `decision` | `check_decision` | Decision-1.1(`decision-1-1`, `systemone`) 질문 1건 — 배포 확인용이며 USD 심사 경로는 호출하지 않음 |
 | `journey` | `check_journey` | 신청 → 심사역 대기 → 승인 → 모니터링 등록까지 신청 여정 |
 | `consent` | `check_consent_deletion` | 동의 만료 → 삭제 증명 완료, 신청 문서 보존 |
 
@@ -88,7 +88,7 @@ python -m ops fault status                                      # 장애 토글 
 python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>   # report.md·metrics.json
 ```
 
-- `ops load`의 `--count`는 1\~48(기본값은 균형 격자 크기 `len(LOAD_GRID)`), `--interval`은 제출 간격(초, 기본 15)입니다. 결과는 `ops/reports/load-<시각>/`에 저장되며, 측정 실행 하나는 `ops/reports/load-20261102110233/report.md`입니다. 처음 3건(표본)으로 비용 가드가 예상 비용을 계산하고, 한도를 넘거나 대기 시간 안에 끝난 표본이 없어 추정할 수 없으면 나머지 제출을 멈춥니다.
+- `ops load`의 `--count`는 1\~48(기본값은 균형 격자 크기 `len(LOAD_GRID)`), `--interval`은 제출 간격(초, 기본 15)입니다. 결과는 `ops/reports/load-<시각>/`에 저장되며, 최신 측정 실행은 `ops/reports/load-20261128132033/report.md`(균형 48건, USD 전환 전)이고, 첫 측정 `ops/reports/load-20261102110233/report.md`(24건)는 이력입니다. 처음 3건(표본)으로 비용 가드가 예상 비용을 계산하고, 한도를 넘거나 대기 시간 안에 끝난 표본이 없어 추정할 수 없으면 나머지 제출을 멈춥니다.
 - `ops fault run <시나리오>`는 장애를 켜고 신청을 제출한 뒤 `finally`에서 원복합니다. 시나리오는 `source-flaky`, `policy-down`입니다.
 - 장애를 수동으로 켜고 끄는 명령(`src/ops/cli.py`): `python -m ops fault source flaky|off`, `python -m ops fault policy on|off`.
 - **장애 토글 확인**: `python -m ops fault status`는 `source: off|flaky`, `policy: off|unavailable`을 한 줄씩 출력합니다. 시연이나 측정 전에 둘 다 `off`인지 확인합니다. 켜진 채 남았으면 `python -m ops fault source off` / `policy off`(또는 `azd provision`)로 원복합니다.

@@ -1,7 +1,7 @@
 ---
 layout: post
 title: "After the cutover, what can still be re-run?"
-date: 2026-11-30 09:00:00 +0900
+date: 2026-11-29 09:00:00 +0900
 lang: en
 ref: day-26
 days: "2026-11-29 – 2026-11-30"
