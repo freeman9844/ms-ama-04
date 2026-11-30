@@ -143,8 +143,8 @@ def test_four_seller_cutover(seller, policy, codes, decision):
     loan = worker.store.read("loans", app_id, app_id)
     schedule = loan["repayment"]["schedule"]
     assert [i["amount_cents"] for i in schedule] == [83333] * 5 + [83335]
-    assert sum(i["paid_cents"] for i in schedule) == (249999 if bakery else 166666)
-    assert loan["monitoring"]["processed_week"] == 13
+    assert sum(i["paid_cents"] for i in schedule) == (500000 if bakery else 166666)
+    assert loan["monitoring"]["processed_week"] == (26 if bakery else 13)
     assert loan["monitoring"]["status"] == ("completed" if bakery else "paused")
     if not bakery:
         assert loan["monitoring"]["holds"] == ["collections_proposal"]

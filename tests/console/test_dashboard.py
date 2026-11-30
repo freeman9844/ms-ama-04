@@ -286,7 +286,7 @@ def test_loan_summary_progress_severity_buffer_and_chart():
         "alerts": [{"alert_id": "ew-1", "week": 2, "severity": "high"}, {"alert_id": "ew-2", "severity": "medium"}],
     }
     s = dashboard.loan_summary(view)
-    assert (s["processed"], s["progress_pct"], s["alerts"]) == (3, 23.1, 2)
+    assert (s["processed"], s["progress_pct"], s["alerts"]) == (3, 11.5, 2)
     assert s["severity"] == {"high": 1, "medium": 1, "low": 0}
     assert (s["min_buffer"], s["min_buffer_week"], s["baseline_buffer"]) == (12.5, 2, 30.0)
     colors = [g["bars"][0]["parts"][0]["color"] for g in s["chart"]["groups"]]

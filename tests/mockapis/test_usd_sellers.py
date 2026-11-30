@@ -187,18 +187,18 @@ def test_signed_consent_serves_usd_source_and_flow():
 
 
 @pytest.mark.parametrize("seller,slump", [(BAKERY, False), (DAILY, True)])
-def test_thirteen_week_flow_is_native_and_seeded(seller, slump):
+def test_post_loan_flow_is_native_and_seeded(seller, slump):
     case = case_for(seller)
     kwargs = dict(start=AS_OF, seed=1001, loan_id="loan-usd", amount_cents=500_000, installment_cents=84_000)
     flow = postloan.generate_usd_postloan(case, **kwargs)
     assert flow == postloan.generate_usd_postloan(case, **kwargs)
-    assert flow.end == AS_OF + timedelta(days=90)
+    assert flow.end == AS_OF + timedelta(days=postloan.POSTLOAN_DAYS - 1)
     assert any(t.loan_id == "loan-usd" and t.amount_cents == 500_000 for t in flow.transactions)
     early = sum(o.gross_cents for o in flow.orders if AS_OF <= o.order_on < AS_OF + timedelta(weeks=3))
     late = sum(o.gross_cents for o in flow.orders if flow.end - timedelta(weeks=3) < o.order_on <= flow.end)
     assert (late < early / 2) == slump
     if not slump:
-        assert sum(t.amount_cents == -84_000 for t in flow.transactions) == 3
+        assert sum(t.amount_cents == -84_000 for t in flow.transactions) == 6  # 26주 = 월 6회
 
 
 @pytest.mark.parametrize("seller,cause", [

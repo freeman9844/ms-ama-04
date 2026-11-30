@@ -1,10 +1,12 @@
-"""대출 실행 이후 91일 USD 계좌 흐름·정산 원장·주간 마켓 스냅샷 합성(조기경보 재생용, seed 결정론적).
+"""대출 실행 이후 182일(26주) USD 계좌 흐름·정산 원장·주간 마켓 스냅샷 합성(조기경보 재생용, seed 결정론적).
 
 `generate_usd_postloan`이 심사 때와 같은 셀러 엔진(`simulate_usd`)에 원인별 훅을 얹어 만든다(USD_POSTLOAN_SCENARIOS):
 매출 부진(4주차 주문 1/4), 정산 보류(주력 플랫폼 지급을 15~42일 보류 후 일괄 해제, held_cents·released_cents),
 반품 급증(3~8주차 반품률 18%), 비용 증가(3주차부터 정산 공제 8%). 나머지 셀러는 STABLE(정상 영업)이다.
 선지급 시나리오(ADVANCE_AFTER_LOAN): 3주차부터 주력 플랫폼 정산을 선지급 업체가 대신 받고 계좌에는 "Marketplace payout"
 입금으로만 남는다(정산 원장은 그대로). 마켓 블립(MARKET_BLIP): 장부는 그대로고 마켓 취소율만 한 주 튄다.
+선행 일수 백테스트 전용(셀러에 배정하지 않음): 점진 매출 감소(SALES_DECLINE, 3주차부터 매주 주문 6%p씩, 40%에서 멈춤),
+지급 유보(PAYOUT_FREEZE, 3주차부터 주력 플랫폼 지급 90일 유보). `onset_shift`는 모든 충격 시점을 같은 일수만큼 늦춘다.
 - 상환: 30일 주기 상환일(`shared.repayment.due_dates`) 또는 상환 기간(`tenor_months`)의 원리금 일정. 기준일은 흐름의
   첫 거래일이다(오케스트레이터가 같은 기준으로 원장을 만든다).
 - 원장·주문은 대출 전 8주(PRE_LOAN_DAYS)부터 남겨 기준선을 만들 수 있게 한다. 흐름은 지난해 같은 시기 주문
@@ -27,7 +29,7 @@ from shared.money import MIN_REQUEST_CENTS, MAX_REQUEST_CENTS
 from shared.krcalendar import next_business_day
 from shared.repayment import due_dates
 
-POSTLOAN_DAYS = 91
+POSTLOAN_DAYS = 182  # 26주(agents.monitoring.WEEKS × 7). 6개월 상환의 6회차까지 들어온다
 PRE_LOAN_DAYS = 56  # 원장 기준선용 대출 전 8주(심사 때 장부에서 가져온다)
 
 # USD 사후 시나리오(usd-v1) 파라미터. 원인 배정은 FlowScenario 아래 USD_POSTLOAN_SCENARIOS.
@@ -52,6 +54,11 @@ USD_RATING_DROP = -0.3  # 반품 급증 때 주력 플랫폼 평점 변화
 USD_RATING_FROM_DAY = 21  # 평점 하락 시작일
 USD_GRADE_DOWN_DAY = 28  # 매출 부진 때 등급이 한 단계 내려가는 날
 USD_BLIP_DAYS = (35, 41)  # 마켓 블립이 지속되는 구간(포함)
+# 백테스트 전용 미납 유도 시나리오
+USD_DECLINE_STEP_PERCENT = 6  # 점진 매출 감소: 충격 뒤 매주 주문이 평소의 6%p씩 줄고
+USD_DECLINE_FLOOR_PERCENT = 40  # 이 비율에서 멈춘다
+USD_DECLINE_GRADE_PERCENT = 70  # 주문이 이 비율 아래로 내려가면 주력 플랫폼 등급이 한 단계 내려간다
+USD_FREEZE_DAYS = 90  # 지급 유보: 주력 플랫폼 지급을 이 일수만큼 묶었다가 사흘 뒤 푼다
 
 
 class FlowScenario(StrEnum):
@@ -62,6 +69,8 @@ class FlowScenario(StrEnum):
     COST_SURGE = "cost_surge"
     ADVANCE_AFTER_LOAN = "advance_after_loan"
     MARKET_BLIP = "market_blip"  # 장부는 그대로고 마켓 취소율만 한 주 튄다
+    SALES_DECLINE = "sales_decline"  # 백테스트 전용: 주문이 매주 조금씩 줄어든다
+    PAYOUT_FREEZE = "payout_freeze"  # 백테스트 전용: 주력 플랫폼이 지급을 90일 유보한다
 
     @classmethod
     def _missing_(cls, value: object) -> "FlowScenario | None":
@@ -94,13 +103,17 @@ class UsdPostLoanFlow:
 
 def generate_usd_postloan(case: UsdCase, start: date, seed: int, *, loan_id: str, amount_cents: int,
                           installment_cents: int, tenor_months: int | None = None,
-                          scenario: FlowScenario | None = None, days: int = POSTLOAN_DAYS) -> UsdPostLoanFlow:
-    """`scenario`·`days`는 조기경보 선행 일수 백테스트가 셀러에 원인을 바꿔 얹고 기간을 늘릴 때만 쓴다."""
+                          scenario: FlowScenario | None = None, days: int = POSTLOAN_DAYS,
+                          onset_shift: int = 0) -> UsdPostLoanFlow:
+    """`scenario`·`days`·`onset_shift`는 조기경보 선행 일수 백테스트가 셀러에 원인을 바꿔 얹고, 기간을 늘리고,
+    충격 시점을 늦출 때만 쓴다."""
     if (not loan_id or type(amount_cents) is not int or not MIN_REQUEST_CENTS <= amount_cents <= MAX_REQUEST_CENTS
             or type(installment_cents) is not int or not 0 < installment_cents <= amount_cents):
         raise ValueError("Invalid USD loan terms")
     if type(days) is not int or days < POSTLOAN_DAYS:
         raise ValueError(f"days must be an int >= {POSTLOAN_DAYS}")
+    if type(onset_shift) is not int or not 0 <= onset_shift < days:
+        raise ValueError("onset_shift must be an int in [0, days)")
     start = next_business_day(start)
     if start != next_business_day(case.transactions[-1].booked_on + timedelta(days=1)):
         raise ValueError("USD flow start must be contiguous with the account history")
@@ -118,11 +131,12 @@ def generate_usd_postloan(case: UsdCase, start: date, seed: int, *, loan_id: str
     seller = usd_seller(seller_id)
     if scenario is FlowScenario.ADVANCE_AFTER_LOAN:
         seller = replace(seller, advance_label=USD_POSTLOAN_ADVANCE_LABEL)
+    shock = start + timedelta(days=onset_shift)  # 시나리오 훅의 기준일. 대출·상환은 start 그대로다
     books = simulate_usd(seller, f"{seller_id}:{loan_id}", start, end, seed,
                          case.transactions[-1].balance_after_cents, pending=case.pending,
                          loan_id=loan_id, principal=amount_cents, installments=installments,
                          growth_from=start if seller.growth_days else None,
-                         **_usd_scenario(scenario, seller, start))
+                         **_usd_scenario(scenario, seller, shock))
     baseline = start - timedelta(days=PRE_LOAN_DAYS)
     year = timedelta(days=PRIOR_YEAR_DAYS)
     prior_from, prior_to = start - timedelta(days=PRIOR_YEAR_LEAD_DAYS) - year, end - year
@@ -131,7 +145,7 @@ def generate_usd_postloan(case: UsdCase, start: date, seed: int, *, loan_id: str
     market_weeks = ()
     if case.marketplace is not None:
         market_weeks = build_usd_market_flow(
-            case.marketplace, start, orders, pg_settlements, _usd_market_hooks(scenario, seller, start),
+            case.marketplace, start, orders, pg_settlements, _usd_market_hooks(scenario, seller, shock),
             seed=seed, industry=seller.industry).weeks
     return UsdPostLoanFlow(start, end, scenario, books.transactions, orders, pg_settlements,
                            tuple(o for o in case.orders if prior_from <= o.order_on <= prior_to), market_weeks)
@@ -142,9 +156,17 @@ def _main_platform(seller) -> str:
     return max(seller.channel_percent, key=lambda c: c[1])[0]
 
 
+def _decline_percent(onset: date):
+    def sales_percent(d: date) -> int:
+        if d < onset:
+            return 100
+        return max(USD_DECLINE_FLOOR_PERCENT, 100 - USD_DECLINE_STEP_PERCENT * ((d - onset).days // 7 + 1))
+    return sales_percent
+
+
 def _usd_scenario(scenario: FlowScenario, seller, start: date) -> dict:
     """simulate_usd hooks for one cause. Hold, returns and costs start in week 3 (day 14);
-    the sales slump starts in week 4."""
+    the sales slump starts in week 4. `start` is the shock base (loan start + onset_shift)."""
     onset = start + timedelta(days=USD_ONSET_DAY)
     if scenario is FlowScenario.SALES_SLUMP:
         return {"slump_on": start + timedelta(days=USD_SLUMP_ONSET_DAY)}
@@ -161,8 +183,13 @@ def _usd_scenario(scenario: FlowScenario, seller, start: date) -> dict:
         return {"return_rate": return_rate}
     if scenario is FlowScenario.COST_SURGE:
         return {"deduction_rate": lambda d: USD_COST_DEDUCTION_RATE if d >= onset else Decimal(0)}
+    if scenario is FlowScenario.SALES_DECLINE:
+        return {"sales_percent": _decline_percent(onset)}
+    if scenario is FlowScenario.PAYOUT_FREEZE:
+        return {"hold": UsdPayoutHold(_main_platform(seller), onset, onset + timedelta(days=USD_FREEZE_DAYS - 1),
+                                      onset + timedelta(days=USD_FREEZE_DAYS + 2))}
     if scenario is FlowScenario.ADVANCE_AFTER_LOAN:
-        # The lender keeps buying payouts that settle after the 13 weeks, so the last week still gets its advances.
+        # The lender keeps buying payouts that settle after the 26 weeks, so the last week still gets its advances.
         return {"advance_from": start + timedelta(days=USD_POSTLOAN_ADVANCE_DAY), "advance_to": date.max}
     return {}
 
@@ -182,6 +209,12 @@ def _usd_market_hooks(scenario: FlowScenario, seller, start: date) -> MarketHook
     if scenario is FlowScenario.SALES_SLUMP:
         down_from = start + timedelta(days=USD_GRADE_DOWN_DAY)
         return MarketHooks(grade_steps=lambda d: 1 if d >= down_from else 0)
+    if scenario is FlowScenario.SALES_DECLINE:
+        percent = _decline_percent(start + timedelta(days=USD_ONSET_DAY))
+        return MarketHooks(grade_steps=lambda d: 1 if percent(d) < USD_DECLINE_GRADE_PERCENT else 0)
+    if scenario is FlowScenario.PAYOUT_FREEZE:
+        return MarketHooks(penalties=(StorePenalty(platform=_main_platform(seller),
+                                                   occurred_on=start + timedelta(days=USD_ONSET_DAY), kind="warning"),))
     if scenario is FlowScenario.MARKET_BLIP:
         blip_from = start + timedelta(days=USD_BLIP_DAYS[0])
         blip_to = start + timedelta(days=USD_BLIP_DAYS[1])

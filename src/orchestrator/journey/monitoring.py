@@ -439,7 +439,7 @@ def _run_weeks(deps: Deps, loan_id: str, replay_id: str, first_week: int) -> Non
                 deps.sleep(rest)
             if _after_week(deps, loan_id, replay_id, week, ids[0] if ids else None) != "next":
                 break
-    except Exception as e:  # noqa: BLE001 - 큐 재시도는 13주를 처음부터 다시 돌린다(LLM 비용). 실패를 기록하고 콘솔에서 다시 시작한다
+    except Exception as e:  # noqa: BLE001 - 큐 재시도는 26주를 처음부터 다시 돌린다(LLM 비용). 실패를 기록하고 콘솔에서 다시 시작한다
         loan = deps.store.read(LOANS, loan_id, loan_id)
         if loan and (loan.get("monitoring") or {}).get("replay_id") == replay_id:
             loan["updated_at"] = deps.clock().isoformat()

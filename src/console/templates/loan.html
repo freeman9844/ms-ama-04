@@ -163,7 +163,7 @@
     {% if user.can_decide %}
     <form method="post" action="/loans/{{ l.id|path }}/replay">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit"{% if replay_blocked or replay_held %} disabled{% endif %}>{{ _("Replay 13 post-loan weeks") }}{% if m.replay_id %}{{ _(" (again)") }}{% endif %}</button>
+      <button type="submit"{% if replay_blocked or replay_held %} disabled{% endif %}>{{ _("Replay %(n)s post-loan weeks", n=replay_weeks) }}{% if m.replay_id %}{{ _(" (again)") }}{% endif %}</button>
     </form>
     {% endif %}
   </div>
@@ -214,7 +214,7 @@
   <dt>{{ _("Applicant") }}</dt><dd>{{ sl.applicant(l.applicant_id, user.can_restore) }} · {{ l.industry|dt }}</dd>
   <dt>{{ _("Loan") }}</dt><dd>{{ l.amount_cents|usd_cents }} / {{ _("%(n)s months", n=l.tenor_months) }} · {{ l.decision }} · {{ l.approved_at|kst }} KST</dd>
   <dt>{{ _("Baseline") }}</dt><dd>{{ _("Avg weekly revenue %(revenue)s · cash buffer %(days)s days", revenue=l.baseline.avg_weekly_revenue_cents|usd_cents, days=l.baseline.cash_buffer_days) }}</dd>
-  {% if m.replay_id %}<dt>{{ _("Replay") }}</dt><dd>{{ m.replay_id }} · {{ m.mode }} · {{ _("%(done)s/%(total)s weeks", done=m.processed_week, total=13) }} · {{ _("Started %(at)s", at=m.started_at) }}{% if m.resumed_at %} · {{ _("Resumed %(n)s times", n=m.resumed_at|length) }}{% endif %}{% if m.stopped_at %} · {{ _("Stopped %(at)s", at=m.stopped_at) }}{% endif %}</dd>{% endif %}
+  {% if m.replay_id %}<dt>{{ _("Replay") }}</dt><dd>{{ m.replay_id }} · {{ m.mode }} · {{ _("%(done)s/%(total)s weeks", done=m.processed_week, total=replay_weeks) }} · {{ _("Started %(at)s", at=m.started_at) }}{% if m.resumed_at %} · {{ _("Resumed %(n)s times", n=m.resumed_at|length) }}{% endif %}{% if m.stopped_at %} · {{ _("Stopped %(at)s", at=m.stopped_at) }}{% endif %}</dd>{% endif %}
   {% if m.error %}<dt>{{ _("Error") }}</dt><dd class="error">{{ m.error }}</dd>{% endif %}
 </dl>
 </section>

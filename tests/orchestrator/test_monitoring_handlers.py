@@ -605,13 +605,13 @@ def test_usd_worker_partial_redelivery_and_late_payoff(mock_app):
     assert monitoring_module.run_collections(deps, LOAN, cid) is None
 
 
-def test_usd_final_week_resolved_before_hold_does_not_publish_week_fourteen(mock_app):
+def test_usd_final_week_resolved_before_hold_does_not_publish_next_week(mock_app):
     from shared.contracts import USD_V1
     deps = make_deps(mock_app, events=Outbox())
     deps.store.upsert(LOANS, dict(USD_V1.model_dump(), id=LOAN, monitoring=dict(status="replaying",
-        processed_week=13, replay_id="rp-final", weeks=[{"case_id": "rc-final"}])))
+        processed_week=WEEKS, replay_id="rp-final", weeks=[{"case_id": "rc-final"}])))
     deps.store.upsert(ALERTS, dict(id="rc-final", loan_id=LOAN, status="rejected", proposal={"status": "rejected"}))
-    monitoring_module._continue(deps, LOAN, "rp-final", 13, "rc-final")
+    monitoring_module._continue(deps, LOAN, "rp-final", WEEKS, "rc-final")
     assert not deps.events.sent and loan(deps)["monitoring"]["status"] == "completed"
 
 
@@ -764,10 +764,10 @@ def test_usd_officer_to_servicing(run_journey, seller, stress, high):
             assert officer_contacts(deps, rid)[0]["reason"] == "weekly_limit"
     doc = loan(deps)
     assert doc["monitoring"]["status"] == "completed"
-    assert [w["week"] for w in doc["monitoring"]["weeks"]] == list(range(1, 14))
+    assert [w["week"] for w in doc["monitoring"]["weeks"]] == list(range(1, WEEKS + 1))
     assert len(doc["monitoring"]["weeks"][0]["projection"]["path"]) == 28
     if not high:
-        assert sum(i.get("paid_cents", 0) for i in doc["repayment"]["schedule"]) == 83333 * (2 if stress else 3)
+        assert sum(i.get("paid_cents", 0) for i in doc["repayment"]["schedule"]) == (83333 * 2 if stress else 500000)
     else:
         assert len(doc["repayment"]["plan_history"]) == 1
         history = doc["repayment"]["plan_history"][0]
@@ -958,7 +958,7 @@ def test_usd_watch_journal_and_alerts(run_journey):
     assert s1["on"] == first_high["row"]["end"]
     assert mon["escalation"]["stage1"]["alert_id"] == first_high["watch"]["alert_id"]
     assert all(w["investigation"] is None for w in weeks if w["watch"]["agent"] is None)
-    assert 0 < agents.calls <= 8
+    assert 0 < agents.calls <= 10  # 26주 중 단계 변화·높음 재확인 주에만 부른다(조용한 주는 건너뜀)
     assert mon["watch"]["stages"] == [w["watch"]["stage"] for w in weeks]
 
 
@@ -1000,7 +1000,7 @@ def test_usd_cause_update_keeps_alert_id_and_does_not_republish(run_journey, mon
     assert len(alerts(deps)) == len(created)
     published = [json.loads(b)["alert_id"] for b in outbox.bodies(TOPIC_ALERT)]
     assert published == created and published.count(alert_id) == 1
-    assert agents.calls <= 8
+    assert agents.calls <= 10
 
 
 def test_usd_agents_disabled_still_escalates(run_journey):
@@ -1622,8 +1622,8 @@ def test_new_replay_rebuilds_the_ledger(mock_app):
     second = replay(deps)["replay_id"]
     assert second != first
     schedule = loan(deps)["repayment"]["schedule"]
-    assert [s["status"] for s in schedule[:3]] == ["paid"] * 3 and all(not s["case_id"] for s in schedule)
-    assert [c["by"] for c in contacts(deps, second)] == ["reminder"] * 3
+    assert len(schedule) == 6 and all(s["status"] == "paid" and not s["case_id"] for s in schedule)  # 26주 안에 6회 모두
+    assert [c["by"] for c in contacts(deps, second)] == ["reminder"] * 6
 
 
 def test_reminder_is_not_resent_when_a_week_is_retried(mock_app):
@@ -2780,11 +2780,11 @@ def test_plan_choice_then_approval_changes_schedule_and_replay(mock_app):
     original_debit = next(t for t in deps.raw.get_json(f"consent-{before['monitoring']['consent_id']}", "flow.json")
                           if t["description"] == USD_DEBIT and t["booked_on"] == before["repayment"]["schedule"][1]["due_on"])
     move = next(o for o in before["repayment"]["offer"]["options"] if o["option"] == "move")
-    assert move["replaces"] == ["i2"]
+    assert move["replaces"] == ["i2", "i3", "i4", "i5"]  # 26주 흐름 안으로 옮길 수 있는 회차 모두(6회차는 흐름 끝 뒤)
     assert choose(deps, "move") is True
     doc = loan(deps)
     change = doc["repayment"]["plan_change"]
-    assert change == {"change_id": f"pc-{replay_id}", "option": "move", "items": move["items"], "replaces": ["i2"],
+    assert change == {"change_id": f"pc-{replay_id}", "option": "move", "items": move["items"], "replaces": move["replaces"],
                       "status": "pending_officer", "requested_at": NOW.isoformat(), "officer_id": None,
                       "decided_at": None, "reason": None}
     assert (doc["repayment"]["offer"]["status"], doc["repayment"]["offer"]["choice"]) == ("chosen", "move")
@@ -2799,7 +2799,8 @@ def test_plan_choice_then_approval_changes_schedule_and_replay(mock_app):
     (hist,) = led["plan_history"]
     assert hist == {
         "change_id": f"pc-{replay_id}", "option": "move", "applied_from": (AS_OF + timedelta(days=7 * week)).isoformat(),
-        "before": [{"key": "i2", "due_on": old["due_on"], "amount_cents": led["installment_cents"]}],
+        "before": [{"key": f"i{s['no']}", "due_on": s["due_on"], "amount_cents": led["installment_cents"]}
+                   for s in before["repayment"]["schedule"][1:5]],
         "after": [{"key": item_key(i), "due_on": i["due_on"], "amount_cents": i["amount_cents"]} for i in move["items"]],
         "officer_id": "officer-1", "decided_at": NOW.isoformat(),
     }
@@ -2917,8 +2918,10 @@ class LateHighAgents(ScriptedAgents):
         return LateHigh()
 
 
-def test_stage_two_without_plan_options_is_skipped(mock_app):
-    # 10주차 1단계, 11주차 2단계: 다음 회차(3회차 1/29)는 옮기거나 나눌 지급일이 흐름 안에 없다.
+def test_stage_two_without_plan_options_is_skipped(mock_app, monkeypatch):
+    # 10주차 1단계, 11주차 2단계. 26주 흐름에서는 3회차(1/29)를 옮길 지급일이 있으므로, 흐름 끝이 가까워
+    # 옮기거나 나눌 날이 없는 경우(유지만 남음)를 플랜 옵션을 비워 재현한다.
+    monkeypatch.setattr(monitoring_module, "_plan_options", lambda *a: [{"option": "keep", "items": [], "replaces": []}])
     deps = make_deps(mock_app, agents=LateHighAgents())
     approved_loan(deps, "seller-dailylook-01")
     replay_id = replay(deps)["replay_id"]

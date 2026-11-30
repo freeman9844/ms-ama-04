@@ -36,7 +36,7 @@ from shared.contracts import (
 )
 
 EW_AGENT = "early-warning-investigator"
-# 인라인 재생은 13주 조사를 몇 분 안에 몰아 돌려 게이트웨이 토큰 한도(429)에 걸리기 쉽다. 지수 백오프로 최대 5번 다시 보낸다.
+# 인라인 재생은 26주 조사를 몇 분 안에 몰아 돌려 게이트웨이 토큰 한도(429)에 걸리기 쉽다. 지수 백오프로 최대 5번 다시 보낸다.
 EW_THROTTLE_RETRIES = 5
 MAX_TXNS = 20
 MAX_SIGNALS = 6

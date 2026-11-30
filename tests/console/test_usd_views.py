@@ -634,7 +634,7 @@ def test_watch_chart_inside_journal_card():
     for n in range(1, 6):
         assert f'href="#journal-w{n}"' in card
     assert 'href="#journal-w6"' not in card
-    assert card.count('class="slot-empty"') == 8
+    assert card.count('class="slot-empty"') == 21
     assert 'class="stage-high"' in card and "🔔 High" in card
     for text in ("Settlement orders (3 wks)", "Settlement orders (1 wk)", "Bank revenue (3 wks)",
                  "Projected min balance", "Week 5 projected min balance -$480", "Week 3 · Medium"):

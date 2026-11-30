@@ -323,7 +323,7 @@ def _templates() -> Environment:
     env.globals.update(
         htmx_src=HTMX_SRC, htmx_sri=HTMX_SRI, demo_applicants=SCENE_APPLICANTS, demo_actions=DEMO_ACTIONS,
         monitoring_refresh_seconds=MONITORING_REFRESH_SECONDS, detail_refresh_seconds=DETAIL_REFRESH_SECONDS,
-        replay_refresh_seconds=REPLAY_REFRESH_SECONDS, msr=MARKET_SCORE_RULES,
+        replay_refresh_seconds=REPLAY_REFRESH_SECONDS, msr=MARKET_SCORE_RULES, replay_weeks=WEEKS,
         locale=i18n.current, lang_url=i18n.lang_url, languages=i18n.languages,
     )
     return env
@@ -951,7 +951,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             return loan_page(user, loan, 409, error=_("A new replay can start only after pending decisions and the resume check are done."))
         # 기본값(action=start)은 빼서 보낸다: 배포 순서와 관계없이 이전 오케스트레이터(extra=forbid)도 받는다.
         queue_servicing(REPLAY_QUEUE, loan, ReplayRequest(loan_id=loan["id"]), exclude_defaults=True)
-        return loan_sent(user, loan, _("Sent the 13-week post-loan replay request to the queue. Alerts appear as each week is processed."))
+        return loan_sent(user, loan, _("Sent the %(n)s-week post-loan replay request to the queue. Alerts appear as each week is processed.", n=WEEKS))
 
     @app.post("/loans/{loan_id}/replay/{action}", response_class=HTMLResponse)
     def replay_resume_or_stop(loan_id: str, action: str, posted: Posted = Depends(decider_form)) -> HTMLResponse:

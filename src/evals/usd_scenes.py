@@ -66,16 +66,16 @@ class Scene(NamedTuple):
 
 def prepare(seller: str, *, as_of: date = AS_OF, basis: list[dict] | None = None, prior_year: bool = True,
             market: bool = True, scenario: postloan.FlowScenario | None = None, seed: int = SEED,
-            weeks: int = WEEKS) -> Scene:
+            weeks: int = WEEKS, onset_shift: int = 0) -> Scene:
     """usd-v2 승인으로 대출을 잡고 사후 흐름을 만든다. `loan["monitoring"]["weeks"]`는 비어 있다.
-    `scenario`·`seed`·`weeks`는 선행 일수 백테스트(`evals.usd_lead_time`)만 바꾼다."""
+    `scenario`·`seed`·`weeks`·`onset_shift`는 선행 일수 백테스트(`evals.usd_lead_time`)만 바꾼다."""
     uw = underwrite_at(seller, as_of)
     stored = {"features": uw.features.model_dump(mode="json"), "monthly": uw.monthly}
     decision = explain(uw.features, rules_for_version("usd-v2")).decision
     case = case_at(seller, as_of)
     flow = postloan.generate_usd_postloan(case, as_of, seed, loan_id=LOAN_ID, amount_cents=AMOUNT_CENTS,
                                           installment_cents=INSTALLMENT_CENTS, scenario=scenario,
-                                          days=max(postloan.POSTLOAN_DAYS, 7 * weeks))
+                                          days=max(postloan.POSTLOAN_DAYS, 7 * weeks), onset_shift=onset_shift)
     pg = UsdPgFlow(**USD_V1.model_dump(), settlements=flow.pg_settlements, orders=flow.orders,
                    prior_year_orders=flow.prior_year_orders if prior_year else ())
     mkt = UsdMarketFlow(**USD_V1.model_dump(), weeks=flow.market_weeks) if market else None

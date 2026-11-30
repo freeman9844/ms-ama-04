@@ -42,7 +42,7 @@ def main_baseline_cancel_rate(flow, platform):
 def test_preloan_weeks_match_underwriting_store(seller):
     case, flow = flow_for(seller)
     platforms = case.marketplace.platforms
-    assert len(flow.market_weeks) == 21 * len(platforms)
+    assert len(flow.market_weeks) == 34 * len(platforms)
     by_code = {p.platform_code: p for p in platforms}
     for n in range(-7, 1):
         for platform_code, underwriting in by_code.items():
