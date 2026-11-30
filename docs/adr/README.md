@@ -8,7 +8,7 @@
 | [ADR-002](ADR-002-model-deployment.md) | 모델 배포 유형 | 채택 · as-built | Global Standard + 전송 전 가명화, SKU는 Bicep 파라미터로 전환 가능 | [architecture](../architecture.md), [troubleshooting](../runbook/troubleshooting.md) |
 | [ADR-003](ADR-003-deterministic-policy.md) | 결정적 Policy Engine | 채택 · as-built | 신용 규칙은 버전드 YAML 순수 함수가 판정, LLM은 추천만, 실패 시 fail-closed | [architecture](../architecture.md) |
 | [ADR-004](ADR-004-private-network-deploy-window.md) | 완전 사설망 + 배포 창 | 채택 · as-built | 평상시 PE 전용, 운영자 작업만 배포 창으로 IP 하나를 잠시 허용 | [deploy](../runbook/deploy.md), [deploy-history](../runbook/deploy-history.md) |
-| [ADR-005](ADR-005-classification-model.md) | 거래 분류 모델 | 채택 · as-built | 규칙 선분류 + Microsoft-Decision-1 + mini 폴백(단가 미확인) | [agents](../agents.md) |
+| [ADR-005](ADR-005-classification-model.md) | 거래 분류 모델 | 채택 · as-built(USD 심사 미사용) | 규칙 선분류 + Microsoft-Decision-1.1(입력 $0.042/1M) + luna 폴백. USD 심사는 규칙 분류만([ADR-012](ADR-012-usd-only-english-i18n.md)) | [agents](../agents.md) |
 | [ADR-006](ADR-006-two-container-apps-environments.md) | Container Apps 환경 2개 | 대체됨(ADR-011) | internal `cae-int` 하나로 통합, 콘솔 진입은 App Gateway WAF([ADR-011](ADR-011-appgw-waf-entry.md)) | [architecture](../architecture.md) |
 | [ADR-007](ADR-007-demo-auth-mode.md) | 데모 인증 모드 | 채택 · as-built | Easy Auth off + 고정 역할 + IP 허용만, 전환 시 Entra 복원 | [architecture](../architecture.md), [deploy-history](../runbook/deploy-history.md) |
 | [ADR-008](ADR-008-vnet-jobs-for-eval-ops.md) | 평가·운영 VNet Job | 채택 · as-built | 사설 데이터 접근은 VNet 안 Container Apps Job, 결과는 로그 조각으로 회수 | [deploy](../runbook/deploy.md) |

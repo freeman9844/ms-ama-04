@@ -12,7 +12,7 @@
 
 - **건당 AI 비용**: 실측 토큰 × 모델 단가의 합을 신청 수로 나눈 값. 토큰 집계와 단가 적용은 `src/opsmetrics/cost.py`의 `ai_cost`가, 물량별 건당 환산은 `unit_economics`가 계산한다. 단가는 `src/evals/prices.json`(Azure OpenAI Global Standard, USD/1M 토큰)에서 읽는다.
 - **월 고정비**: 모델 사용량과 무관하게 매달 드는 인프라 비용. 물량이 늘수록 건당 분담액이 줄어 규모의 경제가 작동한다.
-- 단가를 확인하지 못한 호출(`decision-1-1`, 이전 `decision-1`)은 토큰이 0으로 집계되어 금액에 들어가지 않고 "단가 미확인 호출 수"로만 남는다(`src/evals/prices.json`에서 두 배포의 단가는 `null`).
+- 단가를 확인하지 못한 호출(이전 `decision-1`)은 금액에 들어가지 않고 "단가 미확인 호출 수"로만 남는다(`src/evals/prices.json`에서 단가 `null`). `decision-1-1`은 Microsoft 발표(2026-11-17) 단가 입력 $0.042/1M·출력 무료를 넣었다. 다만 운영 계량은 Decision 호출을 토큰 0으로 기록하므로(`src/orchestrator/journey/metering.py`) 부하 보고서에서는 $0으로 잡힌다(계산 추정 건당 $0.0002 미만). USD 심사는 규칙 분류만 써서 Decision을 부르지 않는다([ADR-012](adr/ADR-012-usd-only-english-i18n.md)).
 
 ## 건당 AI 비용
 
