@@ -69,9 +69,10 @@ python -m ops eval --suite all                      # Job 시작 → 종료 대�
 python -m ops eval --collect <실행 이름>            # 회수만 다시(로그 수집 지연으로 복원 실패했을 때)
 python -m ops gateway probe --mode throttle         # AI 게이트웨이 토큰 한도(429) 재현 → eval/reports/<실행>/probe.json
 python -m ops gateway probe --mode unsafe           # 콘텐츠 차단(403) 재현. 재현 안 되면 종료 코드 2
+$env:PYTHONPATH='src'; python -m evals.usd_lead_time --out eval\reports\usd-lead-<시각>   # 조기경보 리드 백테스트(로컬, 모델 호출 없음, 약 40초)
 ```
 
-- 산출물은 `eval/reports/<실행 이름>/`에 저장됩니다. 현행 USD 실측 실행은 분류 `eval/reports/job-eval-xv9ktac/report.md`(규칙 vs Decision-1.1 운영 구성), 심사·안전성 `eval/reports/job-eval-b079a7z/report.md`, 조기경보 `eval/reports/job-eval-p6uxbbd/report.md`(2026-11-30)입니다. 분류 규칙 기준선 `eval/reports/job-eval-g4nnrya/report.md`는 이력, `eval/reports/job-eval-9imbutm/report.md`는 KRW 기준(이력)입니다.
+- 산출물은 `eval/reports/<실행 이름>/`에 저장됩니다. 현행 USD 실측 실행은 분류 `eval/reports/job-eval-xv9ktac/report.md`(규칙 vs Decision-1.1 운영 구성), 심사·안전성 `eval/reports/job-eval-b079a7z/report.md`, 조기경보 `eval/reports/job-eval-p6uxbbd/report.md`, 조기경보 리드 백테스트 `eval/reports/usd-lead-20261130193232/report.md`(2026-11-30)입니다. 리드 백테스트는 usd-v2 승인 셀러 12명 × 시나리오 7개 × 시드 3개(26주)를 결정적 탐지기로 재생해 첫 경보와 첫 미납 회차의 간격·정밀도를 셉니다(`--weeks`, `--seeds`). 분류 규칙 기준선 `eval/reports/job-eval-g4nnrya/report.md`는 이력, `eval/reports/job-eval-9imbutm/report.md`는 KRW 기준(이력)입니다.
 - `ops eval --suite`의 값은 `all`, `classify`, `underwriting`, `early_warning`, `safety`입니다(`src/ops/cli.py`의 `EVAL_SUITES`).
 - 결과 해석과 한계는 리포트의 한계 절과 [deploy-history](deploy-history.md)의 P6a 절을 봅니다.
 - `ops gateway probe`는 eval Job으로 프로브를 돌려 AI 게이트웨이 동작을 확인합니다(`--mode all|throttle|unsafe`, 기본 `all`; `--collect <실행>`으로 끝난 결과만 회수). 프로브 모드에서는 클라이언트 429 재시도를 꺼서 APIM의 429가 그대로 보입니다. `AI_GATEWAY_ROUTING`이 켜져 있어야 합니다([deploy](deploy.md#ai-게이트웨이-켜기끄기)). 평가 리포트의 게이트웨이 줄은 "콘텐츠 차단 N건, 토큰 한도 N건"으로 요약합니다.
@@ -82,13 +83,15 @@ python -m ops gateway probe --mode unsafe           # 콘텐츠 차단(403) 재�
 
 ```powershell
 python -m ops load                                              # 측정 배치(기본 48건=균형 격자 전체) → ops/reports/load-<시각>/
+python -m ops load --budget 20                                  # 비용 가드 한도 상향(기본 $8, 최대 $30)
 python -m ops fault run source-flaky                            # 장애 ① → ops/reports/fault-<시각>/
 python -m ops fault run policy-down                             # 장애 ②
 python -m ops fault status                                      # 장애 토글 상태
 python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>   # report.md·metrics.json
 ```
 
-- `ops load`의 `--count`는 1\~48(기본값은 균형 격자 크기 `len(LOAD_GRID)`), `--interval`은 제출 간격(초, 기본 15)입니다. 결과는 `ops/reports/load-<시각>/`에 저장되며, 최신 측정 실행은 `ops/reports/load-20261128132033/report.md`(균형 48건, USD 전환 전)이고, 첫 측정 `ops/reports/load-20261102110233/report.md`(24건)는 이력입니다. 처음 3건(표본)으로 비용 가드가 예상 비용을 계산하고, 한도를 넘거나 대기 시간 안에 끝난 표본이 없어 추정할 수 없으면 나머지 제출을 멈춥니다.
+- `ops load`의 `--count`는 1\~48(기본값은 균형 격자 크기 `len(LOAD_GRID)`), `--interval`은 제출 간격(초, 기본 15)입니다. 결과는 `ops/reports/load-<시각>/`에 저장되며, 최신 측정 실행은 `ops/reports/load-20261130104720/report.md`(USD 균형 48건, `--budget 20`)이고, `load-20261128132033`(USD 전환 전)·`load-20261102110233`(24건)은 이력입니다. 처음 3건(표본)으로 비용 가드가 예상 비용을 계산하고, 한도를 넘거나 대기 시간 안에 끝난 표본이 없어 추정할 수 없으면 나머지 제출을 멈춥니다. 한도는 기본 $8(`BUDGET_GUARD_USD`)이고 `--budget`(Job 환경 변수 `OPS_BUDGET_USD`)으로 $30까지 올립니다. USD 48건은 약 $10이 들어 기본 한도로는 중간에 멈춥니다.
+- 단계 성공률(SLO2)은 에이전트 단계(`classify`, `assess`)만 셉니다. 데이터 수집은 결정적 코드라 2026-11-30부터 에이전트 단계에서 뺐습니다(`src/orchestrator/journey/metering.py`). 그 전에 저장된 신청은 수집 단계가 degraded로 남아 있어 `ops metrics`가 그대로 셉니다.
 - `ops fault run <시나리오>`는 장애를 켜고 신청을 제출한 뒤 `finally`에서 원복합니다. 시나리오는 `source-flaky`, `policy-down`입니다.
 - 장애를 수동으로 켜고 끄는 명령(`src/ops/cli.py`): `python -m ops fault source flaky|off`, `python -m ops fault policy on|off`.
 - **장애 토글 확인**: `python -m ops fault status`는 `source: off|flaky`, `policy: off|unavailable`을 한 줄씩 출력합니다. 시연이나 측정 전에 둘 다 `off`인지 확인합니다. 켜진 채 남았으면 `python -m ops fault source off` / `policy off`(또는 `azd provision`)로 원복합니다.
@@ -107,4 +110,4 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 | 모델, Functions, Container Apps, Cosmos serverless | 사용량 기반 | 유휴 시 거의 0 |
 | Application Gateway WAF v2 | 약 $370 | 콘솔 진입점, 상시([ADR-011](../adr/ADR-011-appgw-waf-entry.md)) |
 
-월 고정비의 실측 추정은 최신 `ops/reports/load-20261128063941/report.md`(Cost Management 2026-11-20\~11-26 일평균 × 30, Service Bus 끈 상태 월 $671.36)를 봅니다. 위 표와 집계 방식이 달라 직접 비교하지 않습니다([비용 모델](../cost-model.md#월-고정비)).
+월 고정비의 실측 추정은 최신 `ops/reports/load-20261130104720/report.md`(Cost Management 2026-11-22\~11-28 일평균 × 30, 월 $822.74)를 봅니다. 위 표와 집계 방식이 달라 직접 비교하지 않습니다([비용 모델](../cost-model.md#월-고정비)).

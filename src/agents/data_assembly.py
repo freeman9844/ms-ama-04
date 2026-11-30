@@ -27,7 +27,6 @@ SOURCE_SCOPE = {
 }
 REQUIRED = ("profile", "transactions")
 MAX_ATTEMPTS = 3
-FLAG_AGENT_FALLBACK = "agent_fallback"
 
 _ADAPTERS: dict[str, TypeAdapter[Any]] = {
     "profile": TypeAdapter(UsdProfile), "transactions": TypeAdapter(list[UsdTransaction]),
@@ -160,7 +159,7 @@ def assemble(
         "agent": None,
         "agent_assessment": None,
         "agent_error": None,
-        "flags": [FLAG_AGENT_FALLBACK],
+        "flags": [],
         "conversation_id": None,
     }
     return AssemblyResult(report=report, data=dict(session.data))

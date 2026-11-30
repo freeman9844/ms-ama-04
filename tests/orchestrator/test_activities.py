@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from agents.data_assembly import FLAG_AGENT_FALLBACK, SourceError
+from agents.data_assembly import SourceError
 from agents.gateway import GatewayRunner
 from agents.runtime import AgentError, AgentRun, FoundryAgents
 from agents.underwriting import ANALYST_AGENT, FLAG_ASSESSMENT_UNAVAILABLE, REVIEWER_AGENT
@@ -223,7 +223,7 @@ def test_request_consent_unknown_applicant_raises(deps):
 def test_assemble_data_writes_raw_blobs_per_consent(deps):
     consent, report = assembled(deps)
     assert report["status"] == "complete"
-    assert FLAG_AGENT_FALLBACK in report["flags"]
+    assert report["flags"] == []
     container = f"consent-{consent['consent_id']}"
     names = {name for (c, name) in deps.raw.blobs if c == container}
     assert names == {"profile.json", "transactions.json", "tax.json", "pg.json", "marketplace.json"}

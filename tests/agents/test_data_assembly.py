@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 from pydantic_core import to_jsonable_python
 
-from agents.data_assembly import FLAG_AGENT_FALLBACK, SourceError, assemble, build_pseudonymizer, case_entities
+from agents.data_assembly import SourceError, assemble, build_pseudonymizer, case_entities
 from mockapis.demo import build_usd_cases
 from mockapis.synth import generate_usd_case
 from shared.contracts import USD_V1
@@ -54,7 +54,7 @@ def test_collects_every_consented_source_deterministically(cases):
     case = cases["seller-dailylook-01"]
     result, api = run_assembly(case)
     r = result.report
-    assert (r["status"], r["missing_sources"], r["flags"]) == ("complete", [], [FLAG_AGENT_FALLBACK])
+    assert (r["status"], r["missing_sources"], r["flags"]) == ("complete", [], [])
     assert (r["agent"], r["agent_assessment"], r["agent_error"], r["conversation_id"]) == (None, None, None, None)
     assert {s: v["fetched_by"] for s, v in r["sources"].items()} == dict.fromkeys(SOURCES, "safety_net")
     assert r["sources"]["transactions"]["records"] == len(case.transactions)

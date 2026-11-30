@@ -24,6 +24,8 @@ TENOR_MONTHS = 6
 MAX_COUNT = len(LOAD_GRID)
 GUARD_SAMPLE = 3
 BUDGET_GUARD_USD = 8.0
+# OPS_BUDGET_USD로 가드를 올릴 수 있는 상한. 오타로 가드가 사실상 꺼지는 것을 막는다.
+MAX_BUDGET_USD = 30.0
 POLL_S = 15
 SOURCES = ("load", "fault")
 _RUN_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -50,6 +52,7 @@ class Config:
     run_ids: tuple[str, ...]
     wait_s: float
     out_dir: Path
+    budget_usd: float = BUDGET_GUARD_USD
 
 
 def _csv(value: str | None) -> tuple[str, ...]:
@@ -82,11 +85,14 @@ def config_from_env(env: Mapping[str, str], out_dir: Path = Path("/tmp/ops")) ->
         last = count if mode == "load" else len(applicants)
         if not _APPLICATION_ID.match(message(run_id, last, "", datetime.now(UTC), source)["application_id"]):
             raise ValueError("OPS_RUN_ID: application_id 패턴 위반")
+    budget_usd = float(env.get("OPS_BUDGET_USD", BUDGET_GUARD_USD))
+    if not 0 < budget_usd <= MAX_BUDGET_USD:
+        raise ValueError(f"OPS_BUDGET_USD 0~{MAX_BUDGET_USD:g}")
     # 대기 기본값 1500초: 최악 2·대기 + 47·15초 = 3705초가 job-ops replicaTimeout(5400초) 안에 든다.
     return Config(
         mode=mode, run_id=run_id, count=count, interval_s=float(env.get("OPS_INTERVAL_S", 15)),
         applicants=applicants, source=source,
-        run_ids=run_ids, wait_s=float(env.get("OPS_WAIT_S", 1500)), out_dir=out_dir,
+        run_ids=run_ids, wait_s=float(env.get("OPS_WAIT_S", 1500)), out_dir=out_dir, budget_usd=budget_usd,
     )
 
 
@@ -119,7 +125,7 @@ def _wait(store: Store, run_id: str, ids: set[str], deadline: datetime, clock, s
         sleep(POLL_S)
 
 
-def _guard(docs: list[dict[str, Any]], count: int, prices: dict) -> dict[str, Any]:
+def _guard(docs: list[dict[str, Any]], count: int, prices: dict, limit_usd: float = BUDGET_GUARD_USD) -> dict[str, Any]:
     finished = [d for d in docs if done(d)]
     cost = ai_cost([project(d) for d in finished], prices)
     per_app = cost["per_application_usd"] if finished else None
@@ -128,10 +134,10 @@ def _guard(docs: list[dict[str, Any]], count: int, prices: dict) -> dict[str, An
     if projected is None:
         reason = "inconclusive"
     else:
-        reason = "over_budget" if projected > BUDGET_GUARD_USD else None
+        reason = "over_budget" if projected > limit_usd else None
     # 단가 없는 호출은 비용 0으로 잡혀 과소 추정이 된다. 중단 사유는 아니고 기록만 한다.
     return {"sample": len(finished), "per_application_usd": per_app, "projected_usd": projected,
-            "limit_usd": BUDGET_GUARD_USD, "unpriced_calls": cost["unpriced_calls"], "reason": reason}
+            "limit_usd": limit_usd, "unpriced_calls": cost["unpriced_calls"], "reason": reason}
 
 
 def _write(cfg: Config, runs: dict[str, list[dict[str, Any]]], summary: dict[str, Any]) -> list[Path]:
@@ -171,7 +177,7 @@ def run(
         if cfg.mode == "load" and i == GUARD_SAMPLE and len(applicants) > GUARD_SAMPLE:
             ids = {s["application_id"] for s in sent}
             sample = _wait(store, cfg.run_id, ids, clock() + timedelta(seconds=cfg.wait_s), clock, sleep)
-            guard = _guard(sample, len(applicants), prices)
+            guard = _guard(sample, len(applicants), prices, cfg.budget_usd)
             if guard["reason"]:
                 aborted = True
                 break

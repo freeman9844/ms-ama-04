@@ -26,6 +26,7 @@ REQUIRED = ("docs.json", "summary.json")
 MAX_COUNT = len(LOAD_GRID)
 JOB_TIMEOUT_S = 5400  # job-ops replicaTimeout
 JOB_WAIT_S = 1500  # opsjob OPS_WAIT_S 기본값(예산 가드 표본 대기 + 마지막 대기, 각각 최대)
+MAX_BUDGET_USD = 30.0  # opsjob.run.MAX_BUDGET_USD
 
 
 @dataclass(frozen=True)
@@ -88,17 +89,21 @@ def run_job(runner: Runner, run_id: str, overrides: dict[str, str], *, out_root:
     return JobRun(run_id, execution, out_dir, json.loads(files["summary.json"]))
 
 
-def load(runner: Runner, *, count: int = MAX_COUNT, interval_s: float = 15, now: datetime | None = None,
-         **job_kw: Any) -> JobRun:
+def load(runner: Runner, *, count: int = MAX_COUNT, interval_s: float = 15, budget_usd: float | None = None,
+         now: datetime | None = None, **job_kw: Any) -> JobRun:
     if not 1 <= count <= MAX_COUNT:
         raise OpsError(f"--count는 1~{MAX_COUNT}입니다(균형 격자 크기)")
+    if budget_usd is not None and not 0 < budget_usd <= MAX_BUDGET_USD:
+        raise OpsError(f"--budget은 0 초과 {MAX_BUDGET_USD:g} 이하입니다(USD)")
     budget = (count - 1) * interval_s + 2 * JOB_WAIT_S
     if budget > JOB_TIMEOUT_S:
         raise OpsError(f"제출 일정이 Job 제한 시간을 넘습니다: (건수-1)×간격 + 대기 2×{JOB_WAIT_S}초 = {budget:g}초 "
                        f"> {JOB_TIMEOUT_S}초. --count나 --interval을 줄이세요.")
-    return run_job(runner, new_run_id("load", now or _now()),
-                   {"OPS_MODE": "load", "OPS_COUNT": str(count), "OPS_INTERVAL_S": f"{interval_s:g}",
-                    "OPS_SOURCE": "load"}, **job_kw)
+    overrides = {"OPS_MODE": "load", "OPS_COUNT": str(count), "OPS_INTERVAL_S": f"{interval_s:g}",
+                 "OPS_SOURCE": "load"}
+    if budget_usd is not None:
+        overrides["OPS_BUDGET_USD"] = f"{budget_usd:g}"
+    return run_job(runner, new_run_id("load", now or _now()), overrides, **job_kw)
 
 
 def submit(runner: Runner, applicants: Sequence[str], *, interval_s: float, now: datetime | None = None,

@@ -2,9 +2,9 @@
 
 동의 기반 합성 데이터로 SME 현금흐름 대출을 심사·모니터링·추심하는 에이전트 시스템의 as-built 아키텍처다. 신청 건별 흐름은 Durable Functions 오케스트레이터가 결정론적 상태 그래프로 관리하고, 각 단계 안에서 Foundry 프롬프트 에이전트가 도구를 써서 자율 판단한다. 신용 규칙은 LLM 밖의 결정론적 Policy Engine이 판정하고, 최종 결정은 심사역이 콘솔에서 내린다. 데이터·제어 평면은 VNet 격리 + Private Endpoint로 닫혀 있고 무키(managed identity) 인증을 쓰며, 외부로 열린 진입점은 Application Gateway WAF v2 앞단의 콘솔뿐이고 WAF가 운영자 IP가 아닌 요청을 막는다([ADR-011](adr/ADR-011-appgw-waf-entry.md); 데모 모드는 Easy Auth 꺼짐, [ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원).
 
-> **합성 데이터 기준.** 실제 마이데이터·홈택스·PG API 대신 합성 데이터와 Mock API를 쓴다. 현행 USD 평가 수치는 `eval/reports/job-eval-b079a7z/report.md`(심사·안전성), `eval/reports/job-eval-xv9ktac/report.md`(분류, 규칙 기준선은 이전 `eval/reports/job-eval-g4nnrya/report.md`), `eval/reports/job-eval-p6uxbbd/report.md`(조기경보)에서, 부하·비용 수치는 USD 전환 전 최신 측정 `ops/reports/load-20261128132033/report.md`(균형 48건)에서 인용한다. 그보다 앞선 보고서(`load-20261102110233`, `job-eval-9imbutm` 등)는 이력이다. 배포·운영 실행 기록은 [runbook/deploy-history.md](runbook/deploy-history.md)에 있다.
+> **합성 데이터 기준.** 실제 마이데이터·홈택스·PG API 대신 합성 데이터와 Mock API를 쓴다. 현행 USD 평가 수치는 `eval/reports/job-eval-b079a7z/report.md`(심사·안전성), `eval/reports/job-eval-xv9ktac/report.md`(분류, 규칙 기준선은 이전 `eval/reports/job-eval-g4nnrya/report.md`), `eval/reports/job-eval-p6uxbbd/report.md`(조기경보)에서, 조기경보 리드는 `eval/reports/usd-lead-20261130193232/report.md`에서, 부하·비용 수치는 최신 USD 측정 `ops/reports/load-20261130104720/report.md`(균형 48건)에서 인용한다. 그보다 앞선 보고서(`load-20261128132033`, `load-20261102110233`, `job-eval-9imbutm` 등)는 이력이다. 배포·운영 실행 기록은 [runbook/deploy-history.md](runbook/deploy-history.md)에 있다.
 
-> 상위 Spec 대비: 설계 Spec(`docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md`)은 에이전트를 5종으로 묶었으나, 구현은 역할을 10개 `AgentSpec`으로 분리했다(아래 [에이전트](agents.md) 참고). 코드가 기준이다.
+> 상위 Spec 대비: 설계 Spec(`docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md`)은 에이전트를 5종으로 묶었으나, 구현은 역할을 9개 `AgentSpec`으로 분리했다(아래 [에이전트](agents.md) 참고). 데이터 수집은 에이전트가 아니라 결정적 코드다. 코드가 기준이다.
 
 ## 시스템 컨텍스트
 
@@ -94,7 +94,7 @@ flowchart TB
 | Journey Orchestrator | Azure Functions Flex Consumption `FC1`(`snet-functions`) | 신청 건별 상태 그래프, HITL 대기, 재시도·보상, 단계 계약 검증, 계량 | Cosmos, Blob, 큐, (활성 시) Service Bus | Managed Identity(`id-orch`) | `src/orchestrator/function_app.py`, `src/orchestrator/journey/` |
 | Policy Engine | Container Apps internal `cae-int` | 버전드 YAML 규칙으로 자격·한도·금리 구간 판정, reason code 반환(순수 함수) | 없음 | Managed Identity(`id-apps`), 환경 내부 ingress(`internal: true`) | `src/policy/app.py`, `src/policy/engine.py`, `src/policy/rules.py` |
 | Mock API | Container Apps internal `cae-int`(복제본 1) | 합성 원천 데이터 제공, 동의 발급·철회, 토큰 범위·만료·활성 상태 확인, 대출 후 흐름 재생과 장애 주입(`FAULT_MODE`) | 합성 데이터(시드로 생성), Blob `consent-authority`(ID별 상태) | Managed Identity(`id-mockapi`), 환경 내부 ingress, `MOCK_CONSENT_SECRET` | `src/mockapis/app.py`, `src/mockapis/consent.py`, `src/mockapis/postloan.py` |
-| 에이전트(10종) | Foundry Agent Service(standard setup, capability host) | 단계 안 자율 판단. 사내 도구는 오케스트레이터가 실행(function tool) | 도구 경유 | Managed Identity(`id-orch`; 콘솔 보조 2종은 `id-console`) → `Azure AI User`/`Cognitive Services OpenAI User` | `src/agents/` |
+| 에이전트(9종) | Foundry Agent Service(standard setup, capability host) | 단계 안 자율 판단. 사내 도구는 오케스트레이터가 실행(function tool) | 도구 경유 | Managed Identity(`id-orch`; 콘솔 보조 2종은 `id-console`) → `Azure AI User`/`Cognitive Services OpenAI User` | `src/agents/` |
 | AI 게이트웨이 | API Management Developer, 내부 VNet 모드(`snet-apim`) | 에이전트별 TPM 한도, 콘텐츠 안전(Prompt Shields), 토큰 지표(agent·model) | 없음(본문 미기록) | 에이전트별 구독 키(Foundry 연결) → APIM MI로 Foundry 호출 | `infra/modules/apim.bicep`, `infra/modules/foundry/gateway-connections.bicep`, `src/agents/gateway.py` |
 | AI Search | Azure AI Search Basic + PE | Foundry 벡터 저장소 연결(지식 인덱스) | 인덱스 | System-assigned MI, `publicNetworkAccess: disabled` | `infra/modules/search.bicep` |
 | Container Registry | Azure Container Registry + PE | 콘솔·Policy·Mock·Job 컨테이너 이미지 | 이미지 | MI `AcrPull`, 배포 창에 운영자 push | `infra/modules/acr.bicep` |
@@ -172,8 +172,7 @@ sequenceDiagram
   participant U as 심사역
   Q->>O: 신청 접수 (콘솔 새 신청 또는 고객 /apply)
   O->>M: 동의 요청·토큰 발급 (동의)
-  O->>A: 데이터 수집 (data-assembly, L3)
-  A->>M: fetch_source (동의 범위 한정)
+  O->>M: 데이터 수집 (결정적 안전망, 동의 범위 한정·재시도 3회, LLM 없음)
   O->>O: 심사 지표 산출 — 거래 분류 포함 (규칙 classify-v1 → 미분류 적요만 Decision-1.1, 기권·저신뢰는 luna 폴백), 정산 원장 대사 (pg.json 대사)
   O->>P: 정책 판정 (fail-closed, 정책 usd-v2)
   O->>A: 신용 평가 (analyst ↔ reviewer, 최대 3회)
@@ -183,7 +182,7 @@ sequenceDiagram
   O->>C: 모니터링 등록 (거절 아니면)
 ```
 
-단계 이름은 `src/opsmetrics/labels.py`의 `STEP_LABELS`를 따른다: 동의(consent) → 데이터 수집(assemble) → 거래 분류(classify) → 심사 지표 산출(underwrite) → 정책 판정(policy) → 신용 평가(assess). 거래 분류는 심사 지표 산출 활동 안의 하위 단계다(`src/orchestrator/journey/metering.py`). 데이터가 불완전하면(`FLAG_DATA_INCOMPLETE`) 심사를 건너뛰고 바로 심사역 대기로 간다(`src/orchestrator/journey/orchestration.py`).
+단계 이름은 `src/opsmetrics/labels.py`의 `STEP_LABELS`를 따른다: 동의(consent) → 데이터 수집(assemble) → 거래 분류(classify) → 심사 지표 산출(underwrite) → 정책 판정(policy) → 신용 평가(assess). 거래 분류는 심사 지표 산출 활동 안의 하위 단계다(`src/orchestrator/journey/metering.py`). 에이전트 단계(`AGENT_STEPS`)는 거래 분류와 신용 평가이고, 데이터 수집은 결정적 단계다. 데이터가 불완전하면(`FLAG_DATA_INCOMPLETE`) 심사를 건너뛰고 바로 심사역 대기로 간다(`src/orchestrator/journey/orchestration.py`).
 
 **정산 원장 데이터 흐름(2026-11-08, 새 지표·확인 사항 2026-11-10).** 데이터 수집이 원천 저장소(Blob)에 넣은 `pg.json`을 심사 지표 산출 활동이 선택으로 읽어(없거나 손상되면 빈 목록 + 손상이면 `pg_ledger_unavailable` 플래그) 계좌 거래와 대조한다(`src/agents/pg_ledger.py`의 `ledger_summary`, [에이전트](agents.md#정산-원장-대사)). 결과는 세 곳으로 간다. ① 정산 지표(`pg_reconciliation_ratio`·`pg_top_platform_share`)가 심사 특성에 들어가 현행 정책 `usd-v2`(R107·R108, 2026-11-08 당시는 KRW 정책 v3)가 판정한다. 값이 없으면 그 규칙은 적용하지 않는다. 나머지 지표(`pg_hhi`·`pg_take_rate_trend_pp`·`pg_offset_rate_trend_pp`·`pg_cash_conversion_days`·`pg_advance_suspected_count`·`pg_advance_share`, 선정산 추정 포함)는 정책에는 쓰이지 않고 심사 신호(signals)로만 남는다. ② 상세(플랫폼별 비중·월별 공제율·미매칭 정산 최근 10건과 짝지어진 선정산 추정)가 신청 문서의 `underwriting.pg_ledger`에 저장되어 신용 평가 단계의 분석가 도구 `get_settlement_summary`와 `M:pg_*` 근거 ID가 된다. `get_settlement_summary`가 LLM에 돌려주는 값은 기간·건수·지표 ID·플랫폼 비중·월별 공제율·미입금 건수뿐인 집계이며, 미입금 개별 금액과 선정산 짝의 날짜·금액은 넘기지 않는다(심사역 채팅 스냅샷도 같다). 분석가는 이 정산 근거(`M:pg_*` 또는 `P:R107`·`P:R108`)를 들어 심사역이 확인할 사항(`officer_checks`, 최대 3개)을 낼 수 있고, 검토자의 `check_verdicts` 판정을 거쳐 `CreditAssessment.officer_checks`에 담긴다. ③ 같은 집계 값과 확인 사항을 콘솔 상세 현금흐름 탭의 "정산 대사" 카드가 읽는다(카드 안에 "에이전트 확인 사항" 패널이 함께 있다 — 별도 탭·패널이 아니다). 정책·에이전트·콘솔 모두 정산 값을 다시 계산하지 않는다.
 
@@ -251,7 +250,7 @@ flowchart LR
 
 | 장애 도메인 | 영향 | 격리·대응(as-built) | 실측 증거 |
 |---|---|---|---|
-| Foundry 에이전트·모델 | 심사 단계 지연·실패 | 평가가 없으면 오케스트레이터가 한 번 더 시도하고(`ASSESS_ATTEMPTS=2`), 그래도 없으면 `assessment_unavailable` 플래그와 함께 `failed`(오류 단계 `assess_credit`)로 끝낸다. 심사역은 에이전트 평가를 근거로 결정하므로 평가 없는 건을 심사역 대기로 넘기지 않는다(2026-11-07 변경, 이전에는 플래그만 남기고 넘겼다). 데이터 부족·정책 장애는 평가를 만들 근거가 없어 기존대로 심사역에게 간다(fail-closed) | 단계 성공 100%(144/144, 균형 48건, USD 전환 전) `ops/reports/load-20261128132033/report.md`. 이력: 에이전트 단계 성공률 100.0%(ok 72/72) `ops/reports/load-20261102110233/report.md` |
+| Foundry 에이전트·모델 | 심사 단계 지연·실패 | 평가가 없으면 오케스트레이터가 한 번 더 시도하고(`ASSESS_ATTEMPTS=2`), 그래도 없으면 `assessment_unavailable` 플래그와 함께 `failed`(오류 단계 `assess_credit`)로 끝낸다. 심사역은 에이전트 평가를 근거로 결정하므로 평가 없는 건을 심사역 대기로 넘기지 않는다(2026-11-07 변경, 이전에는 플래그만 남기고 넘겼다). 데이터 부족·정책 장애는 평가를 만들 근거가 없어 기존대로 심사역에게 간다(fail-closed) | USD 균형 48건 `ops/reports/load-20261130104720/report.md`: 신용 평가 failed 11번(전부 검토 미통과, 9건 재시도 회복, 2건 `failed`·`assessment_unavailable`로 fail-closed), 에이전트 단계 89.5%(94/105). USD 전환 전 균형 48건은 100%(144/144) `ops/reports/load-20261128132033/report.md`. 이력: 에이전트 단계 성공률 100.0%(ok 72/72) `ops/reports/load-20261102110233/report.md` |
 | Mock API | 데이터 수집 실패 | 동의 범위 안 재시도 + 안전망 수집. 불완전이면 "데이터 불완전"으로 심사역에게 넘김 | source-flaky 회복: mockapi 호출 일부 실패에도 전 신청 `awaiting_officer` 복귀(`ops/reports/fault-20261102111447/`) — `ops/reports/load-20261102110233/report.md` 4장 |
 | Policy Engine | 판정 불가 | fail-closed: 판정 없이 진행 안 함. `policy_unavailable`+`assessment_unavailable` 플래그, 심사역 판단으로 넘김. 호출에 프로세스 단위 서킷(`src/orchestrator/journey/circuit.py`) | policy-down: 3건 모두 `policy:failed`로 멈추고 `awaiting_officer`(`ops/reports/fault-20261102111750/`) — `ops/reports/load-20261102110233/report.md` 4장 |
 | Service Bus | L4 이벤트 지연 | 세션 구독(`requiresSession`)·중복 감지(멱등 지원)·만료 dead-letter. 평상시 pause 시 `monitoring-replay` 큐 인라인 처리 | 세션·중복 감지·`deadLetteringOnMessageExpiration` 설정 `infra/modules/servicebus.bicep` |

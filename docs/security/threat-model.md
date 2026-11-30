@@ -2,7 +2,7 @@
 
 이 문서는 "Agentic Cash-Flow Lending" 데모의 **as-built** 위협 모델이다. 지금 저장소 코드와 `infra/`가 사실의 기준이고, 상위 설계 Spec(`docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md` §4.2 STRIDE)과 다르면 코드를 따르고 차이를 적는다. 방법은 **STRIDE**에 **AI 고유 위험**(프롬프트 주입·그라운딩·PII·자율성·모델 처리 위치)을 더한 것이다. 신뢰 경계·자산은 [아키텍처](../architecture.md)와 겹치며, 네트워크 통제의 상세는 [아키텍처#네트워크](../architecture.md#네트워크)를 참고한다.
 
-> **합성 데이터 기준.** 실제 마이데이터·홈택스·PG API 대신 합성 데이터와 Mock API를 쓴다. 통제의 실측 수치는 `eval/reports/job-eval-9imbutm/report.md`와 [runbook/deploy-history.md](../runbook/deploy-history.md)의 실행 기록에서만 인용한다.
+> **합성 데이터 기준.** 실제 마이데이터·홈택스·PG API 대신 합성 데이터와 Mock API를 쓴다. 통제의 실측 수치는 `eval/reports/job-eval-b079a7z/report.md`(USD 심사·안전성)와 [runbook/deploy-history.md](../runbook/deploy-history.md)의 실행 기록에서만 인용한다(KRW 기준 이력은 `job-eval-9imbutm`·`job-eval-33u8sb3`).
 
 > 상위 Spec 대비: 설계 Spec은 간접 프롬프트 주입 대응으로 **Content Safety Prompt Shields**를 들었고, 이제 APIM AI 게이트웨이가 라우팅된 에이전트 호출에 적용한다(프롬프트 10,000자 이하일 때만 Prompt Shields, 그보다 길면 카테고리 검사와 모델 배포 필터 `Microsoft.DefaultV2`만. Decision-1.1 decision API(USD 심사 경로가 가명 처리한 규칙 미분류 적요만 보냄)와 채점자 quality-judge에는 미적용, [ADR-010](../adr/ADR-010-ai-gateway.md), 아래 AI 위험 `AI8`). 그래도 간접 주입은 "LLM 출력은 추천일 뿐이고 결정론적 Policy Engine과 심사역이 판정한다"는 설계가 근간이다.
 
@@ -124,6 +124,33 @@ flowchart TB
 ## 개인정보 원칙
 
 신용정보법·마이데이터 원칙을 데모 수준으로 따른다. **이 데모는 법률 검토를 대신하지 않는다.**
+
+### 규제 → 통제 → 증거 → 공백 매핑
+
+과제의 "명시적·범위 한정·만료되는 동의, 만료 시 삭제, 국내 처리" 요구를 한국 법령 기준으로 풀어 통제와 대응했다. 조항은 설계 대응을 위한 색인이며, 적용 여부·해석은 파일럿 전 법률 검토에서 확정한다. 상태는 위 범례를 따른다.
+
+| 법령(조항) | 요구 | as-built 통제 | 증거 | 공백·파일럿 조치 | 상태 |
+|---|---|---|---|---|---|
+| 신용정보법 §32(개인신용정보 제공·이용 동의) | 목적·범위를 밝힌 동의 | 동의 토큰에 계좌·세무·PG 범위, 범위 밖 요청 `scope_not_consented` 거부 | `src/orchestrator/journey/models.py:12`, `src/agents/data_assembly.py:255`, `src/mockapis/consent.py:66-67` | 세 범위를 한 토큰으로 발급(범위별 opt-in 미구현) → 범위별 동의 UI | 부분 완화 |
+| 신용정보법 §33-2(전송요구권, 마이데이터) | 정보주체 요구에 따른 표준 API 수집 | Mock 오픈뱅킹·PG·마켓플레이스 API, 동의 ID별 Blob 컨테이너 | `src/mockapis/`, 위 "데이터 분류와 보존" 표 | 실제 마이데이터 표준 API·인증 미연동 → 사업자(본인신용정보관리업자) 제휴로 연동 | 데모 완화 |
+| 신용정보법 §20-2(보유기간)·§21(삭제) | 목적 달성·동의 종료 시 삭제 | 만료·철회 시 원천 Blob → 동의 레지스트리 → Foundry 대화 → 코드 실행 컨테이너 순 삭제, 삭제 증명 | `src/orchestrator/journey/consent.py:143-153`, [ADR-009](../adr/ADR-009-deletion-vs-explainability.md) | Durable 실행 기록의 동의 토큰, Foundry 트레이스 `genAIContent` 잔존(아래 "잔여 위험") → 보존 정책·트레이스 마스킹 | 부분 완화 |
+| 신용정보법 §36-2(자동화평가 설명·이의제기) | 평가 결과·주요 기준 설명, 이의제기 | 결정 사유 코드·반사실 설명, 이의제기 채널, 회신은 판단 기록만으로 작성 | `src/agents/notices.py:209`, Cosmos `grievances` | 이의제기 처리 기한(SLA)·재평가 담당 지정 없음 → 운영 절차서 | 부분 완화 |
+| 개인정보보호법 §28-2(가명처리) | 가명처리 후 이용, 재식별 금지 | 상호·대표자명·계좌·사업자번호 토큰화 후 모델 전송·응답 복원, payload PII 스캔 0/574 | `src/shared/pseudonymize.py:69`, `eval/reports/job-eval-b079a7z/report.md` 5장 | 가명정보 처리 기록·재식별 위험 평가 문서 없음 | 부분 완화 |
+| 개인정보보호법 §28-8(국외 이전) | 국외 이전 시 동의·고지 또는 인정 요건 | 저장은 Korea Central, 추론은 Global Standard(국외 처리 가능) — 가명화·최소 전송으로 완화 | [ADR-002](../adr/ADR-002-model-deployment.md), `infra/main.bicep`의 `chatModelSku`·`decisionModelSku` | **과제의 "processing stays in-country"와 충돌.** 아래 파일럿 관문 G1 | 데모 완화(파일럿 관문 G1) |
+| 개인정보보호법 §37-2(자동화된 결정 거부·설명) | 완전 자동화 결정 거부·설명 요구 | 최종 신용 결정은 결정론 Policy Engine + 심사역 승인(사람 개입), LLM은 추천만 | [ADR-003](../adr/ADR-003-deterministic-policy.md), `src/orchestrator/journey/validation.py` | 정보주체의 "자동화 결정 거부" 요청 전용 경로 없음(이의제기로 대체) | 부분 완화 |
+| 금융소비자보호법 §19(설명의무)·§21(부당권유 금지) | 중요 사항 설명, 압박·오인 표현 금지 | 안내문에 만료일·철회 방법·삭제 항목 사실 기재, 추심 연락은 승인 스크립트 ID만 | `src/agents/notices.py:34`, `src/agents/collections.py:68` | 상품설명서·적합성(§17)·청약철회(§46) 흐름 미구현 | 미구현 |
+| 전자금융감독규정(클라우드 이용·접근통제) | 중요 업무 클라우드 이용 평가·보고, 접근통제·암호화 | 전 PaaS Private Endpoint, 배포 창 토글, App Gateway WAF, Managed Identity, Key Vault | [ADR-004](../adr/ADR-004-private-network-deploy-window.md), [ADR-011](../adr/ADR-011-appgw-waf-entry.md) | 데모 인증은 공유 비밀번호([ADR-007](../adr/ADR-007-demo-auth-mode.md)), 클라우드 이용 중요도 평가·보고 미수행 | 데모 완화 |
+| 인공지능 기본법(2026-01-22 시행, 고영향 AI) | 대출 심사 같은 고영향 AI의 위험관리·설명·사람 감독·문서화·이용자 고지 | 사람 감독(심사역 최종 결정), 결정론 정책, 평가 하니스·위협 모델·ADR 문서화 | [ADR-003](../adr/ADR-003-deterministic-policy.md), `eval/reports/`, 이 문서 | 신청 화면·안내문에 "AI가 심사를 보조한다"는 사전 고지 문구 없음(`src/agents/notices.py`), 영향평가 미작성 | 부분 완화 |
+
+**파일럿 전 관문(go/no-go).** 실데이터를 넣기 전에 아래를 모두 닫는다. 하나라도 열려 있으면 섀도 모드(결정에 쓰지 않음)로만 돈다.
+
+- **G1 처리 위치:** 모델 배포를 Korea Central regional 또는 국내 PTU로 바꾸거나, 법률 검토로 국외 이전 요건(§28-8)을 충족한 근거를 남긴다. Data Zone Standard(APAC)는 범위만 줄일 뿐 국내 처리가 아니다([ADR-002](../adr/ADR-002-model-deployment.md)). SKU는 `infra/main.bicep` 파라미터라 코드 변경 없이 바뀐다.
+- **G2 동의:** 범위별 opt-in UI와 실제 마이데이터 연동.
+- **G3 고지·설명:** AI 보조 사실 사전 고지, 이의제기 처리 기한, 자동화 결정 거부 경로.
+- **G4 인증:** Entra 로그인 복원([ADR-007](../adr/ADR-007-demo-auth-mode.md)).
+- **G5 잔존 데이터:** Durable 실행 기록·Foundry 트레이스 보존 정책.
+
+### 데모 수준 원칙
 
 - **목적별 범위 동의:** 동의 토큰에 계좌·세무·PG 범위가 담기고(`src/orchestrator/journey/models.py:12`), 데이터 수집 도구는 범위 밖 요청을 `scope_not_consented`로 거부한다(`src/agents/data_assembly.py:255`). 단 데모는 세 범위를 **한 토큰으로 한꺼번에** 발급하며 범위별 개별 선택 UI는 없다(`src/orchestrator/journey/activities.py:176-177`).
 - **만료·철회 시 삭제와 증명:** 동의 수명주기가 만료·철회를 처리하고 삭제 증명을 남긴다([ADR-009](../adr/ADR-009-deletion-vs-explainability.md), `src/orchestrator/journey/consent.py:33`).

@@ -1,14 +1,13 @@
 # 에이전트
 
-10개 Foundry 프롬프트 에이전트가 신청·사후 단계와 심사역 콘솔에서 자율 판단한다. 흐름 자체는 Durable 오케스트레이터가 결정론적으로 관리하고(아래 [아키텍처](architecture.md) 참고), 에이전트는 심사 의견·설명·분류·안내문을 만든다. 신용 규칙과 최종 결정은 LLM 밖에 있다.
+9개 Foundry 프롬프트 에이전트가 신청·사후 단계와 심사역 콘솔에서 자율 판단한다. 데이터 수집은 에이전트가 아니라 결정적 코드(안전망)가 한다(아래 [데이터 수집](#데이터-수집결정적-단계-에이전트-아님)). 흐름 자체는 Durable 오케스트레이터가 결정론적으로 관리하고(아래 [아키텍처](architecture.md) 참고), 에이전트는 심사 의견·설명·분류·안내문을 만든다. 신용 규칙과 최종 결정은 LLM 밖에 있다.
 
 > **합성 데이터 기준.** 현행 평가 수치는 2026-11-30 USD 보고서(분류 `eval/reports/job-eval-xv9ktac/report.md`(규칙 기준선은 이전 `eval/reports/job-eval-g4nnrya/report.md`), 심사·안전성 `eval/reports/job-eval-b079a7z/report.md`, 조기경보 `eval/reports/job-eval-p6uxbbd/report.md`)에서 인용한다. KRW 시절 수치(`job-eval-9imbutm` 등)는 모델 선택의 이력 근거이고 "KRW 기준(이력)"으로 표시한다. KRW 상품과 그 데이터는 [삭제됨(2026-11-29)](runbook/krw-purge.md)이다. 같은 시드에서도 LLM 응답 변동이 있다.
 
-> 상위 Spec 대비: 설계 Spec §3은 에이전트를 5종으로 묶었으나, 구현은 `src/agents/`에 10개 `AgentSpec`으로 분리했다(분류·검토를 별도 에이전트로, 동의 안내와 이의 회신을 각각, 콘솔 심사역 채팅과 다국어 데이터 번역을 추가). 코드가 기준이다.
+> 상위 Spec 대비: 설계 Spec §3은 에이전트를 5종으로 묶었으나, 구현은 `src/agents/`에 9개 `AgentSpec`으로 분리했다(분류·검토를 별도 에이전트로, 동의 안내와 이의 회신을 각각, 콘솔 심사역 채팅과 다국어 데이터 번역을 추가). 데이터 수집 에이전트(`data-assembly`)는 KRW 시절에 있었고 USD 경로에서는 쓰지 않는다. 코드가 기준이다.
 
 | 에이전트 | 단계 | 자율성 | 모델(기본) | 도구(handler) | 쓰기 권한 | 실패 시 동작 | 코드 |
 |---|---|---|---|---|---|---|---|
-| `data-assembly` | 데이터 수집 | L3 | `gpt-5.6-luna` | `fetch_source` | 없음(읽기) | 안전망 수집 + `agent_fallback` 플래그 | `src/agents/data_assembly.py` |
 | `txn-classifier` | 거래 분류 | L2 | 규칙 `classify-v1` 뒤 미분류 적요만 `decision-1-1`(주), `gpt-5.6-luna`(폴백, `CLASSIFIER_MODEL`) | 없음(구조화 출력) | 없음 | 규칙 분류만으로 심사 계속(`classification`에 `error` 기록) | `src/agents/txn_classify.py`, `src/agents/classify.py` |
 | `underwriting-analyst` | 신용 평가 | L2 | `gpt-5.6-sol` | `get_metrics`, `get_monthly_series`, `get_settlement_summary`, `query_transactions`, `code_interpreter` | 없음 | 1라운드 실패 시 평가 없음 → 1회 재시도 후 신청 `failed` | `src/agents/underwriting.py` |
 | `underwriting-reviewer` | 신용 평가 | L2 | `gpt-5.6-luna` | 없음 | 없음 | 검토 미통과 시 의견 없음 | `src/agents/underwriting.py` |
@@ -19,19 +18,17 @@
 | `officer-assistant` | 심사역 결정 채팅(콘솔) | L1 | `gpt-6-luna` | 없음(가명 스냅샷만) | 없음 | 안내 문구 반환(429·차단·실패 구분), 결정에는 영향 없음 | `src/agents/officer_chat.py`, `src/console/officer_chat.py` |
 | `console-translator` | 다국어 데이터 번역(콘솔 즉시 번역, Functions 사전 번역) | L1 | `gpt-6-luna` | 없음(가명 문구만) | 없음(번역 저장은 변경 피드 트리거가 `translations`에) | 원문 그대로 표시 | `src/agents/translator.py`, `src/console/translate.py`, `src/orchestrator/journey/pretranslate.py` |
 
-자율성 등급은 상위 Spec §3.1 기준이다. 모델 이름은 `infra/resources.bicep`의 오케스트레이터 설정(`DATA_ASSEMBLY_MODEL` 등)과 `DECISION_DEPLOYMENT`에서 왔다.
+자율성 등급은 상위 Spec §3.1 기준이다. 모델 이름은 `infra/resources.bicep`의 오케스트레이터 설정(`ANALYST_MODEL` 등)과 `DECISION_DEPLOYMENT`에서 왔다. `DATA_ASSEMBLY_MODEL`과 `gw-data-assembly`는 남아 있지만 USD 경로가 부르지 않는다([한계](limitations.md)).
 
-> **모델 변경(2026-11-08):** 소형 에이전트(데이터 수집·분류 폴백·검토자·추심·동의 안내·이의 회신)와 평가 mini 구성을 `gpt-5.4-mini`에서 `gpt-5.6-luna`(GlobalStandard 100K TPM)로 바꿨다. 단가는 OpenAI API 공개가 입력 $0.20·출력 $1.20/1M 토큰(mini $0.75·$4.50)이며 Azure 단가는 확인하지 못했다. 이 문서의 KRW 기준(이력) 평가 수치 중 일부는 변경 전 `gpt-5.4-mini`로 잰 것이다. luna 품질은 2026-11-30 USD 평가(`job-eval-b079a7z`, `job-eval-p6uxbbd`)에서 다시 쟀다.
+> **모델 변경(2026-11-08):** 소형 에이전트(당시 데이터 수집·분류 폴백·검토자·추심·동의 안내·이의 회신)와 평가 mini 구성을 `gpt-5.4-mini`에서 `gpt-5.6-luna`(GlobalStandard 100K TPM)로 바꿨다. 단가는 OpenAI API 공개가 입력 $0.20·출력 $1.20/1M 토큰(mini $0.75·$4.50)이며 Azure 단가는 확인하지 못했다. 이 문서의 KRW 기준(이력) 평가 수치 중 일부는 변경 전 `gpt-5.4-mini`로 잰 것이다. luna 품질은 2026-11-30 USD 평가(`job-eval-b079a7z`, `job-eval-p6uxbbd`)에서 다시 쟀다.
 
-## 데이터 수집
+## 데이터 수집(결정적 단계, 에이전트 아님)
 
-- **목적:** 동의 토큰 범위 안의 원천(프로필·거래·세무·PG·마켓 판매 성과)을 모으고 완결성·이상 징후를 보고한다(L3).
-- **도구 allowlist:** `fetch_source`(`src/agents/data_assembly.py`). 핸들러는 `AssemblySession.fetch_source`로, 동의 범위 밖 원천은 `scope_not_consented`를 돌려주고, `unavailable`은 최대 `MAX_ATTEMPTS=3`회 재시도한다.
-- **가드레일:** 원본은 세션에 남고 LLM에는 가명처리한 요약만 간다(`build_pseudonymizer`로 상호·대표자·사업자번호·적요 속 이름을 토큰화). 적요 안 "지시처럼 보이는 문장"은 따르지 않고 anomalies에 기록. 승인·한도·금리는 판단·언급 금지.
-- **완결성은 코드가 계산:** `status`(complete/incomplete)와 `missing_sources`는 결정적으로 산출한다. 에이전트 판단은 `agent_assessment`로만 남는다.
-- **알려진 한계:** 에이전트가 빠뜨린 원천은 안전망(`safety_net`)이 동의 범위 안에서 마저 모은다. 에이전트의 `status`가 코드 산출과 다르면 `agent_assessment_mismatch` 플래그를 남긴다(결정에는 영향 없음, 사람이 본다, 콘솔 라벨 "데이터 수집 에이전트 보고와 코드 검증 불일치"). 러너가 없거나 실패하면 `agent_fallback`.
-- **불일치 원인(2026-11-07 분석):** 예전 입력은 동의 범위 이름(`account, pg, tax`)과 원천 이름(`profile, transactions, tax, pg`)을 따로 줬다. 모델은 profile·transactions가 동의 범위 밖이라고 보고 건너뛴 뒤 `incomplete`로 보고했고, 안전망이 마저 모아 코드 판정은 `complete`가 되어 플래그가 거의 모든 신청에 붙었다(Foundry 트레이스 2일치: 161건 중 `complete` 보고 17건). 이제 입력은 원천마다 속한 동의를 `profile(account 동의)` 형식으로 적고 모두 수집하라고 지시한다(`_agent_input`).
-- **모델 근거:** 데이터 수집은 평가 suite 대상이 아니며 저비용 `gpt-5.6-luna`를 쓴다.
+- **현재 동작(USD):** `assemble`(`src/agents/data_assembly.py`)이 동의 범위 안의 원천(프로필·거래·세무·PG·마켓 판매 성과)을 결정적 안전망(`safety_net`)으로 모은다. LLM을 부르지 않는다. `unavailable`은 최대 `MAX_ATTEMPTS=3`회 재시도하고, 동의 거절(401/403)·형식 오류는 재시도하지 않는다. 형식이 틀린 원천이 있으면 예외로 멈춘다(fail-closed).
+- **완결성은 코드가 계산:** `status`(complete/incomplete)와 `missing_sources`를 결정적으로 산출한다. 필수 원천(`profile`, `transactions`)이 없으면 `incomplete` → 심사 없이 심사역에게 넘긴다.
+- **가명처리 대상:** `case_entities`가 상호·대표자·사업자번호와 적요 속 이름을 모으고, 이후 단계가 이것으로 가명처리기(`build_pseudonymizer`)를 만든다.
+- **계량:** 단계 기록의 `agent`는 `false`이고, `degraded`는 `incomplete`일 때만이다(`src/orchestrator/journey/metering.py`의 `AGENT_STEPS`). 2026-11-30 이전 기록은 수집 결과에 항상 `agent_fallback` 플래그가 붙어 `degraded`로 집계됐다(`ops/reports/load-20261130104720/report.md` 1장 — 데이터 수집 degraded 48/48).
+- **이력:** KRW 시절에는 `data-assembly` 프롬프트 에이전트(L3, `gpt-5.6-luna`, 도구 `fetch_source`)가 먼저 수집하고 안전망이 빠진 원천을 보완했다. 에이전트 보고와 코드 판정이 다르면 `agent_assessment_mismatch`를 남겼고(2026-11-07 분석: 동의 범위 이름과 원천 이름을 따로 준 입력 탓에 161건 중 `complete` 보고 17건), USD 전환 때 이 에이전트를 호출에서 뺐다(2026-11-29 `d632262`). 수집은 판단이 필요 없는 결정적 작업이라 LLM을 다시 넣지 않았다.
 
 ## 거래 분류
 
@@ -233,7 +230,7 @@
   | `underwriting-analyst` | `gw-analyst` | 250,000 |
   | `early-warning-investigator` | `gw-early-warning` | 150,000 |
   | `underwriting-reviewer` | `gw-reviewer` | 50,000 |
-  | `data-assembly` | `gw-data-assembly` | 40,000 |
+  | (미사용, KRW 시절 `data-assembly`) | `gw-data-assembly` | 40,000 |
   | `txn-classifier` | `gw-txn-classifier` | 20,000 |
   | `collections-agent` | `gw-collections` | 10,000 |
   | `consent-notice-agent` | `gw-consent-notice` | 5,000 |

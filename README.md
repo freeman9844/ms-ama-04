@@ -1,12 +1,14 @@
 # Agentic Cash-Flow Lending
 
-Case Study 18 캡스톤 데모다. 소상공인 운전자금 대출 심사를 2주에서 48시간으로 줄이는 것을 목표로 하는 에이전트 시스템을 Azure Korea Central에 실제로 구축했다. 합성 데이터로는 접수부터 심사역 대기열까지 p95 2.2분(USD 전환 전 균형 격자 n=48, 그 전 1.2분 n=24)이 걸렸지만, 심사역 검토 시간과 실제 기관 API 지연이 빠져 있어 사업 목표 달성을 뜻하지 않는다([비즈니스 케이스](docs/business-case.md)). 에이전트는 데이터를 모으고 근거 있는 추천을 만들 뿐이고, 자격·한도·금리는 결정론적 정책 엔진이, 최종 결정은 심사역이 내린다. 실제 마이데이터·홈택스·PG 대신 Mock API와 합성 데이터를 쓴다.
+Case Study 18 캡스톤 데모다. 소상공인 운전자금 대출 심사를 2주에서 48시간으로 줄이는 것을 목표로 하는 에이전트 시스템을 Azure Korea Central에 실제로 구축했다. 합성 데이터로는 접수부터 심사역 대기열까지 p95 3.5분(USD 균형 격자 48건 중 도달 46건, 2026-11-30)이 걸렸지만, 심사역 검토 시간과 실제 기관 API 지연이 빠져 있어 사업 목표 달성을 뜻하지 않는다([비즈니스 케이스](docs/business-case.md)). 나머지 2건은 의견서가 독립 검토를 두 번 다 통과하지 못해 심사역에게 넘기지 않고 `failed`로 멈췄다(fail-closed). 에이전트는 데이터를 모으고 근거 있는 추천을 만들 뿐이고, 자격·한도·금리는 결정론적 정책 엔진이, 최종 결정은 심사역이 내린다. 실제 마이데이터·홈택스·PG 대신 Mock API와 합성 데이터를 쓴다.
 
 **심사 의견 데모(2026-11-19, USD 재평가 2026-11-30):** 새 신청의 의견서는 마켓 판매 성과와 계좌 현금흐름을 대조하고, 심사역이 다음에 확인할 자료를 제시한다. USD [합성 평가 보고서](eval/reports/job-eval-b079a7z/report.md)에서 운영 모델 조합(분석가 `gpt-5.6-sol`, 검토자 `gpt-5.6-luna`)은 17건 모두 최종 근거 검사와 독립 검토를 통과했다(KRW 기준(이력) [`job-eval-x9w9ghx`](eval/reports/job-eval-x9w9ghx/report.md) 11건). 실제 고객에 대한 정확도나 변경 전 대비 개선 폭을 측정한 결과는 아니다.
 
 ## 아키텍처 한눈에
 
-[![AMALend Azure 아키텍처(2026-11-30, USD 심사): 심사역 콘솔, 대출 단계를 조율하는 Durable Functions, APIM AI 게이트웨이(에이전트별 연결·Decision-1.1 분류 API), 대출 심사·사후 관리·콘솔 지원을 맡는 Foundry 에이전트 10개의 연결 관계](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)
+[![AMALend Azure 아키텍처(2026-11-30, USD 심사): 심사역 콘솔, 대출 단계를 조율하는 Durable Functions, APIM AI 게이트웨이(에이전트별 연결·Decision-1.1 분류 API), 대출 심사·사후 관리·콘솔 지원을 맡는 Foundry 에이전트의 연결 관계](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)
+
+현행 에이전트는 9개다. 그림의 데이터 수집(AG-DATA) 카드는 KRW 시절 에이전트이고, USD 경로의 데이터 수집은 LLM을 부르지 않는 결정적 코드다([에이전트](docs/agents.md#데이터-수집결정적-단계-에이전트-아님)).
 
 인프라 관점: [as-built 구성도](docs/diagrams/architecture-v4-en/01-amalend-asbuilt-en.png). 그림은 code-authored spec으로 생성한 이미지이고 사실의 기준은 같은 폴더의 spec.md·facts.json이다. 알려진 그림 오류(배지 번호 중복·누락)는 같은 폴더 pptx 노트에 적었다.
 
@@ -53,7 +55,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [한계와 운영 전환](docs/limitations.md) | as-built 한계, 상위 Spec 위험 현황, 운영 전환 체크리스트 |
 | [증거 색인](docs/evidence.md) | 평가 루브릭 기준별 주장과 증거, 실측 보고서 목록 |
 | [사고 리더십](docs/thought-leadership.md) · [English](docs/thought-leadership.en.md) | 구축·측정에서 얻은 7가지 설계 원칙과 체크리스트(발행본 v1.1, USD 전환 반영, 영역 D). 웹: [국문](https://freeman9844.github.io/ms-ama-04/ko/white-paper/) · [English](https://freeman9844.github.io/ms-ama-04/en/white-paper/) |
-| [발표 장표](docs/deck/capstone.pptx) · [대본](docs/deck/capstone.script.md) | 캡스톤 발표 33장과 장별 발표 대본(약 43분) |
+| [발표 장표](docs/deck/capstone.pptx) · [대본](docs/deck/capstone.script.md) | 캡스톤 발표 34장과 장별 발표 대본(약 48분) |
 | [데모 대본](docs/demo/demo-script.md) · [폴백](docs/demo/fallback.md) · [리허설 체크리스트](docs/demo/rehearsal-checklist.md) | USD·영문 콘솔 기준 2분 라이브 데모 장면, 장애 시 대체 경로, 리허설 시간·판정 기준 |
 | [다국어(i18n)](src/console/locales/README.md) | 영어 원문·한국어 카탈로그 구조, 번역 규칙, 새 언어 추가 방법 |
 | [개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/) | 에이전트와 함께 만든 과정을 날짜별로 기록한 영문·한글 글([원본](blog/README.md)) |
@@ -69,7 +71,8 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 
 - 실데이터·실사용자 대신 모의 API와 합성 데이터로 전 구간을 돌린 데모다(마이데이터·홈택스·PG는 Mock API).
 - 콘솔 인증은 데모 모드(Easy Auth 꺼짐, WAF 운영자 IP 규칙 + 데모 비밀번호 로그인)이고 심사역 ID가 고정 값이라 감사 추적에 실제 신원이 없다. 로그인(`/login`)은 공유 비밀번호 한 개를 확인할 뿐 사용자 인증이 아니며 시도 횟수 제한이 없다([ADR-007](docs/adr/ADR-007-demo-auth-mode.md)).
-- 측정 표본이 작아(부하 48건, USD 심사 평가 17건) 수치는 경향으로만 읽고, 공정성 경보 하나는 표본 잡음일 수 있다. 부하·비용 실측은 USD 전환 전 값이고 USD 경로는 다시 재지 않았다.
+- 측정 표본이 작아(부하 48건, USD 심사 평가 17건) 수치는 경향으로만 읽는다. USD 부하 48건(`load-20261130104720`)에서 에이전트 단계 성공률은 89.5%(94/105)로 SLO 99%에 못 미쳤다. 신용 평가가 독립 검토를 11번 통과하지 못했고 9건은 재시도로 회복했다.
+- 조기경보 리드 타임은 USD 합성 252경로 백테스트에서 watch 이상 평균 57.0일(중앙값 63일, 정밀도 0.219)로 목표 하한 60일에 못 미친다. 결정적 탐지기만 쟀고 실제 부도 이력은 없다([`usd-lead-20261130193232`](eval/reports/usd-lead-20261130193232/report.md)).
 - USD 거래 분류는 규칙 `classify-v1`으로 먼저 나누고, 규칙이 못 푼 적요만 Decision-1.1 + luna 폴백으로 분류한다(2026-11-30 복원). 규칙 키워드 밖 영문 은행 적요 144건 정확도는 규칙만 쓸 때 22.2%에서 84.7%가 됐지만, 4대보험류 적요 4건이 `tax`로 가는 라벨 공백과 고금리 대출 적요 2건 누락이 남았다([ADR-005](docs/adr/ADR-005-classification-model.md), [`job-eval-xv9ktac`](eval/reports/job-eval-xv9ktac/report.md)).
 - 동의·삭제·이의제기 수명주기는 구현했으나 갱신·재조정·회신은 기록·시뮬레이션에 그치고, 데모 시나리오에 동의 철회 장면은 없다.
 - 콘솔 진입은 자체 서명 인증서의 App Gateway WAF라 브라우저 경고가 뜬다. 운영 전환 과제(Entra 복원·공인 인증서·분산 서킷·다중 리전·모델 처리 위치)는 [한계와 운영 전환](docs/limitations.md)의 체크리스트에 모았다.

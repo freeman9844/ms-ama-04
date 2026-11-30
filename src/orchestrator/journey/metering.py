@@ -9,7 +9,6 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from agents.data_assembly import FLAG_AGENT_FALLBACK
 from agents.runtime import GatewayBlocked, GatewayThrottled
 from journey import telemetry
 
@@ -17,7 +16,8 @@ METER_KEY = "_meter"
 TAGS_KEY = "_tags"
 DETAIL_MAX = 200
 DECISION_MODEL = "decision-1-1"
-AGENT_STEPS = frozenset({"assemble", "classify", "assess"})
+# 데이터 수집은 LLM 없이 결정적 안전망이 한다(`agents/data_assembly.py`). 에이전트 단계가 아니다.
+AGENT_STEPS = frozenset({"classify", "assess"})
 STEPS = {
     "request_consent": "consent",
     "assemble_data": "assemble",
@@ -86,8 +86,6 @@ def outcome_of(step: str, result: Any) -> tuple[str, str | None]:
     if step == "assemble":
         if result.get("status") != "complete":
             return "degraded", f"status={result.get('status')}"
-        if FLAG_AGENT_FALLBACK in (result.get("flags") or []):
-            return "degraded", FLAG_AGENT_FALLBACK
     if step == "assess" and result.get("assessment") is None:
         error = (result.get("record") or {}).get("error")
         return "failed", safe_detail(str(error)) if error else None
