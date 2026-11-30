@@ -4,6 +4,7 @@ title: English
 lang: en
 permalink: /en/
 ---
+<p>White paper: <a href="{{ "/en/white-paper/" | relative_url }}">Putting Agents on the Lending Decision Path</a></p>
 {%- assign listed = 0 -%}
 <ul class="post-list">
 {%- for ep in site.data.episodes reversed -%}

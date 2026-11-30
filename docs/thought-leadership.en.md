@@ -6,7 +6,7 @@
 
 > **Author:** Jungwoon Lee
 > **Last updated:** 2026-11-30
-> **Status:** Published (v1.1, reflects the USD cutover)
+> **Status:** Published (v1.1, reflects the USD cutover) · On the web: <https://freeman9844.github.io/ms-ama-04/en/white-paper/>
 > **Format:** Architecture guidance (white paper)
 > **Audience:** Cloud and solution architects designing agent systems with financial-services customers, and the risk and engineering leads who review those designs
 > **v1.1 changes:** On 2026-11-29 the product became USD-only and the Korean won (KRW) data was deleted ([ADR-012](adr/ADR-012-usd-only-english-i18n.md)). Quality evidence now comes from the 2026-11-30 USD evaluations; earlier figures are marked "pre-USD" or "KRW era (historical)". This is an English translation of the Korean original.

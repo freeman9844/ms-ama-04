@@ -26,6 +26,16 @@ by hand before committing (EXIF/GPS metadata, visible names, IDs, hosts or paths
 The workflow runs both checks (without the private denylist) before the Jekyll build;
 either failing stops the deploy.
 
+## White paper pages
+
+The white paper lives only in `docs/thought-leadership.md` (Korean original) and
+`docs/thought-leadership.en.md`. The workflow runs
+`python -m blog.tools.stage_whitepaper docs blog` before the checks; it writes
+`blog/<lang>/white-paper.md` (git-ignored, permalink `/<lang>/white-paper/`), points repository
+links to GitHub and wraps the body in `{% raw %}`. Edit the `docs/` files, never the staged copies.
+The white paper is the one signed page: it keeps the author's name, so a private denylist that
+contains that name will flag the staged copies. Everything else stays anonymous.
+
 ## Update workflow
 
 1. Build the private digest bundle for the new days (outside the repository; never commit it).
@@ -47,9 +57,10 @@ blog/
   _posts/en/             English posts
   _posts/ko/             Korean posts
   en/index.md, ko/index.md   per-language lists, in episodes.yml order
+  en/white-paper.md, ko/white-paper.md   generated in CI from docs/ (git-ignored)
   index.md               landing page
   assets/main.scss
-  tools/                 Python checks (excluded from the site)
+  tools/                 Python checks and the white paper stager (excluded from the site)
 ```
 
 ## Post front matter

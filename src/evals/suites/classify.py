@@ -1,7 +1,7 @@
 """분류 suite: USD 운영 심사의 거래 분류를 두 구성으로 정답과 비교한다.
 
 - `rules:classify-v1`: 규칙 분류기(`agents.classify.classify`)만. 모델 호출이 없다.
-- `decision-1-1+gpt-5.6-luna`(운영 구성): 규칙이 못 푼 적요만 Decision-1.1에 보내고, 기권·저신뢰·오류는 mini 모델
+- `decision-1-1+gpt-5.6-luna`(운영 구성): 규칙이 못 푼 적요만 Decision-1.1에 보내고, 기권·저신뢰·오류는 gpt-5.6-luna
   폴백 한 번으로 묶는다(`agents.txn_classify.classify_unresolved`, 임계값 0.7).
 
 정답과 예측은 모두 규칙 범주(`Category`) 값이다. 운영 구성의 예측은 거래마다 부채 override → 의미 라벨

@@ -51,6 +51,20 @@ def test_decision_client_errors(response):
         decision_client(lambda _r: response).choose({"description": "x"})
 
 
+@pytest.mark.parametrize("confidence", ["NaN", "Infinity", "1.5", "-0.1", "true"])
+def test_decision_client_rejects_non_probability_confidence(confidence):
+    raw = '{"answers": {"category": {"choice": "supplier", "confidence": %s}}}' % confidence
+    response = httpx.Response(200, content=raw.encode(), headers={"content-type": "application/json"})
+    with pytest.raises(DecisionError):
+        decision_client(lambda _r: response).choose({"description": "x"})
+
+
+@pytest.mark.parametrize("confidence", [0, 1])
+def test_decision_client_accepts_probability_bounds(confidence):
+    response = httpx.Response(200, json={"answers": {"category": {"choice": "supplier", "confidence": confidence}}})
+    assert decision_client(lambda _r: response).choose({"description": "x"}) == ("supplier", float(confidence))
+
+
 def test_decision_client_network_error():
     def down(_request):
         raise httpx.ConnectError("down")
