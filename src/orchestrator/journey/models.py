@@ -17,7 +17,7 @@ from pydantic import (
     model_validator,
 )
 
-from shared.contracts import MAX_TENOR_MONTHS, MIN_TENOR_MONTHS, UsdProduct
+from shared.contracts import MAX_TENOR_MONTHS, READ_MIN_TENOR_MONTHS, UsdProduct
 from shared.money import RequestedUsdCents
 
 KST = timezone(timedelta(hours=9), "KST")
@@ -114,7 +114,8 @@ class _StartRequest(BaseModel):
 
 class UsdStartRequest(_StartRequest, UsdProduct):
     requested_amount_cents: RequestedUsdCents
-    requested_tenor_months: int = Field(strict=True, ge=MIN_TENOR_MONTHS, le=MAX_TENOR_MONTHS)
+    # 재생 중인 오케스트레이션 입력도 이 모델로 읽으므로 이전 상품 하한을 받는다. 신규 기간은 entry.py가 강제한다.
+    requested_tenor_months: int = Field(strict=True, ge=READ_MIN_TENOR_MONTHS, le=MAX_TENOR_MONTHS)
 
 
 class _Decision(BaseModel):

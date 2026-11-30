@@ -63,6 +63,7 @@ SIGNAL_LABELS = TRIGGER_LABELS | {
 }
 # 일지 줄의 설명. 키는 incident.py의 kind(explained·suppressed·hold·quiet·resolved_quiet·resolved_agent)와
 # 줄의 에이전트(fallback)·경보 처리(updated). normal·call은 신호와 판단이 줄을 채워 따로 설명하지 않는다.
+QUIET_FOLD_MIN = 2  # 감시 일지에서 한 행으로 접는 연속 조용한 주 수의 하한
 JOURNAL_LABELS = {
     "explained": "Normal · bank inflow dip explained by the payout schedule",
     "suppressed": "Normal · resolved signal continues",
@@ -340,10 +341,47 @@ def _journal_view(weeks: list[dict[str, Any]], catalog: Mapping[str, Any]) -> di
             "notes": _journal_notes(watch),
             "sources": _journal_sources(watch, row, catalog),
         })
+    lines.reverse()
     return {
-        "lines": lines[::-1],
+        "lines": lines,
+        "rows": _journal_rows(lines),
         "open": {"stage": incident["stage"], "since": incident["since"]} if incident else None,
     }
+
+
+def _quiet_key(line: Mapping[str, Any]) -> tuple[tuple[str, str], ...] | None:
+    """접어도 되는 조용한 주의 원천 상태. 정상 단계에 메모·경보·설명·신호가 하나라도 있으면 None."""
+    if (line["stage"] != "normal" or line["notes"] or line["alert_id"]
+            or any(line[k] for k in ("why_now", "outlook", "adjust_reason"))):
+        return None
+    states = tuple((s["source"], s["state"]) for s in line["sources"])
+    return None if any(state == "signal" for _source, state in states) else states
+
+
+def _journal_rows(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """최신 주가 먼저인 일지 줄을 화면 행으로 묶는다. 원천 상태가 같은 조용한 주가 2주 이상 이어지면 한 행으로 접는다."""
+    rows: list[dict[str, Any]] = []
+    run: list[dict[str, Any]] = []
+
+    def flush() -> None:
+        if len(run) >= QUIET_FOLD_MIN:
+            weeks = sorted(ln["week"] for ln in run)
+            rows.append({"quiet": True, "first": weeks[0], "last": weeks[-1], "weeks": weeks, "count": len(weeks),
+                         "stage": run[0]["stage"], "sources": run[0]["sources"]})
+        else:
+            rows.extend({"quiet": False, "line": ln} for ln in run)
+        run.clear()
+
+    for line in lines:
+        key = _quiet_key(line)
+        if run and (key != _quiet_key(run[-1]) or line["week"] != run[-1]["week"] - 1):
+            flush()
+        if key is None:
+            rows.append({"quiet": False, "line": line})
+        else:
+            run.append(line)
+    flush()
+    return rows
 
 
 def _journal_notes(watch: Mapping[str, Any]) -> list[str]:

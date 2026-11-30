@@ -137,6 +137,8 @@
   "Lowest cash buffer": "최저 현금 버퍼",
   "%(n)s days": "%(n)s일",
   "Week %(n)s": "%(n)s주차",
+  "Weeks %(first)s–%(last)s": "%(first)s–%(last)s주차",
+  "No signals for %(n)s weeks in a row": "%(n)s주 연속 신호 없음",
   "Baseline %(value)s": "기준 %(value)s",
   "Baseline": "기준선",
   "Avg weekly revenue %(revenue)s · cash buffer %(days)s days": "주 평균 매출 %(revenue)s · 현금 버퍼 %(days)s일",

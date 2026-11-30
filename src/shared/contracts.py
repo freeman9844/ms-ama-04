@@ -10,9 +10,11 @@ from shared.money import RequestedUsdCents
 
 SchemaV1 = Literal["1"]
 NonNegFloat = Annotated[float, Field(ge=0, allow_inf_nan=False)]
-# 상품 대출 기간(개월). 신규 신청 입구에서만 강제한다. 저장된 신청·대출과 진행 중인 오케스트레이션은 이전 범위(1~12)로 읽는다.
-MIN_TENOR_MONTHS = 3
-MAX_TENOR_MONTHS = 6
+# 상품 대출 기간(개월). 신규 신청 입구(고객·심사역 폼, 시작 큐)에서만 강제한다.
+MIN_TENOR_MONTHS = 6
+MAX_TENOR_MONTHS = 12
+# 저장된 USD 신청·대출과 진행 중인 오케스트레이션을 읽는 하한. 이전 상품(3~6개월, 2026-12 전) 자료도 읽는다.
+READ_MIN_TENOR_MONTHS = 3
 
 
 class Contract(BaseModel):
@@ -133,7 +135,7 @@ class _CommonFeatures(Contract):
 class UsdCashFlowFeatures(_CommonFeatures, UsdProduct):
     avg_monthly_inflow_cents: Cents
     requested_amount_cents: RequestedUsdCents
-    requested_tenor_months: int = Field(ge=MIN_TENOR_MONTHS, le=MAX_TENOR_MONTHS)
+    requested_tenor_months: int = Field(ge=READ_MIN_TENOR_MONTHS, le=MAX_TENOR_MONTHS)
     mkt_pending_settlement_cents: Cents | None = None
     # usd-v2 대안 데이터 지표. 자료가 없으면 None이며 해당 규칙은 적용하지 않는다.
     pg_cash_conversion_days: float | None = Field(default=None, ge=0, allow_inf_nan=False)

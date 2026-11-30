@@ -83,7 +83,8 @@ START = {**USD, "application_id": "app-1", "applicant_id": "x", "requested_amoun
     [
         START | {"application_id": "A1"},
         START | {"requested_amount_cents": 9_999},
-        START | {"requested_tenor_months": 7},
+        START | {"requested_tenor_months": 2},
+        START | {"requested_tenor_months": 13},
         START | {"x": 1},
         START | {"sla_hours": 0},
         # 미결 종료는 SLA 초과보다 뒤여야 한다
@@ -94,6 +95,11 @@ def test_start_request_rejects_bad_input(payload):
     assert parse_start_request(START) == UsdStartRequest.model_validate(START)
     with pytest.raises(ValidationError):
         parse_start_request(payload)
+
+
+def test_start_request_reads_new_and_stored_tenors():
+    for months in (3, 6, 12):
+        assert parse_start_request(START | {"requested_tenor_months": months}).requested_tenor_months == months
 
 
 def test_krw_message_is_rejected():

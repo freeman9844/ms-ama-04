@@ -229,9 +229,14 @@
 {% if folded %}{{ ch.watch_chart(ui.watch_chart, _("Weekly signals and cash headroom")) }}
 {{ ch.watch_legend(ui.watch_chart) }}
 {% endif %}
-<ul class="claims">
-{% for j in jn.lines %}
-  <li id="journal-w{{ j.week }}"><strong>{{ _("Week %(n)s", n=j.week) }}</strong> <span class="status {{ 'sev-high' if j.stage == 'high' else 'sev-medium' if j.stage == 'medium' else 'sev-low' if j.stage == 'watch' else 'ok' if j.stage == 'resolved' else '' }}">{{ j.stage|stage_label }}</span>
+<ul class="claims journal">
+{% for r in jn.rows %}{% if r.quiet %}
+  <li id="journal-w{{ r.last }}" class="journal-quiet">{% for w in r.weeks if w != r.last %}<span id="journal-w{{ w }}" class="journal-anchor"></span>{% endfor %}{% if folded %}<a class="journal-week" href="#chart-w{{ r.first }}">{% endif %}<strong>{{ _("Weeks %(first)s–%(last)s", first=r.first, last=r.last) }}</strong>{% if folded %}</a>{% endif %} <span class="status">{{ r.stage|stage_label }}</span>
+    <small>{{ _("No signals for %(n)s weeks in a row", n=r.count) }}</small>
+    <div>{% for s in r.sources %}<span class="chip">{{ s.source|source_label }} · {% if s.state == "missing" %}{{ pgettext("journal", "No data") }}{% else %}{{ _("Normal") }}{% endif %}</span>{% endfor %}</div>
+  </li>
+{% else %}{% set j = r.line %}
+  <li id="journal-w{{ j.week }}">{% if folded %}<a class="journal-week" href="#chart-w{{ j.week }}">{% endif %}<strong>{{ _("Week %(n)s", n=j.week) }}</strong>{% if folded %}</a>{% endif %} <span class="status {{ 'sev-high' if j.stage == 'high' else 'sev-medium' if j.stage == 'medium' else 'sev-low' if j.stage == 'watch' else 'ok' if j.stage == 'resolved' else '' }}">{{ j.stage|stage_label }}</span>
     {% if j.notes %}<small>{{ j.notes|join(" · ") }}</small>{% endif %}
     {% if j.alert_id %}<a href="#{{ j.alert_id }}">{{ _("Alert card") }}</a>{% endif %}
     <div>{% for s in j.sources %}{% if s.state == "signal" %}{% for g in s.signals %}<span class="chip warn">{{ s.source|source_label }} · {{ g.code|signal_label }}</span>{% for e in g.evidence %}{% set val = e.value %}<span class="chip{% if val is none %} warn{% endif %}" title="{{ e.id }}">{% if e.label %}{{ _(e.label) }} {% if val is none %}{{ _("None") }}{% elif e.unit == "pct" %}{{ val|pct }}{% elif e.unit == "usd" %}{{ val|usd_cents }}{% elif e.unit == "rating" %}{{ "%.2f"|format(val) if val is number else val }}{% else %}{{ val }}{% endif %}{% else %}{{ e.id }} = {{ val|usd_cents if e.id.endswith('_cents') else val if val is not none else _("None") }}{% endif %}</span>{% endfor %}{% endfor %}
@@ -239,7 +244,7 @@
     {% if j.why_now or j.outlook %}<div>{% if j.why_now %}<strong>{{ _("Why now") }}</strong> {{ j.why_now|mt }} {% endif %}{% if j.outlook %}<strong>{{ _("Outlook") }}</strong> {{ j.outlook|mt }}{% endif %}</div>{% endif %}
     {% if j.adjust_reason %}<div><strong>{{ _("Adjustment reason") }}</strong> {{ j.adjust_reason|mt }}</div>{% endif %}
   </li>
-{% endfor %}
+{% endif %}{% endfor %}
 </ul>
 </section>
 {% endif %}

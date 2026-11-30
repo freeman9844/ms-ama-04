@@ -83,7 +83,7 @@
 
 ## S1 · 0:00\~0:20 고객 신청 (20초, 라이브)
 
-- **클릭:** 탭 1(`Working-capital loan application`, 신청 사업자 Mapo Snack Box). `Consent to data use`(데이터 이용 동의)의 체크박스 3개(bank account transaction history · Hometax tax filing records · PG and marketplace settlement records)를 모두 켜고, `Requested amount (USD, $100–$10,000)`는 기본값 `5000`, `Loan term (months, 3–6)`는 `6` 그대로 `Apply`(신청하기). `Application status`(신청 현황) 화면의 신청 ID를 메모합니다.
+- **클릭:** 탭 1(`Working-capital loan application`, 신청 사업자 Mapo Snack Box). `Consent to data use`(데이터 이용 동의)의 체크박스 3개(bank account transaction history · Hometax tax filing records · PG and marketplace settlement records)를 모두 켜고, `Requested amount (USD, $100–$10,000)`는 기본값 `5000`, `Loan term (months, 6–12)`는 `6` 그대로 `Apply`(신청하기). `Application status`(신청 현황) 화면의 신청 ID를 메모합니다.
 - **말:** "온라인 마켓 셀러가 서류 없이 신청합니다. 은행 계좌, 홈택스, 그리고 PG·마켓 정산 기록 이용에 동의하면 접수됩니다. 이 동의가 은행만 보는 심사와 다른 판정을 가능하게 합니다."
 - **보여 주는 것:** 체크박스 3개가 동의 범위 4종(`account`·`tax`·`pg`·`marketplace`, `src/orchestrator/journey/models.py`)으로 기록됩니다. 덱의 "4종 동의"는 이 범위 수이고 화면 체크박스는 3개입니다. 금액·기간 검증은 `src/shared/money.py`(10,000\~1,000,000 cents)와 `src/console/customer.py`. 기준: A3(동의 범위 안 데이터 사용), A4(접수부터 동작), B3.
 - **전환 지점:** `Apply`가 503 또는 "New USD applications are not open yet."이면 접수가 닫힌 것입니다 → 바로 S2로 넘어가고 결정은 사전 건 O3로 합니다([fallback](fallback.md#장애-유형별-감지와-대응) "신규 접수 닫힘").
@@ -113,7 +113,7 @@
 
 탭 6(`/loans/<L1 ID>`). 재생이 멈춰 "Replay paused after processing week N. Pending items:"가 보이는 상태입니다.
 
-- **클릭(10초):** KPI 줄(`Loan`, `Replay progress`, `Alerts`, `Lowest cash buffer`)과 `Agent watch journal`(에이전트 감시 일지)에서 경보가 처음 뜬 주와 `Why now` 한 줄을 짚습니다.
+- **클릭(10초):** KPI 줄(`Loan`, `Replay progress`, `Alerts`, `Lowest cash buffer`)과 `Agent watch journal`(에이전트 감시 일지)에서 경보가 처음 뜬 주와 `Why now` 한 줄을 짚습니다. 신호 없는 연속 주는 한 줄(`Weeks 1–3`)로 접혀 있고, 그래프의 주 칸과 일지의 주차 링크를 누르면 서로의 같은 주로 이동해 강조됩니다.
 - **클릭(15초):** 아래 `Collections proposal`(추심 제안, 상태 `Awaiting officer approval`) 카드의 `Basis`(미납 회차·최근 경보·7일 연락 횟수)와 `Policy check results`, `Message to send to the customer`를 보여 줍니다.
 - **클릭(10초):** `Collections proposal decision`에서 `Approve (send the proposed message as is)`(승인(제안 문구 그대로 발송)) → `Send decision`. 재조정 상담 권고가 있으면 체크박스(`Also create a restructuring consultation request…`)는 켜지 않습니다(시간 밖).
 - **말:** "대출 이후에도 에이전트가 매주 입금·정산·마켓 신호를 보고 연체보다 먼저 경보를 냅니다. 추심 에이전트는 문구를 제안만 하고, 보내려면 심사역 승인이 필요합니다. 승인된 문구도 실제 발송 시점에 연락 가능 시간과 7일 7회 한도를 다시 검사합니다."
