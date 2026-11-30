@@ -175,7 +175,7 @@
 |---|---|
 | Global Standard 사용으로 국내 처리 제약 위반 | [ADR-002](adr/ADR-002-model-deployment.md)로 완화, 운영 전환 조건 명시(아래 체크리스트) |
 | Korea Central 모델·도구 가용성 차이 | 실제 Azure 배포로 분류·심사·조기경보 경로 동작 확인(Code Interpreter 포함) |
-| Decision-1 한국어 적요 분류 품질·배포 가능 여부 | 배포·호출 확인, 단 공개 단가 미확인으로 비용은 호출 수만 집계(KRW 기준(이력)). 2026-11-28 배포를 Decision-1.1(`decision-1-1`)로 바꿨고, 2026-11-30 USD 분류 경로에 복원해 실제 USD 신청 1건에서 APIM 경유 호출 성공을 확인했다(한계는 위 "에이전트·모델") |
+| Decision-1 한국어 적요 분류 품질·배포 가능 여부 | 현재(USD 영문 적요): 2026-11-28 배포를 Decision-1.1(`decision-1-1`)로 바꿨고, 2026-11-30 USD 분류 경로에 복원해 실제 USD 신청 1건에서 APIM 경유 호출 성공을 확인했다. Decision-1.1 단가는 Microsoft 발표 기준으로 비용에 넣는다(한계는 위 "에이전트·모델"). 이력: KRW 시기 Decision-1은 배포·호출은 확인했으나 공개 단가를 확인하지 못해 비용은 호출 수만 집계했다 |
 | 전체 비공개 네트워크 배포 복잡도 | 배포 창 토글로 운영, 실행 기록은 [deploy-history](runbook/deploy-history.md) |
 | 배포 창 동안 PaaS public access 일시 허용 | Foundry·Functions는 운영자 IP만 허용하고 작업 후 닫음. ACR는 빌드 창(`--acr`) 동안 전체 공개라 빌드 뒤 바로 닫음([ADR-004](adr/ADR-004-private-network-deploy-window.md)) |
 | 콘솔 외부 진입 | App Gateway WAF v2(Prevention, DRS 2.1)와 운영자 IP 규칙으로 구축([ADR-011](adr/ADR-011-appgw-waf-entry.md)). 데모 모드는 Easy Auth 꺼짐 + 공유 데모 비밀번호 관문([ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원). 자체 서명 인증서·오탐 조정 최소는 위 "인증·접근"의 한계 |
