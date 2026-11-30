@@ -45,7 +45,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [비즈니스 케이스](docs/business-case.md) | 이해관계자·사업 목표와 데모 측정값 대조, 단위 경제, 미추진 비용, 파일럿 지표 |
 | [아키텍처](docs/architecture.md) | 컨테이너·네트워크·신청 흐름·사후 흐름·계약·장애 도메인·확장 경로 |
 | [에이전트](docs/agents.md) | 에이전트별 역할·도구·가드레일과 공통 런타임 |
-| [ADR 색인](docs/adr/README.md) | 아키텍처 결정 기록 ADR-001~011(오케스트레이션·모델 배포·결정론 정책·네트워크·인증·AI 게이트웨이·App Gateway WAF 진입 등) |
+| [ADR 색인](docs/adr/README.md) | 아키텍처 결정 기록 ADR-001\~012(오케스트레이션·모델 배포·결정론 정책·네트워크·인증·AI 게이트웨이·App Gateway WAF 진입·USD 단일 상품과 i18n 등) |
 | [위협 모델](docs/security/threat-model.md) | STRIDE + AI 위험, 통제와 잔여 위험 |
 | [비용 모델](docs/cost-model.md) | 건당 AI 비용·월 고정비·월 물량별 건당 총비용 |
 | [한계와 운영 전환](docs/limitations.md) | as-built 한계, 상위 Spec 위험 현황, 운영 전환 체크리스트 |
@@ -57,7 +57,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [KRW 데이터 삭제](docs/runbook/krw-purge.md) | KRW 데이터를 백업 없이 지운 절차와 실행 기록(2026-11-29) |
 | [운영](docs/runbook/operate.md) | 일시 정지·재개, smoke, 평가, 운영 지표·장애 주입, 비용 관리 |
 | [문제 해결](docs/runbook/troubleshooting.md) | 증상별 원인과 대응 |
-| [운영 실행 기록](docs/runbook/deploy-history.md) | P2~App Gateway WAF 배포·실측 원문 기록(이전 README 본문 보존) |
+| [운영 실행 기록](docs/runbook/deploy-history.md) | P2\~App Gateway WAF 배포·실측 원문 기록(이전 README 본문 보존) |
 
 ## 알려진 한계(요약)
 
