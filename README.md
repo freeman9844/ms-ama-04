@@ -56,7 +56,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [증거 색인](docs/evidence.md) | 평가 루브릭 기준별 주장과 증거, 실측 보고서 목록 |
 | [사고 리더십](docs/thought-leadership.md) · [English](docs/thought-leadership.en.md) | 구축·측정에서 얻은 7가지 설계 원칙과 체크리스트(발행본 v1.1, USD 전환 반영, 영역 D). 웹: [국문](https://freeman9844.github.io/ms-ama-04/ko/white-paper/) · [English](https://freeman9844.github.io/ms-ama-04/en/white-paper/) |
 | [발표 장표](docs/deck/capstone.pptx) · [대본](docs/deck/capstone.script.md) | 캡스톤 발표 34장과 장별 발표 대본(약 48분) |
-| [데모 대본](docs/demo/demo-script.md) · [폴백](docs/demo/fallback.md) · [리허설 체크리스트](docs/demo/rehearsal-checklist.md) | USD·영문 콘솔 기준 2분 라이브 데모 장면, 장애 시 대체 경로, 리허설 시간·판정 기준 |
+| [데모 대본](docs/demo/demo-script.md) · [폴백](docs/demo/fallback.md) · [리허설 체크리스트](docs/demo/rehearsal-checklist.md) · [예상 질문](docs/demo/qa-bank.md) | USD·영문 콘솔 기준 2분 라이브 데모 장면, 장애 시 대체 경로, 리허설 시간·판정 기준, 심사 질의응답 대비 |
 | [다국어(i18n)](src/console/locales/README.md) | 영어 원문·한국어 카탈로그 구조, 번역 규칙, 새 언어 추가 방법 |
 | [개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/) | 에이전트와 함께 만든 과정을 날짜별로 기록한 영문·한글 글([원본](blog/README.md)) |
 | [환경 준비](docs/runbook/setup.md) | 로컬 개발, Azure 준비, 최초 배포, 데모 모드 |
@@ -112,3 +112,5 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | USD 단일·i18n | KRW 상품·데이터 삭제, 영어 원문 + 한국어 카탈로그(PR #26, [ADR-012](docs/adr/ADR-012-usd-only-english-i18n.md)) | [Spec](docs/superpowers/specs/2026-11-29-usd-only-english-i18n-design.md) · [Plan](docs/superpowers/plans/2026-11-29-usd-only-english-i18n.md) |
 | USD 분류 복원 | USD 경로에 규칙 → Decision-1.1 → luna 폴백 분류, 일시 오류 재시도(PR #32, [`job-eval-xv9ktac`](eval/reports/job-eval-xv9ktac/report.md)) | [Spec](docs/superpowers/specs/2026-11-30-usd-decision-classify-design.md) · [Plan](docs/superpowers/plans/2026-11-30-usd-decision-classify.md) |
 | 심사 지적 반영 | 신뢰도 NaN·bool 거부, 장표 결정 요청, 백서 Pages 게시(PR #33), 아키텍처 그림 v4 재작성 | [기록](docs/runbook/deploy-history.md#2026-11-30-신뢰도-검증발표-결정-요청백서-게시-pr-33-e4dd84c) |
+| USD 재측정·사업 대안 | USD 균형 48건 부하 재측정, 결정적 수집 단계를 에이전트 계량에서 제외, 사업 대안 비교 장표, 규제 대응표(PR #35) | [사업 대안](docs/business-case.md#사업-대안-비교) · [`load-20261130104720`](ops/reports/load-20261130104720/report.md) |
+| 사후 26주·리드 백테스트 | 사후 재생 13주 → 26주, 조기경보 리드 900경로 백테스트(충격 시점·미납 유도·오경보 분리·기간 민감도)(PR #36) | [기록](docs/runbook/deploy-history.md#2026-11-30-사후-재생-26주조기경보-리드-백테스트-확장-pr-36) · [`usd-lead-20261130222614`](eval/reports/usd-lead-20261130222614/report.md) |
