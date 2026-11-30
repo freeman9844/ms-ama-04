@@ -1,7 +1,7 @@
 # ADR-005: 거래 분류 — Microsoft-Decision-1.1 + LLM 폴백
 
 ## 상태
-채택(P1·P6a, 2026-10-31~11-02) · as-built. 개정: 분류 기준 확대(P8, 2026-11-03), APIM AI 게이트웨이 경유([ADR-010](ADR-010-ai-gateway.md), 2026-11-05), Decision-1 → Decision-1.1 GA 전환(2026-11-28, 아래 "Decision-1.1 전환" 절).
+채택(P1·P6a, 2026-10-31~11-02) · as-built. 개정: 분류 기준 확대(P8, 2026-11-03), APIM AI 게이트웨이 경유([ADR-010](ADR-010-ai-gateway.md), 2026-11-05), Decision-1 → Decision-1.1 GA 전환(2026-11-28, 아래 "Decision-1.1 전환" 절). USD 단일 상품 전환(2026-11-29) 뒤 USD 심사는 규칙 분류(`classify-v1`)만 쓰고 이 파이프라인을 부르지 않는다([ADR-012](ADR-012-usd-only-english-i18n.md)). 배포와 코드는 재도입용으로 남아 있다.
 
 ## 맥락
 은행 거래 적요·가맹점명 같은 비정형 한국어 텍스트를 고정 카테고리(매출·대표자 이체·타 금융사 상환·세금·급여 등)로 분류해야 한다. SME 거래는 신청당 수백~수천 건이라 거래마다 범용 LLM을 호출하면 비용·지연·TPM 쿼터가 문제가 된다. 상위 Spec §3.2(계층형 분류 파이프라인)는 규칙 선분류 → 정규화·중복 제거 → 의사결정 모델 → 폴백 → 캐시 순서를 규정한다(`docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md` §3.2).
@@ -62,7 +62,7 @@
 
 ### 관측
 - 신청마다 분류 지표를 기록한다: `unique_descriptions`, `cache_hits`, `decision_calls`, `decision_errors`, `abstained`, `low_confidence`, `fallback_items`, `fallback_resolved`, `unresolved`, `override_txns`, `owner_transfer_txns`. 그룹별로 라벨·신뢰도·출처(`cache`·`decision`·`fallback`)를 남긴다.
-- 사용량 집계는 `decision-1-1` 호출 수만 센다(토큰 0, `src/orchestrator/journey/metering.py`). 단가는 `src/evals/prices.json`에서 `null`이다.
+- 사용량 집계는 `decision-1-1` 호출 수만 센다(토큰 0, `src/orchestrator/journey/metering.py`). 단가는 `src/evals/prices.json`에 Microsoft 발표(2026-11-17) 기준 입력 $0.042/1M·출력 무료로 들어 있다. 운영 계량은 토큰이 0이라 금액도 $0으로 잡힌다.
 - `ops smoke`의 `decision` 점검이 systemone 왕복 1건을 확인한다(`src/ops/smoke_checks.py`).
 
 ## 검토한 대안
@@ -97,11 +97,11 @@
 
 - 전환 후 폴백 4건은 모두 재시도 뒤에도 남은 429였다. 모델이 기권하거나 낮은 신뢰도를 낸 경우는 0건이다. 재시도 수(48 → 49회)는 기준선과 비슷해 평가 동시성이 원인으로 보고 그대로 둔다.
 - 작은 프로브에서는 1.1이 `쿠팡 정산`·`네이버페이 정산금` 같은 정산 적요를 `cannot_tell`로 더 자주 기권했다. 이런 적요는 폴백으로 넘어가므로 품질 영향은 없지만, 실제 분포에서 폴백 비율은 다시 본다.
-- 입력 토큰은 요청당 약 12% 늘었다. 단가가 공개되지 않아 비용 차이는 아직 알 수 없다.
+- 입력 토큰은 요청당 약 12% 늘었다. Decision-1.1 단가(Microsoft 발표 2026-11-17, 입력 $0.042/1M·출력 무료)로 계산하면 전환 후 Decision 입력 31,597토큰은 약 $0.0013(신청 10건)이다(계산 추정). Decision-1 단가는 여전히 확인하지 못해 두 모델의 비용 차이는 비교하지 않는다.
 
 ## 재검토 조건
 - Decision-1의 호출당 지연 우위(349ms vs mini 2478ms)가 사라지거나 mini류 모델의 지연·TPM이 개선되어, 경량 분류 모델을 따로 둘 근거가 없어질 때.
-- Microsoft-Decision-1.1 공개 단가가 확정되어 총비용 비교가 가능해질 때.
+- Microsoft-Decision-1.1 단가(입력 $0.042/1M·출력 무료)가 바뀌거나, 운영 계량이 Decision 토큰을 기록하게 되어 실측 총비용 비교가 가능해질 때.
 - 실제 거래 분포에서 규칙 커버리지·캐시 적중률이 측정치(80.0%, 최신 76.3%·25.0%)와 크게 다를 때.
 - 더 어려운 적요 표본에서 Decision-1 구성의 정확도 열위(P8: 97.5% vs 100%)가 커질 때. 이때는 임계값(0.7)을 올려 폴백 비율을 늘리거나 mini 단독으로 바꾼다.
 - Decision-1.1이 APAC Global Standard에서 내려가거나 systemone 요청·응답 형식이 바뀔 때, 또는 후속 Decision 버전이 GA 될 때.
