@@ -46,7 +46,7 @@ azd 환경에 이전 `AI_ACCOUNT_NAME`이 남아 있어, `ops window/pause/resum
 | `health:mockapi` | `check_health` | Mock API 상태 |
 | `servicebus` | `check_servicebus` | Service Bus 토픽에 메시지 전송(Service Bus가 켜져 있을 때만) |
 | `agent` | `check_agent` | Foundry 프롬프트 에이전트 생성·호출·삭제(capability host 경로 포함) |
-| `decision` | `check_decision` | Decision-1.1(`decision-1-1`, `systemone`) 질문 1건 — 배포 확인용이며 USD 심사 경로는 호출하지 않음 |
+| `decision` | `check_decision` | Decision-1.1(`decision-1-1`, `systemone`) 질문 1건 — 배포 확인용(USD 심사 경로는 2026-11-30부터 규칙 미분류 적요 분류에 같은 API를 호출) |
 | `journey` | `check_journey` | 신청 → 심사역 대기 → 승인 → 모니터링 등록까지 신청 여정 |
 | `consent` | `check_consent_deletion` | 동의 만료 → 삭제 증명 완료, 신청 문서 보존 |
 
@@ -71,7 +71,7 @@ python -m ops gateway probe --mode throttle         # AI 게이트웨이 토큰 
 python -m ops gateway probe --mode unsafe           # 콘텐츠 차단(403) 재현. 재현 안 되면 종료 코드 2
 ```
 
-- 산출물은 `eval/reports/<실행 이름>/`에 저장됩니다. 현행 USD 실측 실행은 분류 `eval/reports/job-eval-g4nnrya/report.md`, 심사·안전성 `eval/reports/job-eval-b079a7z/report.md`, 조기경보 `eval/reports/job-eval-p6uxbbd/report.md`(2026-11-30)입니다. `eval/reports/job-eval-9imbutm/report.md`는 KRW 기준(이력)입니다.
+- 산출물은 `eval/reports/<실행 이름>/`에 저장됩니다. 현행 USD 실측 실행은 분류 `eval/reports/job-eval-xv9ktac/report.md`(규칙 vs Decision-1.1 운영 구성), 심사·안전성 `eval/reports/job-eval-b079a7z/report.md`, 조기경보 `eval/reports/job-eval-p6uxbbd/report.md`(2026-11-30)입니다. 분류 규칙 기준선 `eval/reports/job-eval-g4nnrya/report.md`는 이력, `eval/reports/job-eval-9imbutm/report.md`는 KRW 기준(이력)입니다.
 - `ops eval --suite`의 값은 `all`, `classify`, `underwriting`, `early_warning`, `safety`입니다(`src/ops/cli.py`의 `EVAL_SUITES`).
 - 결과 해석과 한계는 리포트의 한계 절과 [deploy-history](deploy-history.md)의 P6a 절을 봅니다.
 - `ops gateway probe`는 eval Job으로 프로브를 돌려 AI 게이트웨이 동작을 확인합니다(`--mode all|throttle|unsafe`, 기본 `all`; `--collect <실행>`으로 끝난 결과만 회수). 프로브 모드에서는 클라이언트 429 재시도를 꺼서 APIM의 429가 그대로 보입니다. `AI_GATEWAY_ROUTING`이 켜져 있어야 합니다([deploy](deploy.md#ai-게이트웨이-켜기끄기)). 평가 리포트의 게이트웨이 줄은 "콘텐츠 차단 N건, 토큰 한도 N건"으로 요약합니다.

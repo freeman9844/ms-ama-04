@@ -27,18 +27,18 @@
 ## 결과
 - `/legacy`와 `/legacy/loans`는 404를 반환한다. 콘솔 영어 화면에는 한글이 "한국어" 전환 링크 외에 없고, 한국어 상세 화면에는 기계 번역 표시가 붙는다.
 - 삭제한 KRW 데이터: applications 146, loans 12, consents 146, classifications 118, deletion_proofs 12, translations 1,767, 원천 blob 134. Durable 인스턴스 268개를 종료하고 이력 292개를 지웠다. USD 데이터(applications 50, loans 26, consents 102, alerts 97, blob 102)는 그대로다. ACR 이미지 `purge-krw:9b9ccbb`, 고아 증명 71건, `cap-` 경보 405건은 일부러 남겼다([KRW 삭제 런북](../runbook/krw-purge.md)).
-- 평가는 USD로 옮겼다(분류 `job-eval-g4nnrya`, 심사·안전성 `job-eval-b079a7z`, 조기경보 `job-eval-p6uxbbd`). 반사실 비교 가능 쌍은 KRW 기준 5/6에서 2/6으로 줄었다(비교 가능한 쌍의 일관성은 100% 유지). 프롬프트는 같으므로 USD 데이터셋에서 varied 쪽 luna 평가서가 검토를 통과하지 못해 비교 불가가 된 것으로 설명한다.
-- 알려진 한계: 규칙 분류기는 어려운 영문 적요(hard_bank 144건)의 22.2%만 맞힌다(USD 심사에 의미 기반 분류 없음). `owner_translations`는 채워지지 않는다. 영어 화면이 Cosmos를 한 번 더 읽는다. `DATA_ASSEMBLY_MODEL`·`CLASSIFIER_MODEL` 설정과 빈 `classifications` 컨테이너가 남아 있다. 자세한 내용은 [한계](../limitations.md#에이전트모델)에 있다.
+- 평가는 USD로 옮겼다(분류 `job-eval-g4nnrya`(규칙 기준선, 이력), 심사·안전성 `job-eval-b079a7z`, 조기경보 `job-eval-p6uxbbd`). 2026-11-30 Decision-1.1 복원 뒤 분류 현행 평가는 `job-eval-xv9ktac`다. 반사실 비교 가능 쌍은 KRW 기준 5/6에서 2/6으로 줄었다(비교 가능한 쌍의 일관성은 100% 유지). 프롬프트는 같으므로 USD 데이터셋에서 varied 쪽 luna 평가서가 검토를 통과하지 못해 비교 불가가 된 것으로 설명한다.
+- 알려진 한계(전환 시점): 규칙 분류기는 어려운 영문 적요(hard_bank 144건)의 22.2%만 맞혔다(전환 당시 USD 심사에 의미 기반 분류 없음). 아래 재검토 조건에 따라 2026-11-30 Decision-1.1을 USD 경로에 복원해 84.7%가 됐다([ADR-005](ADR-005-classification-model.md#usd-경로-복원2026-11-30)). `owner_translations`는 채워지지 않는다. 영어 화면이 Cosmos를 한 번 더 읽는다. `DATA_ASSEMBLY_MODEL` 설정이 남아 있다(`CLASSIFIER_MODEL`과 `classifications` 컨테이너는 복원된 분류 경로가 다시 쓴다). 자세한 내용은 [한계](../limitations.md#에이전트모델)에 있다.
 - 지원 언어를 늘리려면 `locales/<lang>/`을 추가하고 `TRANSLATION_TARGETS`에 코드를 넣으면 된다.
 
 ## 재검토 조건
 - 언어가 더 늘거나 외부 번역가가 붙으면 gettext(B안)를 다시 검토한다.
 - 실제 USD 고객이 생기면 KRW 삭제처럼 데이터 보존·삭제 정책을 새로 정한다.
-- 의미 기반 거래 분류가 필요해지면(hard_bank 22.2%) 분류 모델을 다시 도입한다([ADR-005](ADR-005-classification-model.md)).
+- 의미 기반 거래 분류가 필요해지면(hard_bank 22.2%) 분류 모델을 다시 도입한다([ADR-005](ADR-005-classification-model.md)). → 2026-11-30 이 조건을 실행했다. Decision-1.1 + luna 폴백을 USD 경로에 복원했고, hard_bank 정확도는 84.7%다(`eval/reports/job-eval-xv9ktac/report.md`, [ADR-005](ADR-005-classification-model.md#usd-경로-복원2026-11-30)).
 
 ## 근거
 - 스펙: `docs/superpowers/specs/2026-11-29-usd-only-english-i18n-design.md`
 - 삭제 런북: [krw-purge](../runbook/krw-purge.md)
-- 평가 보고서: `eval/reports/job-eval-g4nnrya/report.md`, `eval/reports/job-eval-b079a7z/report.md`, `eval/reports/job-eval-p6uxbbd/report.md`
+- 평가 보고서: `eval/reports/job-eval-g4nnrya/report.md`(분류 규칙 기준선), `eval/reports/job-eval-xv9ktac/report.md`(분류 현행, 2026-11-30), `eval/reports/job-eval-b079a7z/report.md`, `eval/reports/job-eval-p6uxbbd/report.md`
 - 코드: `src/console/i18n.py`, `src/console/locales/README.md`, `src/agents/translator.py`, `src/ops/purge_krw.py`, `src/shared/money.py`
 - 배포 기록: [deploy-history](../runbook/deploy-history.md)

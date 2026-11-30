@@ -68,7 +68,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 - 실데이터·실사용자 대신 모의 API와 합성 데이터로 전 구간을 돌린 데모다(마이데이터·홈택스·PG는 Mock API).
 - 콘솔 인증은 데모 모드(Easy Auth 꺼짐, WAF 운영자 IP 규칙 + 데모 비밀번호 로그인)이고 심사역 ID가 고정 값이라 감사 추적에 실제 신원이 없다. 로그인(`/login`)은 공유 비밀번호 한 개를 확인할 뿐 사용자 인증이 아니며 시도 횟수 제한이 없다([ADR-007](docs/adr/ADR-007-demo-auth-mode.md)).
 - 측정 표본이 작아(부하 48건, USD 심사 평가 17건) 수치는 경향으로만 읽고, 공정성 경보 하나는 표본 잡음일 수 있다. 부하·비용 실측은 USD 전환 전 값이고 USD 경로는 다시 재지 않았다.
-- USD 거래 분류는 규칙만 쓴다. 전체 정확도 98.9%지만 규칙 키워드 밖 영문 은행 적요 144건은 22.2%라 분류 근거가 약하다([ADR-005](docs/adr/ADR-005-classification-model.md), [`job-eval-g4nnrya`](eval/reports/job-eval-g4nnrya/report.md)).
+- USD 거래 분류는 규칙 `classify-v1`으로 먼저 나누고, 규칙이 못 푼 적요만 Decision-1.1 + luna 폴백으로 분류한다(2026-11-30 복원). 규칙 키워드 밖 영문 은행 적요 144건 정확도는 규칙만 쓸 때 22.2%에서 84.7%가 됐지만, 4대보험류 적요 4건이 `tax`로 가는 라벨 공백과 고금리 대출 적요 2건 누락이 남았다([ADR-005](docs/adr/ADR-005-classification-model.md), [`job-eval-xv9ktac`](eval/reports/job-eval-xv9ktac/report.md)).
 - 동의·삭제·이의제기 수명주기는 구현했으나 갱신·재조정·회신은 기록·시뮬레이션에 그치고, 데모 시나리오에 동의 철회 장면은 없다.
 - 콘솔 진입은 자체 서명 인증서의 App Gateway WAF라 브라우저 경고가 뜬다. 운영 전환 과제(Entra 복원·공인 인증서·분산 서킷·다중 리전·모델 처리 위치)는 [한계와 운영 전환](docs/limitations.md)의 체크리스트에 모았다.
 

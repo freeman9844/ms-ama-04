@@ -11,9 +11,9 @@
 | 건당 AI 비용 | **$0.2007** (게이트웨이 경로, 균형 48건, 단계 144/144 성공) | `ops/reports/load-20261128132033/report.md` 2장 |
 | 월 고정비 | **$671.36** (Cost Management 2026-11-20\~11-26 일평균 × 30, Foundry Models 제외, Service Bus 끈 상태) | 같은 보고서 2장 |
 | 건당 기술 비용 | 월 100건 $6.91 · 1,000건 $0.87 · 10,000건 $0.27 | 위 두 값으로 계산(`src/opsmetrics/cost.py`의 `unit_economics`) |
-| USD 평가 비용 | 분류 $0(규칙만) · 심사·안전성 $5.23 · 조기경보 $0.73 | `job-eval-g4nnrya`·`job-eval-b079a7z`·`job-eval-p6uxbbd` |
+| USD 평가 비용 | 분류 $0.002438(규칙 + Decision-1.1 + luna 폴백) · 심사·안전성 $5.23 · 조기경보 $0.73 | `job-eval-xv9ktac`·`job-eval-b079a7z`·`job-eval-p6uxbbd` |
 
-- 부하 측정은 **USD 전환(2026-11-29) 전**이다. USD 경로의 건당 비용은 부하로 다시 재지 않았다. USD 심사는 Decision을 부르지 않으므로 거래 분류 비용은 줄고, 분석가 비용은 같은 구조로 남는다고 본다(미측정).
+- 부하 측정은 **USD 전환(2026-11-29) 전**이다. USD 경로의 건당 비용은 부하로 다시 재지 않았다. USD 심사는 2026-11-30부터 규칙 미분류 적요만 Decision-1.1에 묻는다. 데모 셀러는 신청당 Decision 약 1회이고, 분류 평가(`job-eval-xv9ktac`) 기준 분류 비용은 신청당 약 $0.00024다. 분석가 비용은 같은 구조로 남는다고 본다(미측정).
 - 아래 24건 실측($0.0423)과 월 $304.73은 게이트웨이·App Gateway 도입 전의 **초기 값(이력)**이다.
 
 ## 계산식
@@ -24,7 +24,7 @@
 
 - **건당 AI 비용**: 실측 토큰 × 모델 단가의 합을 신청 수로 나눈 값. 토큰 집계와 단가 적용은 `src/opsmetrics/cost.py`의 `ai_cost`가, 물량별 건당 환산은 `unit_economics`가 계산한다. 단가는 `src/evals/prices.json`(Azure OpenAI Global Standard, USD/1M 토큰)에서 읽는다.
 - **월 고정비**: 모델 사용량과 무관하게 매달 드는 인프라 비용. 물량이 늘수록 건당 분담액이 줄어 규모의 경제가 작동한다.
-- 단가를 확인하지 못한 호출(이전 `decision-1`)은 금액에 들어가지 않고 "단가 미확인 호출 수"로만 남는다(`src/evals/prices.json`에서 단가 `null`). `decision-1-1`은 Microsoft 발표(2026-11-17) 단가 입력 $0.042/1M·출력 무료를 넣었다. 다만 운영 계량은 Decision 호출을 토큰 0으로 기록하므로(`src/orchestrator/journey/metering.py`) 부하 보고서에서는 $0으로 잡힌다(계산 추정 건당 $0.0002 미만). USD 심사는 규칙 분류만 써서 Decision을 부르지 않는다([ADR-012](adr/ADR-012-usd-only-english-i18n.md)).
+- 단가를 확인하지 못한 호출(이전 `decision-1`)은 금액에 들어가지 않고 "단가 미확인 호출 수"로만 남는다(`src/evals/prices.json`에서 단가 `null`). `decision-1-1`은 Microsoft 발표(2026-11-17) 단가 입력 $0.042/1M·출력 무료를 넣었다. 다만 운영 계량은 Decision 호출을 토큰 0으로 기록하므로(`src/orchestrator/journey/metering.py`) 부하 보고서에서는 $0으로 잡힌다(계산 추정 건당 $0.0002 미만). USD 심사는 2026-11-30부터 규칙 미분류 적요만 Decision-1.1에 묻고(데모 셀러는 신청당 약 1회), 기권·저신뢰·오류만 `gpt-5.6-luna` 폴백에 보낸다([ADR-005](adr/ADR-005-classification-model.md#usd-경로-복원2026-11-30)). 운영 계량에서 Decision 금액은 여전히 $0으로 잡힌다.
 
 ## 건당 AI 비용 — 초기 실측(이력)
 
@@ -58,7 +58,7 @@
 - 증가 약 **+59%**($0.0589 → $0.0939). 게이트웨이(chat completions) 경로는 라운드마다 전체 맥락을 다시 보내고 도구 라운드도 늘어(`GATEWAY_MAX_ROUNDS = 12`), 이 부하에서 `gpt-5.4` 입력이 1.16M 토큰이었다. 캐시 할인은 반영하지 않은 상한이다.
 - 같은 이유로 `gpt-5.4` 배포 용량을 50 → 200(종량제, 쿼터 250)으로 올렸고 분석가 TPM은 150,000이다. 용량은 고정비를 만들지 않는다.
 - 2026-11-07부터 분석가는 `gpt-5.6-sol`(당시 배포 150K TPM, `gw-analyst` 150K — 2026-11-28 둘 다 250K로 상향, 입력 $4·출력 $20/1M 토큰)이다. `gpt-5.4`($2.5·$15)보다 단가가 높지만 재측정(`ops/reports/load-20261107122036/report.md`, 10건)에서 건당 AI 비용은 오히려 $0.0939 → $0.0738로 내려갔다. 분석가 호출이 신청당 8.4회(입력 약 24K 토큰) → 4.3회(약 10K)로 줄었기 때문이다(분석 단계 신청당 $0.087 → $0.067). 데이터 수집 수정(`246d321`)으로 mini 호출은 신청당 5.5회 → 7.0회로 늘었다. 표본이 10건이고 기준선(48건 격자)과 구성이 달라 경향으로만 읽는다. 심사 평가(`eval/reports/job-eval-ngrkucj/report.md`)에서도 게이트웨이 경로 평가서 건당 비용이 `gpt-5.4` $0.0984(`eval/reports/job-eval-aqisk13/report.md`) → `gpt-5.6-sol` $0.0783이다. `gpt-6.1-sol`($2·$10)은 게이트웨이 경유 함수 도구 미지원으로 쓰지 않는다. 평가 full 구성도 `gpt-5.6-sol`이다(`EVAL_BUDGET_USD=5` 상한 그대로, 단가 `src/evals/prices.json`).
-- 평가 비용: 조기경보 평가 `job-eval-adcwjhc` $1.84, 전체 평가 `job-eval-aqisk13` $2.11(직접 호출 기준선 `job-eval-zjmcwjv` $1.95). 2026-11-28 전체 평가 `job-eval-059ekf3`는 $5.45로 예산 $5에 걸려 부분 결과다. 조기경보 비교 구성 `gpt-5.6-sol`이 경로 4개에 $3.04를 써서 나머지 경로와 반사실 쌍을 돌리지 못했다. 그래서 suite를 나눠 다시 돌렸다. 심사·안전성 `job-eval-33u8sb3` $5.05(예산 $8), 조기경보 `job-eval-bwyuy87` $4.39(예산 $10), 둘 다 `partial=False`다(KRW 기준(이력)). 조기경보 비용의 95%($4.19)는 비교 구성 `gpt-5.6-sol`이 썼다. 2026-11-30 USD 평가는 심사·안전성 `job-eval-b079a7z` $5.23(예산 $8, `partial=False`), 조기경보 `job-eval-p6uxbbd` $0.73(예산 $10), 분류 `job-eval-g4nnrya`는 규칙만이라 $0이다.
+- 평가 비용: 조기경보 평가 `job-eval-adcwjhc` $1.84, 전체 평가 `job-eval-aqisk13` $2.11(직접 호출 기준선 `job-eval-zjmcwjv` $1.95). 2026-11-28 전체 평가 `job-eval-059ekf3`는 $5.45로 예산 $5에 걸려 부분 결과다. 조기경보 비교 구성 `gpt-5.6-sol`이 경로 4개에 $3.04를 써서 나머지 경로와 반사실 쌍을 돌리지 못했다. 그래서 suite를 나눠 다시 돌렸다. 심사·안전성 `job-eval-33u8sb3` $5.05(예산 $8), 조기경보 `job-eval-bwyuy87` $4.39(예산 $10), 둘 다 `partial=False`다(KRW 기준(이력)). 조기경보 비용의 95%($4.19)는 비교 구성 `gpt-5.6-sol`이 썼다. 2026-11-30 USD 평가는 심사·안전성 `job-eval-b079a7z` $5.23(예산 $8, `partial=False`), 조기경보 `job-eval-p6uxbbd` $0.73(예산 $10), 분류 `job-eval-xv9ktac`는 $0.002438(Decision-1.1 82회 $0.001004 + luna 6회 $0.001434, `partial=False`)이다. 규칙만 쓴 이전 분류 평가 `job-eval-g4nnrya`(기준선, 이력)는 $0이었다.
 
 ## 월 고정비
 
@@ -97,7 +97,7 @@
 ## 평가 비용
 
 - (이력) P6a 평가 1회 실행(`job-eval-9imbutm`, KRW 기준) 비용은 **$1.93**(단가 확인분, 예산 $5, `partial=False`, 모델 호출 341회)이다(`eval/reports/job-eval-9imbutm/report.md`, `docs/runbook/deploy-history.md:490`).
-- 현행 USD 평가(2026-11-30) 비용은 분류 `job-eval-g4nnrya` $0(규칙만), 심사·안전성 `job-eval-b079a7z` $5.23, 조기경보 `job-eval-p6uxbbd` $0.73이다(위 "평가 비용" 항목).
+- 현행 USD 평가(2026-11-30) 비용은 분류 `job-eval-xv9ktac` $0.002438(신청 10건, 신청당 약 $0.00024), 심사·안전성 `job-eval-b079a7z` $5.23, 조기경보 `job-eval-p6uxbbd` $0.73이다(위 "평가 비용" 항목).
 - 평가 비용은 운영 건당 비용과 별개다. 품질·안전·비용을 측정할 때만 들고, 데모·운영 흐름에는 포함되지 않는다.
 
 ## 절감 레버
@@ -105,8 +105,8 @@
 - **일시 정지(`ops pause`)**: 쓰지 않을 때 Service Bus Premium을 내려 고정비의 가장 큰 항목을 없앤다(초기 추정 약 $677). pause 5.8분·resume 4.7분(`docs/runbook/deploy-history.md:55`). pause 중에도 남는 비용 항목은 AI Search·ACR·Private Endpoint 등 상주 리소스다.
 - **게이트웨이 끄기**: 데모를 쉬는 기간에는 `AI_GATEWAY_ROUTING=false`로 프로비저닝한 뒤 APIM을 삭제하면 월 약 $51을 아낀다(재생성 30–60분, 실측 첫 생성 27분). 롤백 절차는 [배포](runbook/deploy.md#ai-게이트웨이-켜기끄기)에 있다.
 - **배포 창 운영**: public 접근을 배포 창에만 잠깐 열고 닫는다. 주 목적은 비용 절감이 아니라 공격 표면 관리이며(상주 게이트웨이를 두지 않는 운영 방식), 이 자체의 비용 효과는 측정하지 않았다.
-- **모델 등급(정성적 설계 선택, KRW 시절 이력)**: USD 심사는 규칙 분류만 쓰고 모델을 부르지 않는다([ADR-012](adr/ADR-012-usd-only-english-i18n.md)). 아래는 KRW 경로의 설계다. 규칙으로 못 푼 적요만 LLM에 보내고, 먼저 선택형 분류 모델(`decision-1`)에 물은 뒤 기권·낮은 확신(0.7 미만)만 `gpt-5.4-mini` 에이전트(`txn-classifier`)가 보완한다([ADR-005](adr/ADR-005-classification-model.md)). 비용을 염두에 둔 등급 선택이지만 mini 단독 대비 신청당 호출 수는 측정했다(8.375회 vs 1.000회, 오히려 더 많음). `decision-1`은 공개 단가를 확인하지 못해 **비용 이점은 검증하지 못했다**(후속 `decision-1-1`은 입력 $0.042/1M·출력 무료로 확인했으나 USD 경로에서 쓰지 않는다). 평가에서 세 구성은 천장 효과로 품질이 같아 비용·지연으로만 비교한다(`eval/reports/job-eval-9imbutm/report.md`).
-- **분류 캐시(LLM 분류 경로 전용)**: 분류 결과를 Cosmos에 캐시해 같은 적요의 재호출을 줄인다(토큰이 든 적요·이체 적요는 캐시 제외). USD 심사는 규칙 분류만 써 캐시를 쓰지 않는다.
+- **모델 등급(정성적 설계 선택)**: 규칙으로 못 푼 적요만 모델에 보내고, 먼저 선택형 분류 모델에 물은 뒤 기권·낮은 확신(0.7 미만)만 소형 에이전트(`txn-classifier`)가 보완한다([ADR-005](adr/ADR-005-classification-model.md)). USD 심사는 2026-11-30부터 `decision-1-1` + `gpt-5.6-luna`로 이 구조를 쓰고, 평가에서 신청 10건 $0.002438(Decision 82회, 폴백 6회)이었다(`eval/reports/job-eval-xv9ktac/report.md`). 아래는 KRW 시절 이력이다. 당시 구성은 `decision-1` + `gpt-5.4-mini`였고, mini 단독 대비 신청당 호출 수는 측정했다(8.375회 vs 1.000회, 오히려 더 많음). `decision-1`은 공개 단가를 확인하지 못해 **비용 이점은 검증하지 못했다**(후속 `decision-1-1`은 입력 $0.042/1M·출력 무료로 확인). 평가에서 세 구성은 천장 효과로 품질이 같아 비용·지연으로만 비교한다(`eval/reports/job-eval-9imbutm/report.md`).
+- **분류 캐시(LLM 분류 경로 전용)**: 분류 결과를 Cosmos `classifications`에 캐시해 같은 적요의 재호출을 줄인다(가명 토큰이 든 적요·이체 적요는 캐시 제외). USD 데모 셀러의 규칙 미분류 거래는 이체(`TRANSFER_OUT`)뿐이라 데모 데이터에서는 캐시 적중이 거의 없다.
 - **PTU 손익분기**: 물량이 충분히 크면 Global Standard 종량제 대신 PTU(프로비저닝) 전환이 유리해지는 지점이 생긴다. 다만 데모 표본으로는 손익분기를 산출할 근거가 없어 정성적 과제로만 남긴다(새 수치를 만들지 않는다. [ADR-002](adr/ADR-002-model-deployment.md)).
 - **App Gateway 끄기**: 데모를 오래 쉬면 게이트웨이를 지워 월 약 $370을 아낄 수 있다(공용 IP는 남겨 DNS 이름 유지, 다시 `window open`으로 생성). 상시 진입점이 요구라 기본값은 상시 운영이다.
 
