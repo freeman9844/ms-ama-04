@@ -17,12 +17,14 @@ from agents.txn_classify import DecisionClient
 from journey import telemetry
 from journey.activities import (
     ANALYST_MODEL,
+    CLASSIFIER_MODEL,
     COLLECTIONS_MODEL,
     EW_MODEL,
     GRIEVANCE_MODEL,
     NOTICE_MODEL,
     REVIEWER_MODEL,
     Deps,
+    StoreCache,
 )
 from journey.circuit import CircuitBreaker
 from journey.models import KST
@@ -302,6 +304,7 @@ def agent_settings(env: Mapping[str, str], token: Callable[[str], str]) -> dict[
         settings["collections_model"] = env.get("COLLECTIONS_MODEL", COLLECTIONS_MODEL)
         settings["notice_model"] = env.get("NOTICE_MODEL", NOTICE_MODEL)
         settings["grievance_model"] = env.get("GRIEVANCE_MODEL", GRIEVANCE_MODEL)
+        settings["classifier_model"] = env.get("CLASSIFIER_MODEL", CLASSIFIER_MODEL)
         settings["translate_model"] = env.get("TRANSLATE_MODEL", TRANSLATE_MODEL)
         settings["translator"] = Translator(settings["agents"], settings["translate_model"])
     if env.get("AI_ACCOUNT_ENDPOINT") and (deployment := env.get("DECISION_DEPLOYMENT")):
@@ -322,6 +325,7 @@ def build_deps(env: Mapping[str, str] = os.environ) -> Deps:
         policy=HttpPolicyApi(env["POLICY_URL"], breaker=CircuitBreaker(on_change=telemetry.circuit_changed)),
         events=ServiceBusPublisher(fqdn, credential) if fqdn else None,
         pseudonym_key=load_pseudonym_key(env, credential),
+        cache=StoreCache(store),
         clock=lambda: datetime.now(KST),
         # 동의 수명주기 예약에 꼭 필요하다(없으면 시작하지 않는다).
         queue=StorageQueueSender(env["QUEUE_ENDPOINT"], credential),
