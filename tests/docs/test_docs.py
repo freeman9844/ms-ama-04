@@ -31,6 +31,7 @@ REQUIRED_DOCS = [
     "docs/demo/demo-script.md",
     "docs/demo/fallback.md",
     "docs/demo/rehearsal.md",
+    "docs/demo/rehearsal-checklist.md",
 ]
 ADR_SECTIONS = ("## 상태", "## 맥락", "## 결정", "## 검토한 대안", "## 결과", "## 재검토 조건", "## 근거")
 FENCE = re.compile(r"```.*?```", re.S)
@@ -119,6 +120,7 @@ def test_readme_links_every_hub_doc():
         "docs/demo/demo-script.md",
         "docs/demo/fallback.md",
         "docs/demo/rehearsal.md",
+        "docs/demo/rehearsal-checklist.md",
     ))
     assert sorted(_id(p) for p in expected - linked) == []
 

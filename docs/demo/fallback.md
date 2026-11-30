@@ -1,70 +1,72 @@
 # 데모 대비책 (fallback)
 
-> **현행 상태 주의(2026-11-30).** 아래 사전 준비 건·ID·금액(원)은 원화 정리(2026-11-29) 전 기준입니다. USD 전용 콘솔에서 쓸 사전 건은 다시 만들어야 하며, 현행 동선은 [demo-script](demo-script.md) 머리말과 발표 덱 10장을 따릅니다.
+[2분 데모 대본](demo-script.md)이 라이브에서 막힐 때 쓰는 사전 준비 건, 장애 유형별 감지·대응, 전체 장애 시 절차입니다. 지금 콘솔(USD 전용·영어 기본, [ADR-012](../adr/ADR-012-usd-only-english-i18n.md)) 기준이며 화면 이름은 영어 원문(괄호 안은 `?lang=ko` 번역)입니다. 시작 전 점검 순서는 대본의 [사전 준비](demo-script.md#사전-준비), 시간 측정은 [rehearsal-checklist](rehearsal-checklist.md)에 있습니다.
 
-데모 전 점검, 라이브가 늦거나 실패할 때의 전환 대사, 전체 장애 때 녹화본으로 넘어가는 절차입니다. 장면별 대본은 [demo-script](demo-script.md), 리허설 기록은 [rehearsal](rehearsal.md)에 있습니다.
+> **상태 기준.** 아래 "기록상 상태"는 `docs/runbook/deploy-history.md`의 2026-11-25\~27 USD 실행 기록입니다. 원화 정리(2026-11-29) 뒤 USD 신청 50건·대출 26건이 남았고([limitations](../limitations.md)), 아래 건은 그 USD 기록에 있던 ID입니다. 발표 전날 콘솔에서 각 건을 열어 지금 상태를 다시 확인합니다. 결정이 끝난 건은 한 번 더 결정할 수 없습니다.
 
-> **합성 데이터 기준.** 이 문서의 수치는 합성 데이터 기준이며 모두 기존 실측 산출물에서 인용하고 출처 경로를 옆에 적었습니다. P9 배포(셀러 데이터·상품 한도 1,000만 원·재생 정지/재개) 뒤 사전 건을 고객 페이지 `/apply`로 다시 만들었습니다(2026-11-04). P8 때의 ID(A `app-20261104-5eb963`, B `app-20261104-f58e82`, C `8c77903da5c64deba47e26d8447c90ab`, 모두 이전 신청인 `demo-healthy-001`)는 더 쓰지 않습니다. 2026-11-03 리허설 때의 ID는 [rehearsal](rehearsal.md)에 기록으로 남아 있습니다.
+## 사전 준비 건 (USD)
 
-## 사전 준비 목록
+정책은 `usd-v2`(`src/policy/rulesets/usd-v2.yaml`), 양방향 장면은 `tests/mockapis/test_usd_scenes.py`와 덱 21장 기준입니다. "은행만"은 `Policy decision` 탭의 `Bank and tax records only` 판정, "반영 후"는 `With settlement and marketplace data` 판정입니다.
 
-데모 전날까지 만들어 둡니다. 동의 유효 기간은 90일이라(`src/orchestrator/journey/models.py`의 `CONSENT_TTL_DAYS`) 그보다 오래된 사전 건은 다시 만듭니다. A·B는 반드시 `seller-dailylook-01`(성수데일리룩)로 만듭니다. 사후 흐름에 조기경보 원인 시나리오가 있는 셀러는 `seller-dailylook-01`(매출 부진)·`seller-gearstore-06`(용산기어스토어, 정산 보류)·`seller-linen-10`(을지로린넨, 반품 급증)·`seller-tangerine-15`(제주귤하루, 비용 증가) 네 곳이고(`src/mockapis/postloan.py`의 `USD_POSTLOAN_SCENARIOS`), 대본은 `seller-dailylook-01`을 기준으로 씁니다. 그 밖의 셀러로 B를 만들면 재생은 끝나도 경보·미납·추심 제안이 없을 수 있습니다. 네 셀러의 미납 여부·시점은 원인마다 다릅니다: `seller-dailylook-01`(매출 부진)만 13주차 마지막 회차가 시나리오상 미납이라 재생이 끝난 뒤 그 추심 건의 추심 제안(과 재조정)을 결정할 수 있고, `seller-gearstore-06`(정산 보류)은 5주차 첫 회차만 일시 미납된 뒤 보류 해제로 회복하며, `seller-linen-10`·`seller-tangerine-15`는 미납이 없습니다(`docs/limitations.md`). B는 이 때문에 반드시 `seller-dailylook-01`로 만듭니다. C는 삭제 증명만 보므로 셀러가 달라도 됩니다. 신청은 고객 콘솔(`사업자 선택`에서 사업자 → `대출 신청`, 동의 3개 모두 체크 → `신청하기`)이나 콘솔 `새 신청` 어느 쪽으로 넣어도 같은 흐름을 탑니다.
+| 표시 | 신청 ID | 셀러 | 은행만 → 반영 후 | 기록상 상태 | 대본에서 쓰는 곳 | 소모 여부 |
+|---|---|---|---|---|---|---|
+| O1 | `app-20261125-5ea829` | `seller-snackbox-22` Mapo Snack Box | Refer to officer(R103) → Eligible(S003) | Approved $5,000 | S2 기회 장면 | 보기만, 반복 사용 |
+| O2 | `app-20261125-a64c65` | `seller-campgear-23` Gapyeong Camp Gear | Refer to officer(R102) → Eligible(S004) | Approved $5,000 | O1 대체 | 보기만 |
+| O3 | `app-20261125-2db997` | `seller-teahouse-24` Boseong Tea House | Ineligible(R004) → Refer to officer(S005, 한도 $5,000) | Awaiting officer | S2 결정 대체 | **결정 1회** |
+| O5 | `app-20261125-cd78d3` | `seller-phonecase-25` Sinchon Phone Case | Ineligible(R001·R104) → 변화 없음 | Awaiting officer | 쓰지 않음(승인은 override 필요) | — |
+| O6 | `app-20261125-18b2a8` | `seller-popup-29` | 한도 $6,100 → $7,900 | Approved $7,900 | 부록 한도 상향 | 보기만 |
+| R1 | `app-20261126-64989a` | `seller-toyland-26` Bucheon Toy Land | Eligible → Refer to officer(R111) | Awaiting officer | S2 위험 장면 대체 | 보기만(결정하면 소모) |
+| R2 | `app-20261126-c66727` | `seller-vitamin-27` Ilsan Vitamin House | Eligible → Refer to officer(R108·R112) | Awaiting officer | S2 위험 장면 | 보기만(결정하면 소모) |
+| R3 | `app-20261126-57e820` | `seller-golfgear-28` Yongin Golf Gear | Eligible → Refer to officer(R113) | Awaiting officer | O3 소모 뒤 결정 대체(`Decline` + `Reason`) | **결정 1회** |
+| L1 | 새로 만듦 | `seller-dailylook-01` Seongsu Daily Look | — | 추심 제안 `Awaiting officer approval` | S3 | **결정 1회** |
+| 참고 대출 | `app-20261126-373b6b` | `seller-dailylook-01` | — | 13주차 미납 기록 | S3 대체(보기만) | 보기만 |
+| 참고 대출 | `app-20261124-803ef5` | `seller-dailylook-01` | — | 3회차 미납, 추심 제안 승인됨 | S3 대체(보기만) | 보기만 |
+| 참고 대출 | `app-20261127-d4751d` | Seongsu Leather Studio | — | Service Bus 재생 `rp-3881211bf0`, 13주 약 62초 | 재생 속도 근거 | 보기만 |
+| P | 새로 만듦 | `seller-bakery-20` Daejeon Bakery | — | `Deletion proof` `Complete` | S4 | 보기만 |
 
-| 이름 | 만드는 방법 | ID(P9 배포 뒤 준비) | 확인 방법 |
-|---|---|---|---|
-| A 승인 신청 | `seller-dailylook-01`로 신청하고 `심사역 대기`가 되면 `심사역 결정` 탭에서 `승인`·`결정 보내기`. | `app-20261104-29eab1`(500만 원·12개월, 승인) | `/applications/<신청 ID>`의 상태가 `승인`이고 `타임라인`과 `요약`·`현금흐름`·`에이전트 의견`·`심사역 결정` 탭이 보임 |
-| B 추심 승인 대기 대출 | `seller-dailylook-01` 신청을 승인한 뒤 `사후 모니터링` → 대출 → `사후 13주 재생`을 **한 번만** 누릅니다. 재생 중 높음 경보 2단계 안내로 `고객 응답 대기`에서 멈추면 `상환 플랜 제안` 카드의 `고객 응답 없이 계속`(또는 고객 콘솔 `상환 플랜` 메뉴에서 `지금 일정 유지 선택`)으로 넘기고, 앞 회차 미납으로 `심사역 결정 대기`에서 멈추면 그 추심 제안을 결정한 뒤 `이어서 재생`으로 13주를 끝냅니다. 재생이 끝나면(상태 `재생 완료`) 13주차 미납 추심 건에 추심 에이전트의 `추심 제안`(`심사역 승인 대기`)이 남습니다. **이 마지막 추심 제안을 결정하지 않고 그대로 둡니다**(데모 1:20 장면에서 승인, 재조정 상담이 들어 있으면 이어서 재조정 결정). **심사 동의를 만료시키지 않습니다**(만료 뒤에는 재생을 시작·재개할 수 없음, `docs/runbook/deploy-history.md:449`). 리허설 등에서 한 번 결정했다면 새 신청으로 다시 만듭니다. | `app-20261108-29c02d`(`seller-dailylook-01`, 2026-11-12 재생 `rp-06e2f90ae6`): 재생 완료, 납부 2·미납 1, 높음 경보 3건, 1단계 `잔고 부족 예상 알림` 발송(2026-12-29)·2단계 건너뜀(고를 옵션 없음), 3회차 추심 건 `rc-rp-06e2f90ae6-i3`에 `상환 곤란 상담 안내` 제안(재조정 상담 포함) `심사역 승인 대기`. 옛 B `app-20261108-d0b4b0`은 추심 제안이 없던 때의 건이라 재조정 결정만 보여 줄 수 있습니다 | `/loans/<대출 ID>`의 상태가 `재생 완료`, `상환 원장`(납부 2·미납 1 또는 납부 1·미납 2), 높음 경보 카드에 "이 경보로 자동 발송된 안내"(단계 안내가 나간 경우), 마지막 추심 건에 `추심 제안`(`심사역 승인 대기`)의 네 칸(제안 조치와 이유·판단 근거·정책 확인 결과·고객에게 보낼 문구)과 `추심 제안 결정` 폼, `기대 입금 대비 실제`·`4주 잔고 전망` 차트 |
-| B′ 예비 재생 완료 대출 | (선택) B와 같은 방법으로 만들고 대기 중인 결정을 모두 끝내 둔 건. B를 써 버렸을 때 경보·원장 화면만 보여 주는 용도입니다. | `app-20261104-107253`(2·8·12주차에 멈춤 → 승인·거절·거절 후 재개, 13주 완료) | 상태 `재생 완료`, `주간 흐름과 탐지기` 13줄 |
-| D 셀프 플랜 대기 대출 | (선택, [단계 안내와 셀프 상환 플랜](demo-script.md#선택-단계-안내와-셀프-상환-플랜-2분-밖) 장면용) 원인 시나리오 셀러 신청을 승인한 뒤 `사후 13주 재생`을 누르고, 높음 경보 2단계 안내로 상태가 `고객 응답 대기`가 되면 **그대로 둡니다**(플랜을 고르거나 `고객 응답 없이 계속`을 누르지 않음). 2단계 없이 재생이 끝나거나 2단계가 `건너뜀`(고를 옵션 없음)이면 다른 원인 셀러로 다시 만듭니다. B와 다른 신청이어야 합니다. | 아직 없음. 2026-11-12 실측에서 원인 셀러 4곳 모두 2단계 옵션에 닿지 않았습니다([대본](demo-script.md#선택-단계-안내와-셀프-상환-플랜-2분-밖)) | 상태 `고객 응답 대기`, `상환 플랜 제안` 카드 `고객 응답 대기`와 옵션 표, 고객 콘솔 그 셀러의 `상환 플랜` 메뉴에 `플랜을 골라 주세요` |
-| C 삭제 증명 완료 동의 | 새 신청을 승인한 뒤 신청 상세 `동의·데이터` 탭에서 `지금 만료(데모)`. 이 신청은 B와 다른 건이어야 합니다. | 동의 `fae73c19d5f34028896a8ec82ef1d049`(신청 `app-20261104-f32e20`, `seller-mangwon-02`) | `/consents/<동의 ID>/proof`의 제목 옆 상태가 `완료`, 삭제 항목 `검증` 열이 모두 `확인` |
+### 새로 만드는 방법
 
-## 시작 전 점검
+모든 신청은 로그인 뒤 고객 콘솔 `/apply?applicant_id=<셀러 ID>`에서 체크박스 3개를 켜고 `5000`·`6`으로 `Apply`합니다. 신규 접수가 열려 있어야 합니다([대본의 T-1일 2번](demo-script.md#t-1일-전날)). `/borrower` 업체 목록에는 장면 셀러 15곳만 보이지만, 목록에 없는 셀러(`seller-bakery-20` 등)도 직접 주소로 신청할 수 있습니다(`src/console/app.py`의 `SCENE_APPLICANTS`).
 
-**발표 15분 전 — 시연자 PC에서 리허설** (아래 항목은 실측 기록이 아닙니다).
+- **L1(사전 대출):** `seller-dailylook-01`로 신청 → `/applications/<ID>`가 `Awaiting officer`가 되면 `Officer decision` 탭에서 `Approve`(정책 한도 이하 금액, `Refer to officer`면 `Reason` 필수) → 상태가 `Approved`가 되고 `Post-loan monitoring` 버튼이 생기면 `/loans/<ID>`에서 `Replay 13 post-loan weeks`(사후 13주 재생). 재생이 멈추거나 끝난 뒤 `Collections proposal` 카드가 `Awaiting officer approval`이면 준비 끝입니다. 결정하지 말고 ID만 적습니다. 미납이 생기지 않았거나 제안이 없으면 `Repayment ledger`의 `Collections case` 열을 보고 한 번 더 만듭니다(기록상 이 셀러는 3회차·13주차 미납이 있었습니다).
+- **P(사전 삭제 증명):** `seller-bakery-20`으로 신청 → 상세 `Consent & data` 탭의 `Active` 동의에서 `Expire now (demo)` → `Deletion proof` 링크가 생기고 증명이 `Complete`가 되면 `/consents/<ID>/proof` 주소를 적습니다. 만료에서 증명 완료까지 걸리는 시간은 USD 화면에서 아직 재지 않았습니다. 리허설 때 적어 둡니다.
+- **O3·R 계열을 다시 만들 때:** 같은 셀러(`seller-teahouse-24`, `seller-vitamin-27`, `seller-toyland-26`, `seller-golfgear-28`)로 새로 신청하면 같은 합성 데이터에 같은 `usd-v2` 규칙이 적용되므로 같은 판정이 **기대**됩니다. 실제로 같은지 새 건의 `Policy decision` 탭에서 확인하고 ID를 표에 적습니다.
 
-- [ ] 발표 때 쓸 PC·네트워크·브라우저에서 실제 배포 URL(`CONSOLE_URL` 또는 `https://` + `APPGW_FQDN`)로 로그인합니다. 고객 `/apply?applicant_id=seller-dailylook-01`와 심사역 대시보드가 모두 열리는지 확인합니다.
-- [ ] [2분 대본](demo-script.md)에 맞춰 타이머를 시작하고 합성 셀러로 리허설 신청 **1건만** 제출합니다. 접수 화면의 신청 ID를 적고 심사역 화면에서 같은 ID의 진행 상태를 확인합니다.
-- [ ] 0:50에 `심사역 대기`가 아니면 A로 전환합니다. 1:20에는 B의 추심 제안을 확인만 하고 본 발표용 결정은 남겨 둡니다. 1:45에는 리허설 건의 동의 만료·삭제 증명(지연 시 C)으로 마칩니다. 실제 소요 시간·막힌 화면·전환 지점만 기록하고, 접속 불가 시 녹화본을 준비합니다.
+## 장애 유형별 감지와 대응
 
-시작 5~10분 전에 순서대로 확인합니다. 명령은 [operate](../runbook/operate.md)·[deploy](../runbook/deploy.md)의 형태 그대로입니다.
+말을 멈추지 않고 전환 대사로 이어 갑니다. 장면별 전환 기준 시간은 대본의 "전환 지점"과 같습니다.
 
-- [ ] `python -m ops resume` 완료. Service Bus를 지워 둔 상태였다면 복구에 몇 분 걸립니다(실측 4.5~4.7분, `docs/runbook/operate.md`). 이미 있으면 그대로 둡니다.
-- [ ] `python -m ops smoke` 통과. VNet 안 점검 항목과 콘솔 로그인 관문을 함께 확인합니다([operate](../runbook/operate.md#smoke)).
-- [ ] 콘솔 접속. 주소는 `azd env get-value APPGW_FQDN`의 `https://` 주소(또는 `CONSOLE_URL`)입니다. 자체 서명 인증서라 브라우저 경고가 뜨면 넘기고 진행합니다. 접속이 403이면 WAF가 막은 것입니다. 운영자 공인 IP가 `CONSOLE_IP`와 달라진 것이니(`python -m ops window status`로 확인) `python -m ops window open --ip <현재 IP>`로 `CONSOLE_IP`를 갱신합니다 — [deploy](../runbook/deploy.md#운영자-ip가-바뀔-때)의 절차를 따릅니다. 회사 NAT처럼 출구 IP가 여러 개로 돌면 403이 반복될 수 있으니, 같은 문서의 WAF 규칙 조건 추가로 `/32` IP를 하나씩 더합니다.
-- [ ] 라이브 신청 ID를 메모할 곳(종이·메모장)을 준비합니다.
-- [ ] `python -m ops fault status`가 `source: off`, `policy: off`로 둘 다 꺼져 있음. 켜져 있으면 `python -m ops fault source off` / `python -m ops fault policy off`로 끕니다(`source`가 `flaky`이면 사후 재생이 실패합니다).
-- [ ] 사전 건 A·B·C의 확인 방법(위 표)을 한 번씩 통과.
-- [ ] 브라우저 탭 순서 맞추기: 1 고객 콘솔 대출 신청(`/apply?applicant_id=seller-dailylook-01`), 2 콘솔 목록(`/`), 3 사전 건 A, 4 사전 대출 B, 5 사전 동의 C 증명.
-- [ ] 사전 대출 B의 마지막 추심 건 `추심 제안`이 아직 `심사역 승인 대기`인지 확인(리허설에서 결정했다면 다시 만듦). 선택 장면을 할 거면 대출 D가 아직 `고객 응답 대기`인지도 확인.
-- [ ] 발표 시각이 21시~08시(KST)면 1:20 장면의 추심 발송이 `보류`(연락 시간 밖)로 끝난다는 것을 알고 대사를 준비(아래 표).
-- [ ] 녹화본 파일을 발표 PC에서 바로 재생할 수 있는지 확인.
-
-## 라이브 지연·실패 시
-
-말을 멈추지 않고 아래 대사로 이어 갑니다. 전환 기준 시간은 [demo-script](demo-script.md)의 장면별 "전환 지점"과 같습니다(계획값, 리허설에서 조정).
-
-| 장면 | 상황 | 전환 대사 | 동작 |
-|---|---|---|---|
-| 0:15 고객 신청과 실시간 진행 | `/apply`에서 `신청하기`가 오류(동의 누락·금액 범위)이거나, 0:50에 라이브 건 상태가 `심사역 대기`가 아님(P8 리허설 실측 62초라 대개 해당) | "라이브 건은 뒤에서 계속 돌고 있습니다. 같은 단계까지 끝낸 건을 보겠습니다." | 탭 3(사전 건 A)으로 이동. 1:45 장면은 라이브 건의 동의를 그대로 만료합니다(승인 전이어도 됩니다). |
-| 0:50 심사 근거와 승인 | 승인 폼 오류가 풀리지 않거나 10초 안에 상태가 `승인`이 안 됨 | "승인 결정은 큐를 거쳐 반영됩니다. 이미 승인까지 끝난 건에서 근거를 보겠습니다." | 탭 3(사전 건 A)의 `에이전트 의견`·`심사역 결정` 탭을 보여 줌. 1:45 장면은 라이브 건의 동의를 그대로 만료(승인 여부 무관). |
-| 1:20 조기경보와 재조정 | `/loans/<대출 ID>`가 안 열리거나 `재생 실패`, 또는 B의 추심 제안이 이미 결정됨 | "13주 재생은 시간이 걸려 미리 돌려 둔 결과입니다." | 사전 대출 B를 새로 고침. B를 이미 썼으면 B′의 경보·원장·차트를 보여 주고 추심 제안 승인·재조정 결정과 정지·재개는 말로 설명. 계속 안 되면 말로만 설명하고(경보가 연체일보다 67일 앞선 실측, `docs/runbook/deploy-history.md:344`) 다음 장면으로. |
-| 1:20 조기경보와 재조정 | 추심 제안을 승인했는데 `발송 결과`가 `보류 (연락 시간 밖)` | "지금은 연락 가능 시간(08~21시) 밖이라, 공정 추심 규칙대로 승인한 문구도 보내지 않고 보류로 남깁니다. 결정은 기록됐습니다." | 그대로 진행. 보류는 오류가 아니고 다시 보내지 않습니다(심사역 발송은 실제 시각으로 검사, 자동 안내는 시뮬레이션 10시 기준). 재생이 멈춘 대출이면 결정이 끝나 `재개 확인 대기`가 되므로 `이어서 재생`을 고를 수 있습니다. |
-| 1:20 조기경보와 재조정 | 추심 제안의 이유가 "(기본 규칙)"으로 끝남(추심 에이전트 장애·미응답으로 폴백 제안) | "추심 에이전트가 응답하지 않아 기본 규칙 제안이 올라왔습니다. 이 제안도 심사역이 승인해야 나갑니다." | 같은 방법으로 `승인` 또는 `수정 후 승인`. 폴백 제안에는 재조정 상담이 없으므로 재조정 결정 단계는 말로만 설명. |
-| 선택: 단계 안내와 셀프 상환 플랜 | 고객 콘솔이 안 열리거나 고객 응답(플랜 선택)을 보여 줄 시간이 없음 | "고객이 답하지 않으면 심사역이 기다리지 않고 지금 일정대로 진행할 수 있습니다." | 대출 화면 `상환 플랜 제안` 카드의 `고객 응답 없이 계속`. 제안이 만료(`만료(고객 응답 없이 계속)`)되고 상태가 `재개 확인 대기`가 되면 `이어서 재생`. 그 뒤 들어온 고객 선택은 반영되지 않습니다(고객 콘솔 `상환 플랜`은 "제안이 만료되었습니다"). |
-| 1:45 동의 만료 | 라이브 건 동의 행에 `지금 만료(데모)` 버튼이 없음, 또는 `지금 만료(데모)` 뒤 15초 안에 `삭제 증명` 링크가 안 생기거나 `미완료` | "삭제는 항목마다 검증하고, 검증이 안 되면 재시도합니다. 이미 완료된 증명을 보겠습니다." | 탭 5(사전 동의 C)의 삭제 증명을 보여 줌. |
+| 장애 | 감지(화면) | 확인 명령(발표 PC 밖에서) | 대응 | 전환 대사 |
+|---|---|---|---|---|
+| WAF 403 | 모든 페이지가 App Gateway 403 | `python -m ops waf ip-filter status`로 허용 IP 확인, Log Analytics `AGWFirewallLogs`에서 차단된 `RemoteAddr` | 발표 PC 공인 IP를 임시 추가(`az network application-gateway waf-policy custom-rule match-condition add -g rg-amalend --policy-name waf-amalend -n allowOperatorOnly --match-variables RemoteAddr --operator IPMatch --values <IP>/32 --negate true`, 1분 안 반영). 안 되면 허용된 IP의 핫스폿으로 바꾸거나 녹화본. 마지막 수단 `python -m ops waf ip-filter off`는 데모 비밀번호만 남기는 예외([ADR-011](../adr/ADR-011-appgw-waf-entry.md), [배포](../runbook/deploy.md#운영자-ip가-바뀔-때))라 발표 뒤 `on`으로 되돌립니다 | "접속 경로는 운영자 IP만 허용하는 WAF 뒤에 있습니다. 지금 이 네트워크가 허용 목록 밖이라, 같은 화면을 녹화본으로 보겠습니다." |
+| App Gateway 멈춤 | 연결 시간 초과(응답 없음) | `az network application-gateway show -g rg-amalend -n agw-amalend --query operationalState -o tsv`가 `Stopped` | `az network application-gateway start -g rg-amalend -n agw-amalend`(6\~10분). 발표 중이면 기다리지 않고 녹화본·정적 증거로 전환 | 위와 같음 |
+| 신규 접수 닫힘 | `/apply`에 "New USD applications are not open yet.", `Apply` 비활성, POST 503 | `az containerapp show -g rg-amalend -n ca-console --query "properties.template.containers[0].env[?name=='USD_ORIGINATION_ENABLED']"` | 여는 데 프로비저닝이 필요해 발표 중에는 열지 않습니다. S1은 화면 설명만 하고 S2 결정은 O3, S4는 P로 | "신규 접수는 운영 플래그로 닫아 두는 것이 기본입니다. 접수된 뒤 흐름을 같은 단계까지 끝낸 건으로 보겠습니다." |
+| 모델 429·지연 | 라이브 건이 `Agent assessment` 단계에 오래 머묾, `Flags`에 `Agent fallback path used`·`No agent assessment`, `AI gateway` 줄에 `Content blocked · <단계>` | 게이트웨이 로그(`ApiManagementGatewayLogs`), `python -m ops gateway probe --mode throttle` | 기다리지 않고 O1·O3로. 폴백은 설계된 동작이라 설명 소재로 씁니다. 계속되면 발표 뒤 `AI_GATEWAY_ROUTING` 우회([대본 부록](demo-script.md#부록-질문이-나올-때-쓰는-보조-장면-2분-밖)) | "모델 호출이 한도에 걸리면 정해진 폴백으로 넘어가고, 그 사실이 화면 플래그로 남습니다. 같은 단계까지 끝난 건을 보겠습니다." |
+| 오케스트레이션 멈춤 | `/apply/<ID>`가 2분 넘게 대기("Auto-refresh has stopped…"), `/applications/<ID>`가 대기 화면(404), `Send decision` 뒤 10초 넘게 `Waiting for the decision to apply`, 재생이 `Replay in progress`에서 안 늘어남 | `python -m ops smoke`, Service Bus를 지워 둔 상태면 `python -m ops resume`(약 5분), `python -m ops fault status`(둘 다 `off`여야 함) | 사전 건으로 전환. 결정 표시는 5분 뒤 풀리므로(`DECISION_MARK_SECONDS`) 같은 건에 다시 누르지 않습니다 | "결정과 재생은 큐를 거쳐 비동기로 반영됩니다. 미리 끝까지 돌려 둔 건에서 결과를 보겠습니다." |
+| 로그인 실패 | `/login`에서 422 "Incorrect user ID or password." | `azd env get-value CONSOLE_DEMO_PASSWORD`(화면 밖에서), `User ID`가 `demo.officer`인지 | 다시 붙여 넣기. azd 값과 컨테이너 비밀 `console-demo-password`가 다르면 맞추는 데 프로비저닝이 필요하므로([배포](../runbook/deploy.md)) 발표 중에는 녹화본 | 위 WAF 대사와 같음 |
+| 이미 결정된 건 | 409 "application is not awaiting an officer decision" 또는 결정 폼이 없음 | — | 다음 1회용 건으로: O3 → R3(`Decline` + `Reason`) | "이 건은 이미 결정이 기록돼 있습니다. 결정은 한 번만 받습니다." |
+| 추심 발송 보류 | `Delivery result`가 `Deferred`(`Outside contact hours`) | — | 오류 아님. 그대로 진행 | "연락 가능 시간(08\~21시) 밖이라 승인한 문구도 보내지 않고 보류로 남깁니다. 결정은 기록됐습니다." |
+| 추심 제안이 기본 규칙 | 제안 이유가 "(기본 규칙)" 계열, 추심 에이전트 폴백 | — | 같은 방법으로 승인. 폴백 제안도 사람 승인이 필요하다는 점을 말함 | "추심 에이전트가 응답하지 않아 기본 규칙 제안이 올라왔습니다. 이것도 심사역이 승인해야 나갑니다." |
+| 삭제 증명 늦음 | `Expire now (demo)` 뒤 `Deletion proof` 링크가 없거나 `Incomplete` | — | 탭 7(사전 증명 P) | "삭제는 항목마다 검증하고, 검증이 안 되면 재시도합니다. 이미 완료된 증명을 보겠습니다." |
 
 공통 규칙:
 
-- 라이브 건의 동의를 만료시킨 뒤에는 그 건의 사후 재생을 시작할 수 없으므로 사전 대출 B에서는 절대 `지금 만료(데모)`를 누르지 않습니다.
-- 사전 건 A·C를 쓴 뒤에도 라이브 건은 계속 진행되므로, 시간이 남으면 마지막에 목록으로 돌아가 상태를 보여 줍니다.
-- 고객 콘솔 `동의 관리` 메뉴의 `동의 철회`를 쓰지 않습니다(신청이 `철회 종료`로 끝납니다). 1:45 장면은 `지금 만료(데모)`입니다.
-- 목록의 다른 `심사역 대기` 건(사전 건 C의 신청 등)을 승인하지 않습니다. 승인은 메모한 라이브 신청 ID에만 합니다.
+- 사전 대출 L1과 참고 대출에서는 `Expire now (demo)`를 누르지 않습니다(사후 재생 불가).
+- 메모한 라이브 신청과 표의 "결정 1회" 건 말고는 `Awaiting officer` 건을 결정하지 않습니다.
+- 고객 콘솔 `Consent management`의 철회는 쓰지 않습니다(신청이 `Closed (revoked)`로 끝남).
+- 사전 건으로 넘어가도 라이브 건은 뒤에서 계속 진행되므로, 시간이 남으면 마지막에 `Applications` 목록에서 상태를 보여 줍니다.
 
 ## 전체 장애 시
 
-콘솔 접속 불가, 큐·함수 전체 장애, 네트워크 장애로 사전 건도 열 수 없을 때입니다.
+콘솔 접속 불가(WAF·App Gateway·로그인), 큐·함수 전체 장애로 사전 건도 열 수 없을 때입니다.
 
-- **녹화본:** 리허설 때 발표자가 직접 대본대로 화면을 녹화합니다. 녹화본은 저장소에 넣지 않고 발표 PC에 보관합니다. 개인정보가 없는 합성 데이터 화면만 담습니다.
-- **판단 기준:** 시작 전 점검이 통과하지 않거나, 0:15 장면에서 콘솔이 열리지 않으면 바로 녹화본으로 넘어갑니다. 도중에 장애가 나면 현재 장면을 끝내지 않고 넘어갑니다.
+- **판단 기준:** T-30분 점검이 통과하지 않거나 S1에서 콘솔이 열리지 않으면 바로 전환합니다. 도중에 장애가 나면 현재 장면을 끝내지 않고 넘어갑니다.
 - **전환 대사:** "지금 환경에 일시적인 문제가 있어, 같은 순서로 미리 녹화한 화면으로 보겠습니다. 화면은 오늘 데모와 같은 콘솔입니다."
-- **절차:** 1) 녹화본을 전체 화면으로 재생하고, 2) 재생 시점에 맞춰 [demo-script](demo-script.md)의 "말"을 그대로 읽고, 3) 데모가 끝나면 원인을 짧게 말한 뒤 질문으로 넘어갑니다. 장애 원인 확인은 데모 뒤에 [troubleshooting](../runbook/troubleshooting.md)으로 합니다.
+- **1순위 녹화본:** USD 화면 리허설 때 발표자가 대본대로 녹화한 파일. 저장소에 넣지 않고 발표 PC에 둡니다(합성 데이터 화면만). 재생에 맞춰 대본의 "말"을 읽습니다.
+- **2순위 렌더 슬라이드:** 덱 렌더 `docs/deck/capstone_render/contact_sheet.png`와 같은 폴더의 `slide_NN.png`(로컬 렌더, 저장소 미추적이라 없으면 덱 PPTX를 직접 넘김). 장면별로 10장(콘솔 구성), 21장(양방향 8장면), 11·24장(사후 감시), 17장(동의·삭제·증거)을 차례로 보여 줍니다.
+- **3순위 정적 증거:** 평가 리포트 `eval/reports/job-eval-g4nnrya/report.md`, `eval/reports/job-eval-b079a7z/report.md`, `eval/reports/job-eval-p6uxbbd/report.md`와 운영 부하 리포트 `ops/reports/load-20261128132033/report.md`. 숫자를 말로 짚습니다(덱 9·27장).
+- 장애 원인 확인은 데모 뒤에 [troubleshooting](../runbook/troubleshooting.md)으로 합니다.
+
+## 이력
+
+원화 시절 대비책(사전 건 A/B/B′/C/D, 셀러 `seller-dailylook-01`, 한국어 화면)은 2026-11-29 원화 정리로 대상 데이터가 지워져 이 문서에서 뺐습니다. 당시 기록은 [rehearsal](rehearsal.md)과 `docs/runbook/deploy-history.md`에 남아 있습니다.
