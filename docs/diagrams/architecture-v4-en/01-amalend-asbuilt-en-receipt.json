@@ -1,0 +1,40 @@
+{
+  "status": "IMAGE_RECEIVED_VERIFIED",
+  "at": "2026-11-30T09:45:22.226884+00:00",
+  "endpoint": "https://aisdiagtmp-gaz7.openai.azure.com/openai/v1/images/generations",
+  "parameters": {
+    "model": "gpt-image-2.5-sunburst",
+    "n": 1,
+    "size": "2560x1440",
+    "quality": "high",
+    "output_format": "png"
+  },
+  "prompt_sha256": "b091527bacc34790024fa6bf76a1da41ea940ed22ba318cebcea92f3e8f541c1",
+  "spec_sha256": "39af94db98b6defbbfbbacac3f41ad913dd7a3b70448b2bd930d48c557edde35",
+  "spec_author": "MainAgent code (write_spec_v4_en.py / write_spec_v4_en_agents.py per output dir), not a model",
+  "references": [],
+  "reference_note": "No reference image: plain generations call (temporary eastus2 account aisdiagtmp-gaz7, deleted after the run)",
+  "http_status": 200,
+  "client_request_id": "909cf8b8-1c8b-45bc-8713-d92c845eaf17",
+  "server_request_id": "3a7e7c73-ff05-44ed-b23f-40f8f249ad9a",
+  "dimensions": [
+    2560,
+    1440
+  ],
+  "bytes": 3441117,
+  "sha256": "be10291094cff6b15977be486f5991b2c35ffea6bbecc905ba215ed97711561b",
+  "usage": {
+    "input_tokens": 4680,
+    "input_tokens_details": {
+      "image_tokens": 0,
+      "text_tokens": 4680
+    },
+    "output_tokens": 1843,
+    "output_tokens_details": {
+      "image_tokens": 1843,
+      "text_tokens": 0
+    },
+    "total_tokens": 6523
+  },
+  "postprocessed": false
+}
