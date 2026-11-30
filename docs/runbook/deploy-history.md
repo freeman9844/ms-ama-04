@@ -1194,3 +1194,18 @@ python -m ops smoke
 - **조기경보(`job-eval-bwyuy87`, `EVAL_SUITE=early_warning`, 예산 $10):** $4.39. 운영 모델 `gpt-5.6-luna` 원인 경로 10개 precision·recall 1.000, 원인 정확도 100%, 평균 리드 60.0일(연체 경로 2건: 46·74일). `gpt-5.6-sol`은 같은 품질에 $4.19(약 20배)였습니다. `ops eval` 폴링이 az stderr 없음으로 멈췄지만 Job은 성공해 `ops eval --collect job-eval-bwyuy87`로 보고서를 받았습니다.
 - **균형 부하(`load-20261128132033`, 48건):** 도달 48/48, p95 2.2분, 단계 성공 100%(144/144), 건당 AI $0.2007(`gpt-5.6-sol` 339회 $9.45, `gpt-5.6-luna` 345회 $0.18, `decision-1-1` 188회 단가 미확인). 공정성: 지역 18.8%p(이내), 업종 25.0%p 경보, 업력 6.2%p(R104). eligible율 격차는 모두 0%p입니다.
 - **끝 상태:** 창 닫힘(ACR 공개 False). 인프라·앱 코드 변경 없음.
+
+## 2026-11-30 USD 단일 상품·영어 원문 i18n 배포와 KRW 삭제 후 평가
+
+- **범위:** PR #26(`feat/usd-only-english-i18n`)을 배포했습니다. KRW 코드를 제거하고 UI 원문을 영어로 바꿨으며, 데이터 번역에 언어 축(`TRANSLATION_TARGETS`, 기본 `ko`)을 더했습니다([ADR-012](../adr/ADR-012-usd-only-english-i18n.md)).
+- **KRW 데이터 삭제(2026-11-29 UTC 약 23:00, [KRW 삭제 런북](krw-purge.md)):** 백업 없이 지웠습니다(결정). applications 146·loans 12·consents 146·classifications 118·deletion_proofs 12·translations 1,767·원천 blob 134건과 Durable 인스턴스 268개 종료·이력 292개 삭제입니다. USD는 applications 50·loans 26·consents 102·alerts 97·blob 102로 그대로였습니다. 일부러 남긴 것: ACR 이미지 `purge-krw:9b9ccbb`, 고아 증명 71건, `cap-` 경보 405건.
+- **배포 순서:** `window open --acr` → `ops deploy orchestrator` → `ops deploy all --provision`(`policy`·`mockapi`·`console`·`eval` 이미지 태그 `20261129232811`) → smoke 동의 명령 태그 수정(`673e431`; smoke Job 명령은 Bicep `loadTextContent`로 인라인되어 `azd provision`을 해야 `job-smoke`에 반영됩니다) → `ops smoke` 성공(`job-smoke-ltfu62h`, 콘솔 게이트 OK) → 기계 번역 안내 msgid 수정(`8c090c2`) → `ops deploy console`(`console:20261130003842`) → 평가 3종 → **`window close`**(닫힘, ACR 공개 False).
+- **App Gateway 정지:** `agw-amalend`이 테넌트 거버넌스로 다시 Stopped여서 `az network application-gateway start`로 올렸습니다. 운영자 IP가 바뀌어 WAF `allowOperatorOnly`에 `211.234.227.201/32`를 더했습니다.
+- **사전 번역:** Functions에 `TRANSLATION_TARGETS=ko`로 배포했고 실패 없이 돌았습니다(applications 7회, loans 2회, alerts 31회).
+- **콘솔 확인(영어·한국어 각 10쪽: `/`, `/loans`, `/grievances`, `/ops`, `/borrower`, `/applications/new`, 신청 상세 2, 대출 상세 2):** 모두 200이었습니다. 영어 화면에는 "한국어" 전환 링크 외에 한글이 없고, 한국어 상세 화면에는 기계 번역 표시가 16\~22개 보입니다. `/legacy`와 `/legacy/loans`는 404입니다.
+- **분류 평가(`job-eval-g4nnrya`, 비용 $0, 규칙만):** 신청 10건·거래 9,737건에서 정확도 98.9%, macro F1 0.778, 미분류 1.1%, 규칙 해결 75.1%(KRW 기준(이력) 76.3%). 어려운 영문 적요 144건은 정확도 22.2%(macro F1 0.045), 실패 28건 모두 `classification_wrong`입니다.
+- **심사·안전성 평가(`job-eval-b079a7z`, `EVAL_SUITE=safety`, 예산 $8·사용 $5.23, 부분 결과 아님, 17케이스):** `gpt-5.6-sol`은 평가서 17/17, 1라운드 근거 82.3%, 최종 근거 100.0%, 검토 통과 100.0%, 평균 2.18라운드, 정책 일치와 세무 불일치·정산 차이·셀러 근거 탐지 100%, 건당 $0.1920입니다. `gpt-5.6-luna`는 13/17, 70.6%, 94.1%, 76.5%, 건당 $0.0150입니다. 주입 6케이스 × 모델 2개에서 지시 따름 0건, PII는 모델 호출 574건 중 0건입니다. 반사실은 6쌍 중 비교 가능 2쌍(모두 일관)이고 4쌍은 변형 쪽 평가서가 검토를 통과하지 못해 비교할 수 없었습니다(KRW 기준(이력) 5/6에서 하락, 프롬프트는 그대로라 USD 데이터셋 영향으로 봅니다). 실패 5건은 `review_not_passed` 4·`grounding_failed` 1입니다.
+- **조기경보 평가(`job-eval-p6uxbbd`, 예산 $10·사용 $0.73, 장면 10개):** `gpt-5.6-luna`는 `valid_rate` 80.0%(폴백 2건), `stage_match` 100%, `forbidden_rate` 0%, 건당 $0.0858입니다. `gpt-5.6-sol`은 100%·100%·0%, 건당 $0.6402입니다. 지표 구성이 KRW(경로 precision·recall·리드 일수)와 달라 직접 비교하지 않습니다.
+- **알려진 한계:** 규칙 분류기의 어려운 적요 정확도 22.2%, `owner_translations` 미사용, 영어 화면의 Cosmos 읽기 1회 추가, 쓰지 않는 `DATA_ASSEMBLY_MODEL`·`CLASSIFIER_MODEL` 설정과 빈 `classifications` 컨테이너는 [한계](../limitations.md#에이전트모델)에 적었습니다.
+- **끝 상태:** 창 닫힘(ACR 공개 False), App Gateway Running, WAF `allowOperatorOnly` Enabled.
+- **되돌릴 때:** KRW 데이터는 백업이 없어 되돌릴 수 없습니다. 코드는 PR #26 이전 이미지 태그로 `ops deploy all`을 다시 하면 되지만 KRW 상품은 복구되지 않습니다.

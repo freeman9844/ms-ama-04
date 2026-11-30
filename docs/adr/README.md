@@ -15,3 +15,4 @@
 | [ADR-009](ADR-009-deletion-vs-explainability.md) | 삭제 vs 설명 가능성 | 채택 · as-built | 원천 데이터 삭제·증명 + 판단 기록(파생값·근거 ID) 보존 | [deploy-history](../runbook/deploy-history.md), [architecture](../architecture.md) |
 | [ADR-010](ADR-010-ai-gateway.md) | AI 게이트웨이 | 채택 · as-built | APIM Developer 내부 모드, 에이전트별 연결·TPM·콘텐츠 안전, 플래그로 롤백 | [architecture](../architecture.md), [deploy-history](../runbook/deploy-history.md) |
 | [ADR-011](ADR-011-appgw-waf-entry.md) | 콘솔 진입점 App Gateway WAF v2 | 채택 · as-built | 공용 IP → WAF_v2(Prevention, DRS 2.1, 운영자 IP만) → 내부 콘솔, 자체 서명 인증서는 ops가 Key Vault에 | [architecture](../architecture.md), [threat-model](../security/threat-model.md) |
+| [ADR-012](ADR-012-usd-only-english-i18n.md) | USD 단일 상품·영어 원문 i18n | 채택 · as-built | KRW 코드·데이터 삭제(백업 없음), UI 키는 영어 원문 JSON 카탈로그 유지(A안), 데이터 번역에 언어 축 추가 | [architecture](../architecture.md), [krw-purge](../runbook/krw-purge.md), [limitations](../limitations.md) |

@@ -1,5 +1,11 @@
 # USD cutover — approval required, not a deployment record
 
+> **Status (2026-11-29): historical.** The KRW archive described below was
+> deleted (삭제됨, 2026-11-29) without a backup; see the
+> [KRW purge runbook](krw-purge.md). Product is USD only and the KRW code paths
+> are removed. KRW counts, KRW archive checks and the "dual contract" rollback
+> are kept as the record of the rehearsal design, not as steps still applicable.
+
 `USD_ORIGINATION_ENABLED` is a console **producer** setting. Only `true` opens
 `POST /apply` and `POST /applications`; missing, `false` or an unrecognized
 value is closed. A valid closed POST returns 503 and sends nothing. A stale
@@ -132,7 +138,8 @@ and escalate; never unmask the public routes to run this test.
    untagged pending journey replays, its queued KRW decision is honored, and a
    duplicate delivery does not originate a second case. Check mixed records
    through mixed-reader staging with isolated synthetic copies. KRW archive
-   totals and old direct links must match baseline; USD lists and KPIs exclude
+   totals and old direct links had to match baseline (the KRW archive was
+   deleted on 2026-11-29, see [krw-purge](krw-purge.md)); USD lists and KPIs exclude
    them before limit/aggregation. Confirm real roles, auditor masking and
    ownership/CSRF barriers, including after withdrawal; verify revoke and
    deletion proof on disposable **copies only** for each contract.
@@ -230,9 +237,9 @@ immediately re-engage the independent deny and verify both edge rule hits
 while the deny stays active. Repeat the private revision-specific probes and
 queue-write audit above. Only after both app 503s and zero writes are proven
 on all reachable revisions may the owner remove the deny with the flag closed.
-Preserve all accepted USD and KRW records, work queues, proof checkpoints and
-history. Keep both contracts' consumers, APIs, archive, decisions, 13-week
+Preserve all accepted USD records (and, while it existed, the KRW archive, which
+was deleted on 2026-11-29: [krw-purge](krw-purge.md)), work queues, proof checkpoints and
+history. Keep the USD consumers, APIs, decisions, 13-week
 servicing and repair timer online. If a compromised worker must be isolated,
-retain its messages for a compatible replacement; never roll back to KRW-only,
-restore old unconditional writers, re-label money or replay notices to recover.
+retain its messages for a compatible replacement; never restore old unconditional writers, re-label money or replay notices to recover.
 Record affected IDs/deltas and actual revisions; require a new approval to reopen.
