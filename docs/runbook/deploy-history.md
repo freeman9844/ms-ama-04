@@ -1243,3 +1243,11 @@ python -m ops smoke
 - **콘솔 WAF:** 이 PC의 콘솔 요청이 바뀌는 `52.163.x.x`로 나가 운영자 IP 규칙으로는 열리지 않아 `ops waf ip-filter off`(데모 비밀번호)로 바꿨습니다. 관리 규칙은 유지합니다. 데모가 끝나면 `ops waf ip-filter on`으로 다시 켭니다.
 - **끝 상태:** 창 닫힘, WAF 운영자 IP 규칙 꺼짐(데모 비밀번호). 인프라 변경 없음.
 - **되돌릴 때:** PR #35 이미지로 `ops deploy all`을 다시 하면 13주 재생으로 돌아갑니다. 26주 재생으로 만든 원장은 새 재생이 다시 만듭니다.
+
+## 2026-12-01 대출 기간 6\~12개월·감시 일지 조용한 주 접기 (PR #38)
+
+- **범위:** 신규 신청 기간을 3\~6개월에서 6\~12개월(기본 6)로 바꿨습니다(`MIN_TENOR_MONTHS=6`, `MAX_TENOR_MONTHS=12`). 저장·진행 중 자료는 `READ_MIN_TENOR_MONTHS=3`으로 읽습니다. `usd_installments`는 모든 기간이 26주 재생 안에 6회차를 갖게 정렬했습니다(6개월 일정은 그대로). 감시 일지는 신호 없는 연속 주(2주 이상)를 한 줄로 접고, 그래프 주 칸과 일지 주차를 양방향 링크·`:target` 강조로 이었습니다.
+- **배포 순서:** `window open --acr` → `ops deploy all`(이미지 `20261201005159`; Function zip은 출구 IP가 `.80`→`.115`로 바뀌어 SCM 403) → 창 다시 열기 → `ops deploy orchestrator` 성공 → `ops smoke` 1·2차 `job-smoke-4ebg6ft`·`job-smoke-jvlvvd9` 실패(신용 평가 근거 검사는 통과, 독립 검토 미통과로 `assessment_unavailable`, 이번 변경과 무관한 fail-closed) → 3차 `job-smoke-httqto4` 성공 → **`window close`**(ACR 공개 Disabled).
+- **라이브 확인:** `/applications/new` 라벨 "기간(개월, 6\~12)". `app-20261201-8e7134` 감시 일지가 26줄에서 9줄로 줄었습니다(`14–22주차`, `1–10주차` 접힘).
+- **끝 상태:** 창 닫힘, WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. 인프라 변경 없음.
+- **되돌릴 때:** PR #37 이미지로 `ops deploy all`을 다시 하면 3\~6개월 입력과 펼친 일지로 돌아갑니다. 6\~12개월로 만든 신청은 이전 코드가 읽지 못하므로(상한 6) 되돌리기 전에 정리해야 합니다.
