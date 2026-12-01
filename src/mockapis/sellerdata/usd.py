@@ -13,7 +13,7 @@ from shared.sellers import USD_CHANNEL_NAMES, USD_PAYOUT_BUSINESS_DAYS, UsdSelle
 from shared.usd_source import UsdOrderDay, UsdSettlement
 
 FEE = {"naver_smart_store": Decimal(".066"), "coupang": Decimal(".1155"),
-       "own_store": Decimal(".034"), "11st": Decimal(".12")}
+       "11st": Decimal(".12"), "ebay": Decimal(".1325"), "qoo10": Decimal(".10")}
 
 
 BASE_RETURN_RATE = Decimal(".02")

@@ -16,7 +16,8 @@ from policy.engine import explain
 from policy.rules import rules_for_version
 from shared.contracts import UsdPolicyDecision, UsdTransaction
 from shared.segments import LOAD_GRID
-from shared.sellers import LOAD_SELLERS, USD_SCENE_SELLER_IDS, USD_SELLERS
+from shared.sellers import (CROSS_BORDER_CODES, LOAD_SELLERS, USD_SCENE_SELLER_IDS, USD_SELLERS,
+                            cross_border_code)
 from shared.usd_source import UsdSettlement
 
 AS_OF = date(2026, 11, 24)
@@ -40,6 +41,19 @@ def test_usd_catalog_keeps_scene_identities_and_channels():
         assert all(value.isascii() for value in (case.profile.business_name, case.profile.representative_name,
                                                   case.profile.region, case.profile.industry))
         assert {s.platform_code for s in case.pg_settlements} == dict(USD_SELLERS[applicant_id].channel_percent).keys()
+
+
+def test_cross_border_channel_follows_industry_and_ships_late_more_often():
+    sellers = {**USD_SELLERS, **LOAD_SELLERS}
+    for seller in sellers.values():
+        abroad = {code for code, _ in seller.channel_percent} & CROSS_BORDER_CODES
+        assert abroad <= {cross_border_code(seller.industry)}
+    assert {cross_border_code(i) for i in ("Beauty", "Food", "Apparel")} == {"qoo10"}
+    assert {cross_border_code(i) for i in ("Handmade", "Home and living", "Electronics")} == {"ebay"}
+    rows = {p.platform_code: p for p in case_for(DAILY).marketplace.platforms}
+    assert set(rows) == {"naver_smart_store", "coupang", "qoo10"}
+    late = {code: p.late_shipment_orders_90d / p.orders_90d for code, p in rows.items()}
+    assert all(0 < rate < .08 for rate in late.values()) and late["qoo10"] > min(late.values())
 
 
 def underwrite(case, principal=500_000):
@@ -128,9 +142,9 @@ def test_usd_exact_match_and_currency_isolation():
 def test_refunds_reduce_settleable_sales_not_advertising_deductions():
     case = case_for(BAKERY)
     from shared.krcalendar import add_business_days
-    order = next(o for o in case.orders if o.platform_code == "own_store" and o.returns_cents)
+    order = next(o for o in case.orders if o.platform_code == "qoo10" and o.returns_cents)
     payout = next(s for s in case.pg_settlements if s.platform_code == order.platform_code
-                  and s.settled_on == add_business_days(order.order_on, 2))
+                  and s.settled_on == add_business_days(order.order_on, 8))
     assert payout.gross_cents == order.gross_cents - order.returns_cents
 
 
@@ -149,7 +163,7 @@ def test_actual_policy_endpoint_selects_by_contract():
 def test_usd_flow_rejects_a_gap_that_would_drop_pending_receipts():
     case = case_for(BAKERY)
     delayed = date(2026, 12, 1)
-    assert sum(s.net_cents for s in case.pending if AS_OF <= s.settled_on < delayed) == 335750
+    assert sum(s.net_cents for s in case.pending if AS_OF <= s.settled_on < delayed) == 369645
     with pytest.raises(ValueError, match="contiguous"):
         postloan.generate_usd_postloan(case, delayed, 1120, loan_id="after-gap",
                                        amount_cents=500000, installment_cents=84000)

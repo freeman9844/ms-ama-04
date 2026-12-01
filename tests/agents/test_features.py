@@ -54,11 +54,11 @@ def _mkt_names(uw):
 @pytest.mark.parametrize(
     ("applicant_id", "months", "inflow", "dscr", "buffer", "vol", "match"),
     [
-        ("seller-dailylook-01", 12, 2_186_717, 7.95, 28.9, 0.155, 1.0),
+        ("seller-dailylook-01", 12, 2_143_679, 7.445, 28.7, 0.172, 1.0),
         ("seller-mangwon-02", 12, 1_325_411, 4.413, 28.8, 0.211, 1.0),
-        ("seller-glowlab-03", 12, 1_603_820, 4.407, 25.9, 0.218, 1.0),
-        ("seller-knitroom-04", 4, 1_105_951, 4.011, 29.2, 0.069, 1.0),
-        ("seller-candle-05", 12, 829_336, 3.304, 29.3, 0.101, 1.0),
+        ("seller-glowlab-03", 12, 1_582_306, 4.19, 25.8, 0.228, 1.0),
+        ("seller-knitroom-04", 4, 1_090_373, 3.828, 29.1, 0.07, 1.0),
+        ("seller-candle-05", 12, 816_151, 3.15, 29.2, 0.101, 1.0),
     ],
 )
 def test_features_match_calibration(cases, applicant_id, months, inflow, dscr, buffer, vol, match):
@@ -91,10 +91,10 @@ def test_policy_outcomes_for_demo_applicants(cases, applicant_id, decision, code
 def test_signals_explain_dscr(cases):
     uw = _underwrite(cases, "seller-dailylook-01")
     s = uw.signals
-    assert s["avg_monthly_noi_cents"] == 678_051
+    assert s["avg_monthly_noi_cents"] == 635_012
     assert s["avg_monthly_debt_service_cents"] == 0
     assert s["new_installment_cents"] == 85_289
-    assert s["avg_monthly_owner_draw_cents"] == 729_717
+    assert s["avg_monthly_owner_draw_cents"] == 686_679
     assert s["classification_rules"] == "classify-v1"
     assert uw.features.dscr == round(s["avg_monthly_noi_cents"] / s["new_installment_cents"], 3)
 
@@ -476,11 +476,18 @@ def _mkt(store):
 
 def test_store_platform_rows_carry_orders_grade_and_assigned_advance():
     store = _store(_platform(platform_code="coupang", orders_90d=250, seller_grade="Gold", assigned_pending_cents=85_000),
-                   _platform(platform_code="own_store", orders_90d=90, seller_grade="Silver", pending_settlement_cents=40_000))
+                   _platform(platform_code="ebay", orders_90d=90, seller_grade="Silver", pending_settlement_cents=40_000))
     summary = _mkt(store)
     assert [(p["orders_90d"], p["seller_grade"], p["assigned_pending_cents"]) for p in summary["platforms"]] == [
         (250, "Gold", 85_000), (90, "Silver", 0)]
     assert summary["mkt_pending_settlement_cents"] == 140_000 - 85_000
+
+
+def test_store_platform_rows_carry_late_shipment_rate_only_when_reported():
+    summary = _mkt(_store(_platform(orders_90d=200, late_shipment_orders_90d=5),
+                          _platform(platform_code="qoo10", orders_90d=0, late_shipment_orders_90d=0),
+                          _platform(platform_code="ebay")))
+    assert [p["late_shipment_rate_90d"] for p in summary["platforms"]] == [0.025, None, None]
 
 
 def test_store_weighted_rating():

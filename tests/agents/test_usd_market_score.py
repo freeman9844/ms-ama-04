@@ -87,14 +87,14 @@ def test_zero_gross_week_skips_ratio_metrics():
 
 
 def test_market_without_preloan_sales_is_excluded():
-    s = market_score(flow(gross={"coupang": 1_000_000, "own_store": 0}), START, end(1))
+    s = market_score(flow(gross={"coupang": 1_000_000, "qoo10": 0}), START, end(1))
     assert set(s.platforms) == {"coupang"} and s.platforms["coupang"]["share"] == 1.0
 
 
 def test_minor_market_is_not_worst():
-    s = market_score(flow({1: {"own_store": {"cancel": 300_000}}},
-                          gross={"coupang": 900_000, "own_store": 100_000}), START, end(1))
-    assert s.platforms["own_store"]["score"] == 60 and s.score == 96
+    s = market_score(flow({1: {"qoo10": {"cancel": 300_000}}},
+                          gross={"coupang": 900_000, "qoo10": 100_000}), START, end(1))
+    assert s.platforms["qoo10"]["score"] == 60 and s.score == 96
     assert (s.worst_platform, s.worst_score) == ("coupang", 100)
 
 

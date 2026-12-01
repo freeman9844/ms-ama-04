@@ -11,14 +11,14 @@ from decimal import Decimal
 
 from shared.contracts import USD_V1, StorePenalty
 from shared.krcalendar import month_add
-from shared.sellers import UsdSeller
+from shared.sellers import CROSS_BORDER_CODES, UsdSeller
 from shared.usd_source import UsdMarketplace, UsdOrderDay, UsdSettlement, UsdStorePlatform
 
 WINDOW_DAYS = 90
 MAIN_TENURE_MONTHS = (20, 60)
 MAIN_TENURE_BACK_OFF_MONTHS = (0, 6)
 OTHER_TENURE_PERCENT = (45, 85)
-OWN_STORE_TENURE_PERCENT = (25, 50)
+CROSS_BORDER_TENURE_PERCENT = (25, 50)
 MIN_TENURE_MONTHS = 6
 RATING_STEPS = (-0.2, -0.1, 0, 0.1)
 RATING_CAP = 4.9
@@ -34,6 +34,13 @@ DEFAULT_CANCEL_RATE = Decimal(".012")
 AVERAGE_ORDER_CENTS = {"Food": 2800, "Apparel": 4500, "Beauty": 3200, "Handmade": 5500, "Home and living": 6000,
                        "Electronics": 8500, "Pet supplies": 4000}
 DEFAULT_AVERAGE_ORDER_CENTS = 4000
+# 90일 지연 출고율(마켓 공통 셀러 지표). 주문 제작은 높고, 해외 채널은 통관·국제 배송 인계로 1.5배.
+LATE_SHIP_RATE = {"Handmade": Decimal(".04"), "Apparel": Decimal(".025"), "Home and living": Decimal(".02"),
+                  "Electronics": Decimal(".015"), "Beauty": Decimal(".012"), "Food": Decimal(".008"),
+                  "Pet supplies": Decimal(".01")}
+DEFAULT_LATE_SHIP_RATE = Decimal(".015")
+LATE_SHIP_JITTER_PERCENT = (60, 140)
+CROSS_BORDER_LATE_PERCENT = 150
 
 
 def _months_before(as_of: date, months: int) -> date:
@@ -47,6 +54,15 @@ def _grade(tenure: int, rating: float, order_value_cents: int) -> str:
     if tenure >= 24 and rating >= 4.5:
         return "Gold"
     return "Silver" if tenure >= 12 else "Standard"
+
+
+def _late_shipments(seller: UsdSeller, seed: int, code: str, orders: int) -> int:
+    # 플랫폼마다 별도 난수라 기존 마켓 흐름(평점·리뷰·취소)은 그대로다.
+    rng = random.Random(f"late:{seed}:{code}")
+    rate = LATE_SHIP_RATE.get(seller.industry, DEFAULT_LATE_SHIP_RATE) * rng.randint(*LATE_SHIP_JITTER_PERCENT) / 100
+    if code in CROSS_BORDER_CODES:
+        rate = rate * CROSS_BORDER_LATE_PERCENT / 100
+    return int((orders * rate).to_integral_value())
 
 
 def build_usd_market(seller: UsdSeller, as_of: date, seed: int, orders: Sequence[UsdOrderDay],
@@ -65,7 +81,7 @@ def build_usd_market(seller: UsdSeller, as_of: date, seed: int, orders: Sequence
         sales = sum(o.gross_cents for o in recent)
         cancel = int((sales * rate / (1 - rate)).to_integral_value())
         total = sales + cancel
-        percent = OWN_STORE_TENURE_PERCENT if code == "own_store" else OTHER_TENURE_PERCENT
+        percent = CROSS_BORDER_TENURE_PERCENT if code in CROSS_BORDER_CODES else OTHER_TENURE_PERCENT
         tenure = main_tenure if index == 0 else max(MIN_TENURE_MONTHS, main_tenure * rng.randint(*percent) // 100)
         rating = seller.rating
         if index:
@@ -79,5 +95,6 @@ def build_usd_market(seller: UsdSeller, as_of: date, seed: int, orders: Sequence
             review_count=count * tenure * rng.randint(*REVIEW_PERCENT) // 300, gross_90d_cents=total,
             return_90d_cents=sum(o.returns_cents for o in recent), cancel_90d_cents=cancel,
             pending_settlement_cents=held, orders_90d=count, seller_grade=_grade(tenure, rating, total),
+            late_shipment_orders_90d=_late_shipments(seller, seed, code, count),
             assigned_pending_cents=held * ASSIGNED_ADVANCE_PERCENT // 100 if index == 0 and seller.risk == "assigned" else 0))
     return UsdMarketplace(**USD_V1.model_dump(), as_of=as_of, platforms=tuple(platforms), penalties=penalties)

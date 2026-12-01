@@ -40,6 +40,8 @@ def store_summary(store: UsdMarketplace | None, as_of: date) -> dict:
              "cancel_rate_90d": round(money(p, "cancel_90d") / money(p, "gross_90d"), 4) if money(p, "gross_90d") else None,
              "pending_settlement_cents": money(p, "pending_settlement"),
              "orders_90d": p.orders_90d, "seller_grade": p.seller_grade,
+             "late_shipment_rate_90d": (round(p.late_shipment_orders_90d / p.orders_90d, 4)
+                                        if p.late_shipment_orders_90d is not None and p.orders_90d else None),
              "assigned_pending_cents": money(p, "assigned_pending")}
             for p in platforms
         ],

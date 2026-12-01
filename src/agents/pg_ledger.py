@@ -91,7 +91,7 @@ def usd_ledger_summary(settlements: Sequence[UsdSettlement], transactions: Seque
             for s in settlements]
     deposits = _usd_deposits(transactions)
     return {**USD_V1.model_dump(), **_summary(rows, deposits, as_of,
-                                              {"naver_smart_store": 7, "coupang": 28, "own_store": 3, "11st": 17})}
+                                              {"naver_smart_store": 7, "coupang": 28, "11st": 17, "ebay": 3, "qoo10": 11})}
 
 
 def _usd_deposits(transactions: Sequence[UsdTransaction]) -> list[_Deposit]:

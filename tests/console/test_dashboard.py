@@ -201,13 +201,14 @@ def test_usd_settlement_counts_keep_missing_distinct_from_zero():
 
 
 def test_usd_settlement_cycles_show_platform_specific_business_days():
-    platforms = [{"platform": p} for p in ("coupang", "naver_smart_store", "own_store", "11st", "unknown")]
+    platforms = [{"platform": p} for p in ("coupang", "naver_smart_store", "11st", "ebay", "qoo10", "unknown")]
     ledger = {"available": True, "platforms": platforms}
     with i18n.use("en"):
         cycles = usd_detail(pg_ledger=ledger)["settlement"]["cycles"]
     assert [p["cycle"] for p in cycles] == [
         "20 business days after the order date", "5 business days after the order date",
-        "2 business days after the order date", "12 business days after the order date", "—"]
+        "12 business days after the order date", "2 business days after the order date",
+        "8 business days after the order date", "—"]
     with i18n.use("ko"):
         assert usd_detail(pg_ledger=ledger)["settlement"]["cycles"][0]["cycle"] == "주문일로부터 20영업일 후"
 
@@ -222,6 +223,23 @@ def test_usd_marketplace_pending_cents_do_not_imply_zero_assignment():
     assert card["pending"] == {"total": 149, "assigned": None, "net": 149}
     assert card["features"]["mkt_pending_settlement_cents"] == 149
     assert "mkt_pending_settlement_krw" not in card["features"]
+
+
+def test_usd_marketplace_rows_show_sales_mix_order_value_late_shipments_and_payout_without_grade():
+    with i18n.use("en"):
+        card = usd_detail(marketplace={"available": True, "platforms": [
+            {"platform": "coupang", "gross_90d_cents": 750_000, "orders_90d": 150, "late_shipment_rate_90d": .012,
+             "seller_grade": "Gold"},
+            {"platform": "qoo10", "gross_90d_cents": 250_000, "orders_90d": 0},
+            {"platform": "ebay", "gross_90d_cents": 0}]})["marketplace"]
+    rows = card["platforms"]
+    assert [(r["platform"], r["share"], r["avg_order"], r["late_rate"], r["payout"]) for r in rows] == [
+        ("Coupang", "75.0%", 5_000, "1.2%", "D+20 business days"), ("Qoo10", "25.0%", None, "—", "D+8 business days"),
+        ("eBay", "0.0%", None, "—", "D+2 business days")]
+    assert all("grade" not in r for r in rows)
+    partial = usd_detail(marketplace={"available": True, "platforms": [
+        {"platform": "coupang", "gross_90d_cents": 750_000}, {"platform": "ebay"}]})["marketplace"]
+    assert [r["share"] for r in partial["platforms"]] == ["—", "—"]
 
 
 def test_usd_marketplace_partial_amounts_do_not_become_a_total():

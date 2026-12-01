@@ -41,39 +41,55 @@ class UsdSeller:
             raise ValueError("season_percent must have 12 monthly values")
 
 
-USD_CHANNEL_NAMES = {"coupang": "Coupang", "naver_smart_store": "Naver Smart Store",
-                     "own_store": "Own Store", "11st": "11st"}
-USD_PAYOUT_BUSINESS_DAYS = {"naver_smart_store": 5, "coupang": 20, "own_store": 2, "11st": 12}
-_GENERAL = (("coupang", 45), ("naver_smart_store", 40), ("own_store", 15))
+USD_CHANNEL_NAMES = {"coupang": "Coupang", "naver_smart_store": "Naver Smart Store", "11st": "11st",
+                     "ebay": "eBay", "qoo10": "Qoo10"}
+# 주문일부터 지급까지 영업일. eBay는 매일 지급, Qoo10은 구매 확정 뒤 정산이라 길다.
+USD_PAYOUT_BUSINESS_DAYS = {"naver_smart_store": 5, "coupang": 20, "11st": 12, "ebay": 2, "qoo10": 8}
+# 해외 판매 채널: K-뷰티·식품·패션·반려·완구는 Qoo10(일본·동남아), 그 밖(수공예·리빙·전자·스포츠)은 eBay(미국).
+QOO10_INDUSTRIES = frozenset({"Food", "Beauty", "Apparel", "Pet supplies", "Health", "Toys", "Character goods"})
+CROSS_BORDER_CODES = frozenset({"ebay", "qoo10"})
+
+
+def cross_border_code(industry: str) -> str:
+    return "qoo10" if industry in QOO10_INDUSTRIES else "ebay"
+
+
+def _general(industry: str) -> tuple[tuple[str, int], ...]:
+    return ("coupang", 45), ("naver_smart_store", 40), (cross_border_code(industry), 15)
+
+
+def _studio(industry: str) -> tuple[tuple[str, int], ...]:
+    return ("naver_smart_store", 85), (cross_border_code(industry), 15)
+
+
 _RETAIL = (("coupang", 50), ("naver_smart_store", 35), ("11st", 15))
-_STUDIO = (("naver_smart_store", 85), ("own_store", 15))
 _TWO_MARKETS = (("coupang", 55), ("naver_smart_store", 45))
 USD_SELLERS = {
     "seller-bakery-20": UsdSeller("Daejeon Bakery", "Yun Boksun", "Daejeon", "Food", "Geumgang Flour",
-                                  420_000, _GENERAL),
+                                  420_000, _general("Food")),
     "seller-petfood-07": UsdSeller("Gwanggyo Pet Food Lab", "Shin Hyewon", "Suwon", "Pet supplies",
-                                   "Natural Pet Foods", 510_000, _GENERAL,
+                                   "Natural Pet Foods", 510_000, _general("Pet supplies"),
                                    suspension_days_ago=40),
     "seller-knitroom-04": UsdSeller("Pangyo Hand-Knit Studio", "Yun Jia", "Seongnam", "Handmade",
-                                    "Thread and Needle", 315_000, (("naver_smart_store", 87), ("own_store", 13)), 4,
+                                    "Thread and Needle", 315_000, (("naver_smart_store", 87), ("ebay", 13)), 4,
                                     business_age_months=8),
     "seller-dailylook-01": UsdSeller("Seongsu Daily Look", "Kim Minsu", "Seoul", "Apparel",
                                      "Dongdaemun Fabric", 620_000,
-                                     (("naver_smart_store", 45), ("coupang", 35), ("own_store", 20))),
+                                     (("naver_smart_store", 45), ("coupang", 35), ("qoo10", 20))),
     "seller-mangwon-02": UsdSeller("Mangwon Table Market", "Choi Yeonghui", "Seoul", "Food",
                                    "Hankki Foods", 390_000, _RETAIL),
     "seller-glowlab-03": UsdSeller("Haeundae Beauty Lab", "Jeong Daeho", "Busan", "Beauty",
-                                   "Cos Lab", 480_000, _GENERAL, risk="stressed"),
+                                   "Cos Lab", 480_000, _general("Beauty"), risk="stressed"),
     "seller-candle-05": UsdSeller("Yeonnam Candle Works", "Seo Jiu", "Seoul", "Home and living",
-                                  "Soy Wax Korea", 225_000, _STUDIO),
+                                  "Soy Wax Korea", 225_000, _studio("Home and living")),
     "seller-gearstore-06": UsdSeller("Yongsan Gear Store", "Hwang Jaeseok", "Seoul", "Electronics",
                                      "Hanbit Electronics", 695_000, _RETAIL),
     "seller-ceramic-08": UsdSeller("Icheon Pottery Studio", "Jang Inho", "Icheon", "Handmade",
-                                   "Yeoju Clay", 195_000, _STUDIO, return_rate=Decimal(".18")),
+                                   "Yeoju Clay", 195_000, _studio("Handmade"), return_rate=Decimal(".18")),
     "seller-kimchi-09": UsdSeller("Jeonju Hansang Kimchi", "Jeon Sunja", "Jeonju", "Food",
-                                  "Honam Produce", 385_000, _GENERAL),
+                                  "Honam Produce", 385_000, _general("Food")),
     "seller-linen-10": UsdSeller("Euljiro Linen", "Ryu Sangcheol", "Seoul", "Apparel",
-                                 "Daegu Textiles", 410_000, _GENERAL),
+                                 "Daegu Textiles", 410_000, _general("Apparel")),
     "seller-skinlab-11": UsdSeller("Daegu Skin Lab", "Son Yeji", "Daegu", "Beauty",
                                    "Dalbit Cosmetics", 375_000, _RETAIL, risk="stressed"),
     "seller-kitchen-12": UsdSeller("Incheon Kitchenware", "O Changsu", "Incheon", "Home and living",
@@ -81,36 +97,36 @@ USD_SELLERS = {
     "seller-cable-13": UsdSeller("Guro Cable Mall", "Lee Gangsan", "Seoul", "Electronics",
                                  "Tech Line", 455_000, _RETAIL, risk="stressed"),
     "seller-leather-14": UsdSeller("Seongsu Leather Studio", "Mun Taesik", "Seoul", "Handmade",
-                                   "Seongsu Leather Supply", 170_000, _STUDIO, 4, business_age_months=8),
+                                   "Seongsu Leather Supply", 170_000, _studio("Handmade"), 4, business_age_months=8),
     "seller-tangerine-15": UsdSeller("Jeju Tangerine Day", "Gang Misuk", "Jeju", "Food",
-                                     "Seogwipo Citrus", 270_000, _GENERAL),
+                                     "Seogwipo Citrus", 270_000, _general("Food")),
     "seller-petcare-16": UsdSeller("Bundang Pet Care Shop", "Kim Sohui", "Seongnam", "Pet supplies",
                                    "Pet and Life", 295_000, _TWO_MARKETS),
     "seller-tint-17": UsdSeller("Hongdae Tint House", "Bak Hana", "Seoul", "Beauty",
-                                "Cos Lab", 165_000, _STUDIO, 4, business_age_months=8),
+                                "Cos Lab", 165_000, _studio("Beauty"), 4, business_age_months=8),
     "seller-sofa-18": UsdSeller("Gwangju Sofa Factory", "Na Jeonghun", "Gwangju", "Home and living",
-                                "Honam Timber", 570_000, _GENERAL, risk="stressed"),
+                                "Honam Timber", 570_000, _general("Home and living"), risk="stressed"),
     "seller-streetfit-19": UsdSeller("Dongdaemun Street Fit", "Choi Wonbin", "Seoul", "Apparel",
                                      "Dongdaemun Fabric", 275_000, _TWO_MARKETS, 4,
                                      business_age_months=8, rating=3.8, inventory_percent=60),
     "seller-mugshop-21": UsdSeller("Yeonnam Mug Shop", "Byeon Jaemin", "Seoul", "Home and living",
-                                   "Hanyang Ceramics", 325_000, _GENERAL, risk="assigned",
+                                   "Hanyang Ceramics", 325_000, _general("Home and living"), risk="assigned",
                                    inventory_percent=65),
     # USD-only scene sellers (no won-denominated persona). Each one isolates one alt-data policy scene.
     "seller-snackbox-22": UsdSeller("Mapo Snack Box", "Han Seoyeon", "Seoul", "Food", "Mapo Confectionery",
-                                    300_000, (("naver_smart_store", 60), ("own_store", 40)),
+                                    300_000, (("naver_smart_store", 60), ("qoo10", 40)),
                                     owner_floor_percent=40),
     "seller-campgear-23": UsdSeller("Gapyeong Camp Gear", "Kwon Dohyun", "Gapyeong", "Sports",
-                                    "Outdoor Korea", 380_000, _GENERAL,
+                                    "Outdoor Korea", 380_000, _general("Sports"),
                                     season_percent=(20, 20, 50, 100, 120, 90, 60, 60, 200, 280, 250, 60),
                                     market_months=40),
     "seller-teahouse-24": UsdSeller("Boseong Tea House", "Lim Eunji", "Boseong", "Food", "Boseong Green Tea",
-                                    300_000, _GENERAL, tax_declared_percent=40),
+                                    300_000, _general("Food"), tax_declared_percent=40),
     "seller-phonecase-25": UsdSeller("Sinchon Phone Case", "Yoo Junho", "Seoul", "Electronics", "Case Factory",
                                      200_000, _TWO_MARKETS, 4, business_age_months=8, rating=4.3,
                                      market_months=7),
     "seller-toyland-26": UsdSeller("Bucheon Toy Land", "Cha Minji", "Bucheon", "Toys", "Toy Korea",
-                                   350_000, _GENERAL, cancel_rate=Decimal(".13")),
+                                   350_000, _general("Toys"), cancel_rate=Decimal(".13")),
     "seller-vitamin-27": UsdSeller("Ilsan Vitamin House", "Baek Seungwoo", "Goyang", "Health", "Nature Health",
                                    360_000, _TWO_MARKETS, risk="assigned", advance_label="Marketplace payout"),
     "seller-golfgear-28": UsdSeller("Yongin Golf Gear", "Nam Kyungho", "Yongin", "Sports", "Golf Pro Supply",
@@ -150,12 +166,12 @@ LOAD_BUSINESS_NAMES: dict[str, tuple[str, ...]] = {
 LOAD_NAMES_PER_INDUSTRY = 8
 # 업종별 (매입처, 채널 비중). 대표자는 업종 성 × 순번 이름이라 48명이 모두 다르다.
 _LOAD_INDUSTRY: dict[str, tuple[str, tuple[tuple[str, int], ...]]] = {
-    "Apparel": ("Dongdaemun Fabric", (("naver_smart_store", 45), ("coupang", 35), ("own_store", 20))),
-    "Beauty": ("Cos Lab", (("naver_smart_store", 50), ("coupang", 30), ("own_store", 20))),
+    "Apparel": ("Dongdaemun Fabric", (("naver_smart_store", 45), ("coupang", 35), ("qoo10", 20))),
+    "Beauty": ("Cos Lab", (("naver_smart_store", 50), ("coupang", 30), ("qoo10", 20))),
     "Food": ("Hankki Foods", (("coupang", 45), ("naver_smart_store", 40), ("11st", 15))),
     "Home and living": ("Steel Living", (("naver_smart_store", 50), ("coupang", 30), ("11st", 20))),
     "Electronics": ("Tech Line", _RETAIL),
-    "Pet supplies": ("Natural Pet Foods", (("coupang", 50), ("naver_smart_store", 35), ("own_store", 15))),
+    "Pet supplies": ("Natural Pet Foods", (("coupang", 50), ("naver_smart_store", 35), ("qoo10", 15))),
 }
 _LOAD_SURNAMES = ("Kim", "Lee", "Park", "Choi", "Jung", "Kang")
 _LOAD_GIVEN_NAMES = ("Minjun", "Seoyeon", "Jiho", "Haeun", "Doyun", "Sua", "Yejun", "Jiwoo")

@@ -32,9 +32,9 @@ def catalogs():
 
 def test_catalog_exposes_features_signals_and_policy(catalogs):
     c = catalogs["seller-dailylook-01"]
-    assert c["M:dscr"] == 7.95
+    assert c["M:dscr"] == 7.445
     assert c["M:requested_amount_cents"] == 500_000
-    assert c["M:avg_monthly_noi_cents"] == 678_051
+    assert c["M:avg_monthly_noi_cents"] == 635_012
     assert c["M:new_installment_cents"] == 85_289
     assert c["P:max_amount_cents"] == 500_000
     assert not [k for k in c if k.endswith("_krw")]
@@ -51,7 +51,7 @@ def test_catalog_monthly_series_and_seasonality_index(catalogs):
 
 def test_catalog_includes_reason_code_observations(catalogs):
     c = catalogs["seller-mugshop-21"]
-    assert (c["P:R002:observed"], c["P:R002:threshold"]) == (0.225, 1.0)
+    assert (c["P:R002:observed"], c["P:R002:threshold"]) == (0.003, 1.0)
     assert c["P:R112:observed"] == 56
     assert c["P:max_amount_cents"] == 0
 
