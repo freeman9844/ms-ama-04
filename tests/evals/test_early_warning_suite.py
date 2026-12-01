@@ -12,7 +12,7 @@ from evals.backend import Models, fake_backend
 from evals.metering import Meter
 from evals.runner import EvalRunner
 from evals.suites import early_warning as suite
-from evals.usd_scenes import scene_context
+from evals.usd_scenes import scene_context, scene_replay
 
 KEY = b"k" * 32
 BASE = re.compile(r"Base stage: (\w+)")
@@ -84,7 +84,7 @@ def test_stage_outside_allowed_set_is_a_failure(monkeypatch):
         fallback_stage(ctx, "x"), stage="high", agent="agent"))
     out = _run(StageAgents())
     rows = _rows(out)
-    assert rows["seller-tint-17-w06"]["match"] is False and rows["seller-dailylook-01-w07"]["match"] is True
+    assert rows["seller-tint-17-w06"]["match"] is False and rows["seller-dailylook-01-w08"]["match"] is True
     assert {f["case"] for f in out["failures"] if f["type"] == "ew_stage_mismatch"} == {
         p.path_id for p in PATHS if "high" not in p.allowed}
     assert out["configs"]["m1"]["stage_match"] == round(1 / len(PATHS), 4)
@@ -145,9 +145,9 @@ def test_fallback_text_is_english_and_number_free_for_every_case():
 
 def test_dailylook_high_case_is_the_first_base_high_week():
     p = next(p for p in PATHS if p.seller == "seller-dailylook-01" and "high" in p.allowed)
-    assert (p.week, p.allowed) == (7, {"medium", "high"})
+    assert (p.week, p.allowed) == (8, {"medium", "high"})
     assert scene_context(p.seller, p.week).base_stage == "high"
-    assert scene_context(p.seller, p.week - 1).base_stage != "high"
+    assert all(line["stage"] != "high" for line in scene_replay(p.seller) if line["week"] < p.week)
 
 
 def test_allowed_stages_contain_the_base_stage():

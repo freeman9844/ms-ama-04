@@ -124,7 +124,7 @@ EW_CASES: tuple[tuple[str, int, frozenset[str]], ...] = (
     ("seller-tangerine-15", 3, frozenset({"watch"})),  # 비용 신호만 있어 관찰 유지
     ("seller-dailylook-01", 4, frozenset({"watch"})),
     ("seller-dailylook-01", 5, frozenset({"medium"})),
-    ("seller-dailylook-01", 7, frozenset({"medium", "high"})),  # 기본 high의 첫 주. 한 단계 낮춤 허용
+    ("seller-dailylook-01", 8, frozenset({"medium", "high"})),  # 기본 high의 첫 주. 한 단계 낮춤 허용
 )
 
 

@@ -14,7 +14,6 @@ from console.i18n import _
 from console.monitoring import CONTACT_STATUS_LABELS, PROPOSAL_LABELS, SEVERITY_LABELS, TRIGGER_LABELS
 from console.ops import segment_value
 from console.statuses import FLAG_LABELS, STATUS_LABELS, TERMINAL
-from console.translate import data as dt
 from console.watch_chart import watch_chart
 from opsmetrics.labels import STEP_LABELS
 from shared.contracts import MKT_FEATURES
@@ -338,12 +337,26 @@ def marketplace_card(summary: Any) -> dict[str, Any]:
     net_key = f"mkt_{pending_key}"
     feature_keys = (*MKT_FEATURES[:-1], net_key)
     rows = [p for p in summary.get("platforms") or () if isinstance(p, Mapping)]
+    gross_total = _sum_amounts([p.get("gross_90d_cents") for p in rows])
+
+    def _avg_order(p: Mapping[str, Any]) -> int | None:
+        gross, orders = p.get("gross_90d_cents"), p.get("orders_90d")
+        return gross // orders if type(gross) is int and type(orders) is int and orders > 0 else None
+
+    def _payout(code: Any) -> str:
+        days = USD_PAYOUT_BUSINESS_DAYS.get(code)
+        return _("D+%(n)s business days", n=days) if days is not None else "—"
+
     platforms = [{
         "platform": _platform(p.get("platform")), "opened_on": p.get("opened_on") or "—",
+        "gross": p.get("gross_90d_cents"),
+        "share": (_rate_text(p["gross_90d_cents"] / gross_total)
+                  if gross_total and type(p.get("gross_90d_cents")) is int else "—"),
+        "orders_90d": _count_text(p.get("orders_90d")), "avg_order": _avg_order(p),
         "rating": str(p["rating"]) if charts.is_num(p.get("rating")) else "—",
-        "review_count": _count_text(p.get("review_count")), "orders_90d": _count_text(p.get("orders_90d")),
+        "review_count": _count_text(p.get("review_count")),
         "return_rate": _rate_text(p.get("return_rate_90d")), "cancel_rate": _rate_text(p.get("cancel_rate_90d")),
-        "grade": dt(p.get("seller_grade")) if p.get("seller_grade") else "—",
+        "late_rate": _rate_text(p.get("late_shipment_rate_90d")), "payout": _payout(p.get("platform")),
         "pending": p.get(pending_key), "assigned": p.get("assigned_pending_cents"),
     } for p in rows]
     penalty_records = summary.get("penalties")

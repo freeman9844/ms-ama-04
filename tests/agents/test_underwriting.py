@@ -48,7 +48,7 @@ GOOD = {
         {"text": "The cash buffer covers several weeks of outflows.", "metric_ids": ["M:cash_buffer_days"], "txn_ids": []},
     ],
     "counterfactuals": [
-        {"metric_id": "M:dscr", "current": 7.95, "target": 1.0, "explanation": "Weaker coverage would change the opinion."}
+        {"metric_id": "M:dscr", "current": 7.445, "target": 1.0, "explanation": "Weaker coverage would change the opinion."}
     ],
     "officer_checks": [],
 }
@@ -173,7 +173,7 @@ def test_get_metrics_exposes_product_catalog_and_policy(cases):
     ctx = context(cases)
     out = ctx.handlers()["get_metrics"]({})
     assert {k: out[k] for k in UsdProduct.model_fields} == USD_V1.model_dump()
-    assert out["metrics"]["M:dscr"] == 7.95 and out["metrics"]["P:max_amount_cents"] == AMOUNT
+    assert out["metrics"]["M:dscr"] == 7.445 and out["metrics"]["P:max_amount_cents"] == AMOUNT
     assert not [k for k in out["metrics"] if k.startswith("S:")]
     assert out["policy"]["decision"] == "eligible" and out["policy"]["reason_codes"] == []
     assert (out["classification"], out["flags"], out["watch"]) == ({}, [], [])

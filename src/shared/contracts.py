@@ -29,7 +29,7 @@ class UsdProduct(Contract):
 
 USD_V1 = UsdProduct(product_version="usd-v1", currency="USD", language="en")
 UsdRulesVersion = Literal["usd-v1", "usd-v2"]
-PlatformCode = Literal["naver_smart_store", "coupang", "own_store", "11st"]
+PlatformCode = Literal["naver_smart_store", "coupang", "11st", "ebay", "qoo10"]
 Cents = Annotated[StrictInt, Field(ge=0)]
 
 

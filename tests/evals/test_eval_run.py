@@ -223,7 +223,7 @@ def test_report_shows_early_warning_stage_section(tmp_path):
     summary, _ = _run(tmp_path, "--suite", "early_warning")
     section = report.render_markdown(summary).split("## 4.")[1].split("## 6.")[0]
     assert section.startswith(" 조기경보(USD 단계)")
-    assert "단계 일치율" in section and "seller-dailylook-01 w7" in section
+    assert "단계 일치율" in section and "seller-dailylook-01 w8" in section
     assert next(iter(summary["suites"]["early_warning"]["configs"].values()))["stage_match"] == 1.0
 
 

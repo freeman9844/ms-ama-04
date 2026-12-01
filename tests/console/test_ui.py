@@ -228,7 +228,7 @@ def test_loan_has_chart_triggers_and_alert_steppers(client):
     assert 'class="stepper compact"' in html
     table = html.split("주간 흐름과 탐지기", 1)[1]
     assert "<details" not in table.split("</table>", 1)[0]
-    assert "잔고 부족 전망" in table and "2027-01-07 부족" in table
+    assert "잔고 부족 전망" in table and "2027-01-08 부족" in table
 
 
 def test_ops_has_gauges_stacked_and_fairness_columns():

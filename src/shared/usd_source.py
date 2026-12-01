@@ -61,6 +61,7 @@ class UsdStorePlatform(UsdProduct):
     orders_90d: int = Field(default=0, ge=0)
     seller_grade: str | None = None
     assigned_pending_cents: Cents = 0
+    late_shipment_orders_90d: int | None = Field(default=None, ge=0)  # None: 옛 응답(지표 없음)
 
 
 class UsdPgFlow(UsdProduct):
