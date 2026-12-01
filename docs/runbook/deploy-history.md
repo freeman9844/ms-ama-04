@@ -1259,3 +1259,10 @@ python -m ops smoke
 - **라이브 확인:** `app-20261201-8e7134`(Sinchon Phone Case) 재재생 `rp-5396c09906` 26/26주. 22\~26주 예상 최저 잔액이 수정 전 $3,167→$743에서 $3,167\~$3,437로, 정산 예정액이 $4,190→$0에서 $4,738\~$4,819로 유지됩니다.
 - **끝 상태:** 창 닫힘, WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. 인프라 변경 없음.
 - **되돌릴 때:** PR #38 mockapi 이미지(`20261201005159`)로 `ops deploy mockapi`를 다시 하면 이전 흐름으로 돌아갑니다. 이미 끝난 재생 기록은 그대로입니다.
+## 2026-12-01 콘솔·Mock API·평가·운영 Job App Insights 연결(PR #42)
+
+- **범위:** `ca-console`·`ca-mockapi`·`job-eval`·`job-ops`가 Azure Monitor OTel로 요청·의존성·로그를 보냅니다(역할 이름 `console`·`mockapi`·`eval`·`ops`). 각 관리 ID에 `appi-amalend` Monitoring Metrics Publisher를 줬습니다(총 8개). smoke Job은 표준 라이브러리 전용이라 그대로 콘솔 로그만 남깁니다.
+- **배포 순서:** `window open --acr` → `ops deploy all`(이미지 `20261201063356`; Function zip은 SCM 403) → 창 다시 열기 → `ops deploy orchestrator` 성공 → `azd provision --no-prompt`(4분 38초, 환경 변수·역할 반영. `ops deploy all`은 이미지만 바꾸므로 Bicep 변경은 따로 프로비저닝해야 합니다) → `ops smoke` `job-smoke-q95qp02` 성공 → `ops metrics --run load-20261130065900 --recollect`(job-ops 수집) → `ops eval --suite classify`(`job-eval-5c8qa7t`, $0.002, `classification_wrong` 34건으로 11-30 `job-eval-xv9ktac`와 같음) → **`window close`**.
+- **라이브 확인:** App Insights `cloud_RoleName`에 `console`(요청 3·의존성 12), `mockapi`(요청 5·의존성 14), `eval`(의존성 112), `ops`(의존성 5)가 들어왔습니다.
+- **끝 상태:** 창 닫힘, WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지.
+- **되돌릴 때:** PR #41 커밋으로 이미지를 다시 만들고 `azd provision`을 하면 환경 변수·역할이 빠집니다. 환경 변수만 빼도 코드는 연결 문자열이 없으면 아무것도 보내지 않습니다.
