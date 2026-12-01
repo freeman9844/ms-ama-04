@@ -51,7 +51,7 @@ def test_product_version_drives_currency():
     for extra in ({"requested_amount_krw": 500001}, {"product_version": "future"},
                   {"currency": "KRW"}, {"language": "ko"}, {"requested_amount_cents": 9999},
                   {"requested_amount_cents": 1000001}, {"requested_amount_cents": "500001"},
-                  {"requested_tenor_months": 2}, {"requested_tenor_months": 7}):
+                  {"requested_tenor_months": 2}, {"requested_tenor_months": 13}):
         with pytest.raises(ValidationError):
             validation.parse_start_request(new | extra)
     with pytest.raises(ValidationError):

@@ -21,7 +21,7 @@
   "Consent to the use of %(item)s": "%(item)s 이용 동의",
   "Data collected: %(desc)s": "받는 데이터: %(desc)s",
   "Loan terms": "대출 조건",
-  "Loan term (months, 3–6)": "대출 기간(개월, 3~6)",
+  "Loan term (months, 6–12)": "대출 기간(개월, 6~12)",
   "Apply": "신청하기",
   "Application status": "신청 현황",
   "Auto-refresh has stopped. Please refresh the page yourself in a moment.": "자동 새로 고침을 멈췄습니다. 잠시 뒤 직접 새로 고쳐 주세요.",
@@ -167,5 +167,5 @@
   "Card and PG settlements": "카드·PG 정산 내역",
   "Consent period expired": "동의 기간 만료",
   "Working-capital loan underwriting": "운전자금 대출 심사",
-  "Enter a loan term of 3 to 6 months.": "대출 기간은 3~6개월로 입력해야 합니다."
+  "Enter a loan term of 6 to 12 months.": "대출 기간은 6~12개월로 입력해야 합니다."
 }

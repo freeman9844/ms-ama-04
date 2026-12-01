@@ -37,7 +37,7 @@
   "Latest %(n)s · excludes deployment smoke, load-test, and fault-injection applications": "최신 %(n)s건 · 배포 smoke·부하 측정·장애 주입 신청 제외",
   "Application ID": "신청 ID",
   "Applicant (demo)": "신청인(데모)",
-  "Tenor (months, 3–6)": "기간(개월, 3~6)",
+  "Tenor (months, 6–12)": "기간(개월, 6~12)",
   "Submit": "제출",
   "Back to list": "목록으로",
   "Price unknown": "단가 미확인",

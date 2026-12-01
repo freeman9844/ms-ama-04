@@ -157,6 +157,10 @@ def test_features_reject_nan_inf_and_ranges():
         _features(requested_amount_cents=0)
     with pytest.raises(ValidationError):
         _features(requested_tenor_months=13)
+    with pytest.raises(ValidationError):
+        _features(requested_tenor_months=2)
+    # 이전 상품(3~6개월) 저장 자료도 읽는다.
+    assert _features(requested_tenor_months=3).requested_tenor_months == 3
 
 
 def test_policy_decision_invariants():

@@ -68,7 +68,7 @@ def test_duplicate_start_is_ignored():
 
 
 @pytest.mark.parametrize("body", ["not json", json.dumps({**START, "requested_amount_cents": -1}), json.dumps({**START, "x": 1}),
-                                  json.dumps({**START, "requested_tenor_months": 2}), json.dumps({**START, "requested_tenor_months": 12})])
+                                  json.dumps({**START, "requested_tenor_months": 5}), json.dumps({**START, "requested_tenor_months": 13})])
 def test_invalid_start_is_dropped(body):
     client = FakeClient()
     assert run(handle_start(client, body)) is None

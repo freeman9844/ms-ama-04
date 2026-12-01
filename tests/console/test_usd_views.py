@@ -714,7 +714,32 @@ def test_watch_chart_one_tab_stop_per_week():
     chart = card[card.index("<svg"):card.index("</svg>")]
     links = re.findall(r"<a [^>]*>", chart)
     assert len(links) > 5
-    assert [a for a in links if 'tabindex="-1"' not in a] == [f'<a href="#journal-w{n}">' for n in range(1, 6)]
+    assert [a for a in links if 'tabindex="-1"' not in a] == [f'<a id="chart-w{n}" href="#journal-w{n}">' for n in range(1, 6)]
+
+
+def test_journal_folds_quiet_weeks_and_links_back_to_chart():
+    quiet = [_watch_week(n, _watch("normal", "normal"), mkt_cancel_rate=0.03) for n in range(6, 10)]
+    missing = [_watch_week(n, _watch("normal", "normal", market=False)) for n in (10, 11)]
+    after = [_watch_week(12, _watch("watch", incident_id="in-rp-w12", base_stage="watch",
+                                    signals=[_signal("cancel_rise", "market", "weak", "W:12:mkt_cancel_rate")]),
+                         mkt_cancel_rate=0.05),
+             _watch_week(13, _watch("normal", "normal"), mkt_cancel_rate=0.03)]
+    card = _journal(_usd_page(_scene_weeks() + quiet + missing + after, "usd-quiet"))
+    # 최신 주가 먼저. 13주(조용한 1주)는 접지 않고, 원천 상태가 다른 10–11주와 6–9주는 따로 접는다.
+    assert re.findall(r'<li id="journal-w(\d+)"', card) == ["13", "12", "11", "9", "5", "4", "3", "2", "1"]
+    assert "Weeks 10–11" in card and "Weeks 6–9" in card and "No signals for 4 weeks in a row" in card
+    folded = card[card.index('id="journal-w9"'):card.index('id="journal-w5"')]
+    assert [w for w in re.findall(r'id="journal-w(\d+)" class="journal-anchor"', folded)] == ["6", "7", "8"]
+    assert folded.count('class="chip"') == 3 and "Market · Normal" in folded
+    assert "Market · No data" in card[card.index('id="journal-w11"'):card.index('id="journal-w9"')]
+    # 그래프 칸은 각 주 일지(접힌 주는 안쪽 앵커)로, 일지 주차 글자는 그래프 칸으로 간다.
+    for n in range(1, 14):
+        assert f'<a id="chart-w{n}" href="#journal-w{n}">' in card
+    assert 'href="#chart-w6"' in folded and 'href="#chart-w12"' in card
+    css = (Path(console.__file__).parent / "static" / "console.css").read_text(encoding="utf-8")
+    assert ".journal li:has(> .journal-anchor:target)" in css and ".watch-chart a:target .slot-hit" in css
+    ko = _journal(_usd_page(_scene_weeks() + quiet + missing + after, "usd-quiet", lang="ko"))
+    assert "6–9주차" in ko and "4주 연속 신호 없음" in ko
 
 
 def test_legacy_usd_layout_unchanged():

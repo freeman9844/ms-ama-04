@@ -132,9 +132,9 @@ def test_consent_value_other_than_on_is_not_consent(env):
     ({"requested_amount_usd": "10000.01"}, "amount_invalid"),
     ({"requested_amount_usd": "-5000000"}, "amount_invalid"),
     ({"requested_amount_usd": "오백만"}, "amount_invalid"),
-    ({"requested_tenor_months": "2"}, "tenor_invalid"),
-    ({"requested_tenor_months": "7"}, "tenor_invalid"),
-    ({"requested_tenor_months": "12"}, "tenor_invalid"),
+    ({"requested_tenor_months": "3"}, "tenor_invalid"),
+    ({"requested_tenor_months": "5"}, "tenor_invalid"),
+    ({"requested_tenor_months": "13"}, "tenor_invalid"),
 ])
 def test_out_of_range_input_is_rejected_and_form_kept(env, fields, code):
     client, _, queue = env
@@ -150,9 +150,9 @@ def test_out_of_range_input_is_rejected_and_form_kept(env, fields, code):
 def test_boundary_amounts_are_accepted(env):
     client, _, queue = env
     assert apply(client, requested_amount_usd="100").status_code == 303
-    assert apply(client, requested_amount_usd="10,000", requested_tenor_months="3").status_code == 303
+    assert apply(client, requested_amount_usd="10,000", requested_tenor_months="12").status_code == 303
     assert [m["requested_amount_cents"] for _, m in queue.sent] == [10000, 1000000]
-    assert [m["requested_tenor_months"] for _, m in queue.sent] == [6, 3]
+    assert [m["requested_tenor_months"] for _, m in queue.sent] == [6, 12]
 
 
 def test_apply_requires_csrf(env):

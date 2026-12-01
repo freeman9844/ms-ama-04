@@ -350,8 +350,8 @@ def test_new_application_is_enqueued_and_redirects(env):
 
 
 @pytest.mark.parametrize("fields", [{"requested_amount_usd": "0"}, {"requested_amount_usd": "10000001"},
-                                    {"requested_tenor_months": "2"}, {"requested_tenor_months": "7"},
-                                    {"requested_tenor_months": "12"}, {"applicant_id": ""}, {"requested_amount_usd": "lots"},
+                                    {"requested_tenor_months": "3"}, {"requested_tenor_months": "5"},
+                                    {"requested_tenor_months": "13"}, {"applicant_id": ""}, {"requested_amount_usd": "lots"},
                                     {"requested_amount_usd": "99.99"}, {"applicant_id": "seller-unknown"}])
 def test_new_application_validation(env, fields):
     client, queue = env

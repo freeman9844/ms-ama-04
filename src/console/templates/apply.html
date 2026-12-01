@@ -23,7 +23,7 @@
   <section class="card">
     <h2>{{ _("Loan terms") }}</h2>
     <label>{{ _("Requested amount (USD, $100–$10,000)") }} <input name="requested_amount_usd" inputmode="decimal" required value="{{ form.requested_amount_usd if form else '5000' }}"></label>
-    <label>{{ _("Loan term (months, 3–6)") }} <input name="requested_tenor_months" inputmode="numeric" required value="{{ form.requested_tenor_months if form else '6' }}"></label>
+    <label>{{ _("Loan term (months, 6–12)") }} <input name="requested_tenor_months" inputmode="numeric" required value="{{ form.requested_tenor_months if form else '6' }}"></label>
   </section>
   {% if not origination_open and not error %}<p class="note">{{ _("New USD applications are not open yet.") }}</p>{% endif %}
   <button type="submit" id="apply-submit"{% if not origination_open %} disabled data-closed{% endif %}>{{ _("Apply") }}</button>

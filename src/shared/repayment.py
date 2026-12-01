@@ -24,14 +24,16 @@ def due_dates(start: date, days: int) -> list[date]:
 
 
 def usd_installments(start: date, principal: int, months: int) -> list[tuple[date, int]]:
-    from shared.contracts import MAX_TENOR_MONTHS, MIN_TENOR_MONTHS
+    from shared.contracts import MAX_TENOR_MONTHS, READ_MIN_TENOR_MONTHS
     from shared.money import MAX_REQUEST_CENTS, MIN_REQUEST_CENTS
 
-    if (type(months) is not int or not MIN_TENOR_MONTHS <= months <= MAX_TENOR_MONTHS
+    if (type(months) is not int or not READ_MIN_TENOR_MONTHS <= months <= MAX_TENOR_MONTHS
             or type(principal) is not int or not MIN_REQUEST_CENTS <= principal <= MAX_REQUEST_CENTS):
         raise ValueError("Invalid USD principal or tenor")
     base, remainder = divmod(principal, months)
-    # The first three dues keep the 13-week window's roll-back rule, so older ledgers keep their dates; the
-    # 26-week replay still sees a 6-month loan's sixth installment, which months * 30 + 1 days keeps inside.
-    dates = due_dates(start, 91) + due_dates(start, months * CYCLE_DAYS + 1)[3:]
+    # Dues 1-3 keep the 13-week window's roll-back rule and dues 4-6 the 26-week one, so older ledgers keep
+    # their dates and the 26-week replay sees six installments for every tenor. A longer loan's later dues
+    # fall after the replay and stay scheduled.
+    end = months * CYCLE_DAYS + 1
+    dates = due_dates(start, 91)[:months] + due_dates(start, min(end, 181))[3:] + due_dates(start, end)[6:]
     return [(d, base + (remainder if n == months else 0)) for n, d in enumerate(dates, 1)]
