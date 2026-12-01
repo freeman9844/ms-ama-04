@@ -413,6 +413,18 @@ def test_due_fields_stay_with_the_bank_forecast(monkeypatch):
     assert {r["projected_min_balance_cents"] for r in rows} == {999}
 
 
+def test_projected_low_holds_up_to_the_last_week():
+    """26주차에도 지급 지연(쿠팡 20영업일) 안의 정산이 원장에 있어, 데이터 끝 때문에 전망 최저 잔액이 꺼지지 않는다."""
+    scene = prepare("seller-mangwon-02")
+    lows = {}
+    for week in range(1, 27):
+        obs = observe_usd(scene.loan, scene.visible(week), scene.pg, week, {}, scene.market)
+        scene.loan["monitoring"]["weeks"].append({"week": week, "row": obs.rows[-1], "triggers": obs.triggers,
+                                                  "bank_only_triggers": obs.bank_only, "explained": obs.explained})
+        lows[week] = obs.rows[-1]["projected_min_balance_cents"]
+    assert min(lows[w] for w in range(23, 27)) >= lows[20] * 9 // 10
+
+
 @pytest.mark.parametrize("seller", ["seller-campgear-23", "seller-dailylook-01"])
 def test_bank_only_track_equals_detector_without_ledger(seller):
     _, weeks = replay(seller)
