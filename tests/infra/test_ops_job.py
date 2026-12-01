@@ -42,8 +42,9 @@ def test_ops_identity_is_least_privilege():
         found = re.findall(r"opsPrincipalId\.value.{0,80}?(?:role'\)\.(\w+)|roleDefinitionGuid', '([0-9a-f-]+)')", text)
         if found:
             grants[module["name"]] = {a or b for a, b in found}
-    # 큐 보내기(신청 제출)·Cosmos 읽기·이미지 pull뿐이다. 모델·Key Vault·쓰기 권한 없음.
-    assert grants == {"storage-functions": {"queueSender"}, "cosmos": {COSMOS_READER}, "acr": {"acrPull"}}
+    # 큐 보내기(신청 제출)·Cosmos 읽기·이미지 pull·텔레메트리 게시뿐이다. 모델·Key Vault·쓰기 권한 없음.
+    assert grants == {"storage-functions": {"queueSender"}, "cosmos": {COSMOS_READER}, "acr": {"acrPull"},
+                      "monitoring": {"metricsPublisher"}}
 
 
 def test_policy_exports_otel(variant):
@@ -59,6 +60,16 @@ def test_policy_exports_otel(variant):
     wired = {e["name"]: e["value"] for e in policy["properties"]["parameters"]["envVars"]["value"]}
     assert "'monitoring')" in wired["APPLICATIONINSIGHTS_CONNECTION_STRING"]
     assert wired["APPLICATIONINSIGHTS_CONNECTION_STRING"].endswith(".outputs.appiConnectionString.value]")
+
+
+@pytest.mark.parametrize(("kind", "name", "service", "fastapi"), [
+    (CA, "ca-console", "console", True), (CA, "ca-mockapi", "mockapi", True),
+    (JOB, "job-eval", "eval", False), (JOB, "job-ops", "ops", False),
+])
+def test_apps_and_jobs_export_otel(variant, kind, name, service, fastapi):
+    env = {e["name"]: e.get("value") for e in variant.one(kind, name)["properties"]["template"]["containers"][0]["env"]}
+    assert env["OTEL_SERVICE_NAME"] == service and "APPLICATIONINSIGHTS_CONNECTION_STRING" in env
+    assert (env.get("OTEL_PYTHON_FASTAPI_EXCLUDED_URLS") == "healthz") is fastapi
 
 
 def test_functions_service_name(variant):

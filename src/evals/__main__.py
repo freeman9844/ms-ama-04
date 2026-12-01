@@ -22,6 +22,7 @@ from evals.judge import Judge
 from evals.metering import Meter
 from evals.runner import EvalRunner
 from evals.suites import classify, early_warning, safety, underwriting
+from shared import otel
 
 SUITES = ("classify", "underwriting", "early_warning", "safety")
 # 예전 suite 이름. 기존 Job 인자가 쓸 수 있어 early_warning으로 받는다.
@@ -111,6 +112,10 @@ def run_gateway_probe(env: Mapping[str, str], *, runner: EvalRunner, meter: Mete
 def main(argv: list[str] | None = None, env: Mapping[str, str] = os.environ,
          log: Callable[[str], None] = print) -> int:
     args = parse(argv, env)
+    if not args.fake:
+        # 모델·Cosmos·큐 호출을 App Insights 의존성으로 남긴다. 연결 문자열이 없으면 아무것도 하지 않는다.
+        # 짧은 Job이라도 OTel 공급자가 종료(atexit) 때 남은 텔레메트리를 내보낸다.
+        otel.configure_monitor("evals", env=env, instrument_httpx=True)
     started = _now()
     run_id = env.get("CONTAINER_APP_JOB_EXECUTION_NAME") or f"local-{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
     out_dir = args.out or Path("eval") / "reports" / run_id

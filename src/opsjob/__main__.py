@@ -6,6 +6,7 @@ import sys
 from evals.transport import emit
 from opsjob.run import config_from_env, run
 from opsmetrics.prices import load_prices
+from shared import otel
 
 
 def main() -> int:
@@ -13,6 +14,8 @@ def main() -> int:
 
     from opsjob.azure import CosmosRuns, QueueSender
 
+    # Cosmos·큐 호출을 App Insights 의존성으로 남긴다. 남은 텔레메트리는 종료(atexit) 때 내보낸다.
+    otel.configure_monitor("opsjob")
     cfg = config_from_env(os.environ)
     credential = ManagedIdentityCredential(client_id=os.environ.get("AZURE_CLIENT_ID"))
     summary = run(

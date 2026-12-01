@@ -46,6 +46,23 @@ def test_main_builds_app(monkeypatch, authority_container):
     assert TestClient(module.app).get("/healthz").status_code == 200
 
 
+@pytest.mark.parametrize("configured", [True, False])
+def test_main_exports_otel_only_when_monitor_is_on(monkeypatch, authority_container, configured):
+    import shared.otel
+
+    seen = {}
+    monkeypatch.setattr(shared.otel, "configure_monitor", lambda name, **kw: seen.update(name=name, **kw) or configured)
+    monkeypatch.setattr(shared.otel, "instrument_fastapi", lambda app, **kw: seen.setdefault("app", app))
+    monkeypatch.setenv("MOCK_CONSENT_SECRET", "x" * 32)
+    sys.modules.pop("mockapis.main", None)
+    try:
+        module = importlib.import_module("mockapis.main")
+    finally:
+        sys.modules.pop("mockapis.main", None)
+    assert seen["name"] == "mockapis" and seen["fastapi_auto"] is False
+    assert (seen.get("app") is module.app) is configured
+
+
 def test_flow_store_caches_cases_and_flows():
     store = FlowStore(date(2026, 11, 2))
     assert store.usd_case("seller-gearstore-06") is store.usd_case("seller-gearstore-06")

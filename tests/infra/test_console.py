@@ -42,7 +42,8 @@ def test_console_runs_in_internal_environment_with_own_identity(closed):
     env = {e["name"] for e in app["properties"]["template"]["containers"][0]["env"]}
     assert env == {"AZURE_CLIENT_ID", "COSMOS_ENDPOINT", "COSMOS_DATABASE", "DATA_BLOB_ENDPOINT",
                    "QUEUE_ENDPOINT", "KEYVAULT_URI",  # 가명 키는 Key Vault에서만 읽습니다.
-                   "AI_PROJECT_ENDPOINT", "AI_GATEWAY", "AI_GATEWAY_URL", "CHAT_MODEL", "USD_ORIGINATION_ENABLED"}
+                   "AI_PROJECT_ENDPOINT", "AI_GATEWAY", "AI_GATEWAY_URL", "CHAT_MODEL", "USD_ORIGINATION_ENABLED",
+                   "APPLICATIONINSIGHTS_CONNECTION_STRING", "OTEL_SERVICE_NAME", "OTEL_PYTHON_FASTAPI_EXCLUDED_URLS"}
     values = {e["name"]: e.get("value") for e in app["properties"]["template"]["containers"][0]["env"]}
     assert values["USD_ORIGINATION_ENABLED"] == "false"
     assert values["CHAT_MODEL"] == "gpt-6-luna" and values["AI_GATEWAY"] == "apim"
@@ -122,6 +123,7 @@ EXPECTED_CONSOLE_GRANTS = {
     "storage-functions": {"queueSender"},
     "acr": {"acrPull"},
     "cosmos": {COSMOS_READER},
+    "monitoring": {"metricsPublisher"},  # OTel 내보내기(App Insights 로컬 인증 끔)
 }
 
 
