@@ -34,6 +34,8 @@ DEFAULT_CANCEL_RATE = Decimal(".012")
 AVERAGE_ORDER_CENTS = {"Food": 2800, "Apparel": 4500, "Beauty": 3200, "Handmade": 5500, "Home and living": 6000,
                        "Electronics": 8500, "Pet supplies": 4000}
 DEFAULT_AVERAGE_ORDER_CENTS = 4000
+# 플랫폼별 객단가 배율(%). 쿠팡은 소량 반복 구매로 낮고, 해외 채널은 국제 배송비 때문에 묶음 주문이 커 높다.
+PLATFORM_ORDER_VALUE_PERCENT = {"naver_smart_store": 100, "coupang": 85, "11st": 95, "ebay": 140, "qoo10": 125}
 # 90일 지연 출고율(마켓 공통 셀러 지표). 주문 제작은 높고, 해외 채널은 통관·국제 배송 인계로 1.5배.
 LATE_SHIP_RATE = {"Handmade": Decimal(".04"), "Apparel": Decimal(".025"), "Home and living": Decimal(".02"),
                   "Electronics": Decimal(".015"), "Beauty": Decimal(".012"), "Food": Decimal(".008"),
@@ -88,11 +90,13 @@ def build_usd_market(seller: UsdSeller, as_of: date, seed: int, orders: Sequence
             rating = max(1.0, min(5.0, round(seller.rating + rng.choice(RATING_STEPS), 1)))
             if seller.rating <= RATING_CAP:
                 rating = min(rating, RATING_CAP)
-        count = total // average_order
+        # 리뷰 수는 정책 임계값 입력이라 업종 객단가 기준 주문 수로 계속 잰다.
+        base_count = total // average_order
+        count = total * 100 // (average_order * PLATFORM_ORDER_VALUE_PERCENT.get(code, 100))
         held = sum(s.net_cents for s in pending if s.platform_code == code)
         platforms.append(UsdStorePlatform(
             **USD_V1.model_dump(), platform_code=code, opened_on=_months_before(as_of, tenure), rating=rating,
-            review_count=count * tenure * rng.randint(*REVIEW_PERCENT) // 300, gross_90d_cents=total,
+            review_count=base_count * tenure * rng.randint(*REVIEW_PERCENT) // 300, gross_90d_cents=total,
             return_90d_cents=sum(o.returns_cents for o in recent), cancel_90d_cents=cancel,
             pending_settlement_cents=held, orders_90d=count, seller_grade=_grade(tenure, rating, total),
             late_shipment_orders_90d=_late_shipments(seller, seed, code, count),
