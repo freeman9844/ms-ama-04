@@ -137,7 +137,7 @@ def test_mock_authority_is_one_private_container(closed):
         if module["name"] == "mock-authority-access":
             assert params["containerName"]["value"] == "consent-authority"
             assert "storage-functions" in params["storageName"]["value"]
-    assert grants == {"mock-authority-access": ["blobContributor"], "acr": ["acrPull"]}
+    assert grants == {"mock-authority-access": ["blobContributor"], "acr": ["acrPull"], "monitoring": ["metricsPublisher"]}
 
 
 def test_function_app_settings_point_to_runtime(closed, variant):

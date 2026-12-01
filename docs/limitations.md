@@ -132,6 +132,7 @@
 ## 운영·관측
 
 - App Insights 수집은 public 엔드포인트 + Entra 인증을 쓴다(Azure Monitor Private Link Scope 미사용). (P2)
+- OTel 역할 이름은 `orchestrator`·`policy`·`console`·`mockapi`·`eval`·`ops`다. smoke Job은 이미지 없이 표준 라이브러리로만 돌아 OTel을 보내지 않고, 결과는 Log Analytics 콘솔 로그(`ContainerAppConsoleLogs_CL`)에만 남는다. 평가·운영 Job은 종료 때 남은 텔레메트리를 내보내므로 Job이 강제 종료되면 마지막 구간이 빠질 수 있다. (2026-12-01)
 - 콘솔 인증 흐름(실제 Entra 로그인 → 결정)은 자동 테스트가 없다. smoke는 로그인 없는 접근이 Entra로 리디렉션되는지만 본다. (P4b)
 - 홈 신청 목록은 Cosmos 교차 파티션 `ORDER BY updated_at` 최신 20건이다(페이지 없음, smoke·부하 측정·장애 주입 신청 제외). 홈 통계는 모든 신청의 상태·권고를 매번 교차 파티션으로 읽어 집계하므로 신청이 크게 늘면 RU가 늘어난다. (P4b)
 - 콘솔이 보낸 결정의 결과는 상세 화면 새로 고침으로 확인한다. 큐 처리 실패는 오케스트레이터 로그에 남는다. (P4b)

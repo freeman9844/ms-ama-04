@@ -1,6 +1,7 @@
 import json
 from dataclasses import replace
 
+import pytest
 from azure.core.credentials import AccessToken
 
 from evals import datasets, report
@@ -20,6 +21,19 @@ def _run(tmp_path, *argv: str) -> tuple[dict, list[str]]:
     lines: list[str] = []
     assert main(["--fake", "--out", str(tmp_path), *argv], env={}, log=lines.append) == 0
     return json.loads((tmp_path / "summary.json").read_text(encoding="utf-8")), lines
+
+
+@pytest.mark.parametrize("fake", [True, False])
+def test_main_exports_otel_only_for_real_runs(monkeypatch, tmp_path, fake):
+    import evals.__main__ as entry
+
+    seen = []
+    monkeypatch.setattr(entry.otel, "configure_monitor", lambda name, **kw: seen.append((name, kw)) or True)
+    monkeypatch.setattr(entry, "azure_backend", lambda meter, models, env, retry_throttle: fake_backend(
+        meter, models, retry_throttle=retry_throttle))
+    argv = ["--suite", "classify", "--out", str(tmp_path)] + (["--fake"] if fake else [])
+    assert main(argv, env={}, log=lambda _: None) == 0
+    assert seen == ([] if fake else [("evals", {"env": {}, "instrument_httpx": True})])
 
 
 def test_token_cache_reuses_token_until_near_expiry():

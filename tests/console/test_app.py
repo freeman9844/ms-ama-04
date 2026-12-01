@@ -693,3 +693,31 @@ def test_escalated_detail_shows_undecided_close_time(env, make_usd_doc):
     client.app.state.deps.store.docs["app-1"] = doc
     page = client.get("/applications/app-1", headers=OFFICER).text
     assert "<dt>미결 종료 예정</dt><dd>2026-11-08 09:00 (SLA 초과)</dd>" in page
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_main_exports_otel_only_when_monitor_is_on(monkeypatch, configured):
+    import importlib
+    import logging
+    import sys
+
+    import console.adapters
+    import console.app
+    import shared.otel
+
+    seen = {}
+    monkeypatch.setattr(shared.otel, "configure_monitor", lambda name, **kw: seen.update(name=name, **kw) or configured)
+    monkeypatch.setattr(shared.otel, "instrument_fastapi", lambda app, **kw: seen.setdefault("app", app))
+    monkeypatch.setattr(console.adapters, "build_deps", lambda: "deps")
+    monkeypatch.setattr(console.app, "create_app", lambda deps: ("app", deps))
+    chat = logging.getLogger("console.chat")
+    handlers = list(chat.handlers)
+    sys.modules.pop("console.main", None)
+    try:
+        module = importlib.import_module("console.main")
+    finally:
+        sys.modules.pop("console.main", None)
+        chat.handlers[:] = handlers
+    assert seen["name"] == "console" and seen["fastapi_auto"] is False
+    assert module.app == ("app", "deps")
+    assert (seen.get("app") is module.app) is configured

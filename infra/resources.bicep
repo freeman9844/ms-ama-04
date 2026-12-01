@@ -178,6 +178,11 @@ module monitoring 'modules/monitoring.bicep' = {
     roleAssignments: [
       { principalId: identities.outputs.orchestratorPrincipalId, roleId: role.metricsPublisher, principalType: sp }
       { principalId: identities.outputs.appsPrincipalId, roleId: role.metricsPublisher, principalType: sp }
+      // 콘솔·Mock API·평가·운영 Job도 OTel로 보냅니다(로컬 인증 끔 → Entra 토큰 + 이 역할).
+      { principalId: identities.outputs.consolePrincipalId, roleId: role.metricsPublisher, principalType: sp }
+      { principalId: identities.outputs.mockapiPrincipalId, roleId: role.metricsPublisher, principalType: sp }
+      { principalId: identities.outputs.evalPrincipalId, roleId: role.metricsPublisher, principalType: sp }
+      { principalId: identities.outputs.opsPrincipalId, roleId: role.metricsPublisher, principalType: sp }
     ]
   }
 }
@@ -550,7 +555,12 @@ module caMockapi 'modules/container-app.bicep' = {
     identityClientId: identities.outputs.mockapiClientId
     registryServer: acr.outputs.loginServer
     image: mockapiImage
-    envVars: [ { name: 'MOCK_AUTHORITY_URL', value: 'https://${names.stFunc}.blob.${storageSuffix}/consent-authority' } ]
+    envVars: [
+      { name: 'MOCK_AUTHORITY_URL', value: 'https://${names.stFunc}.blob.${storageSuffix}/consent-authority' }
+      { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
+      { name: 'OTEL_SERVICE_NAME', value: 'mockapi' }
+      { name: 'OTEL_PYTHON_FASTAPI_EXCLUDED_URLS', value: 'healthz' }
+    ]
     secretEnv: { MOCK_CONSENT_SECRET: mockConsentSecret }
   }
   dependsOn: [ mockSecretGuard, mockAuthorityAccess ]
@@ -661,6 +671,9 @@ module caConsole 'modules/container-app.bicep' = {
       { name: 'AI_GATEWAY_URL', value: gatewaySettings.AI_GATEWAY_URL }
       { name: 'CHAT_MODEL', value: 'gpt-6-luna' }
       { name: 'USD_ORIGINATION_ENABLED', value: usdOriginationEnabled ? 'true' : 'false' }
+      { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
+      { name: 'OTEL_SERVICE_NAME', value: 'console' }
+      { name: 'OTEL_PYTHON_FASTAPI_EXCLUDED_URLS', value: 'healthz' }
     ], consoleAuthEnabled ? [] : [
       { name: 'CONSOLE_AUTH_MODE', value: 'demo' }
       { name: 'CONSOLE_DEMO_ROLE', value: consoleDemoRole }
@@ -798,6 +811,8 @@ module evalJob 'modules/eval-job.bicep' = {
       { name: 'EVAL_BLOB_CONTAINER', value: evalReportsContainer }
       { name: 'AI_GATEWAY', value: gatewaySettings.AI_GATEWAY }
       { name: 'AI_GATEWAY_URL', value: gatewaySettings.AI_GATEWAY_URL }
+      { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
+      { name: 'OTEL_SERVICE_NAME', value: 'eval' }
     ]
   }
 }
@@ -825,6 +840,8 @@ module opsJob 'modules/eval-job.bicep' = {
       { name: 'COSMOS_ENDPOINT', value: cosmos.outputs.endpoint }
       { name: 'COSMOS_DATABASE', value: cosmos.outputs.databaseName }
       { name: 'QUEUE_ENDPOINT', value: 'https://${names.stFunc}.queue.${storageSuffix}/' }
+      { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
+      { name: 'OTEL_SERVICE_NAME', value: 'ops' }
     ]
   }
 }
