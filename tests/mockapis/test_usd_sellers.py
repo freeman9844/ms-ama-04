@@ -56,6 +56,13 @@ def test_cross_border_channel_follows_industry_and_ships_late_more_often():
     assert all(0 < rate < .08 for rate in late.values()) and late["qoo10"] > min(late.values())
 
 
+def test_order_value_differs_by_platform_while_reviews_keep_the_industry_basis():
+    rows = {p.platform_code: p for p in case_for(DAILY).marketplace.platforms}
+    aov = {code: p.gross_90d_cents // p.orders_90d for code, p in rows.items()}
+    assert aov["coupang"] < aov["naver_smart_store"] < aov["qoo10"]
+    assert rows["naver_smart_store"].orders_90d == rows["naver_smart_store"].gross_90d_cents // 4500
+
+
 def underwrite(case, principal=500_000):
     return features.compute_usd_underwriting(
         "app-demo", case.profile, case.transactions, case.tax_filings, as_of=AS_OF,

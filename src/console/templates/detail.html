@@ -199,9 +199,9 @@
 <h3>{{ _("Marketplace sales performance") }}{% if ui.marketplace.as_of %} <small>{{ ui.marketplace.as_of }}</small>{% endif %}</h3>
 {% if ui.marketplace.available %}
 {% set mk = ui.marketplace %}
-<table>
+<table class="wide">
   <thead><tr><th>{{ _("Platform") }}</th><th>{{ _("Opened on") }}</th><th>{{ _("Sales (90d)") }}</th><th>{{ _("Sales share") }}</th><th>{{ _("Orders (90d)") }}</th><th>{{ _("Avg order value") }}</th><th>{{ _("Rating (reviews)") }}</th><th>{{ _("Return rate") }}</th><th>{{ _("Cancel rate") }}</th><th>{{ _("Late shipment rate") }}</th><th>{{ _("Payout cycle") }}</th><th>{{ _("Pending settlements") }}</th><th>{{ _("Assigned to advance") }}</th></tr></thead>
-  <tbody>{% for r in mk.platforms %}<tr><td>{{ r.platform }}</td><td>{{ r.opened_on }}</td><td>{{ money(r.gross) }}</td><td>{{ r.share }}</td><td>{{ r.orders_90d }}</td><td>{{ money(r.avg_order) }}</td><td>{{ r.rating }} ({{ r.review_count }})</td><td>{{ r.return_rate }}</td><td>{{ r.cancel_rate }}</td><td>{{ r.late_rate }}</td><td>{{ r.payout }}</td><td>{{ money(r.pending) }}</td><td>{{ money(r.assigned) }}</td></tr>{% endfor %}</tbody>
+  <tbody>{% for r in mk.platforms %}<tr><td>{{ r.platform }}</td><td>{{ r.opened_on }}</td><td class="num">{{ money(r.gross) }}</td><td class="num">{{ r.share }}</td><td class="num">{{ r.orders_90d }}</td><td class="num">{{ money(r.avg_order) }}</td><td class="num">{{ r.rating }} ({{ r.review_count }})</td><td class="num">{{ r.return_rate }}</td><td class="num">{{ r.cancel_rate }}</td><td class="num">{{ r.late_rate }}</td><td>{{ r.payout }}</td><td class="num">{{ money(r.pending) }}</td><td class="num">{{ money(r.assigned) }}</td></tr>{% endfor %}</tbody>
 </table>
 <p>{{ _("Expected settlements %(total)s − assigned advances %(assigned)s = net expected settlements %(net)s. An expected settlement is not a bank deposit. Compare the settlement ledger with account transactions to confirm receipt.", total=money(mk.pending.total), assigned=money(mk.pending.assigned), net=money(mk.pending.net)) }}</p>
 <h4>{{ _("Penalty history") }}</h4>

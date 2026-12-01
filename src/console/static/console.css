@@ -94,6 +94,9 @@ thead th:last-child { border-top-right-radius: 10px; }
 tbody tr { transition: background .12s; }
 tbody tr:hover { background: #f5f9ff; }
 td.num { text-align: right; font-variant-numeric: tabular-nums; }
+/* 열이 많은 표: 한글 헤더가 글자 단위로 끊기지 않게 줄바꿈을 막고 가로 스크롤한다. */
+table.wide { display: block; overflow-x: auto; }
+table.wide th, table.wide td { white-space: nowrap; }
 table.kv th { width: 40%; font-weight: 500; color: var(--muted); background: none; }
 dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1.2rem; margin: 0; }
 dl.facts dt { color: var(--muted); }
