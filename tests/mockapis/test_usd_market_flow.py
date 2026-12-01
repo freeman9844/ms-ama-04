@@ -120,6 +120,22 @@ def test_pending_grows_during_gearstore_hold():
     assert week5 > week1
 
 
+@pytest.mark.parametrize("seller", ["seller-mangwon-02", "seller-knitroom-04"])
+def test_last_week_keeps_payouts_due_after_flow_end(seller):
+    """흐름 끝(26주차) 뒤에 들어올 정산도 원장에 남아야 마지막 주 정산 예정액·28일 전망이 0으로 꺼지지 않는다."""
+    from shared.krcalendar import add_business_days
+    from shared.sellers import USD_PAYOUT_BUSINESS_DAYS
+    _case, flow = flow_for(seller)
+    tail = [s for s in flow.pg_settlements if s.settled_on > flow.end]
+    assert tail
+    assert all(s.settled_on <= add_business_days(flow.end, USD_PAYOUT_BUSINESS_DAYS[s.platform_code]) for s in tail)
+    assert all(o.order_on <= flow.end for o in flow.orders)
+    assert all(t.booked_on <= flow.end for t in flow.transactions)
+    for w in week_rows(flow, 26):
+        week20 = week_rows(flow, 20, w.platform_code)[0].pending_settlement_cents
+        assert w.pending_settlement_cents >= week20 // 2 > 0
+
+
 @pytest.mark.parametrize("seller", ["seller-gearstore-06", "seller-linen-10"])
 def test_market_week_returns_are_order_returns_of_that_week(seller):
     case, flow = flow_for(seller)

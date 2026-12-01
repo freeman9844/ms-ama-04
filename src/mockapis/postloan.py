@@ -11,6 +11,8 @@
   첫 거래일이다(오케스트레이터가 같은 기준으로 원장을 만든다).
 - 원장·주문은 대출 전 8주(PRE_LOAN_DAYS)부터 남겨 기준선을 만들 수 있게 한다. 흐름은 지난해 같은 시기 주문
   (`prior_year_orders`, 날짜는 원본 그대로, 364일을 더해 쓴다)도 싣는다.
+- 정산 원장에는 흐름 끝까지 들어온 주문 가운데 끝 뒤(플랫폼 지급 지연 이내)에 지급될 정산도 남긴다. 계좌·주문은
+  끝에서 자른다. 그래야 마지막 몇 주의 정산 예정액과 28일 잔액 전망이 데이터 경계에서 0으로 꺼지지 않는다.
 탐지는 `agents.usd_monitoring.observe_usd`가 원장 임계값으로 한다.
 """
 
@@ -132,16 +134,17 @@ def generate_usd_postloan(case: UsdCase, start: date, seed: int, *, loan_id: str
     if scenario is FlowScenario.ADVANCE_AFTER_LOAN:
         seller = replace(seller, advance_label=USD_POSTLOAN_ADVANCE_LABEL)
     shock = start + timedelta(days=onset_shift)  # 시나리오 훅의 기준일. 대출·상환은 start 그대로다
+    hooks = _usd_scenario(scenario, seller, shock)
     books = simulate_usd(seller, f"{seller_id}:{loan_id}", start, end, seed,
                          case.transactions[-1].balance_after_cents, pending=case.pending,
                          loan_id=loan_id, principal=amount_cents, installments=installments,
-                         growth_from=start if seller.growth_days else None,
-                         **_usd_scenario(scenario, seller, shock))
+                         growth_from=start if seller.growth_days else None, **hooks)
     baseline = start - timedelta(days=PRE_LOAN_DAYS)
     year = timedelta(days=PRIOR_YEAR_DAYS)
     prior_from, prior_to = start - timedelta(days=PRIOR_YEAR_LEAD_DAYS) - year, end - year
     orders = tuple(o for o in case.orders if baseline <= o.order_on < start) + books.orders
-    pg_settlements = tuple(s for s in case.pg_settlements if baseline <= s.settled_on < start) + books.settlements
+    pg_settlements = (tuple(s for s in case.pg_settlements if baseline <= s.settled_on < start) + books.settlements
+                      + _payout_tail(books.pending, end, hooks.get("hold")))
     market_weeks = ()
     if case.marketplace is not None:
         market_weeks = build_usd_market_flow(
@@ -154,6 +157,22 @@ def generate_usd_postloan(case: UsdCase, start: date, seed: int, *, loan_id: str
 def _main_platform(seller) -> str:
     """Main-share channel for one seller (same channel `build_usd_market` indexes as `platforms[0]`)."""
     return max(seller.channel_percent, key=lambda c: c[1])[0]
+
+
+def _payout_tail(pending: tuple[UsdSettlement, ...], end: date,
+                 hold: UsdPayoutHold | None) -> tuple[UsdSettlement, ...]:
+    """Payouts for orders through `end` that settle after it (up to each platform's payout lag). The PG ledger
+    already lists them, so the last weeks' pending settlements and scheduled payouts do not fall to zero at the
+    data edge. A payout inside a hold window stays held, as `simulate_usd` would book it."""
+    tail = []
+    for s in pending:
+        if s.settled_on <= end:
+            continue
+        if hold and s.platform_code == hold.platform_code and hold.held_from <= s.settled_on <= hold.held_to \
+                and s.net_cents > 0:
+            s = s.model_copy(update={"held_cents": s.net_cents, "net_cents": 0})
+        tail.append(s)
+    return tuple(tail)
 
 
 def _decline_percent(onset: date):
