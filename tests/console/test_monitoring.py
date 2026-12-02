@@ -415,7 +415,7 @@ def test_alert_card_without_followup_says_alert_alone_does_not_contact(setup, ma
     client, *_ = setup(alerts=[make_alert(mask)])
     page = client.get("/loans/app-1", headers=OFFICER).text
     assert "심사역 검토 대상 · 이 경보로 나간 차주 연락 없음" in page
-    assert "높음 경보가 처음 나면 잔고 부족 예상 알림" in page and "심사역이 승인해야 보냅니다" in page
+    assert "높음 경보가 처음 나면 잔고 부족 예상 알림" in page and "그 밖에는 심사역 승인을 기다립니다" in page
     assert "경보만으로는 연락하지 않고" not in page
 
 
@@ -635,6 +635,9 @@ def test_collections_note_describes_tiered_autonomy(setup):
     assert ("The agent sends a pre-approved reminder on its own only for a first missed installment without "
             "hardship signals. Every other message waits for officer approval.") in page
     assert "may be sent only after officer approval" not in page
+    assert "which is sent only after officer approval" not in page
+    assert ("proposes a message based on this alert; a first missed installment without hardship signals may be "
+            "auto-sent with a pre-approved script, otherwise it waits for officer approval.") in page
 
 
 def test_proposal_form_waits_for_replay_and_needs_decider(setup, mask):

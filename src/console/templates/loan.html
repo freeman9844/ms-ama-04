@@ -426,7 +426,7 @@
   {% if f.restructure %} · {{ _("Restructuring consultation request") }} {{ f.restructure }}{% endif %}</li>
 {% endfor %}</ul>
 {% elif not a.auto_contacts %}<p class="note">{{ _("For officer review · no borrower contact made for this alert") }}</p>{% endif %}
-<p class="note"><small>{{ _("The first high alert automatically sends a low-balance warning (stage 1), and two high alerts in a row send a repayment plan offer (stage 2), each stage once per replay. If a payment is missed, the collections agent proposes a message based on this alert, which is sent only after officer approval. Restructuring decisions are made on the collections card.") }}</small></p>
+<p class="note"><small>{{ _("The first high alert automatically sends a low-balance warning (stage 1), and two high alerts in a row send a repayment plan offer (stage 2), each stage once per replay. If a payment is missed, the collections agent proposes a message based on this alert; a first missed installment without hardship signals may be auto-sent with a pre-approved script, otherwise it waits for officer approval. Restructuring decisions are made on the collections card.") }}</small></p>
 {% endif %}
 {% if a.restructure %}{{ restructure_block(a.id, a.restructure, a.decidable) }}{% endif %}
 </section>
