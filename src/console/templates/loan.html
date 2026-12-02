@@ -163,9 +163,10 @@
     {% if user.can_decide %}
     <form method="post" action="/loans/{{ l.id|path }}/replay">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit"{% if replay_blocked or replay_held %} disabled{% endif %}>{{ _("Replay %(n)s post-loan weeks", n=replay_weeks) }}{% if m.replay_id %}{{ _(" (again)") }}{% endif %}</button>
+      <button type="submit"{% if replay_blocked or replay_held or l.repaid_at %} disabled{% endif %}>{{ _("Replay %(n)s post-loan weeks", n=replay_weeks) }}{% if m.replay_id %}{{ _(" (again)") }}{% endif %}</button>
     </form>
     {% endif %}
+    {% if l.repaid_at %}<span class="status ok">{{ _("Loan repaid") }}</span>{% endif %}
   </div>
 </div>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}

@@ -212,6 +212,18 @@ def test_replay_is_blocked_while_one_is_running(setup):
     assert queue2.sent == [(REPLAY_QUEUE, {"loan_id": "app-1", **USD})]
 
 
+def test_repaid_loan_shows_disabled_replay_and_rejects_post(setup):
+    client, queue, *_ = setup(loan=make_loan() | {"repaid_at": "2026-11-30T09:00:00+09:00"})
+    client.cookies.set("ama_locale_v2", "en")
+    token = csrf(client)
+    page = client.get("/loans/app-1", headers=OFFICER).text
+    assert re.search(r'action="/loans/app-1/replay">\s*<input[^>]*>\s*<button type="submit" disabled>', page)
+    assert "Loan repaid" in page
+    r = client.post("/loans/app-1/replay", data={"csrf": token}, headers=OFFICER)
+    assert r.status_code == 409 and "This loan is repaid. A new replay cannot start." in r.text
+    assert queue.sent == []
+
+
 def test_restructure_form_waits_for_replay_to_finish(setup):
     # 재생 중에는 자동 새로 고침이 입력 중인 사유를 지우므로 결정 폼을 숨긴다.
     client, *_ = setup(loan=make_loan(status="replaying", started_at=NOW - timedelta(minutes=5)))

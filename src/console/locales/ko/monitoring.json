@@ -355,5 +355,6 @@
   "Lowest major market score": "주요 마켓 최저 점수",
   "Installment %(no)s-%(part)s": "%(no)s-%(part)s회차",
   "No marketplace data": "마켓 자료 없음",
-  "Message to send if modified": "수정하면 보낼 문구"
+  "Message to send if modified": "수정하면 보낼 문구",
+  "This loan is repaid. A new replay cannot start.": "상환이 끝난 대출입니다. 새 재생을 시작할 수 없습니다."
 }

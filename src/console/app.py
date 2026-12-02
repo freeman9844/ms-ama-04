@@ -945,6 +945,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
     def replay(loan_id: str, posted: Posted = Depends(decider_form)) -> HTMLResponse:
         user = posted.user
         loan = loan_or_404(loan_id)
+        if loan.get("repaid_at"):
+            return loan_page(user, loan, 409, error=_("This loan is repaid. A new replay cannot start."))
         if replay_in_progress(loan.get("monitoring"), deps.clock()):
             return loan_page(user, loan, 409, error=_("A replay is already in progress."))
         if replay_held(loan.get("monitoring")):

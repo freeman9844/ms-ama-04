@@ -129,7 +129,7 @@ details summary { cursor: pointer; color: var(--accent-dark); font-size: .9rem; 
 .rec-decline { background: #ffebee; color: var(--bad); }
 .s-withdrawn, .c-revoked, .c-void, .warn.status { background: #ffebee; color: var(--bad); }
 .c-granted, .g-resolved_upheld, .g-resolved_rereviewed, .ok.status { background: #e5f8ec; color: var(--good); }
-.c-expired, .g-pending_officer { background: #fff6e0; color: var(--warn); }
+.c-expired, .c-purpose_ended, .g-pending_officer { background: #fff6e0; color: var(--warn); }
 
 /* 기존 상세 요소 */
 .chip { display: inline-block; margin: .15rem .25rem 0 0; padding: 0 .45rem; border: 1px solid var(--line); border-radius: 6px; font: 12px ui-monospace, monospace; background: #fff; }
