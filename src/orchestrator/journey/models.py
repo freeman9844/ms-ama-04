@@ -24,7 +24,8 @@ KST = timezone(timedelta(hours=9), "KST")
 APPLICATION_ID_PATTERN = r"^[a-z0-9][a-z0-9-]{2,62}$"
 CONSENT_SCOPES = ("account", "tax", "pg", "marketplace")
 CONSENT_PURPOSE = "운전자금 대출 심사"
-CONSENT_TTL_DAYS = 90
+# 심사·사후 감시 동의 모두 최장 대출 기간(12개월) 동안 유지되도록 1년으로 받는다.
+CONSENT_TTL_DAYS = 365
 USD_MONITORING_SCOPES = ("account", "pg", "marketplace")
 LOAN_ID_PATTERN = APPLICATION_ID_PATTERN
 # 진행 중인 재생을 새 재생이 덮어쓰지 못하게 막는 시간. 멈춘 재생은 이 시간이 지나면 다시 시작할 수 있다.

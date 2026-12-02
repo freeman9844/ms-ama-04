@@ -53,7 +53,7 @@ def test_apply_page_needs_login_but_no_console_role(env):
     assert '<select name="applicant_id"' not in html
     for name in ("consent_account", "consent_tax", "consent_pg"):
         assert f'name="{name}"' in html
-    assert "운전자금 대출 심사" in html and "90일" in html
+    assert "운전자금 대출 심사" in html and "365일" in html
     assert "Seongsu Daily Look" in html
     assert '<script src="/static/apply.js"></script>' in html
     assert "사후 모니터링" not in html

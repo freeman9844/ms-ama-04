@@ -2565,6 +2565,16 @@ def recording_deps(mock_app, fail_on=(), **fields):
     return replace(deps, mock=RecordingMock(deps.mock, fail_on))
 
 
+def test_monitoring_consent_lasts_one_year_to_cover_the_longest_tenor(mock_app):
+    deps = make_deps(mock_app)
+    approved_loan(deps, BAKERY)
+    replay(deps)
+    cid = loan(deps)["monitoring"]["consent_id"]
+    consent = deps.store.read("consents", cid, cid)
+    granted, expires = (datetime.fromisoformat(str(consent[k])) for k in ("granted_at", "expires_at"))
+    assert abs(expires - granted - timedelta(days=365)) < timedelta(days=1)
+
+
 def test_replay_passes_terms_and_pg_scope(mock_app):
     deps = recording_deps(mock_app)
     approved_loan(deps, BAKERY)
