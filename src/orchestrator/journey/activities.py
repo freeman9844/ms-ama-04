@@ -6,7 +6,7 @@
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Protocol, TypeVar
 from uuid import uuid4
 
@@ -19,7 +19,13 @@ from agents.translator import TRANSLATE_MODEL
 from agents.txn_classify import ClassificationCache, Decider, LlmFallback, classify_unresolved
 from agents.underwriting import FLAG_ASSESSMENT_UNAVAILABLE, AgentRunner, UnderwritingContext, assess
 from agents.usd_monitoring import approval_basis, usd_baseline
-from journey.models import CONSENT_SCOPES, CONSENT_TTL_DAYS, UsdLifecycleStart
+from journey.models import (
+    CONSENT_SCOPES,
+    CONSENT_TTL_DAYS,
+    PURPOSE_END_GRACE_DAYS,
+    UsdConsentCommand,
+    UsdLifecycleStart,
+)
 from shared.contracts import UsdProduct, UsdTransaction
 from shared.product_context import has_foreign_money, is_usd, validate_usd_evidence
 from shared.repayment import usd_installments
@@ -35,6 +41,7 @@ GRIEVANCE_MODEL = "gpt-5.6-luna"
 CLASSIFIER_MODEL = "gpt-5.6-luna"
 CLASSIFICATION_CONTAINER = "classifications"
 LIFECYCLE_QUEUE = "consent-lifecycle"
+COMMAND_QUEUE = "consent-commands"
 ENDED_CONSENT = ("expired", "revoked", "purpose_ended")
 LOANS_CONTAINER = "loans"
 TOPIC_CONSENT = "consent"
@@ -556,6 +563,32 @@ def register_monitoring(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     return {"loan_id": loan_id}
 
 
+def send_purpose_end(deps: Deps, consent_id: str, purpose: str, requested_by: str) -> str | None:
+    """동의 목적 종료 명령을 큐에 넣는다. 원천 데이터는 유예(PURPOSE_END_GRACE_DAYS) 뒤 지운다.
+
+    동의가 없거나 이미 끝났거나 큐가 없으면 보내지 않고 None, 보냈으면 delete_at(iso)을 돌려준다.
+    """
+    if deps.queue is None:
+        return None
+    consent = deps.store.read("consents", consent_id, consent_id)
+    if consent is None or consent.get("status") in ENDED_CONSENT:
+        return None
+    command = UsdConsentCommand(
+        **_product(consent).model_dump(), consent_id=consent_id, action="purpose_end", requested_by=requested_by,
+        purpose=purpose, delete_at=deps.clock() + timedelta(days=PURPOSE_END_GRACE_DAYS),
+    )
+    # 빈 필드는 싣지 않는다(이전 버전 오케스트레이터가 extra를 거부한다).
+    deps.queue.send(COMMAND_QUEUE, command.model_dump(mode="json", exclude_none=True))
+    return command.delete_at.isoformat()
+
+
+def end_consent_purpose(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
+    """거절·미결·실패로 끝난 신청의 심사 동의 목적을 종료한다. 철회 이벤트 경로와 섞이지 않게 application_id는 싣지 않는다."""
+    consent_id = payload["consent_id"]
+    return {"consent_id": consent_id,
+            "delete_at": send_purpose_end(deps, consent_id, payload["purpose"], "system:journey")}
+
+
 ACTIVITIES: dict[str, Callable[[Deps, Any], Any]] = {
     f.__name__: f
     for f in (
@@ -566,5 +599,6 @@ ACTIVITIES: dict[str, Callable[[Deps, Any], Any]] = {
         evaluate_policy,
         assess_credit,
         register_monitoring,
+        end_consent_purpose,
     )
 }
