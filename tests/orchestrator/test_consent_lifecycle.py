@@ -650,6 +650,17 @@ def test_past_delete_at_deletes_without_timer(run_lifecycle):
     assert result["reason"] == "purpose_ended" and len(ctx.timers) == 1  # 첫 대기 타이머만
 
 
+def test_remind_now_after_purpose_end_sends_no_renewal(run_lifecycle):
+    outcomes = [("purpose_end", end_payload(3)), ("remind_now", {"requested_by": "officer"}), ("timer",)]
+    result, ctx = run_lifecycle(outcomes)
+    assert result["reason"] == "purpose_ended"
+    assert names(ctx) == [("delete_consent_data", "purpose_end"), ("send_consent_notice", "deletion")]
+    assert [e.name for e in ctx.events].count("remind_now") == 2
+    assert ctx.timers[-1].input == START + timedelta(days=3)
+    assert ctx.called("delete_consent_data")[0].input["requested_by"] == "system:journey"
+    assert ctx.custom_status == "deleted"
+
+
 def test_initial_purpose_end_waits_for_grace(run_lifecycle):
     result, ctx = run_lifecycle([("timer",)], initial="purpose_end", requested_by="system:journey",
                                 delete_at=(START + timedelta(days=2)).isoformat())

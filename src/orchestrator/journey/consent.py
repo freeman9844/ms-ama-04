@@ -415,6 +415,9 @@ def consent_lifecycle(ctx: Any, retry: Any) -> Steps:
                 expires = min(expires, delete_at)
             reminded, purposed, purpose_by, action = True, True, by, None
             ctx.set_custom_status("purpose_ended")
+        if action == "remind_now" and purposed:
+            # 목적 종료 뒤에는 갱신 안내를 이미 보낸 것으로 취급한다.
+            action = None
         if action == "remind_now":
             try:
                 yield ctx.call_activity("send_consent_notice", {**tags, "consent_id": consent_id, "kind": "renewal"})
