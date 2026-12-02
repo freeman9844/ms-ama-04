@@ -2,7 +2,7 @@
 
 신청 1건을 처리하는 데 드는 비용을 건당 AI 비용과 월 고정비로 나눠 모델링하고, 월 물량에 따른 건당 총비용과 수작업 처리 원가·대출 규모 대비 비율을 본다. 계산 코드는 `src/opsmetrics/cost.py`, 모델 단가는 `src/evals/prices.json`에 있다.
 
-> **합성 데이터 기준.** 모든 수치는 합성 신청을 실제 Azure에 흘린 부하 보고서(최신 `ops/reports/load-20261130104720/report.md`, USD 균형 48건, 2026-11-30)와 평가 보고서(USD `eval/reports/job-eval-b079a7z/report.md` 등), 이전 실측(`ops/reports/load-20261128132033/report.md` USD 전환 전 48건, `ops/reports/load-20261102110233/report.md` 24건, `eval/reports/job-eval-9imbutm/report.md`), 그리고 배포·운영 실행 기록 [runbook/deploy-history.md](runbook/deploy-history.md)에서만 인용한다. 캐시 입력 할인은 반영하지 않아 상한 추정이다.
+> **합성 데이터 기준.** 모든 수치는 합성 신청을 실제 Azure에 흘린 부하 보고서(최신 `ops/reports/load-20261130104720/report.md`, USD 균형 48건, 2026-11-30)와 평가 보고서(USD `eval/reports/job-eval-vt80bia/report.md` 등), 이전 실측(`ops/reports/load-20261128132033/report.md` USD 전환 전 48건, `ops/reports/load-20261102110233/report.md` 24건, `eval/reports/job-eval-9imbutm/report.md`), 그리고 배포·운영 실행 기록 [runbook/deploy-history.md](runbook/deploy-history.md)에서만 인용한다. 캐시 입력 할인은 반영하지 않아 상한 추정이다.
 
 ## 현행 요약
 
@@ -11,7 +11,7 @@
 | 건당 AI 비용 | **$0.2126** (게이트웨이 경로, USD 균형 48건, 검토 미통과 재시도 포함) | `ops/reports/load-20261130104720/report.md` 2장 |
 | 월 고정비 | **$822.74** (Cost Management 2026-11-22\~11-28 일평균 × 30, Foundry Models 제외) | 같은 보고서 2장 |
 | 건당 기술 비용 | 월 100건 $8.44 · 1,000건 $1.04 · 10,000건 $0.29 | 위 두 값으로 계산(`src/opsmetrics/cost.py`의 `unit_economics`) |
-| USD 평가 비용 | 분류 $0.002438(규칙 + Decision-1.1 + luna 폴백) · 심사·안전성 $5.23 · 조기경보 $0.73 · 리드 백테스트 $0(모델 호출 없음) | `job-eval-xv9ktac`·`job-eval-b079a7z`·`job-eval-p6uxbbd`·`usd-lead-20261130222614` |
+| USD 평가 비용 | 분류 $0.002438(규칙 + Decision-1.1 + luna 폴백) · 심사·안전성 $3.52 · 조기경보 $0.71 · 리드 백테스트 $0(모델 호출 없음) | `job-eval-xv9ktac`·`job-eval-vt80bia`·`job-eval-5qk0rop`·`usd-lead-20261202113554` |
 
 - USD 부하(2026-11-30, 예산 가드 $20)의 모델별 비용: `gpt-5.6-sol` 519회(입력 1,360,351·출력 225,709 토큰) $9.9556, `gpt-5.6-luna` 107회 $0.2495, `decision-1-1` 48회(운영 계량 토큰 0) — 합계 $10.2051. 분석가 호출이 신청당 약 10.8회(입력 약 28K 토큰)로 USD 전환 전 7.1회보다 많다. 신용 평가가 독립 검토를 통과하지 못해 다시 시도한 11번(9건 회복, 2건 `failed`)이 포함됐다.
 - 고정비가 $671.36 → $822.74로 오른 것은 측정 창(11-20\~26 → 11-22\~28)의 차이다. 리소스별 원인은 나누지 않았다.
@@ -62,7 +62,7 @@
 - 증가 약 **+59%**($0.0589 → $0.0939). 게이트웨이(chat completions) 경로는 라운드마다 전체 맥락을 다시 보내고 도구 라운드도 늘어(`GATEWAY_MAX_ROUNDS = 12`), 이 부하에서 `gpt-5.4` 입력이 1.16M 토큰이었다. 캐시 할인은 반영하지 않은 상한이다.
 - 같은 이유로 `gpt-5.4` 배포 용량을 50 → 200(종량제, 쿼터 250)으로 올렸고 분석가 TPM은 150,000이다. 용량은 고정비를 만들지 않는다.
 - 2026-11-07부터 분석가는 `gpt-5.6-sol`(당시 배포 150K TPM, `gw-analyst` 150K — 2026-11-28 둘 다 250K로 상향, 입력 $4·출력 $20/1M 토큰)이다. `gpt-5.4`($2.5·$15)보다 단가가 높지만 재측정(`ops/reports/load-20261107122036/report.md`, 10건)에서 건당 AI 비용은 오히려 $0.0939 → $0.0738로 내려갔다. 분석가 호출이 신청당 8.4회(입력 약 24K 토큰) → 4.3회(약 10K)로 줄었기 때문이다(분석 단계 신청당 $0.087 → $0.067). 데이터 수집 수정(`246d321`)으로 mini 호출은 신청당 5.5회 → 7.0회로 늘었다. 표본이 10건이고 기준선(48건 격자)과 구성이 달라 경향으로만 읽는다. 심사 평가(`eval/reports/job-eval-ngrkucj/report.md`)에서도 게이트웨이 경로 평가서 건당 비용이 `gpt-5.4` $0.0984(`eval/reports/job-eval-aqisk13/report.md`) → `gpt-5.6-sol` $0.0783이다. `gpt-6.1-sol`($2·$10)은 게이트웨이 경유 함수 도구 미지원으로 쓰지 않는다. 평가 full 구성도 `gpt-5.6-sol`이다(`EVAL_BUDGET_USD=5` 상한 그대로, 단가 `src/evals/prices.json`).
-- 평가 비용: 조기경보 평가 `job-eval-adcwjhc` $1.84, 전체 평가 `job-eval-aqisk13` $2.11(직접 호출 기준선 `job-eval-zjmcwjv` $1.95). 2026-11-28 전체 평가 `job-eval-059ekf3`는 $5.45로 예산 $5에 걸려 부분 결과다. 조기경보 비교 구성 `gpt-5.6-sol`이 경로 4개에 $3.04를 써서 나머지 경로와 반사실 쌍을 돌리지 못했다. 그래서 suite를 나눠 다시 돌렸다. 심사·안전성 `job-eval-33u8sb3` $5.05(예산 $8), 조기경보 `job-eval-bwyuy87` $4.39(예산 $10), 둘 다 `partial=False`다(KRW 기준(이력)). 조기경보 비용의 95%($4.19)는 비교 구성 `gpt-5.6-sol`이 썼다. 2026-11-30 USD 평가는 심사·안전성 `job-eval-b079a7z` $5.23(예산 $8, `partial=False`), 조기경보 `job-eval-p6uxbbd` $0.73(예산 $10), 분류 `job-eval-xv9ktac`는 $0.002438(Decision-1.1 82회 $0.001004 + luna 6회 $0.001434, `partial=False`)이다. 규칙만 쓴 이전 분류 평가 `job-eval-g4nnrya`(기준선, 이력)는 $0이었다.
+- 평가 비용: 조기경보 평가 `job-eval-adcwjhc` $1.84, 전체 평가 `job-eval-aqisk13` $2.11(직접 호출 기준선 `job-eval-zjmcwjv` $1.95). 2026-11-28 전체 평가 `job-eval-059ekf3`는 $5.45로 예산 $5에 걸려 부분 결과다. 조기경보 비교 구성 `gpt-5.6-sol`이 경로 4개에 $3.04를 써서 나머지 경로와 반사실 쌍을 돌리지 못했다. 그래서 suite를 나눠 다시 돌렸다. 심사·안전성 `job-eval-33u8sb3` $5.05(예산 $8), 조기경보 `job-eval-bwyuy87` $4.39(예산 $10), 둘 다 `partial=False`다(KRW 기준(이력)). 조기경보 비용의 95%($4.19)는 비교 구성 `gpt-5.6-sol`이 썼다. 현행 USD 평가는 심사·안전성 `job-eval-vt80bia` $3.52(2026-12-02, 예산 $5, `partial=False`), 조기경보 `job-eval-5qk0rop` $0.71(2026-12-02, 예산 $5), 분류 `job-eval-xv9ktac`(2026-11-30)는 $0.002438(Decision-1.1 82회 $0.001004 + luna 6회 $0.001434, `partial=False`)이다. 규칙만 쓴 이전 분류 평가 `job-eval-g4nnrya`(기준선, 이력)는 $0이었다. 2026-11-30 실행(이력)은 심사·안전성 `job-eval-b079a7z` $5.23(예산 $8), 조기경보 `job-eval-p6uxbbd` $0.73(예산 $10)이었다.
 
 ## 월 고정비
 
@@ -101,7 +101,7 @@
 ## 평가 비용
 
 - (이력) P6a 평가 1회 실행(`job-eval-9imbutm`, KRW 기준) 비용은 **$1.93**(단가 확인분, 예산 $5, `partial=False`, 모델 호출 341회)이다(`eval/reports/job-eval-9imbutm/report.md`, `docs/runbook/deploy-history.md:490`).
-- 현행 USD 평가(2026-11-30) 비용은 분류 `job-eval-xv9ktac` $0.002438(신청 10건, 신청당 약 $0.00024), 심사·안전성 `job-eval-b079a7z` $5.23, 조기경보 `job-eval-p6uxbbd` $0.73이다(위 "평가 비용" 항목).
+- 현행 USD 평가 비용은 분류 `job-eval-xv9ktac`(2026-11-30) $0.002438(신청 10건, 신청당 약 $0.00024), 심사·안전성 `job-eval-vt80bia` $3.52, 조기경보 `job-eval-5qk0rop` $0.71(둘 다 2026-12-02)이다(위 "평가 비용" 항목).
 - 평가 비용은 운영 건당 비용과 별개다. 품질·안전·비용을 측정할 때만 들고, 데모·운영 흐름에는 포함되지 않는다.
 
 ## 절감 레버

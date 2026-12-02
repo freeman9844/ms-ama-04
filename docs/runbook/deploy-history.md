@@ -1273,3 +1273,12 @@ python -m ops smoke
 - **라이브 확인:** 새 신청 `app-20261201-926e27`(dailylook: Naver·Coupang·Qoo10)과 `app-20261202-2591aa`(knitroom: Naver·eBay)의 마켓 탭에 새 열이 줄바꿈 없이 보입니다. 이전 신청 문서는 저장 당시 자사몰(`own_store`) 데이터를 그대로 보입니다.
 - **끝 상태:** 창 닫힘, WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지.
 - **되돌릴 때:** PR #43 이미지로 `ops deploy all`을 다시 하면 자사몰로 돌아갑니다. eBay·Qoo10으로 만든 신청은 이전 코드의 플랫폼 코드 목록에 없어 읽지 못하므로 먼저 정리해야 합니다.
+
+## 2026-12-02 플랫폼별 반품·취소율, 게이트웨이 자동 시작, 증거 재측정(PR #47)
+
+- **범위:** 반품률과 취소율을 플랫폼마다 다르게 줬습니다(`PLATFORM_RETURN_PERCENT`, `PLATFORM_CANCEL_PERCENT`). 주별 취소 흔들림은 ±10%로 좁혔고, 마켓 일시 하락 장면에는 취소 배율 3.5를 따로 둡니다. 이전 신청의 `own_store`는 "Own store (legacy)"(한국어 "자사몰(이전)")로 보입니다. `ops smoke`는 콘솔 확인 전에 중지된 Application Gateway를 다시 시작합니다(`ensure_gateway_running`). 판정은 그대로지만 DSCR·순영업이익 등 고정값을 다시 맞췄습니다.
+- **배포 순서:** `window open --acr` → `ops deploy all`(이미지 `20261202025312`) → Function zip SCM 403 → 창 다시 열기 → `ops deploy orchestrator` 성공 → `ops smoke` `job-smoke-2bu08rx` 성공.
+- **라이브 확인:** 이전 신청 `app-20261127-00a8e5`의 마켓 표에 "Own store (legacy)"가 보입니다.
+- **증거 재측정:** 리드 백테스트 [`usd-lead-20261202113554`](../../eval/reports/usd-lead-20261202113554/report.md), 조기경보 평가 [`job-eval-5qk0rop`](../../eval/reports/job-eval-5qk0rop/report.md), 심사 평가 [`job-eval-u385zzj`](../../eval/reports/job-eval-u385zzj/report.md), 심사·안전성 평가 [`job-eval-vt80bia`](../../eval/reports/job-eval-vt80bia/report.md)(주입 저항 100%, PII 0/463, 반사실 일관성 75%).
+- **끝 상태:** 창 닫힘, WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지.
+- **되돌릴 때:** PR #46 이미지로 `ops deploy all`을 다시 하면 예전 공통 반품·취소율로 돌아갑니다. 저장된 신청 문서는 바뀌지 않습니다.
