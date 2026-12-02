@@ -17,6 +17,7 @@ from agents.runtime import AgentRun, FoundryAgents
 from journey.activities import ConsentEnded, Deps, _remember_foundry, assemble_data, request_consent
 from journey.adapters import BlobRawStore, CosmosStore, HttpMockApi, HttpPolicyApi
 from journey.models import KST
+from journey import consent as consent_module
 from journey.consent import (
     CONSENT_ACTIVITIES,
     LIFECYCLE_ORCHESTRATOR,
@@ -1147,6 +1148,32 @@ def test_sweep_rediscovers_failed_notice_without_repeating_deletion(mock_client,
     assert deps.store.read(PROOFS_CONTAINER, cid, cid) == proof
     assert deps.agents.deleted_conversations.count("conv_a") == 1
     assert deps.agents.deleted_containers == ["cntr_1"]
+
+
+def test_sweep_deletes_raw_leftover_of_purpose_ended_consent(mock_client, monkeypatch):
+    # 목적 종료로 지우는 중에 원천 쓰기가 끼어들어 남은 데이터도 정리 스캔이 찾아 지운다.
+    deps = make_deps(mock_client, FoundryRunner())
+    cid = granted(deps)["consent_id"]
+    request = end(cid, reason="purpose_ended", trigger="purpose_end", by="system:journey")
+    doc = deps.store.read("consents", cid, cid)
+    deps.store.upsert("consents", dict(doc, status="purpose_ended", raw_write_count=1, deletion_request=request))
+    deps.raw.put_json(f"consent-{cid}", "flow.json", {"sample": 1})
+    cosmos = repair_scan(deps.store, cid)
+    monkeypatch.setattr(deps.store, "pending_raw_repairs", cosmos.pending_raw_repairs, raising=False)
+    assert cosmos.pending_raw_repairs() == [cid]
+    sweep_raw_repairs(deps)
+    proof = deps.store.read(PROOFS_CONTAINER, cid, cid)
+    assert proof["complete"] and proof["reason"] == "purpose_ended" and proof["trigger"] == "purpose_end"
+    assert deps.raw.manifest(f"consent-{cid}") is None
+    assert not cosmos.pending_raw_repairs()
+
+
+def test_foundry_repair_without_request_keeps_purpose_end_trigger(monkeypatch):
+    seen = []
+    deps = SimpleNamespace(store=SimpleNamespace(read=lambda *_: None))
+    monkeypatch.setattr(consent_module, "delete_consent_data", lambda _, request: seen.append(request))
+    consent_module.repair_foundry(deps, {"id": "c-9", "status": "purpose_ended"})
+    assert seen == [{"consent_id": "c-9", "reason": "purpose_ended", "trigger": "purpose_end", "requested_by": "system"}]
 
 
 def test_repair_accepts_verified_legacy_checkpoint_before_ack(mock_client, monkeypatch):

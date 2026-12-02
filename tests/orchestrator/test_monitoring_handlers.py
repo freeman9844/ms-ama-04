@@ -14,7 +14,7 @@ from agents.incident import new_watch
 from agents.monitoring import WEEKS
 from agents.repayment import item_key
 from agents.runtime import AgentRun
-from journey.activities import Deps, assemble_data, register_monitoring, request_consent, underwrite
+from journey.activities import ENDED_CONSENT, Deps, assemble_data, register_monitoring, request_consent, underwrite
 from journey.adapters import HttpMockApi
 from journey import monitoring as monitoring_module
 from journey.models import KST, REPLAY_GUARD
@@ -162,7 +162,7 @@ def mock_app():
 class RegistrationStore(MemoryStore):
     def pending_raw_repairs(self):
         return [i for (c, i), d in self.docs.items() if c == "consents" and (d.get("deletion_notice_pending") or d.get("raw_repair_pending")
-                or d.get("raw_write_count") and d.get("status") in ("revoked", "expired"))]
+                or d.get("raw_write_count") and d.get("status") in ENDED_CONSENT)]
 
     def prior_contact_slots(self, borrower, lo, hi):
         ids = {i for (c, i), d in self.docs.items() if c == LOANS and d.get("applicant_id") == borrower}

@@ -40,6 +40,8 @@ ACTIVE = ("Running", "Pending")
 _END = {"revoke": ("revoked", "revoke"), "expire_now": ("expired", "expire_now"), "timer": ("expired", "timer"),
         "purpose_end": ("purpose_ended", "purpose_end")}
 _EVENTS = {"expired": "consent.expired", "revoked": "consent.revoked", "purpose_ended": "consent.purpose_ended"}
+# 끝난 상태 → 삭제 요청이 남지 않았을 때 쓰는 계기
+_TRIGGERS = {"revoked": "revoke", "purpose_ended": "purpose_end"}
 
 
 class IncompleteDeletion(RuntimeError):
@@ -152,7 +154,7 @@ def repair_foundry(deps: Deps, consent: dict) -> None:
     proof = deps.store.read(PROOFS_CONTAINER, cid, cid) or {}
     request = consent.get("deletion_request") or {
         "consent_id": cid, "reason": consent["status"],
-        "trigger": proof.get("trigger", "revoke" if consent["status"] == "revoked" else "timer"),
+        "trigger": proof.get("trigger", _TRIGGERS.get(consent["status"], "timer")),
         "requested_by": proof.get("requested_by", "system"),
     }
     try:

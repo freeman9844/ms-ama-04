@@ -19,6 +19,7 @@ from journey.activities import (
     ANALYST_MODEL,
     CLASSIFIER_MODEL,
     COLLECTIONS_MODEL,
+    ENDED_CONSENT,
     EW_MODEL,
     GRIEVANCE_MODEL,
     NOTICE_MODEL,
@@ -35,6 +36,7 @@ COGNITIVE_SCOPE = "https://cognitiveservices.azure.com/.default"
 PSEUDONYM_SECRET = "pseudonym-key"
 # 인라인 재생 한 주차의 최소 시간(초). 콘솔이 주차가 하나씩 쌓이는 모습을 보도록 한다. REPLAY_WEEK_SECONDS로 바꾼다.
 REPLAY_WEEK_SECONDS = 3.0
+_ENDED_SQL = ", ".join(f"'{s}'" for s in ENDED_CONSENT)
 SOURCE_PATHS = {
     "profile": "/mydata/profile",
     "transactions": "/mydata/transactions",
@@ -141,7 +143,8 @@ class CosmosStore:
     def pending_raw_repairs(self) -> list[str]:
         return list(self._db.get_container_client("consents").query_items(
             "SELECT VALUE c.id FROM c WHERE c.foundry_repair_pending = true OR c.deletion_notice_pending = true OR c.raw_repair_pending = true OR "
-            "(c.raw_write_count > 0 AND c.status IN ('revoked', 'expired'))", enable_cross_partition_query=True))
+            f"(c.raw_write_count > 0 AND c.status IN ({_ENDED_SQL}))",
+            enable_cross_partition_query=True))
 
     def prior_contact_slots(self, borrower: str, lo: str, hi: str) -> list[dict[str, str]]:
         loans = self._db.get_container_client("loans").query_items(
