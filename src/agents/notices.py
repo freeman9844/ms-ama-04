@@ -32,7 +32,7 @@ SCOPE_LABELS = {
     "pg": "Card and PG settlements",
     "marketplace": "Marketplace sales performance",
 }
-REASON_LABELS = {"expired": "Consent period expired", "revoked": "Revoke consent"}
+REASON_LABELS = {"expired": "Consent period expired", "revoked": "Revoke consent", "purpose_ended": "Purpose ended"}
 RETAINED = "Underwriting decision record (derived metrics and evidence IDs)"
 DECISION_LABELS = {"approve": "Approved", "conditional": "Conditionally approved", "decline": "Declined"}
 NOTICE_INSTRUCTIONS = (
@@ -97,7 +97,9 @@ def consent_facts(
                 "revoke_path": "Consent management > Revoke consent"}
     if proof is None:
         raise ValueError("Deletion notice requires a deletion receipt")
-    return {**facts, "reason": {"revoked": "consent withdrawal", "expired": "consent expiry"}[proof["reason"]],
+    reasons = {"revoked": "consent withdrawal", "expired": "consent expiry",
+               "purpose_ended": "end of the purpose (application closed or loan repaid)"}
+    return {**facts, "reason": reasons[proof["reason"]],
             "ended_on": datetime.fromisoformat(proof["deleted_at"]).astimezone(KST).date().isoformat(),
             "proof_id": proof["id"], "deleted_items": len(proof.get("items", ())),
             "deleted_files": len(proof.get("manifest", ())), "retained": "decision record"}

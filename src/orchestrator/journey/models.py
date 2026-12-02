@@ -37,6 +37,9 @@ RENEWAL_NOTICE_DAYS = 7
 MAX_TIMER = timedelta(days=6)
 WITHDRAWN_EVENT = "consent_withdrawn"
 GRIEVANCE_TEXT_MAX = 1000
+# 목적이 끝난(거절·결정 없이 종료·실패·상환 완료) 동의는 이 유예 뒤에 원천 데이터를 지운다.
+PURPOSE_END_GRACE_DAYS = 30
+PurposeEnd = Literal["declined", "closed_no_decision", "failed", "loan_repaid"]
 
 
 def lifecycle_instance(consent_id: str) -> str:
@@ -293,25 +296,42 @@ class LifecycleStart(BaseModel):
     """consent-lifecycle 큐 메시지이자 consent_lifecycle 오케스트레이션 입력.
 
     initial은 수명주기 인스턴스가 없는 동의(P5b 이전 동의)에 명령이 왔을 때 바로 처리할 동작이다.
+    initial이 purpose_end면 delete_at(유예 뒤 삭제 시각)이 있어야 한다.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     consent_id: str = Field(pattern=CONSENT_ID_PATTERN)
     expires_at: AwareDatetime
-    initial: Literal["revoke", "expire_now", "remind_now"] | None = None
+    initial: Literal["revoke", "expire_now", "remind_now", "purpose_end"] | None = None
     requested_by: str = Field(default="system", min_length=1, max_length=64)
+    delete_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def _delete_at_with_purpose_end(self) -> "LifecycleStart":
+        if (self.initial == "purpose_end") != (self.delete_at is not None):
+            raise ValueError("delete_at is required only for purpose_end")
+        return self
 
 
 class ConsentCommand(BaseModel):
-    """consent-commands 큐 메시지. 차주 철회와 데모 버튼(지금 만료, 갱신 안내)."""
+    """consent-commands 큐 메시지. 차주 철회, 데모 버튼(지금 만료, 갱신 안내), 목적 종료(유예 뒤 삭제)."""
 
     model_config = ConfigDict(extra="forbid")
 
     consent_id: str = Field(pattern=CONSENT_ID_PATTERN)
-    action: Literal["revoke", "expire_now", "remind_now"]
+    action: Literal["revoke", "expire_now", "remind_now", "purpose_end"]
     requested_by: str = Field(min_length=1, max_length=64)
     application_id: str | None = Field(default=None, pattern=APPLICATION_ID_PATTERN)
+    purpose: PurposeEnd | None = None
+    delete_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def _purpose_end_fields(self) -> "ConsentCommand":
+        ended = self.action == "purpose_end"
+        if any((v is not None) != ended for v in (self.purpose, self.delete_at)):
+            raise ValueError("purpose and delete_at are required only for purpose_end")
+        return self
 
 
 class UsdConsentCommand(ConsentCommand, UsdProduct):

@@ -126,6 +126,13 @@ def test_deletion_notice_template_mentions_proof_reason_and_retained_record():
     assert check_notice(facts, Draft(title="Deleted", body="We deleted your data.")) != []
 
 
+def test_deletion_notice_names_purpose_end_reason():
+    facts = consent_facts("deletion", CONSENT, proof={**PROOF, "reason": "purpose_ended"})
+    assert facts["reason"] == "end of the purpose (application closed or loan repaid)"
+    body = write_notice(facts, runner=None, model="m").body
+    assert facts["reason"] in body and check_notice(facts, Draft(title="Deleted", body=body)) == []
+
+
 def test_deletion_check_ignores_digits_inside_proof_id():
     facts = consent_facts("deletion", CONSENT, proof={**PROOF, "id": "489ba880b39a4849a0b05c9f2557dfae"})
     body = write_notice(facts, runner=None, model="m").body

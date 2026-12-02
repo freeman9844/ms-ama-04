@@ -43,6 +43,29 @@ def test_consent_command_actions():
         UsdConsentCommand(**USD, consent_id="abc", action="extend", requested_by="officer")
 
 
+def test_purpose_end_command_requires_purpose_and_delete_at():
+    base = {**USD, "consent_id": "abc", "requested_by": "system:journey"}
+    ok = UsdConsentCommand.model_validate({**base, "action": "purpose_end", "purpose": "declined",
+                                           "delete_at": "2026-12-31T00:00:00+09:00"})
+    assert ok.purpose == "declined"
+    with pytest.raises(ValidationError):
+        UsdConsentCommand.model_validate({**base, "action": "purpose_end", "purpose": "declined"})
+    with pytest.raises(ValidationError):
+        UsdConsentCommand.model_validate({**base, "action": "expire_now", "purpose": "declined"})
+    with pytest.raises(ValidationError):
+        UsdConsentCommand.model_validate({**base, "action": "purpose_end", "purpose": "unknown",
+                                          "delete_at": "2026-12-31T00:00:00+09:00"})
+
+
+def test_lifecycle_start_purpose_end_needs_delete_at():
+    start = UsdLifecycleStart(**USD, consent_id="abc", expires_at=NOW, initial="purpose_end", delete_at=NOW)
+    assert start.delete_at == NOW
+    with pytest.raises(ValidationError):
+        UsdLifecycleStart(**USD, consent_id="abc", expires_at=NOW, initial="purpose_end")
+    with pytest.raises(ValidationError):
+        UsdLifecycleStart(**USD, consent_id="abc", expires_at=NOW, initial="revoke", delete_at=NOW)
+
+
 def test_grievance_submission_limits_text():
     ok = UsdGrievanceSubmission(**USD, grievance_id="grv-0a1b2c3d", application_id="app-1", applicant_id="a1", text="  다시 봐주세요 ")
     assert ok.text == "다시 봐주세요"

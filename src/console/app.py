@@ -1176,7 +1176,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             consent_id=consent_id, action="revoke", requested_by=f"borrower:{applicant_id}"[:64],
             application_id=doc.get("application_id"),
         )
-        queue_servicing(CONSENT_COMMAND_QUEUE, doc, command)
+        # 목적 종료 전용 필드(purpose·delete_at)는 비어 있으면 싣지 않는다(이전 버전 오케스트레이터가 extra를 거부한다).
+        queue_servicing(CONSENT_COMMAND_QUEUE, doc, command, exclude_none=True)
         return customer_sent(user, applicant_id, "consents", _(
             "Requested revocation of consent %(id)s. A deletion proof appears once the source data is deleted.", id=consent_id))
 
@@ -1240,7 +1241,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         command = ConsentCommand(
             consent_id=consent_id, action=action, requested_by=user.user_id, application_id=application_id
         )
-        queue_servicing(CONSENT_COMMAND_QUEUE, doc, command)
+        queue_servicing(CONSENT_COMMAND_QUEUE, doc, command, exclude_none=True)
         return sent(user, _("Sent the '%(action)s' command to consent %(id)s.", id=consent_id, action=i18n.label(DEMO_ACTIONS, action)),
                     f"/applications/{quote(application_id, safe='')}", _("Back to application details"))
 
