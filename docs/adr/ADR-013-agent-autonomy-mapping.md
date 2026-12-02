@@ -22,8 +22,8 @@ Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3)
 | Data Assembly | 동의 범위 안 원천 수집, 완결성 판단 | L3 | `assemble`(`src/agents/data_assembly.py`): 동의 범위 확인 뒤 수집, `unavailable`은 `MAX_ATTEMPTS=3`회 재시도, `missing_sources`로 완결성 판단, 형식 오류는 fail-closed | `txn-classifier`: 규칙 `classify-v1`이 못 푼 적요만 Decision-1.1 + `gpt-5.6-luna` 폴백([ADR-005](ADR-005-classification-model.md)) | 필수 원천이 없으면 `incomplete`로 심사 없이 심사역에게 넘김 |
 | Underwriting | 신용 평가 의견 | L2 | 정책 엔진이 자격·한도·금리 판정([ADR-003](ADR-003-deterministic-policy.md)), 근거 검증 도구 | `underwriting-analyst`(`gpt-5.6-sol`)와 `underwriting-reviewer`(`gpt-5.6-luna`)가 의견과 독립 검토 | 최종 결정은 늘 심사역 |
 | Early-Warning | 사후 감시 경보, 단계 안내 | L4 | 탐지기, 단계별 자동 안내(`src/agents/escalation.py`, 사전 승인 템플릿) | `early-warning-investigator`가 경보 조사·심각도 조정(`raise_alert`) | 일정 변경(셀프 플랜)만 심사역 승인 |
-| Collections | 미납 회차 연락 | L3(단계 자율) | `autonomy_for`(`src/agents/collections.py`)가 자동 발송 여부를 판정, 6개 검사와 발송 시점 재검사(`fair_check`) | `collections-agent`가 승인 스크립트 enum 안에서 `propose` | 첫 연체·저위험이 아니면 심사역 승인. 재조정 결정은 사람만 |
-| Consent Lifecycle | 만료·철회·목적 종료 뒤 삭제와 증명 | L4 | Durable `consent_lifecycle`(`src/orchestrator/journey/consent.py`)이 타이머·삭제·검증·재시도 | `consent-notice-agent`가 갱신·삭제 안내문 작성(검사 실패 시 템플릿) | 없음(갱신은 고객이 함) |
+| Collections | 미납 회차 연락 | L3(단계 자율) | `autonomy_for`(`src/agents/collections.py`)가 자동 발송 여부를 판정, `build_proposal`의 정책 확인(5개, 재조정 상담 시 6개)과 발송 시점 재검사(`fair_check`) | `collections-agent`가 승인 스크립트 enum 안에서 `propose` | 첫 연체·저위험이 아니면 심사역 승인. 재조정 결정은 사람만 |
+| Consent Lifecycle | 만료·철회·목적 종료 뒤 삭제와 증명 | L4 | Durable `consent_lifecycle`(`src/orchestrator/journey/consent.py`)이 타이머·삭제·검증·재시도 | `consent-notice-agent`가 갱신·삭제 안내문 작성(검사 실패 시 템플릿) | 없음(갱신은 안내만, 재동의 기능 없음) |
 
 **Data Assembly(설계 C-A, C-C 서술 포함).** 수집은 동의 범위·재시도·완결성처럼 규칙으로 정할 수 있는 판단뿐이라 결정론 코드가 L3 행동을 스스로 수행한다. 판단이 필요한 정제 단계인 거래 분류는 `txn-classifier`가 맡으며, 이것을 Data Assembly의 판단 부분으로 묶어 설명한다. KRW 시절의 `data-assembly` LLM 에이전트(도구 `fetch_source`)는 2026-11-07 분석에서 트레이스 161건 중 17건만 `complete`로 보고했다. 동의 범위 이름과 원천 이름을 따로 준 입력 탓에 모델이 원천을 건너뛰었고, 결정적 안전망이 매번 보완했다. 그래서 USD 전환 때 이 에이전트를 호출에서 뺐다(2026-11-29 `d632262`).
 
@@ -44,7 +44,7 @@ Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3)
 2. 초안 스크립트가 사전 승인 문구 `check_in`·`payment_reminder`·`missed_payment` 중 하나(`AUTO_SEND_SCRIPTS`)
 3. 상환 곤란 신호 없음: 초안의 곤란 분류, 최근 경보의 `primary_cause`·`secondary_causes`가 `HARDSHIP_CAUSES`(`sales_slump`·`settlement_hold`·`return_spike`·`high_cost_borrowing`), 경보 심각도 `high` 중 어느 것도 없음
 4. 에이전트 초안(폴백 초안 아님)
-5. `build_proposal`의 6개 검사 통과
+5. `build_proposal`의 정책 확인(5개, 재조정 상담 시 6개) 전부 통과
 6. 스위치 `COLLECTIONS_AUTO_SEND` 켜짐(기본 켜짐, 인프라에 설정 없음)
 7. 발송 시점 재검사 통과: `fair_check`의 연락 시간(08\~21시 KST)·7일 7회 한도, `settle_proposal`의 문구 검사
 
@@ -57,7 +57,7 @@ Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3)
 | A3. 결정 시점마다 동의 기간을 다시 계산 | 명령이 늘지 않음 | 동의 문서의 기간 자체가 바뀌어 mock API와 삭제 증명의 의미가 흐려짐 |
 | B1. 추심은 지금처럼 제안만 | 사람이 모든 연락을 봄 | L2로 남아 A7 공백이 그대로 |
 | B3. 검사만 통과하면 전부 자동 발송 | 심사역 부담 최소 | 상환 곤란 차주에게도 사람 확인 없이 연락이 나감 |
-| C-B. LLM 수집 에이전트 신설 | 요구 표에 문자 그대로 맞음 | 수집에 LLM 판단이 필요 없고, KRW 시절 161건 중 17건 불일치 이력이 있음. 사용자가 설계를 보류함 |
+| C-B. LLM 수집 에이전트 신설 | 요구 표에 문자 그대로 맞음 | 수집에 LLM 판단이 필요 없고, KRW 시절 161건 중 `complete` 보고 17건(나머지는 코드 판정과 불일치) 이력이 있음. 사용자가 설계를 보류함 |
 
 ## 결과
 - 장점: 다섯 에이전트가 요구 수준으로 동작한다는 것을 코드 위치와 함께 말할 수 있다. 목적이 끝난 원천 데이터는 1년 대신 30일 유예 뒤 지워지고, 삭제 증명에 사유 `purpose_ended`가 남는다. 저위험 첫 연체는 사람 없이 나가고, 상환 곤란 차주는 늘 사람이 본다. 심사역 화면에 "Sent by agent (auto, pre-approved script)" 또는 "Why officer approval: …"로 판정 사유가 보인다.

@@ -8,7 +8,7 @@ Case Study 18 캡스톤 데모다. 소상공인 운전자금 대출 심사를 2�
 
 [![AMALend Azure 아키텍처(2026-11-30, USD 심사): 심사역 콘솔, 대출 단계를 조율하는 Durable Functions, APIM AI 게이트웨이(에이전트별 연결·Decision-1.1 분류 API), 대출 심사·사후 관리·콘솔 지원을 맡는 Foundry 에이전트의 연결 관계](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)
 
-현행 에이전트는 9개다. 그림의 데이터 수집(AG-DATA) 카드는 KRW 시절 에이전트이고, USD 경로의 데이터 수집은 LLM을 부르지 않는 결정적 코드다([에이전트](docs/agents.md#데이터-수집결정적-l3)).
+현행 에이전트는 9개다. 그림의 데이터 수집(AG-DATA) 카드는 KRW 시절 에이전트이고, USD 경로의 데이터 수집은 LLM을 부르지 않는 결정적 코드다([에이전트](docs/agents.md#데이터-수집결정적-l3)). 추심(AG-COLL) 카드의 "sent only after officer approval"은 2026-12-02 이전 설명이고, 지금은 첫 연체·저위험이면 에이전트가 직접 보내는 단계 자율이다([ADR-013](docs/adr/ADR-013-agent-autonomy-mapping.md)).
 
 인프라 관점: [as-built 구성도](docs/diagrams/architecture-v4-en/01-amalend-asbuilt-en.png). 그림은 code-authored spec으로 생성한 이미지이고 사실의 기준은 같은 폴더의 spec.md·facts.json이다. 알려진 그림 오류(배지 번호 중복·누락)는 같은 폴더 pptx 노트에 적었다.
 
