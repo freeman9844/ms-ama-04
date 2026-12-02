@@ -107,7 +107,9 @@ EVIDENCE_LABELS = {
     "orders_vs_prior_year": (BASIS_METRIC_LABELS["orders_vs_prior_year"], "pct"),
 }
 # 감시 그래프 점수 칩 툴팁: 마켓 플랫폼 코드(usd_market_score 주차 행) → 이름, 감점 지표 → 문장 속 이름.
-PLATFORM_LABELS = {"coupang": "Coupang", "naver_smart_store": "Naver Smart Store", "11st": "11st", "ebay": "eBay", "qoo10": "Qoo10"}
+# own_store: 2026-12-01 eBay·Qoo10 도입 전에 저장된 신청·대출 문서만 가진 코드.
+PLATFORM_LABELS = {"coupang": "Coupang", "naver_smart_store": "Naver Smart Store", "11st": "11st", "ebay": "eBay", "qoo10": "Qoo10",
+                   "own_store": "Own store (legacy)"}
 METRIC_LABELS = {"cancel": "cancel rate", "returns": "return rate", "rating": "rating", "grade": "grade", "penalty": "seller warning"}
 # 재생을 멈춘 대기 항목(2026-11-11). 이 순서대로 멈춤 배너에 보인다(journey.holds.HOLD_ORDER와 같은 순서).
 HOLD_LABELS = {

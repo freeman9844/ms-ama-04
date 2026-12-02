@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from datetime import date, timedelta
 from decimal import Decimal
 
+from mockapis.sellerdata.usd import platform_share_factor
 from shared.contracts import USD_V1, StorePenalty
 from shared.krcalendar import month_add
 from shared.sellers import CROSS_BORDER_CODES, UsdSeller
@@ -23,6 +24,8 @@ MIN_TENURE_MONTHS = 6
 RATING_STEPS = (-0.2, -0.1, 0, 0.1)
 RATING_CAP = 4.9
 CANCEL_JITTER_PERCENT = (70, 130)
+# 플랫폼별 취소 배율(%). 쿠팡은 빠른 출고로 낮고, 해외 채널은 긴 배송 기간 때문에 높다. 채널 비중으로 정규화한다.
+PLATFORM_CANCEL_PERCENT = {"naver_smart_store": 100, "coupang": 80, "11st": 110, "ebay": 140, "qoo10": 130}
 REVIEW_PERCENT = (3, 8)
 ASSIGNED_ADVANCE_PERCENT = 85
 PREMIUM_ORDER_VALUE_CENTS = 4_000_000
@@ -81,7 +84,8 @@ def build_usd_market(seller: UsdSeller, as_of: date, seed: int, orders: Sequence
     for index, (code, _) in enumerate(seller.channel_percent):
         recent = [o for o in orders if o.platform_code == code and o.order_on >= since]
         sales = sum(o.gross_cents for o in recent)
-        cancel = int((sales * rate / (1 - rate)).to_integral_value())
+        platform_rate = rate * platform_share_factor(seller, PLATFORM_CANCEL_PERCENT, code)
+        cancel = int((sales * platform_rate / (1 - platform_rate)).to_integral_value())
         total = sales + cancel
         percent = CROSS_BORDER_TENURE_PERCENT if code in CROSS_BORDER_CODES else OTHER_TENURE_PERCENT
         tenure = main_tenure if index == 0 else max(MIN_TENURE_MONTHS, main_tenure * rng.randint(*percent) // 100)

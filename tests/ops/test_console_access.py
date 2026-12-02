@@ -6,7 +6,8 @@ import pytest
 
 from ops.azcli import OpsError
 from ops.cli import main
-from ops.console_access import (MIN_PASSWORD, ip_filter_off, ip_filter_on, ip_filter_status, new_password)
+from ops.console_access import (MIN_PASSWORD, ensure_gateway_running, ip_filter_off, ip_filter_on, ip_filter_status,
+                                new_password)
 
 ENV = {"AZURE_SUBSCRIPTION_ID": "sub-1", "AZURE_RESOURCE_GROUP": "rg-amalend", "APPGW_NAME": "agw-x",
        "CONSOLE_APP_NAME": "ca-console", "CONSOLE_AUTH_ENABLED": "false", "CONSOLE_IP": "20.30.40.50"}
@@ -113,3 +114,22 @@ def test_cli_on_uses_detected_ip(fake_runner):
     runner = fake_runner(ENV)
     assert main(["waf", "ip-filter", "on"], runner=runner, public_ip=lambda: "20.30.40.77", out=io.StringIO()) == 0
     assert runner.env["CONSOLE_IP"] == "20.30.40.77"
+
+
+GATEWAY_START = ("az", "network", "application-gateway", "start")
+
+
+@pytest.mark.parametrize(("state", "started"), [("Stopped", True), ("Running", False), ("Starting", False)])
+def test_ensure_gateway_running_starts_only_a_stopped_gateway(fake_runner, state, started):
+    runner = fake_runner(ENV).on("az", "network", "application-gateway", "show", results=[state + "\n"])
+    assert ensure_gateway_running(runner) is started
+    starts = runner.commands(*GATEWAY_START)
+    assert len(starts) == int(started)
+    if started:
+        assert starts[0][starts[0].index("-n") + 1] == "agw-x" and starts[0][-2:] == ["--subscription", "sub-1"]
+
+
+def test_ensure_gateway_running_skips_without_gateway(fake_runner):
+    runner = fake_runner({k: v for k, v in ENV.items() if k != "APPGW_NAME"})
+    assert ensure_gateway_running(runner) is False
+    assert runner.commands("az") == []

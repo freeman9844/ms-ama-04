@@ -17,6 +17,9 @@ FEE = {"naver_smart_store": Decimal(".066"), "coupang": Decimal(".1155"),
 
 
 BASE_RETURN_RATE = Decimal(".02")
+# 플랫폼별 반품 배율(%). 쿠팡은 무료 반품으로 높고, 해외 채널은 국제 반송비 때문에 낮다.
+# 채널 비중으로 정규화해 셀러 전체 반품률은 그대로다(platform_share_factor).
+PLATFORM_RETURN_PERCENT = {"naver_smart_store": 100, "coupang": 130, "11st": 110, "ebay": 60, "qoo10": 70}
 # 사후 매출 부진(slump_on 이후): 영업일 주문이 평소의 이 비율로 줄고, 주문을 되살리려는 광고비가 영업일마다 나간다.
 SLUMP_SALES_PERCENT = 25
 SLUMP_AD_PERMILLE = 26  # 영업일 광고비(주 매출 대비 천분율)
@@ -49,6 +52,12 @@ def business_reg_no(rng: random.Random) -> str:
 def is_valid_brn(value: str) -> bool:
     digits = value.replace("-", "")
     return len(digits) == 10 and digits.isdigit() and brn_check_digit(digits[:9]) == int(digits[9])
+
+
+def platform_share_factor(seller: UsdSeller, percent_by_platform: dict[str, int], code: str) -> Decimal:
+    """플랫폼 배율 ÷ 채널 비중 가중 평균 배율. 비중대로 섞으면 1이라 셀러 전체 비율은 바뀌지 않는다."""
+    mean = sum(Decimal(percent * percent_by_platform.get(c, 100)) for c, percent in seller.channel_percent) / 100
+    return Decimal(percent_by_platform.get(code, 100)) / mean if mean else Decimal(1)
 
 
 def booked(value: Decimal) -> int:
@@ -97,6 +106,7 @@ def simulate_usd(seller: UsdSeller, key: str, start: date, end: date, seed: int,
     advances = defaultdict(list)
     advanced = max(seller.channel_percent, key=lambda c: c[1])[0] if advance_from else None
     stress_loans = 0
+    return_factor = {code: platform_share_factor(seller, PLATFORM_RETURN_PERCENT, code) for code, _ in seller.channel_percent}
 
     def is_advanced(s):
         return advanced == s.platform_code and advance_from <= s.settled_on <= (advance_to or end) and s.net_cents > 0
@@ -132,7 +142,8 @@ def simulate_usd(seller: UsdSeller, key: str, start: date, end: date, seed: int,
             daily = scaled(daily)
             for platform, percent in seller.channel_percent:
                 gross = daily * percent // 100
-                returns = booked(gross * (return_rate(d) if return_rate else seller.return_rate or BASE_RETURN_RATE))
+                rate = return_rate(d) if return_rate else seller.return_rate or BASE_RETURN_RATE
+                returns = booked(gross * rate * return_factor[platform])
                 orders.append(UsdOrderDay(**meta, order_on=d, platform_code=platform,
                                           gross_cents=gross, returns_cents=returns))
                 paid_on = add_business_days(d, USD_PAYOUT_BUSINESS_DAYS[platform])
