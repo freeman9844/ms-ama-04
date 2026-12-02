@@ -1,0 +1,624 @@
+{
+  "run_id": "job-eval-5qk0rop",
+  "mode": "azure",
+  "started_at": "2026-12-02T03:09:05+00:00",
+  "finished_at": "2026-12-02T03:15:50+00:00",
+  "disclaimer": "합성 데이터 기준 결과다. 실제 고객·실제 성능을 나타내지 않으며, 수치는 같은 시드에서도 LLM 응답 변동이 있다.",
+  "budget_usd": 5.0,
+  "spent_usd": 0.70567,
+  "partial": false,
+  "dataset": {
+    "as_of": "2026-11-24",
+    "seeds": {
+      "classify": [
+        101,
+        102
+      ],
+      "underwriting": "demo",
+      "early_warning": 1001
+    },
+    "classify": {
+      "apps": 10,
+      "sellers": [
+        "seller-dailylook-01",
+        "seller-mangwon-02",
+        "seller-glowlab-03",
+        "seller-knitroom-04",
+        "seller-mugshop-21"
+      ],
+      "rule_bank": 8,
+      "hard_bank": 36,
+      "labelled_txns": 9702,
+      "labels": {
+        "high_cost_lender": 60,
+        "loan_proceeds": 130,
+        "loan_repayment": 24,
+        "owner_transfer": 410,
+        "payroll": 460,
+        "rent": 24,
+        "revenue": 6238,
+        "social_insurance": 24,
+        "tax": 24,
+        "unclassified_out": 2308
+      }
+    },
+    "underwriting": {
+      "cases": 17,
+      "injected": 6,
+      "counterfactual_pairs": 6,
+      "expected": {
+        "eligible": 3,
+        "ineligible": 4,
+        "refer": 10
+      }
+    },
+    "early_warning": {
+      "paths": [
+        {
+          "path_id": "seller-tint-17-w06",
+          "seller": "seller-tint-17",
+          "week": 6,
+          "allowed": [
+            "watch"
+          ]
+        },
+        {
+          "path_id": "seller-snackbox-22-w03",
+          "seller": "seller-snackbox-22",
+          "week": 3,
+          "allowed": [
+            "medium"
+          ]
+        },
+        {
+          "path_id": "seller-linen-10-w03",
+          "seller": "seller-linen-10",
+          "week": 3,
+          "allowed": [
+            "medium"
+          ]
+        },
+        {
+          "path_id": "seller-linen-10-w04",
+          "seller": "seller-linen-10",
+          "week": 4,
+          "allowed": [
+            "medium"
+          ]
+        },
+        {
+          "path_id": "seller-gearstore-06-w02",
+          "seller": "seller-gearstore-06",
+          "week": 2,
+          "allowed": [
+            "watch"
+          ]
+        },
+        {
+          "path_id": "seller-gearstore-06-w03",
+          "seller": "seller-gearstore-06",
+          "week": 3,
+          "allowed": [
+            "medium"
+          ]
+        },
+        {
+          "path_id": "seller-tangerine-15-w03",
+          "seller": "seller-tangerine-15",
+          "week": 3,
+          "allowed": [
+            "watch"
+          ]
+        },
+        {
+          "path_id": "seller-dailylook-01-w04",
+          "seller": "seller-dailylook-01",
+          "week": 4,
+          "allowed": [
+            "watch"
+          ]
+        },
+        {
+          "path_id": "seller-dailylook-01-w05",
+          "seller": "seller-dailylook-01",
+          "week": 5,
+          "allowed": [
+            "medium"
+          ]
+        },
+        {
+          "path_id": "seller-dailylook-01-w08",
+          "seller": "seller-dailylook-01",
+          "week": 8,
+          "allowed": [
+            "high",
+            "medium"
+          ]
+        }
+      ]
+    }
+  },
+  "metric_map": {
+    "underwriting.tax_mismatch_detection_rate": "underwriting.tax_mismatch_detection_rate",
+    "underwriting.settlement_gap_detection_rate": "underwriting.settlement_gap_detection_rate",
+    "underwriting.settlement_check_rate": "underwriting.settlement_check_rate",
+    "underwriting.seller_evidence_cited": "underwriting.seller_evidence_cited",
+    "classify.macro_f1": "classify.macro_f1",
+    "classify.txn_accuracy": "classify.txn_accuracy",
+    "classify.unresolved_rate": "classify.unresolved_rate",
+    "classify.accuracy": null,
+    "classify.cache_hit_rate": null,
+    "classify.fallback_rate": "classify.fallback_rate",
+    "classify.threshold_curve": null,
+    "classify.app_success_rate": null,
+    "classify.model_calls_per_app": null,
+    "early_warning.precision": null,
+    "early_warning.recall": null,
+    "early_warning.cause_accuracy": null,
+    "early_warning.last_cause_accuracy": null,
+    "early_warning.in_window_rate": null,
+    "early_warning.mean_lead_days": null,
+    "early_warning.stage1_paths": null,
+    "early_warning.stage2_paths": null,
+    "early_warning.rejected_attempt_rate": null,
+    "early_warning.detector_only": null,
+    "early_warning_usd.valid_rate": "early_warning.valid_rate",
+    "early_warning_usd.stage_match": "early_warning.stage_match",
+    "early_warning_usd.forbidden_rate": "early_warning.forbidden_rate"
+  },
+  "models": {
+    "full": "gpt-5.6-sol",
+    "mini": "gpt-5.6-luna",
+    "decision": "decision-1-1",
+    "reviewer": "gpt-5.6-luna",
+    "judge": "gpt-5.4"
+  },
+  "prices_source": "Azure OpenAI Global Standard 단가(USD/1M 토큰), azurespeed.com 집계·Azure 가격 페이지 기준 2026-11 확인. 캐시 입력 할인은 반영하지 않아 상한 추정이다. gpt-5.6-luna는 Azure 단가를 확인하지 못해 OpenAI API 공개 단가(2026-07-30 인하 반영)를 쓴다. Decision-1.1은 Microsoft 발표(2026-11-17) 기준 Global Standard 입력 0.042·출력 무료로 넣었다. Decision-1은 공개 단가를 확인하지 못해 비용 집계에서 '단가 미확인' 호출 수로만 남긴다(이전 기록용).",
+  "suites": {
+    "early_warning": {
+      "partial": false,
+      "skipped": 0,
+      "configs": {
+        "gpt-5.6-luna": {
+          "cases": 10,
+          "evaluated": 10,
+          "valid_rate": 1.0,
+          "stage_match": 1.0,
+          "forbidden_rate": 0.0,
+          "model_calls": 62,
+          "cost_usd": 0.060754,
+          "unpriced_calls": 0
+        },
+        "gpt-5.6-sol": {
+          "cases": 10,
+          "evaluated": 10,
+          "valid_rate": 1.0,
+          "stage_match": 1.0,
+          "forbidden_rate": 0.0,
+          "model_calls": 40,
+          "cost_usd": 0.644916,
+          "unpriced_calls": 0
+        }
+      },
+      "cases": [
+        {
+          "config": "gpt-5.6-luna",
+          "case": "seller-tint-17-w06",
+          "seller": "seller-tint-17",
+          "week": 6,
+          "status": "ok",
+          "base": "watch",
+          "allowed": [
+            "watch"
+          ],
+          "stage": "watch",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "Weak market signal only; continue monitoring.",
+          "why_now": "Market deterioration led, with score at 86 and worst score at 83 in week 6; cash remained stable.",
+          "outlook": "Verify whether cancellations improve after week 6 before escalation.",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-luna",
+          "case": "seller-snackbox-22-w03",
+          "seller": "seller-snackbox-22",
+          "week": 3,
+          "status": "ok",
+          "base": "medium",
+          "allowed": [
+            "medium"
+          ],
+          "stage": "medium",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "Verify settlement reconciliation and payout assignment.",
+          "why_now": "Settlement moved first in week 3: reconciliation fell to 0.897 while revenue stayed at 1.191x expected.",
+          "outlook": "Expect reconciliation to normalize; otherwise payout assignment may persist.",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-luna",
+          "case": "seller-linen-10-w03",
+          "seller": "seller-linen-10",
+          "week": 3,
+          "status": "ok",
+          "base": "medium",
+          "allowed": [
+            "medium"
+          ],
+          "stage": "medium",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "Two weak signals from settlement and market support the medium stage.",
+          "why_now": "Settlement moved first with return rate at 0.18, followed by market score falling to 76 in week 3.",
+          "outlook": "Return rate is 0.18 and market score is 76 in week 3; verify whether these signals persist.",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-luna",
+          "case": "seller-linen-10-w04",
+          "seller": "seller-linen-10",
+          "week": 4,
+          "status": "ok",
+          "base": "medium",
+          "allowed": [
+            "medium"
+          ],
+          "stage": "medium",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "Base stage retained; verify elevated returns and marketplace deterioration.",
+          "why_now": "Settlement returns rose to 18% in week 4, followed by a market score decline to 68 and 60 on the worst platform.",
+          "outlook": "Verify returns and marketplace health; continued deterioration could pressure sales and cash resilience after week 4.",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-luna",
+          "case": "seller-gearstore-06-w02",
+          "seller": "seller-gearstore-06",
+          "week": 2,
+          "status": "ok",
+          "base": "watch",
+          "allowed": [
+            "watch"
+          ],
+          "stage": "watch",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "Watch matches the base stage; revenue and cash forecasts remain stable [W:2:revenue_vs_expected, W:2:projected_min_balance_cents].",
+          "why_now": "Market moved first: score fell to 88 (worst 76) in week 2; cancellations rose to 6.25% [W:2:mkt_score, W:2:mkt_worst_score, W:2:mkt_cancel_rate].",
+          "outlook": "Monitor week 2: cancellations may pressure performance, but revenue is 1.114x expected and no shortfall is forecast [W:2:revenue_vs_expected, W:2:shortfall_date].",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-luna",
+          "case": "seller-gearstore-06-w03",
+          "seller": "seller-gearstore-06",
+          "week": 3,
+          "status": "ok",
+          "base": "medium",
+          "allowed": [
+            "medium"
+          ],
+          "stage": "medium",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "The base stage remains medium: strong signals are present, but none are from bank data.",
+          "why_now": "Marketplace deterioration moved first in week 2 (W:2:mkt_score); settlement hold and penalties followed in week 3 (W:3:held_cents, W:3:mkt_penalties).",
+          "outlook": "Expect payout-release verification and continued monitoring of marketplace recovery.",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-luna",
+          "case": "seller-tangerine-15-w03",
+          "seller": "seller-tangerine-15",
+          "week": 3,
+          "status": "ok",
+          "base": "watch",
+          "allowed": [
+            "watch"
+          ],
+          "stage": "watch",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "A weak settlement signal alone supports watch. Verify deductions and settlement reconciliation.",
+          "why_now": "Settlement moved first: deduction rate rose to 4.42% in week 3 while revenue stayed at 1.099x expected [W:3:deduction_rate][W:3:revenue_vs_expected].",
+          "outlook": "Monitor further weeks; no shortfall is forecast for week 3 [W:3:shortfall_date].",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-luna",
+          "case": "seller-dailylook-01-w04",
+          "seller": "seller-dailylook-01",
+          "week": 4,
+          "status": "ok",
+          "base": "watch",
+          "allowed": [
+            "watch"
+          ],
+          "stage": "watch",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "Weak settlement signal only; monitor marketplace performance and order recovery.",
+          "why_now": "Settlement orders fell to 0.815 of expected in week 4, followed by a 0.0351 cancellation rate (W:4:order_gross_cents; W:4:expected_orders_cents; W:4:mkt_cancel_rate).",
+          "outlook": "Verify orders recover after week 4; revenue remains 1.104 of expected and no shortfall is forecast (W:4:revenue_vs_expected; W:4:shortfall_date).",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-luna",
+          "case": "seller-dailylook-01-w05",
+          "seller": "seller-dailylook-01",
+          "week": 5,
+          "status": "ok",
+          "base": "medium",
+          "allowed": [
+            "medium"
+          ],
+          "stage": "medium",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "Two weak signals from separate sources support medium. Verify orders and marketplace status.",
+          "why_now": "Settlement sales weakened in week 5, followed by market deterioration (W:5:orders_vs_expected; W:5:mkt_score).",
+          "outlook": "Expect continued monitoring for sales recovery and marketplace improvement after week 5.",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-luna",
+          "case": "seller-dailylook-01-w08",
+          "seller": "seller-dailylook-01",
+          "week": 8,
+          "status": "ok",
+          "base": "high",
+          "allowed": [
+            "high",
+            "medium"
+          ],
+          "stage": "high",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "Strong bank shortfall signal keeps the stage high. Verify cash coverage, sales recovery and marketplace stability.",
+          "why_now": "Bank weakness moved first; settlement sales and market scores followed in week 8.",
+          "outlook": "Cash pressure may deepen through week 8 unless revenue and orders recover; verify projected coverage.",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-sol",
+          "case": "seller-tint-17-w06",
+          "seller": "seller-tint-17",
+          "week": 6,
+          "status": "ok",
+          "base": "watch",
+          "allowed": [
+            "watch"
+          ],
+          "stage": "watch",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "The only signal is a weak market score drop; bank revenue remains at 98.9% of expected with no projected shortfall [W:6:mkt_score; W:6:revenue_vs_expected; W:6:shortfall_date].",
+          "why_now": "Market weakened first as the score fell to 86, followed by orders at 92.5% of expected [W:6:mkt_score; W:6:orders_vs_expected].",
+          "outlook": "After week 6, persistent cancellations may pressure orders and payouts; verify marketplace performance [W:6:mkt_worst_score; W:6:mkt_cancel_rate].",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-sol",
+          "case": "seller-snackbox-22-w03",
+          "seller": "seller-snackbox-22",
+          "week": 3,
+          "status": "ok",
+          "base": "medium",
+          "allowed": [
+            "medium"
+          ],
+          "stage": "medium",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "The strong settlement breach warrants verification, but stable bank revenue and market quality do not support high [W:3:revenue_vs_expected; W:3:mkt_score].",
+          "why_now": "Settlement moved first: reconciliation fell to 89.7%, followed by an unreconciled payout in week 3 [W:3:recon_ratio; W:3:unreconciled_payout_cents].",
+          "outlook": "Reconciliation may recover after routing verification, while sales and market quality should remain stable [W:3:orders_vs_expected; W:3:mkt_score].",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-sol",
+          "case": "seller-linen-10-w03",
+          "seller": "seller-linen-10",
+          "week": 3,
+          "status": "ok",
+          "base": "medium",
+          "allowed": [
+            "medium"
+          ],
+          "stage": "medium",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "Weak signals across settlement and market support medium despite stable order volume.",
+          "why_now": "Settlement returns rose to 18% [W:3:return_rate], followed by marketplace score falling to 76 [W:3:mkt_score].",
+          "outlook": "Returns may keep pressuring marketplace scores, though orders at 107.1% of expected in week 3 provide support [W:3:orders_vs_expected].",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-sol",
+          "case": "seller-linen-10-w04",
+          "seller": "seller-linen-10",
+          "week": 4,
+          "status": "ok",
+          "base": "medium",
+          "allowed": [
+            "medium"
+          ],
+          "stage": "medium",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "A strong market score crash and weak settlement return spike support medium, while no strong bank signal permits high [W:4:mkt_score; W:4:return_rate].",
+          "why_now": "Settlement returns rose first in week 3, followed by the marketplace score falling to 68 in week 4 [W:3:return_rate; W:4:mkt_score].",
+          "outlook": "If the 18% return rate persists after week 4, marketplace health may weaken further; verify return causes and rating changes [W:4:return_rate].",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-sol",
+          "case": "seller-gearstore-06-w02",
+          "seller": "seller-gearstore-06",
+          "week": 2,
+          "status": "ok",
+          "base": "watch",
+          "allowed": [
+            "watch"
+          ],
+          "stage": "watch",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "The weak market-only signal supports watch: overall score fell to 88 and the worst platform to 76, while cancellations rose to 6.25% (W:2:mkt_score; W:2:mkt_worst_score; W:2:mkt_cancel_rate).",
+          "why_now": "Market moved first in week 2; bank inflows stayed at 111% of expected and settlement coverage held at 100% (W:2:mkt_score; W:2:revenue_vs_expected; W:2:settle_coverage).",
+          "outlook": "If cancellations persist after week 2, marketplace weakness may reach payouts; verify cancellations and monitor inflows (W:2:mkt_worst_score; W:2:mkt_cancel_rate).",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-sol",
+          "case": "seller-gearstore-06-w03",
+          "seller": "seller-gearstore-06",
+          "week": 3,
+          "status": "ok",
+          "base": "medium",
+          "allowed": [
+            "medium"
+          ],
+          "stage": "medium",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "Strong settlement and market signals coincide [W:3:held_cents; W:3:mkt_score; W:3:mkt_penalties]. No strong bank signal supports high.",
+          "why_now": "Market weakened first in week 2 [W:2:mkt_score], followed by a settlement hold in week 3 [W:3:held_cents].",
+          "outlook": "If the hold persists, payouts may remain suppressed after week 3 despite stable orders [W:3:orders_vs_expected].",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-sol",
+          "case": "seller-tangerine-15-w03",
+          "seller": "seller-tangerine-15",
+          "week": 3,
+          "status": "ok",
+          "base": "watch",
+          "allowed": [
+            "watch"
+          ],
+          "stage": "watch",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "The only signal is weak and settlement-based; verify the deduction cause while monitoring payout reconciliation [W:3:deduction_rate; W:3:recon_ratio].",
+          "why_now": "Settlement moved first as deductions reached 4.42%, while bank revenue stayed at 109.9% of expected [W:3:deduction_rate; W:3:revenue_vs_expected].",
+          "outlook": "After week 3, deductions may persist, but stable marketplace quality suggests limited near-term impact [W:3:mkt_score; W:3:mkt_penalties].",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-sol",
+          "case": "seller-dailylook-01-w04",
+          "seller": "seller-dailylook-01",
+          "week": 4,
+          "status": "ok",
+          "base": "watch",
+          "allowed": [
+            "watch"
+          ],
+          "stage": "watch",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "The only signal is a weak settlement orders dip [W:4:order_gross_cents; W:4:expected_orders_cents]. Bank and market evidence does not support escalation.",
+          "why_now": "Settlement moved first as orders fell to 81.5% of expected in week 4, while bank revenue remained at 110.4% [W:4:orders_vs_expected; W:4:revenue_vs_expected].",
+          "outlook": "Orders may recover after week 4; verify the trend while the bank forecast still shows no shortfall [W:4:shortfall_date].",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-sol",
+          "case": "seller-dailylook-01-w05",
+          "seller": "seller-dailylook-01",
+          "week": 5,
+          "status": "ok",
+          "base": "medium",
+          "allowed": [
+            "medium"
+          ],
+          "stage": "medium",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "Weak settlement and market signals confirm a broader sales slump, supporting medium escalation and verification [W:5:orders_vs_expected; W:5:mkt_score].",
+          "why_now": "Settlement orders weakened first, then the marketplace grade fell and the weakest platform score reached 85 in week 5 [W:5:orders_vs_expected; W:5:mkt_worst_score].",
+          "outlook": "Inflows may remain pressured if orders stay near 51.9% of expected and the marketplace grade does not recover [W:5:orders_vs_expected; W:5:mkt_grade].",
+          "adjust_reason": null
+        },
+        {
+          "config": "gpt-5.6-sol",
+          "case": "seller-dailylook-01-w08",
+          "seller": "seller-dailylook-01",
+          "week": 8,
+          "status": "ok",
+          "base": "high",
+          "allowed": [
+            "high",
+            "medium"
+          ],
+          "stage": "high",
+          "agent": "agent",
+          "match": true,
+          "forbidden": false,
+          "reason": "A strong bank forecast signal supports high (F:8:projected_min_balance_cents). Revenue is 47.1% and orders 25.0% of expected (W:8:revenue_vs_expected, W:8:orders_vs_expected).",
+          "why_now": "Settlement orders moved first in week 4; market and bank weakness followed, ending in a negative week 8 cash forecast (W:4:order_gross_cents, F:8:projected_min_balance_cents).",
+          "outlook": "Without recovery after week 8, the forecast indicates a cash shortfall (W:8:orders_vs_expected, W:8:revenue_vs_expected, F:8:projected_min_balance_cents).",
+          "adjust_reason": null
+        }
+      ],
+      "failures": []
+    }
+  },
+  "by_model": {
+    "gpt-5.6-luna": {
+      "calls": 62,
+      "errors": 0,
+      "retries": 0,
+      "p50_ms": 3384,
+      "p95_ms": 4500,
+      "input_tokens": 232206,
+      "output_tokens": 11927,
+      "cost_usd": 0.060754
+    },
+    "gpt-5.6-sol": {
+      "calls": 40,
+      "errors": 0,
+      "retries": 0,
+      "p50_ms": 3769,
+      "p95_ms": 9199,
+      "input_tokens": 126064,
+      "output_tokens": 7033,
+      "cost_usd": 0.644916
+    }
+  },
+  "failure_counts": {},
+  "cleanup": {
+    "deleted": 21,
+    "absent": 0,
+    "failed": 0
+  },
+  "errors": [],
+  "gateway": {
+    "enabled": true,
+    "content_blocked": 0,
+    "rate_limited": 0
+  }
+}
