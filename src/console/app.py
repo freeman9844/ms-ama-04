@@ -74,6 +74,7 @@ from console.monitoring import (
     SEVERITY_LABELS,
     TRIGGER_LABELS,
     MonitoringStore,
+    autonomy_reason_label,
     borrower_plan,
     installment_label,
     load_monitoring_raw,
@@ -305,6 +306,7 @@ def _templates() -> Environment:
     env.filters["action_label"] = lambda s: i18n.label(ACTION_LABELS, s)
     env.filters["trigger_label"] = lambda s: i18n.label(TRIGGER_LABELS, s)
     env.filters["stage_label"] = stage_label
+    env.filters["autonomy_reason"] = autonomy_reason_label
     env.filters["metric_label"] = metric_label
     env.filters["repayment_label"] = lambda s: i18n.label(REPAYMENT_LABELS, s)
     env.filters["seller_initial"] = lambda s: str(USD_SELLERS[s].business_name if s in USD_SELLERS else s)[:1]

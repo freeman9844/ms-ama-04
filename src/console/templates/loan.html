@@ -95,6 +95,7 @@
 {%- endmacro %}
 {% macro proposal_block(doc_id, p, decidable) -%}{% set ev = p.evidence or {} %}
 <h3>{{ _("Collections proposal") }} <small>{{ p.status|proposal_label }}</small></h3>
+{% set why = (p.autonomy or {}).reasons %}{% if why %}<p class="note">{{ _("Why officer approval") }}: {{ why|map("autonomy_reason")|join(" · ") }}</p>{% endif %}
 <div class="decision-layout">
 <div>
 <h4>{{ _("Proposed action and reason") }}</h4>
@@ -121,7 +122,7 @@
 {% if p.status in ("paid", "superseded") %}
 <p>{{ p.status|proposal_label }}</p>
 {% elif p.status != "pending_officer" %}
-<h4>{{ _("Auto-sent by the collections agent") if p.decided_by == "agent" else _("Officer decision") }}</h4>
+{% if p.decided_by == "agent" %}<p><span class="chip ok">{{ _("Sent by agent (auto, pre-approved script)") }}</span></p>{% else %}<h4>{{ _("Officer decision") }}</h4>{% endif %}
 <p>{{ p.status|proposal_label }}{% if p.officer_id %} · {{ p.officer_id }}{% endif %} · {{ p.decided_at }}{% if p.decision_reason %} · {{ p.decision_reason }}{% endif %}</p>
 {% if p.contact %}<p>{{ _("Delivery result") }}: {{ p.contact.status|contact_status_label }}{% if p.contact.reason %} ({{ p.contact.reason|contact_reason_label }}){% endif %} · {{ p.contact.at }}</p>
 <blockquote>{{ (p.sent_text or p.contact.text)|mt_ref }}</blockquote>{% endif %}
@@ -269,7 +270,7 @@
 {% if l.repayment %}
 <section class="card">
 <h2>{{ _("Repayment ledger") }}</h2>
-<p class="note">{{ _("Confirmed repayment debits cover the oldest balance due on the booking date first. Excess is not applied to future installments. Collections proposals use the outstanding balance and may be sent only after officer approval.") }}</p>
+<p class="note">{{ _("Confirmed repayment debits cover the oldest balance due on the booking date first. Excess is not applied to future installments. Collections proposals use the outstanding balance. The agent sends a pre-approved reminder on its own only for a first missed installment without hardship signals. Every other message waits for officer approval.") }}</p>
 <p class="note">{{ _("Reminders go out three days before the due date and, following a low-balance warning, also five days before. At 10:00 on the simulated date, contact hours and the limit of seven contacts in seven days are checked; a reminder exceeding either limit is deferred.") }}</p>
 <table>
   <thead><tr><th>{{ _("Installment") }}</th><th>{{ _("Due date") }}</th><th>{{ _("Amount") }}</th><th>{{ _("Amount paid") }}</th><th>{{ _("Outstanding balance") }}</th><th>{{ _("Status") }}</th><th>{{ _("5-day reminder") }}</th><th>{{ _("Reminder date") }}</th><th>{{ _("Withdrawal txn") }}</th><th>{{ _("Collections case") }}</th></tr></thead>

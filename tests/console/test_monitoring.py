@@ -583,18 +583,58 @@ def test_proposal_not_pending_is_409(setup, mask):
     assert nocase.status_code == 404 and queue.sent == []
 
 
-def test_auto_sent_proposal_shows_agent_not_officer(setup, mask):
+def test_auto_sent_proposal_shows_agent_badge(setup, mask):
     contact = {"ref": "rc-rp-1-i1", "on": "2026-11-02", "at": NOW.isoformat(), "script_id": "missed_payment",
-               "status": "sent", "reason": None, "by": "agent", "text": "자동 발송 안내 문구입니다."}
+               "status": "sent", "reason": None, "by": "agent", "text": "Auto-sent reminder text."}
     done = make_proposal_case(mask, status="approved", decided_by="agent", officer_id=None, decided_at=NOW.isoformat(),
                               decision_reason="Auto-sent: first missed installment with a pre-approved script",
-                              contact=contact)
-    client, *_ = setup(loan=make_loan(status="replaying", started_at=NOW - timedelta(minutes=5)), alerts=[done])
-    card = client.get("/loans/app-1", headers=OFFICER).text
-    card = card[card.index('id="rc-rp-1-i1"'):]
-    assert "추심 에이전트 자동 발송" in card and "자동 발송 안내 문구입니다." in card
-    assert "심사역 결정" not in card[:card.index("자동 발송 안내 문구입니다.")] and "None" not in card
+                              contact=contact, autonomy={"mode": "auto", "reasons": []})
+    client, *_ = setup(loan=held_loan("paused"), alerts=[done])
+    client.cookies.set("ama_locale_v2", "en")
+    page = client.get("/loans/app-1", headers=OFFICER).text
+    card = page[page.index('id="rc-rp-1-i1"'):]
+    card = card[:card.index("</section>")]
+    assert "Sent by agent (auto, pre-approved script)" in card and "Auto-sent reminder text." in card
+    assert "Officer decision" not in card and "Why officer approval" not in card and "None" not in card
     assert f'action="{PROPOSAL_PATH}"' not in card
+    checks = card[card.index('<ul class="checks">'):]
+    checks = checks[:checks.index("</ul>")]
+    assert len(done["proposal"]["checks"]) == 6 and checks.count("<li>") == 6
+    for label in ("Approved script", "Contact hours", "7 contacts in 7 days", "No banned phrases",
+                  "No pseudonym tokens", "Restructuring grounds"):
+        assert label in checks, label
+    ko = client.get("/loans/app-1?lang=ko", headers=OFFICER).text
+    assert "에이전트 발송(자동, 사전 승인 문구)" in ko[ko.index('id="rc-rp-1-i1"'):]
+
+
+def test_pending_proposal_shows_why_officer_approval(setup, mask):
+    case = make_proposal_case(mask, autonomy={"mode": "officer", "reasons": ["hardship_signal:sales_slump"]})
+    old = make_proposal_case(mask)
+    client, *_ = setup(loan=held_loan("paused"), alerts=[case])
+    client.cookies.set("ama_locale_v2", "en")
+    page = client.get("/loans/app-1", headers=OFFICER).text
+    assert "Why officer approval: Hardship signal: sales_slump" in page[page.index('id="rc-rp-1-i1"'):]
+    assert f'action="{PROPOSAL_PATH}"' in page
+    many = make_proposal_case(mask, autonomy={"mode": "officer", "reasons": [
+        "not_first_miss", "check_failed:weekly_limit", "send_time_check:contact_hours", "unknown_code"]})
+    client, *_ = setup(loan=held_loan("paused"), alerts=[many])
+    client.cookies.set("ama_locale_v2", "en")
+    page = client.get("/loans/app-1", headers=OFFICER).text
+    assert ("Why officer approval: Not the first missed installment · Check failed: weekly_limit · "
+            "Blocked by the send-time check: contact_hours · unknown_code") in page
+    # 옛 제안서(autonomy 없음)는 사유 줄이 없다.
+    client, *_ = setup(loan=held_loan("paused"), alerts=[old])
+    client.cookies.set("ama_locale_v2", "en")
+    assert "Why officer approval" not in client.get("/loans/app-1", headers=OFFICER).text
+
+
+def test_collections_note_describes_tiered_autonomy(setup):
+    client, *_ = setup()
+    client.cookies.set("ama_locale_v2", "en")
+    page = client.get("/loans/app-1", headers=OFFICER).text
+    assert ("The agent sends a pre-approved reminder on its own only for a first missed installment without "
+            "hardship signals. Every other message waits for officer approval.") in page
+    assert "may be sent only after officer approval" not in page
 
 
 def test_proposal_form_waits_for_replay_and_needs_decider(setup, mask):
