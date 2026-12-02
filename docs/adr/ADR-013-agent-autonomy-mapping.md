@@ -1,0 +1,76 @@
+# ADR-013: 다섯 에이전트의 자율 수준 대응
+
+## 상태
+채택(2026-12-02) · as-built
+
+## 맥락
+Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3), Underwriting(L2), Early-Warning(L4), Collections(L3), Consent Lifecycle(L4)이다. 루브릭 A7은 "에이전트처럼 보이게 만든 스크립트 흐름"을 감점한다. 구현은 `src/agents/`의 Foundry 프롬프트 에이전트 9개와 Durable 오케스트레이션의 결정론 코드로 나뉘어 있어서, 요구된 5개와 1:1로 대응되지 않는다([에이전트](../agents.md)).
+
+2026-12-02에 구현을 요구 표와 맞춰 보니 세 군데가 비어 있었다(설계 `docs/superpowers/specs/2026-12-02-agent-autonomy-gaps-design.md` §1).
+
+| 에이전트 | 요구 | 그때 구현 | 공백 |
+|---|---|---|---|
+| Consent Lifecycle | L4: 만료가 삭제를 이끈다 | 만료·철회·지금 만료 때만 삭제, 동의 기간 1년 | 거절되거나 상환이 끝나 목적이 끝나도 원천 데이터를 1년 동안 보관 |
+| Collections | L3: 사전 승인 스크립트 안에서 스스로 실행 | 모든 메시지를 심사역이 승인해야 발송(2026-11-11) | 실제로는 L2(제안만) |
+| Data Assembly | L3 | 결정론 코드(동의 확인 수집, 재시도, 완결성) | LLM을 두지 않은 이유를 적은 기록이 없음 |
+
+## 결정
+**"에이전트"는 LLM을 쓰는지가 아니라 소유한 업무와 자율 수준으로 정의한다.** 업무를 끝까지 책임지고 정해진 범위 안에서 사람 없이 행동하면 그 수준의 에이전트로 본다. 판단이 필요한 곳에만 LLM을 두고, 규제·감사 대상 판정과 발송 조건은 결정론 코드가 정한다.
+
+| 에이전트(Case Study) | 업무 | 수준 | 결정론 코드 | LLM | 사람 개입 |
+|---|---|---|---|---|---|
+| Data Assembly | 동의 범위 안 원천 수집, 완결성 판단 | L3 | `assemble`(`src/agents/data_assembly.py`): 동의 범위 확인 뒤 수집, `unavailable`은 `MAX_ATTEMPTS=3`회 재시도, `missing_sources`로 완결성 판단, 형식 오류는 fail-closed | `txn-classifier`: 규칙 `classify-v1`이 못 푼 적요만 Decision-1.1 + `gpt-5.6-luna` 폴백([ADR-005](ADR-005-classification-model.md)) | 필수 원천이 없으면 `incomplete`로 심사 없이 심사역에게 넘김 |
+| Underwriting | 신용 평가 의견 | L2 | 정책 엔진이 자격·한도·금리 판정([ADR-003](ADR-003-deterministic-policy.md)), 근거 검증 도구 | `underwriting-analyst`(`gpt-5.6-sol`)와 `underwriting-reviewer`(`gpt-5.6-luna`)가 의견과 독립 검토 | 최종 결정은 늘 심사역 |
+| Early-Warning | 사후 감시 경보, 단계 안내 | L4 | 탐지기, 단계별 자동 안내(`src/agents/escalation.py`, 사전 승인 템플릿) | `early-warning-investigator`가 경보 조사·심각도 조정(`raise_alert`) | 일정 변경(셀프 플랜)만 심사역 승인 |
+| Collections | 미납 회차 연락 | L3(단계 자율) | `autonomy_for`(`src/agents/collections.py`)가 자동 발송 여부를 판정, 6개 검사와 발송 시점 재검사(`fair_check`) | `collections-agent`가 승인 스크립트 enum 안에서 `propose` | 첫 연체·저위험이 아니면 심사역 승인. 재조정 결정은 사람만 |
+| Consent Lifecycle | 만료·철회·목적 종료 뒤 삭제와 증명 | L4 | Durable `consent_lifecycle`(`src/orchestrator/journey/consent.py`)이 타이머·삭제·검증·재시도 | `consent-notice-agent`가 갱신·삭제 안내문 작성(검사 실패 시 템플릿) | 없음(갱신은 고객이 함) |
+
+**Data Assembly(설계 C-A, C-C 서술 포함).** 수집은 동의 범위·재시도·완결성처럼 규칙으로 정할 수 있는 판단뿐이라 결정론 코드가 L3 행동을 스스로 수행한다. 판단이 필요한 정제 단계인 거래 분류는 `txn-classifier`가 맡으며, 이것을 Data Assembly의 판단 부분으로 묶어 설명한다. KRW 시절의 `data-assembly` LLM 에이전트(도구 `fetch_source`)는 2026-11-07 분석에서 트레이스 161건 중 17건만 `complete`로 보고했다. 동의 범위 이름과 원천 이름을 따로 준 입력 탓에 모델이 원천을 건너뛰었고, 결정적 안전망이 매번 보완했다. 그래서 USD 전환 때 이 에이전트를 호출에서 뺐다(2026-11-29 `d632262`).
+
+**Consent Lifecycle(설계 A2).** 동의 기간은 심사·사후 감시 모두 365일(`CONSENT_TTL_DAYS`)이다. 목적이 끝나면 `consent-commands` 큐에 `purpose_end` 명령을 넣는다. 수명주기는 만료를 `min(기존 만료, delete_at)`으로 당기고, 유예 `PURPOSE_END_GRACE_DAYS=30`일 뒤 기존 삭제 경로로 지운다. 삭제 사유는 `purpose_ended`, 동의 상태도 `purpose_ended`다.
+
+| 목적 종료(`purpose`) | 보내는 곳 | 대상 동의 |
+|---|---|---|
+| `declined` | 신청 오케스트레이션, 거절 결정 뒤 | 심사 동의 |
+| `closed_no_decision` | 신청 오케스트레이션, 결정 없이 종료한 뒤 | 심사 동의 |
+| `failed` | 신청 오케스트레이션 `_fail` 뒤 | 심사 동의(있을 때만) |
+| `loan_repaid` | 사후 감시 재생이 끝났고 모든 회차가 `paid`일 때(`_settle_payoff`) | 심사 동의와 그 대출의 사후 감시 동의 전부 |
+
+승인과 철회 뒤에는 보내지 않는다. 승인은 대출로 이어지고, 철회는 이미 삭제 경로에 있기 때문이다. 목적 종료 뒤에는 갱신 안내를 보내지 않는다. `loan_repaid`를 보낸 대출에는 `repaid_at`이 남고 새 재생을 시작할 수 없다.
+
+**Collections(설계 B2).** 다음을 모두 만족할 때만 에이전트가 심사역 승인 없이 보낸다(`by="agent"`). 승인 대기 항목(hold)을 만들지 않고 재생도 멈추지 않는다.
+
+1. 이 대출의 첫 연체(`missed_count == 1`)
+2. 초안 스크립트가 사전 승인 문구 `check_in`·`payment_reminder`·`missed_payment` 중 하나(`AUTO_SEND_SCRIPTS`)
+3. 상환 곤란 신호 없음: 초안의 곤란 분류, 최근 경보의 `primary_cause`·`secondary_causes`가 `HARDSHIP_CAUSES`(`sales_slump`·`settlement_hold`·`return_spike`·`high_cost_borrowing`), 경보 심각도 `high` 중 어느 것도 없음
+4. 에이전트 초안(폴백 초안 아님)
+5. `build_proposal`의 6개 검사 통과
+6. 스위치 `COLLECTIONS_AUTO_SEND` 켜짐(기본 켜짐, 인프라에 설정 없음)
+7. 발송 시점 재검사 통과: `fair_check`의 연락 시간(08\~21시 KST)·7일 7회 한도, `settle_proposal`의 문구 검사
+
+하나라도 어긋나면 지금처럼 심사역 승인 대기로 가고, 제안서에 `autonomy: {mode, reasons}`와 `decided_by`를 남긴다. 사유 코드는 `auto_send_disabled`, `not_first_miss`, `script_needs_officer`, `hardship_signal:<원인>`, `fallback_draft`, `check_failed:<검사 ID>`, `send_time_check:<코드>`다. 판정은 결정론 코드가 하고 LLM은 참여하지 않는다. 이 결정은 2026-11-11 설계의 반목표 "추심 메시지가 심사역 승인 없이 나간다"를 대체한다.
+
+## 검토한 대안
+| 대안 | 장점 | 기각 이유 |
+|---|---|---|
+| A1. 목적 종료 즉시 삭제(`expire_now`) | 가장 단순 | 이의 제기와 장부 확인에 쓸 근거가 바로 사라짐 |
+| A3. 결정 시점마다 동의 기간을 다시 계산 | 명령이 늘지 않음 | 동의 문서의 기간 자체가 바뀌어 mock API와 삭제 증명의 의미가 흐려짐 |
+| B1. 추심은 지금처럼 제안만 | 사람이 모든 연락을 봄 | L2로 남아 A7 공백이 그대로 |
+| B3. 검사만 통과하면 전부 자동 발송 | 심사역 부담 최소 | 상환 곤란 차주에게도 사람 확인 없이 연락이 나감 |
+| C-B. LLM 수집 에이전트 신설 | 요구 표에 문자 그대로 맞음 | 수집에 LLM 판단이 필요 없고, KRW 시절 161건 중 17건 불일치 이력이 있음. 사용자가 설계를 보류함 |
+
+## 결과
+- 장점: 다섯 에이전트가 요구 수준으로 동작한다는 것을 코드 위치와 함께 말할 수 있다. 목적이 끝난 원천 데이터는 1년 대신 30일 유예 뒤 지워지고, 삭제 증명에 사유 `purpose_ended`가 남는다. 저위험 첫 연체는 사람 없이 나가고, 상환 곤란 차주는 늘 사람이 본다. 심사역 화면에 "Sent by agent (auto, pre-approved script)" 또는 "Why officer approval: …"로 판정 사유가 보인다.
+- 대가: 데모 시나리오 5개(dailylook 매출 급감, gearstore 정산 보류, linen 반품 급증, tangerine 비용 급증, snackbox 고금리 차입)의 미납은 모두 곤란 원인이라 라이브 데모의 추심은 늘 승인 대기로 간다. 자동 발송은 단위 테스트(`tests/agents/test_collections.py`, `tests/orchestrator/test_monitoring_handlers.py`)로만 증명한다. 6개월을 넘는 대출은 26주 재생 안에 상환이 끝나지 않아 `loan_repaid`에 이르지 않는다. 미납·부분납이 남은 대출의 동의는 1년 만료까지 남는다. 이미 끝난 신청·대출에는 소급하지 않는다. 이의 제기가 열려 있어도 유예가 끝나면 삭제한다([한계](../limitations.md)).
+
+## 재검토 조건
+- 실제 추심 데이터에서 자동 발송 건의 민원·수정률이 쌓여 조건을 넓히거나 좁힐 근거가 생길 때.
+- 데이터 수집에 규칙으로 정할 수 없는 판단(원천 선택, 이상 데이터 판정 등)이 필요해질 때.
+- 목적 종료 유예 기간이나 이의 제기 중 보존 요건이 법률 검토로 정해질 때.
+- 동의 갱신을 판단하는 에이전트가 필요해질 때(지금은 만료 7일 전 안내만 한다).
+
+## 근거
+- 설계: `docs/superpowers/specs/2026-12-02-agent-autonomy-gaps-design.md` §4·§5.
+- 구현: `src/agents/collections.py`(`autonomy_for`, `AUTO_SEND_SCRIPTS`, `HARDSHIP_CAUSES`), `src/orchestrator/journey/consent.py`(`purpose_end`), `src/orchestrator/journey/models.py`(`PurposeEnd`, `PURPOSE_END_GRACE_DAYS`, `CONSENT_TTL_DAYS`), `src/orchestrator/journey/monitoring.py`(`_settle_payoff`), `src/agents/data_assembly.py`.
+- 데이터 수집 에이전트 제거: [에이전트](../agents.md#데이터-수집결정적-l3), [운영 실행 기록](../runbook/deploy-history.md) 2026-11-07 분석, 커밋 `d632262`.
+- 대체한 결정: `docs/superpowers/specs/2026-11-11-postloan-escalation-approval-design.md` 반목표.
