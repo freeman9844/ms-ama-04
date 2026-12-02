@@ -125,6 +125,8 @@ class Deps:
     reviewer_model: str = REVIEWER_MODEL
     ew_model: str = EW_MODEL
     collections_model: str = COLLECTIONS_MODEL
+    # 저위험 첫 연체 추심 문구를 심사역 승인 없이 자동 발송한다(단계 자율). False면 모든 추심 제안이 승인을 기다린다.
+    collections_auto_send: bool = True
     queue: QueueSender | None = None
     notice_model: str = NOTICE_MODEL
     grievance_model: str = GRIEVANCE_MODEL

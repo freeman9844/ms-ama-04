@@ -14,6 +14,7 @@ from agents.collections import (
     CollectionsOutput,
     RepaymentCase,
     act,
+    autonomy_for,
     build_proposal,
     fair_check,
     message_issues,
@@ -405,6 +406,61 @@ def test_officer_send_respects_weekly_limit():
     full = [sent(CASE.due_on - timedelta(days=i % 7)) for i in range(MAX_CONTACTS_PER_7_DAYS)]
     s = settle_proposal(P, "approve", text=None, include_hardship=None, reason="", contacts=full, now=DAY, officer_id="o", case=CASE)
     assert s.contact["reason"] == "weekly_limit" and s.proposal["status"] == "approved"
+
+
+def proposal(c=None, script_id="missed_payment", by="agent", hardship=None, failed_check=None):
+    p = build_proposal(c or case(), {"script_id": script_id, "hardship": None, "reason": "The installment did not clear.",
+                                     "by": by}, [], DAY, [], str)
+    p["hardship"] = hardship
+    if failed_check:
+        p["checks"] = [dict(k, ok=False) if k["id"] == failed_check else k for k in p["checks"]]
+    return p
+
+
+def test_autonomy_auto_for_first_miss_with_pre_approved_script():
+    assert autonomy_for(case(missed_count=1), proposal(script_id="missed_payment"), enabled=True) == {"mode": "auto", "reasons": []}
+
+
+@pytest.mark.parametrize("change, reason", [
+    ({"enabled": False}, "auto_send_disabled"),
+    ({"missed_count": 2}, "not_first_miss"),
+    ({"script_id": "hardship_offer"}, "script_needs_officer"),
+    ({"hardship": {"category": "sales_slump", "note": ""}}, "hardship_signal:sales_slump"),
+    ({"recent_alert": {"severity": "medium", "primary_cause": "sales_slump"}}, "hardship_signal:sales_slump"),
+    ({"recent_alert": {"severity": "medium", "primary_cause": None, "secondary_causes": ["settlement_hold"]}},
+     "hardship_signal:settlement_hold"),
+    ({"recent_alert": {"severity": "high", "primary_cause": None}}, "hardship_signal:severity_high"),
+    ({"by": "fallback"}, "fallback_draft"),
+    ({"failed_check": "contact_hours"}, "check_failed:contact_hours"),
+])
+def test_autonomy_goes_to_officer(change, reason):
+    change = dict(change)
+    enabled = change.pop("enabled", True)
+    c = case(recent=change.pop("recent_alert", None), missed_count=change.pop("missed_count", 1))
+    out = autonomy_for(c, proposal(c, **change), enabled=enabled)
+    assert out["mode"] == "officer" and reason in out["reasons"]
+
+
+def test_autonomy_collects_every_reason_in_order():
+    c = case(recent={"severity": "high", "primary_cause": "cost_surge", "secondary_causes": ["return_spike"]}, missed_count=3)
+    p = proposal(c, script_id="hardship_offer", by="fallback", hardship={"category": "revenue_shock", "note": ""},
+                 failed_check="weekly_limit")
+    assert autonomy_for(c, p, enabled=False)["reasons"] == [
+        "auto_send_disabled", "not_first_miss", "script_needs_officer", "hardship_signal:revenue_shock",
+        "hardship_signal:return_spike", "hardship_signal:severity_high", "fallback_draft", "check_failed:weekly_limit",
+    ]
+
+
+def test_settle_by_agent_records_agent_not_officer():
+    c, p = case(), proposal()
+    s = settle_proposal(p, "approve", text=None, include_hardship=None, reason="auto", contacts=[], now=DAY,
+                        officer_id="", case=c, by="agent")
+    assert s.proposal["decided_by"] == "agent" and s.proposal["officer_id"] is None
+    assert s.contact["by"] == "agent" and "officer_id" not in s.contact
+    assert s.contact["status"] == "sent" and s.proposal["status"] == "approved"
+    officer = settle_proposal(p, "approve", text=None, include_hardship=None, reason="", contacts=[], now=DAY,
+                              officer_id="o-1", case=c)
+    assert officer.proposal["decided_by"] == "officer" and officer.proposal["officer_id"] == "o-1"
 
 
 def test_scripts_render_without_placeholders_or_banned_words():

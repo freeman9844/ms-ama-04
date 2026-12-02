@@ -4,15 +4,16 @@
       → flow.updated(세션=loan_id) → process_week(탐지기 → 새 트리거면 EW 에이전트 → 경보 저장·alert.raised
         → 높음 경보 단계(1: 잔고 부족 예상 알림, 2: 셀프 상환 플랜 안내·제안) 자동 발송,
         상환 원장 → 안내 발송·납부/미납 판정 → 미납이면 추심 건 저장·repayment.updated)
-      → repayment.updated(세션=loan_id) → run_collections(추심 에이전트 제안 → 심사역 승인용 제안서. 보내지 않는다)
+      → repayment.updated(세션=loan_id) → run_collections(추심 에이전트 제안 → 제안서. 저위험 첫 연체(autonomy_for)면
+        사전 승인 문구를 바로 보내고, 아니면 심사역 승인을 기다린다)
       → restructure-decisions 큐 → handle_restructure_decision(kind별 결정: 추심 제안 승인·수정·반려, 재조정 결정,
         고객 플랜 선택, 플랜 변경 승인·반려, 고객 응답 없이 계속). 승인된 플랜 변경은 _mask_and_flow가 아직 공개되지 않은
         흐름에 덧씌운다.
 EW 경보 자체는 심사역 검토용이다. 차주 연락은 상환 안내(3일 전, 1단계 뒤 5일 전), 높음 경보 단계 안내(사전 승인 템플릿),
-심사역이 승인한 추심 문구뿐이다. alert.raised는 발행만 하고 구독자가 없다.
+심사역이 승인한 추심 문구, 저위험 첫 연체에 자동 발송한 사전 승인 추심 문구뿐이다. alert.raised는 발행만 하고 구독자가 없다.
 주차가 끝나면(미납이면 추심 제안까지) _after_week가 다음 주차로 갈지 정한다. 대기 항목(journey.holds: 추심 승인·
 고객 응답·플랜 변경 승인·재조정 결정)이 있으면 재생은 paused(또는 awaiting_customer)로 멈추고, 항목이 모두 끝나면
-awaiting_resume에서 resume·stop 요청을 기다린다. 미납이면 추심 제안이 심사역 승인을 기다리므로 항상 멈춘다.
+awaiting_resume에서 resume·stop 요청을 기다린다. 미납이면 추심 제안이 심사역 승인을 기다리므로 멈춘다(자동 발송한 건은 멈추지 않는다).
 Service Bus가 꺼져 있으면(deps.events is None) handle_replay가 같은 처리를 순서대로 직접 한다.
 """
 
@@ -27,7 +28,17 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from agents.collections import MAX_CONTACTS_PER_7_DAYS, CollectionsContext, RepaymentCase, act, build_proposal, fair_check, remind, settle_proposal
+from agents.collections import (
+    MAX_CONTACTS_PER_7_DAYS,
+    CollectionsContext,
+    RepaymentCase,
+    act,
+    autonomy_for,
+    build_proposal,
+    fair_check,
+    remind,
+    settle_proposal,
+)
 from agents.data_assembly import build_pseudonymizer
 from agents.early_warning import EwContext, EwResult
 from agents.incident import incident_id, new_watch, watch_week
@@ -77,6 +88,7 @@ from journey.models import (
 log = logging.getLogger("journey.monitoring")
 LOANS, ALERTS = "loans", "alerts"
 TOPIC_FLOW, TOPIC_ALERT, TOPIC_REPAYMENT = "flow.updated", "alert.raised", "repayment.updated"
+AUTO_SEND_REASON = "Auto-sent: first missed installment with a pre-approved script"
 
 
 class OutOfOrder(RuntimeError):
@@ -1230,12 +1242,18 @@ def _save_contacts(deps: Deps, contacts: dict[str, Any]) -> None:
 
 
 def run_collections(deps: Deps, loan_id: str, case_id: str, *, replay_id: str | None = None) -> dict[str, Any] | None:
-    """추심 에이전트 제안을 심사역 승인용 제안서로 저장한다. 아무것도 보내지 않는다(발송은 심사역 결정 뒤)."""
+    """추심 에이전트 제안을 제안서로 저장한다. 단계 자율(autonomy_for)이 auto면 사전 승인 문구를 바로 보내고(by="agent"),
+    아니면 심사역 승인을 기다린다(발송은 심사역 결정 뒤)."""
     doc = deps.store.read(ALERTS, case_id, loan_id)
     loan = deps.store.read(LOANS, loan_id, loan_id)
-    if doc is None or loan is None or doc.get("kind") != "repayment_case" or doc.get("collections") is not None:
+    if doc is None or loan is None or doc.get("kind") != "repayment_case":
         return None
     if replay_id is not None and (doc["replay_id"] != replay_id or (loan.get("monitoring") or {}).get("replay_id") != replay_id):
+        return None
+    if doc.get("collections") is not None:
+        # 자동 발송 문서를 쓴 뒤 연락 기록 전에 실패했으면 재전달 때 기록한다(ref·by로 중복 제거).
+        if (doc.get("proposal") or {}).get("decided_by") == "agent":
+            _append_contact(deps, loan_id, case_id)
         return None
     if doc.get("status") in ("paid", "superseded"):
         return None
@@ -1253,8 +1271,23 @@ def run_collections(deps: Deps, loan_id: str, case_id: str, *, replay_id: str | 
     ctx = CollectionsContext(case=case, contacts=contacts, now=now, mask=mask, borrower_contacts_7d=count)
     result = run_consent_agent(deps, loan["monitoring"]["consent_id"], act, ctx, model=deps.collections_model)
     escalation = [c for c in contacts if c.get("by") == "early_warning"]
-    doc["proposal"] = build_proposal(case, result.draft or {}, contacts, now, escalation, mask,
-                                     borrower_contacts_7d=count)
+    proposal = build_proposal(case, result.draft or {}, contacts, now, escalation, mask, borrower_contacts_7d=count)
+    autonomy = autonomy_for(case, proposal, enabled=deps.collections_auto_send)
+    status = "proposal_pending"
+    if autonomy["mode"] == "auto":
+        blocked = fair_check(contacts, case.contact_on, now)
+        if blocked is None:
+            settled = settle_proposal(proposal, "approve", text=None, include_hardship=None, reason=AUTO_SEND_REASON,
+                                      contacts=contacts, now=now, officer_id="", case=case, by="agent")
+            if settled.errors:
+                blocked = "invalid_text"
+            elif settled.contact["status"] != "sent":  # type: ignore[index]
+                blocked = settled.contact["reason"]  # type: ignore[index]
+            else:
+                proposal, status = settled.proposal | {"contact": settled.contact}, "contacted"
+        if blocked is not None:
+            autonomy = {"mode": "officer", "reasons": [f"send_time_check:{blocked}"]}
+    doc["proposal"] = {**proposal, "autonomy": autonomy}
     doc["collections"] = {
         "decision": result.decision,
         "reason": result.reason,
@@ -1262,10 +1295,13 @@ def run_collections(deps: Deps, loan_id: str, case_id: str, *, replay_id: str | 
         "record": result.record,
         "at": now.isoformat(),
     }
-    doc["status"] = "proposal_pending"
+    doc["status"] = status
     # 재시도 때 collections가 있으면 다시 제안하지 않는다(에이전트를 두 번 부르지 않는다).
     if not deps.store.replace(ALERTS, doc, doc.get("_etag")):
         raise RuntimeError(f"추심 제안 기록 충돌: {case_id}")
+    if status == "contacted":
+        # 문서를 먼저 쓴 뒤 연락을 기록한다(심사역 승인과 같다). 교차 대출 한도에 걸리면 deferred가 된다.
+        _append_contact(deps, loan_id, case_id)
     return doc["collections"]
 
 

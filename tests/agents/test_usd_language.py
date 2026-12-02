@@ -255,7 +255,7 @@ def test_persisted_usd_collection_activity_loads_the_correct_mask_and_case():
     deps = SimpleNamespace(store=SimpleNamespace(read=lambda _, key, pk: stored.get(key), replace=lambda *_: True,
                                                  prior_contact_slots=lambda borrower, lo, hi: []),
         raw=SimpleNamespace(get_json=lambda _, key: raw[key]), clock=lambda: datetime.now(timezone.utc),
-        pseudonym_key=b"x"*32, agents=None, collections_model="c")
+        pseudonym_key=b"x"*32, agents=None, collections_model="c", collections_auto_send=True)
     run_collections(deps, "loan", "case")
     assert doc["proposal"]["status"] == "pending_officer" and "$700.01" in doc["proposal"]["text"]
     assert not doc["collections"]["contacts"]

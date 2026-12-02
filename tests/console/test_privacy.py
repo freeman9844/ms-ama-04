@@ -829,13 +829,16 @@ def test_borrower_sees_received_notices(plan_env):
         {"ref": "rc-rp-1-i1", "on": "2026-10-01", "at": NOW.isoformat(), "script_id": "missed_payment",
          "status": "sent", "reason": None, "by": "officer", "text": "심사역이 승인한 안내 문구입니다.",
          "officer_id": "oid-officer"},
+        {"ref": "rc-rp-1-i0", "on": "2026-09-20", "at": NOW.isoformat(), "script_id": "missed_payment",
+         "status": "sent", "reason": None, "by": "agent", "text": "자동 발송된 미납 안내 문구입니다."},
     ]}}
     client, _ = plan_env(plan_loan(offer_status="open", change_status=None), contacts)
     page = client.get(f"{BORROWER}/notices", headers=CUSTOMER).text
     start = page.index('id="notices"')
     section = page[start:page.index("</section>", start)]
     assert '<li class="n-notices active">' in page
-    for s in ("2026-09-10", "잔고 부족 예상 안내 문구입니다.", "2026-10-01", "심사역이 승인한 안내 문구입니다.", "발송"):
+    for s in ("2026-09-10", "잔고 부족 예상 안내 문구입니다.", "2026-10-01", "심사역이 승인한 안내 문구입니다.", "발송",
+              "2026-09-20", "자동 발송된 미납 안내 문구입니다."):
         assert s in section, s
     for hidden in ("2026-10-02", "2026-09-29", "2026-09-30"):
         assert hidden not in section

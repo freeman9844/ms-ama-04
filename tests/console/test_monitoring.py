@@ -583,6 +583,20 @@ def test_proposal_not_pending_is_409(setup, mask):
     assert nocase.status_code == 404 and queue.sent == []
 
 
+def test_auto_sent_proposal_shows_agent_not_officer(setup, mask):
+    contact = {"ref": "rc-rp-1-i1", "on": "2026-11-02", "at": NOW.isoformat(), "script_id": "missed_payment",
+               "status": "sent", "reason": None, "by": "agent", "text": "자동 발송 안내 문구입니다."}
+    done = make_proposal_case(mask, status="approved", decided_by="agent", officer_id=None, decided_at=NOW.isoformat(),
+                              decision_reason="Auto-sent: first missed installment with a pre-approved script",
+                              contact=contact)
+    client, *_ = setup(loan=make_loan(status="replaying", started_at=NOW - timedelta(minutes=5)), alerts=[done])
+    card = client.get("/loans/app-1", headers=OFFICER).text
+    card = card[card.index('id="rc-rp-1-i1"'):]
+    assert "추심 에이전트 자동 발송" in card and "자동 발송 안내 문구입니다." in card
+    assert "심사역 결정" not in card[:card.index("자동 발송 안내 문구입니다.")] and "None" not in card
+    assert f'action="{PROPOSAL_PATH}"' not in card
+
+
 def test_proposal_form_waits_for_replay_and_needs_decider(setup, mask):
     client, queue, *_ = setup(loan=make_loan(status="replaying", started_at=NOW - timedelta(minutes=5)),
                               alerts=[make_proposal_case(mask)])

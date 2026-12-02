@@ -121,8 +121,8 @@
 {% if p.status in ("paid", "superseded") %}
 <p>{{ p.status|proposal_label }}</p>
 {% elif p.status != "pending_officer" %}
-<h4>{{ _("Officer decision") }}</h4>
-<p>{{ p.status|proposal_label }} · {{ p.officer_id }} · {{ p.decided_at }}{% if p.decision_reason %} · {{ p.decision_reason }}{% endif %}</p>
+<h4>{{ _("Auto-sent by the collections agent") if p.decided_by == "agent" else _("Officer decision") }}</h4>
+<p>{{ p.status|proposal_label }}{% if p.officer_id %} · {{ p.officer_id }}{% endif %} · {{ p.decided_at }}{% if p.decision_reason %} · {{ p.decision_reason }}{% endif %}</p>
 {% if p.contact %}<p>{{ _("Delivery result") }}: {{ p.contact.status|contact_status_label }}{% if p.contact.reason %} ({{ p.contact.reason|contact_reason_label }}){% endif %} · {{ p.contact.at }}</p>
 <blockquote>{{ (p.sent_text or p.contact.text)|mt_ref }}</blockquote>{% endif %}
 {% elif decidable and user.can_decide and replay_blocked %}

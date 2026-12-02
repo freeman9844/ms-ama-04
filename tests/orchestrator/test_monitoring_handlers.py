@@ -2473,6 +2473,97 @@ def test_missed_payment_creates_proposal_and_pauses_without_contact(mock_app):
     assert not [c for c in contacts(deps, mon["replay_id"]) if c["by"] in ("agent", "fallback", "officer")]
 
 
+class FirstMissAgents(ScriptedAgents):
+    """Collections: 어려움 신호 없이 사전 승인 스크립트(missed_payment)만 제안한다."""
+
+    def run(self, spec, input_text, handlers):
+        if spec.name == EW_AGENT:
+            return super().run(spec, input_text, handlers)
+        self.calls.append(spec.name)
+        assert handlers["propose"]({"script_id": "missed_payment", "reason": "The installment did not clear."}) == {"accepted": True}
+        output = {"decision": "proposed", "reason": "Proposed a missed payment notice."}
+        return AgentRun(spec.name, "1", f"conv-{len(self.calls)}", spec.output_model.model_validate(output), [], 1, 1)
+
+
+def first_miss(mock_app, before=lambda deps: None, **fields):
+    deps = replace(missing_first_due(make_deps(mock_app, agents=FirstMissAgents())), **fields)
+    approved_loan(deps, applicant_id=BAKERY)
+    before(deps)
+    replay_id = replay(deps)["replay_id"]
+    case = cases(deps)[0]
+    assert case["missed_count"] == 1 and not case.get("recent_alert")
+    return deps, replay_id, case
+
+
+def test_first_miss_auto_sends_without_hold(mock_app):
+    deps, rid, case = first_miss(mock_app)
+    p = case["proposal"]
+    assert case["status"] == "contacted" and p["status"] == "approved"
+    assert p["decided_by"] == "agent" and p["officer_id"] is None and p["autonomy"] == {"mode": "auto", "reasons": []}
+    (sent,) = [c for c in contacts(deps, rid) if c["by"] == "agent"]
+    assert sent["status"] == "sent" and sent["text"] == p["text"] and "officer_id" not in sent
+    mon = loan(deps)["monitoring"]
+    # 첫 연체(5주차)에서 멈추지 않고 이어 간다. 다음 미납은 재연체라 심사역 승인을 기다린다.
+    assert mon["paused_week"] > case["week"] and mon["pause_case_id"] != case["id"]
+    second = cases(deps)[1]
+    assert second["proposal"]["autonomy"] == {"mode": "officer", "reasons": ["not_first_miss"]}
+    assert [c["by"] for c in officer_contacts(deps, rid)] == ["agent"]
+
+
+def test_auto_send_redelivery_records_contact_once(mock_app, monkeypatch):
+    outbox = Outbox()
+    deps = missing_first_due(make_deps(mock_app, events=outbox, agents=FirstMissAgents()))
+    approved_loan(deps, applicant_id=BAKERY)
+    rid = replay(deps)["replay_id"]
+    pump(deps, outbox, topics=(TOPIC_FLOW,))
+    body = outbox.bodies(TOPIC_REPAYMENT)[0]
+    fail_once(monkeypatch, "_append_contact")  # 문서는 썼지만 연락 기록 전에 실패한 경우
+    with pytest.raises(RuntimeError, match="503"):
+        handle_repayment_updated(deps, body)
+    assert not officer_contacts(deps, rid)
+    handle_repayment_updated(deps, body)
+    handle_repayment_updated(deps, body)
+    assert [c["by"] for c in officer_contacts(deps, rid)] == ["agent"]
+    assert deps.store.read(ALERTS, json.loads(body)["case_id"], LOAN)["status"] == "contacted"
+
+
+def test_auto_send_blocked_by_weekly_limit_goes_to_officer(mock_app):
+    def full_week(deps):
+        deps.store.upsert(LOANS, dict(id="old", applicant_id=BAKERY))
+        deps.store.upsert(ALERTS, dict(id="contacts-old", loan_id="old", contacts=[
+            dict(ref=f"old-{i}", by="officer", on=FIRST_DUE.isoformat(), status="sent") for i in range(7)]))
+
+    deps, rid, case = first_miss(mock_app, full_week)
+    p = case["proposal"]
+    assert p["status"] == "pending_officer" and case["status"] == "proposal_pending"
+    assert p["autonomy"]["mode"] == "officer" and "check_failed:weekly_limit" in p["autonomy"]["reasons"]
+    assert loan(deps)["monitoring"]["status"] == "paused"
+    assert not [c for c in contacts(deps, rid) if c["by"] == "agent"]
+
+
+def test_auto_send_blocked_at_send_time_goes_to_officer(mock_app, monkeypatch):
+    monkeypatch.setattr(monitoring_module, "fair_check", lambda *a: "contact_hours")
+    deps, rid, case = first_miss(mock_app)
+    p = case["proposal"]
+    assert p["status"] == "pending_officer" and case["status"] == "proposal_pending"
+    assert p["autonomy"] == {"mode": "officer", "reasons": ["send_time_check:contact_hours"]}
+    assert "decided_by" not in p and loan(deps)["monitoring"]["status"] == "paused"
+    assert not [c for c in contacts(deps, rid) if c["by"] == "agent"]
+
+
+def test_auto_send_disabled_keeps_officer_hold(mock_app):
+    deps, rid, case = first_miss(mock_app, collections_auto_send=False)
+    p = case["proposal"]
+    assert p["status"] == "pending_officer" and p["autonomy"] == {"mode": "officer", "reasons": ["auto_send_disabled"]}
+    assert loan(deps)["monitoring"]["holds"] == ["collections_proposal"]
+
+
+def test_fallback_draft_never_auto_sends(mock_app):
+    deps, rid, case = missed_without_agents(mock_app)
+    p = case["proposal"]
+    assert p["status"] == "pending_officer" and "fallback_draft" in p["autonomy"]["reasons"]
+    assert loan(deps)["monitoring"]["status"] == "paused"
+
 @pytest.mark.parametrize("live,accepted", [(70000, False), (70001, True)])
 def test_usd_collection_worker_rechecks_live_cent_balance(mock_app, live, accepted):
     from shared.contracts import USD_V1

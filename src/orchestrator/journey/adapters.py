@@ -333,5 +333,6 @@ def build_deps(env: Mapping[str, str] = os.environ) -> Deps:
         # 동의 수명주기 예약에 꼭 필요하다(없으면 시작하지 않는다).
         queue=StorageQueueSender(env["QUEUE_ENDPOINT"], credential),
         week_pace_seconds=float(env.get("REPLAY_WEEK_SECONDS", REPLAY_WEEK_SECONDS)),
+        collections_auto_send=env.get("COLLECTIONS_AUTO_SEND", "true").lower() != "false",
         **agent_settings(env, lambda scope: credential.get_token(scope).token),
     )
