@@ -52,6 +52,7 @@ from journey.activities import (
     run_consent_agent,
     raw_container,
     schedule_lifecycle,
+    send_purpose_end,
     update_doc,
 )
 from journey.holds import HOLD_ORDER, held_status, pending_holds
@@ -207,6 +208,9 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
     if ended:
         log.warning("심사 동의가 끝나 재생할 수 없음: %s (%s)", loan_id, ended)
         return None
+    if loan.get("repaid_at"):
+        log.warning("상환 완료된 대출이라 재생할 수 없음: %s", loan_id)
+        return None
     # 동의·흐름 조회보다 먼저 대출 문서를 etag로 선점한다. 더블 클릭으로 큐 메시지가 두 번 오면 둘 다 위 확인을 통과하므로
     # (아직 아무도 문서에 쓰지 않았다) 선점에 진 쪽은 동의를 만들지 않고 물러난다.
     now, replay_id = deps.clock().isoformat(), f"rp-{uuid4().hex[:10]}"
@@ -247,6 +251,8 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
         if not is_usd(grant):
             raise ValueError("Monitoring consent product mismatch")
         consent_id = grant["consent_id"]
+        # 상환 완료 때 지난 재생의 사후 동의까지 목적 종료한다(_settle_payoff).
+        loan["monitoring_consent_ids"] = [*(loan.get("monitoring_consent_ids") or []), consent_id]
         schedule_lifecycle(
             deps,
             {
@@ -388,6 +394,8 @@ def resume_replay(deps: Deps, loan_id: str, replay_id: str, command_id: str,
     loan = update_doc(deps.store, LOANS, loan_id, loan_id, accept)
     if from_week is None or loan is None:
         return None
+    if loan["monitoring"]["status"] == "completed":
+        _settle_payoff(deps, loan_id)
     return {"loan_id": loan_id, "replay_id": replay_id, "mode": loan["monitoring"]["mode"], "from_week": from_week}
 
 
@@ -476,6 +484,8 @@ def _after_week(deps: Deps, loan_id: str, replay_id: str, week: int, case_id: st
         if mon["status"] in REPLAY_HELD:
             return "paused"
         if mon["status"] != "replaying":
+            if mon["status"] == "completed":
+                _settle_payoff(deps, loan_id)  # 재전달: 앞선 시도가 목적 종료 기록 전에 실패했으면 다시 한다
             return "done"
         ids = _week_cases(mon["weeks"][-1]) or ([case_id] if case_id else [])
         cases = [deps.store.read(ALERTS, cid, loan_id) for cid in ids]
@@ -487,6 +497,7 @@ def _after_week(deps: Deps, loan_id: str, replay_id: str, week: int, case_id: st
                 mon.update(status="completed")
                 loan["updated_at"] = deps.clock().isoformat()
                 if deps.store.replace(LOANS, loan, loan.get("_etag")):
+                    _settle_payoff(deps, loan_id)
                     return "done"
                 continue
             return "next"
@@ -528,6 +539,39 @@ def _refresh_hold(deps: Deps, loan_id: str) -> None:
 def _continue(deps: Deps, loan_id: str, replay_id: str, week: int, case_id: str | None) -> None:
     if _after_week(deps, loan_id, replay_id, week, case_id) == "next":
         _publish_week(deps, loan_id, replay_id, week + 1)
+
+
+def _settle_payoff(deps: Deps, loan_id: str) -> bool:
+    """재생이 끝났고 상환 원장의 모든 회차가 납부면 대출의 동의(심사·사후) 목적을 종료하고 repaid_at을 기록한다.
+
+    명령을 먼저 보내고 repaid_at을 나중에 쓴다. 기록이 실패하면 재시도가 명령을 다시 보낸다(목적 종료 중복은 무해하다).
+    plan_history로 나뉜 회차는 apply_change가 원래 회차를 원장에서 빼므로 남은 항목만 본다.
+    """
+    loan = deps.store.read(LOANS, loan_id, loan_id)
+    if not loan or loan.get("repaid_at") or (loan.get("monitoring") or {}).get("status") != "completed":
+        return False
+    schedule = (loan.get("repayment") or {}).get("schedule") or []
+    if not schedule or any(item["status"] != "paid" for item in schedule):
+        return False
+    ids = [loan["underwriting_consent_id"], *(loan.get("monitoring_consent_ids") or []), loan["monitoring"].get("consent_id")]
+    for cid in dict.fromkeys(c for c in ids if c):
+        try:
+            send_purpose_end(deps, cid, "loan_repaid", "system:monitoring")
+        except Exception as e:  # noqa: BLE001 - 한 동의의 실패가 다른 동의의 목적 종료를 막지 않는다
+            log.warning("상환 완료 목적 종료 명령 실패: %s %s %s", loan_id, cid, type(e).__name__)
+    settled = False
+
+    def mark(doc: dict[str, Any]) -> bool | None:
+        nonlocal settled
+        settled = False
+        if doc.get("repaid_at"):
+            return False
+        now = deps.clock().isoformat()
+        doc.update(repaid_at=now, updated_at=now)
+        settled = True
+
+    update_doc(deps.store, LOANS, loan_id, loan_id, mark)
+    return settled
 
 
 def process_week(deps: Deps, loan_id: str, replay_id: str, week: int) -> dict[str, Any] | None:
@@ -594,6 +638,8 @@ def process_week(deps: Deps, loan_id: str, replay_id: str, week: int) -> dict[st
     if deps.events is not None:
         if entry["alert_id"]:
             _publish_alert(deps, loan_id, entry["alert_id"])
+    if mon["status"] == "completed":
+        _settle_payoff(deps, loan_id)
     return entry
 
 

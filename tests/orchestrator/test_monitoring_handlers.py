@@ -25,6 +25,7 @@ from journey.monitoring import (
     TOPIC_ALERT,
     TOPIC_FLOW,
     TOPIC_REPAYMENT,
+    _settle_payoff,
     handle_flow_update,
     handle_replay,
     handle_restructure_decision,
@@ -786,6 +787,9 @@ def test_usd_officer_to_servicing(run_journey, seller, stress, high):
                 if source == "flow":
                     return [dict(r, loan_id="another") if r.get("loan_id") else r for r in rows]
                 return rows
+        # 다 갚은 대출은 새 재생을 막는다. 대출 불일치 검사는 repaid_at을 지운 문서로 본다.
+        assert doc["repaid_at"] and monitoring_module.start_replay(replace(deps, mock=WrongLoanFeed()), LOAN) is None
+        deps.store.upsert(LOANS, {k: v for k, v in loan(deps).items() if k != "repaid_at"})
         with pytest.raises(ValueError, match="loan"):
             monitoring_module.start_replay(replace(deps, mock=WrongLoanFeed()), LOAN)
 
@@ -1615,15 +1619,136 @@ def test_legacy_pause_alert_id_still_promotes(mock_app):
     assert loan(deps)["monitoring"]["status"] == "awaiting_resume"
 
 
-def test_new_replay_rebuilds_the_ledger(mock_app):
+def purpose_ends(deps):
+    return [m for q, m in deps.queue.sent if q == "consent-commands" and m["action"] == "purpose_end"]
+
+
+def test_repaid_replay_ends_both_consents_and_marks_loan(mock_app):
+    deps = make_deps(mock_app)
+    underwriting = approved_loan(deps, BAKERY)
+    replay(deps)
+    doc = loan(deps)
+    assert doc["monitoring"]["status"] == "completed"
+    assert all(s["status"] == "paid" for s in doc["repayment"]["schedule"])
+    sent = purpose_ends(deps)
+    assert {m["purpose"] for m in sent} == {"loan_repaid"} and {m["requested_by"] for m in sent} == {"system:monitoring"}
+    assert {m["consent_id"] for m in sent} == {underwriting["consent_id"], doc["monitoring"]["consent_id"]}
+    assert len(sent) == 2 and doc["repaid_at"] == NOW.isoformat()
+    assert doc["monitoring_consent_ids"] == [doc["monitoring"]["consent_id"]]
+
+
+def test_completed_with_missed_installment_keeps_consents(mock_app):
+    deps = make_deps(mock_app)  # dailylook: 마지막 회차 미납
+    approved_loan(deps)
+    rid = replay(deps)["replay_id"]
+    resume_until_done(deps, rid)
+    doc = loan(deps)
+    assert doc["monitoring"]["status"] == "completed"
+    assert any(s["status"] != "paid" for s in doc["repayment"]["schedule"])
+    assert not purpose_ends(deps) and not doc.get("repaid_at")
+
+
+def test_settle_payoff_twice_sends_once(mock_app):
+    deps = make_deps(mock_app)
+    approved_loan(deps, BAKERY)
+    replay(deps)
+    doc = loan(deps)
+    doc.pop("repaid_at")
+    deps.store.upsert(LOANS, doc)
+    deps.queue.sent.clear()
+    assert _settle_payoff(deps, LOAN) is True
+    assert len(purpose_ends(deps)) == 2
+    assert _settle_payoff(deps, LOAN) is False  # 동의는 아직 granted(큐 미처리)여도 repaid_at이 막는다
+    assert len(purpose_ends(deps)) == 2
+
+
+def test_payoff_without_monitoring_consent_ids_uses_current(mock_app):
+    deps = make_deps(mock_app)
+    underwriting = approved_loan(deps, BAKERY)
+    replay(deps)
+    doc = loan(deps)
+    for key in ("repaid_at", "monitoring_consent_ids"):
+        doc.pop(key)
+    deps.store.upsert(LOANS, doc)
+    deps.queue.sent.clear()
+    assert _settle_payoff(deps, LOAN) is True
+    assert sorted(m["consent_id"] for m in purpose_ends(deps)) == sorted(
+        [underwriting["consent_id"], doc["monitoring"]["consent_id"]])
+
+
+def test_payoff_ends_earlier_replays_consents_and_survives_one_send_failure(mock_app, monkeypatch, caplog):
+    deps = make_deps(mock_app)
+    underwriting = approved_loan(deps, BAKERY)
+    replay(deps)
+    first = loan(deps)["monitoring"]["consent_id"]
+    doc = loan(deps)
+    doc.pop("repaid_at")
+    deps.store.upsert(LOANS, doc)
+    replay(deps)  # 상환 완료 기록 전(예: 이 기능 이전)의 대출은 다시 재생할 수 있다
+    doc = loan(deps)
+    second = doc["monitoring"]["consent_id"]
+    assert doc["monitoring_consent_ids"] == [first, second]
+    doc.pop("repaid_at")
+    deps.store.upsert(LOANS, doc)
+    deps.queue.sent.clear()
+    send = deps.queue.send
+
+    def flaky(queue, message):
+        if message.get("consent_id") == first:
+            raise RuntimeError("queue down")
+        send(queue, message)
+
+    monkeypatch.setattr(deps.queue, "send", flaky)
+    assert _settle_payoff(deps, LOAN) is True
+    assert sorted(m["consent_id"] for m in purpose_ends(deps)) == sorted([underwriting["consent_id"], second])
+    assert "상환 완료 목적 종료 명령 실패" in caplog.text
+
+
+def test_redelivered_final_week_settles_payoff_once(mock_app):
+    outbox = Outbox()
+    deps = make_deps(mock_app, events=outbox)
+    approved_loan(deps, BAKERY)
+    replay(deps)
+    pump(deps, outbox)
+    assert loan(deps)["repaid_at"] and len(purpose_ends(deps)) == 2
+    last = outbox.bodies(TOPIC_FLOW)[-1]
+    handle_flow_update(deps, last)
+    assert len(purpose_ends(deps)) == 2
+    doc = loan(deps)  # 앞선 시도가 명령만 보내고 repaid_at 기록 전에 실패한 경우: 재전달이 다시 처리한다
+    doc.pop("repaid_at")
+    deps.store.upsert(LOANS, doc)
+    handle_flow_update(deps, last)
+    assert loan(deps)["repaid_at"] and len(purpose_ends(deps)) == 4
+
+
+def test_repaid_loan_rejects_new_replay(mock_app):
     deps = make_deps(mock_app)
     approved_loan(deps, BAKERY)
     first = replay(deps)["replay_id"]
+    before = loan(deps)
+    consents = [i for c, i in deps.store.docs if c == "consents"]
+    assert before["repaid_at"]
+    assert replay(deps) is None
+    after = loan(deps)
+    assert after["monitoring"]["replay_id"] == first and after["monitoring_consent_ids"] == before["monitoring_consent_ids"]
+    assert [i for c, i in deps.store.docs if c == "consents"] == consents
+
+
+def test_new_replay_rebuilds_the_ledger(mock_app):
+    # 다 갚은 대출은 다시 재생할 수 없다(test_repaid_loan_rejects_new_replay). 8주차 고객 응답 대기로 멈추는 대출을 멈춘 뒤 다시 재생한다.
+    deps = make_deps(mock_app)
+    approved_loan(deps)
+    first = replay(deps)["replay_id"]
+    settle_holds(deps)
+    assert replay(deps, action="stop", replay_id=first)["status"] == "stopped"
     second = replay(deps)["replay_id"]
     assert second != first
-    schedule = loan(deps)["repayment"]["schedule"]
-    assert len(schedule) == 6 and all(s["status"] == "paid" and not s["case_id"] for s in schedule)  # 26주 안에 6회 모두
-    assert [c["by"] for c in contacts(deps, second)] == ["reminder"] * 6
+    doc = loan(deps)
+    schedule = doc["repayment"]["schedule"]
+    assert len(schedule) == 6 and [s["status"] for s in schedule] == ["paid"] + ["scheduled"] * 5
+    assert [c["by"] for c in contacts(deps, second)].count("reminder") == 1  # 이전 재생의 안내 기록을 물려받지 않는다
+    assert len(doc["monitoring_consent_ids"]) == 2 and doc["monitoring_consent_ids"][-1] == doc["monitoring"]["consent_id"]
+    assert not doc.get("repaid_at")
 
 
 def test_reminder_is_not_resent_when_a_week_is_retried(mock_app):
