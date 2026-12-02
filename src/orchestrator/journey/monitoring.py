@@ -395,7 +395,10 @@ def resume_replay(deps: Deps, loan_id: str, replay_id: str, command_id: str,
     if from_week is None or loan is None:
         return None
     if loan["monitoring"]["status"] == "completed":
-        _settle_payoff(deps, loan_id)
+        try:
+            _settle_payoff(deps, loan_id)
+        except Exception:  # noqa: BLE001 - 재개는 이미 기록됐고 큐 재시도는 accept에서 걸러져 정산을 다시 하지 않는다
+            log.exception("상환 완료 정산 실패: %s %s", loan_id, replay_id)
     return {"loan_id": loan_id, "replay_id": replay_id, "mode": loan["monitoring"]["mode"], "from_week": from_week}
 
 
@@ -450,6 +453,10 @@ def _run_weeks(deps: Deps, loan_id: str, replay_id: str, first_week: int) -> Non
     except Exception as e:  # noqa: BLE001 - 큐 재시도는 26주를 처음부터 다시 돌린다(LLM 비용). 실패를 기록하고 콘솔에서 다시 시작한다
         loan = deps.store.read(LOANS, loan_id, loan_id)
         if loan and (loan.get("monitoring") or {}).get("replay_id") == replay_id:
+            if loan["monitoring"].get("status") == "completed":
+                # 완료 뒤 부수 작업(상환 완료 정산)의 실패는 재생 결과를 바꾸지 않는다.
+                log.exception("완료된 재생의 후속 처리 실패: %s %s", loan_id, replay_id)
+                return
             loan["updated_at"] = deps.clock().isoformat()
             if isinstance(e, ConsentEnded):
                 loan["monitoring"].update(status="stopped", error="monitoring_consent_ended", stopped_at=loan["updated_at"])
@@ -544,7 +551,9 @@ def _continue(deps: Deps, loan_id: str, replay_id: str, week: int, case_id: str 
 def _settle_payoff(deps: Deps, loan_id: str) -> bool:
     """재생이 끝났고 상환 원장의 모든 회차가 납부면 대출의 동의(심사·사후) 목적을 종료하고 repaid_at을 기록한다.
 
-    명령을 먼저 보내고 repaid_at을 나중에 쓴다. 기록이 실패하면 재시도가 명령을 다시 보낸다(목적 종료 중복은 무해하다).
+    명령을 먼저 보내고 repaid_at을 나중에 쓴다. repaid_at 기록이 실패하면 예외가 올라가고, 재시도(마지막 주차 재전달)가
+    명령을 다시 보낸다(목적 종료 중복은 무해하다). 동의 하나의 전송 실패는 경고만 남기고 repaid_at을 기록하므로 그 동의는
+    다시 보내지 않는다(원래 만료까지 남는다).
     plan_history로 나뉜 회차는 apply_change가 원래 회차를 원장에서 빼므로 남은 항목만 본다.
     """
     loan = deps.store.read(LOANS, loan_id, loan_id)
@@ -553,12 +562,12 @@ def _settle_payoff(deps: Deps, loan_id: str) -> bool:
     schedule = (loan.get("repayment") or {}).get("schedule") or []
     if not schedule or any(item["status"] != "paid" for item in schedule):
         return False
-    ids = [loan["underwriting_consent_id"], *(loan.get("monitoring_consent_ids") or []), loan["monitoring"].get("consent_id")]
+    ids = [loan.get("underwriting_consent_id"), *(loan.get("monitoring_consent_ids") or []), loan["monitoring"].get("consent_id")]
     for cid in dict.fromkeys(c for c in ids if c):
         try:
             send_purpose_end(deps, cid, "loan_repaid", "system:monitoring")
         except Exception as e:  # noqa: BLE001 - 한 동의의 실패가 다른 동의의 목적 종료를 막지 않는다
-            log.warning("상환 완료 목적 종료 명령 실패: %s %s %s", loan_id, cid, type(e).__name__)
+            log.warning("상환 완료 목적 종료 명령 실패: %s %s %s: %s", loan_id, cid, type(e).__name__, e)
     settled = False
 
     def mark(doc: dict[str, Any]) -> bool | None:

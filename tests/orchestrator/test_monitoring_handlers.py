@@ -1721,6 +1721,38 @@ def test_redelivered_final_week_settles_payoff_once(mock_app):
     assert loan(deps)["repaid_at"] and len(purpose_ends(deps)) == 4
 
 
+def refuse_repaid_writes(monkeypatch, deps):
+    """repaid_at 기록만 계속 etag 충돌로 만든다(update_doc이 Conflict를 낸다)."""
+    replace_doc = deps.store.replace
+    monkeypatch.setattr(deps.store, "replace", lambda c, doc, etag: False if doc.get("repaid_at") else replace_doc(c, doc, etag))
+
+
+def test_inline_payoff_conflict_keeps_replay_completed(mock_app, monkeypatch):
+    deps = make_deps(mock_app)
+    approved_loan(deps, BAKERY)
+    refuse_repaid_writes(monkeypatch, deps)
+    replay(deps)
+    mon = loan(deps)["monitoring"]
+    assert (mon["status"], mon["processed_week"], mon["error"]) == ("completed", WEEKS, None)
+    assert not loan(deps).get("repaid_at") and len(purpose_ends(deps)) == 2
+
+
+def test_resume_to_completion_survives_payoff_conflict(mock_app, monkeypatch):
+    deps = make_deps(mock_app)
+    approved_loan(deps, BAKERY)
+    rid = replay(deps)["replay_id"]
+    doc = loan(deps)  # 마지막 주차에서 멈췄다가 재개를 기다리는 상환 완료 대출
+    doc.pop("repaid_at")
+    doc["monitoring"].update(status="awaiting_resume", paused_week=WEEKS)
+    deps.store.upsert(LOANS, doc)
+    deps.queue.sent.clear()
+    refuse_repaid_writes(monkeypatch, deps)
+    assert replay(deps, action="resume", replay_id=rid)["from_week"] == WEEKS + 1
+    assert loan(deps)["monitoring"]["status"] == "completed" and len(purpose_ends(deps)) == 2
+    monkeypatch.undo()
+    assert replay(deps, action="resume", replay_id=rid) is None  # 큐 재시도는 accept에서 걸러진다
+
+
 def test_repaid_loan_rejects_new_replay(mock_app):
     deps = make_deps(mock_app)
     approved_loan(deps, BAKERY)
