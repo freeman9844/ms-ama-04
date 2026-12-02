@@ -16,7 +16,7 @@
 
 ## 리허설 전 (각 회차)
 
-- [ ] App Gateway `agw-amalend`가 `Running`.
+- [ ] App Gateway `agw-amalend`가 `Running`. 테넌트 비용 자동화가 매일 00:50 KST 전후로 게이트웨이를 멈춥니다(2026-11-30·12-01 활동 로그). 발표·리허설 30분 전에 `python -m ops smoke`를 돌리면 멈춘 게이트웨이를 다시 시작합니다(약 6분).
 - [ ] 신규 USD 접수 열림: `ca-console` 실행 리비전의 `USD_ORIGINATION_ENABLED`가 `true`, `/apply`의 `Apply` 버튼 활성([대본 T-1일 2번](demo-script.md#t-1일-전날)).
 - [ ] 리허설 PC 공인 IP가 WAF `allowOperatorOnly`에 있음, `demo.officer`로 로그인됨(비밀번호는 화면에 띄우지 않음).
 - [ ] `python -m ops smoke` 통과, `python -m ops fault status`가 `source: off`·`policy: off`.

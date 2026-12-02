@@ -50,12 +50,13 @@ PRIOR_YEAR_LEAD_DAYS = 21  # 지난해 같은 시점의 대출 전 3주도 함�
 
 # USD 주간 마켓 스냅샷 훅(build_usd_market_flow). Task 7이 조정할 수 있는 출발 값이다.
 USD_MARKET_LEAD_DAY = 7  # 정산 보류·블립의 취소율 상승은 대출 시작 이 날부터 반영한다
-USD_CANCEL_RISE_MULT = 3.0  # 취소율 배수(정산 보류·마켓 블립). 뷰티 업종처럼 기준 취소율이 낮은 셀러도
+USD_CANCEL_RISE_MULT = 3.0  # 취소율 배수(정산 보류). 뷰티 업종처럼 기준 취소율이 낮은 셀러도
 # base+0.02 문턱을 넘도록 브리프 기본값(2.5)에서 조정했다(Task 1 자체 조정, Task 7이 다시 볼 수 있다)
 USD_RATING_DROP = -0.3  # 반품 급증 때 주력 플랫폼 평점 변화
 USD_RATING_FROM_DAY = 21  # 평점 하락 시작일
 USD_GRADE_DOWN_DAY = 28  # 매출 부진 때 등급이 한 단계 내려가는 날
 USD_BLIP_DAYS = (35, 41)  # 마켓 블립이 지속되는 구간(포함)
+USD_BLIP_CANCEL_MULT = 3.5  # 블립 주 취소율 배수. 기준 취소율이 낮은 뷰티 셀러도 점수 85 아래로 분명히 내려가게 한다
 # 백테스트 전용 미납 유도 시나리오
 USD_DECLINE_STEP_PERCENT = 6  # 점진 매출 감소: 충격 뒤 매주 주문이 평소의 6%p씩 줄고
 USD_DECLINE_FLOOR_PERCENT = 40  # 이 비율에서 멈춘다
@@ -237,5 +238,5 @@ def _usd_market_hooks(scenario: FlowScenario, seller, start: date) -> MarketHook
     if scenario is FlowScenario.MARKET_BLIP:
         blip_from = start + timedelta(days=USD_BLIP_DAYS[0])
         blip_to = start + timedelta(days=USD_BLIP_DAYS[1])
-        return MarketHooks(cancel_mult=lambda d: USD_CANCEL_RISE_MULT if blip_from <= d <= blip_to else 1.0)
+        return MarketHooks(cancel_mult=lambda d: USD_BLIP_CANCEL_MULT if blip_from <= d <= blip_to else 1.0)
     return MarketHooks()

@@ -10,7 +10,7 @@ from agents import features, pg_ledger
 from agents.classify import Category, classify
 from mockapis import demo, postloan
 from mockapis.app import create_app as mock_app
-from mockapis.sellerdata.usd import business_reg_no, is_valid_brn
+from mockapis.sellerdata.usd import PLATFORM_RETURN_PERCENT, business_reg_no, is_valid_brn, platform_share_factor
 from policy.app import create_app
 from policy.engine import explain
 from policy.rules import rules_for_version
@@ -62,6 +62,15 @@ def test_order_value_differs_by_platform_while_reviews_keep_the_industry_basis()
     assert aov["coupang"] < aov["naver_smart_store"] < aov["qoo10"]
     assert rows["naver_smart_store"].orders_90d == rows["naver_smart_store"].gross_90d_cents // 4500
 
+
+def test_return_and_cancel_rates_differ_by_platform_but_keep_the_seller_rate():
+    rows = {p.platform_code: p for p in case_for(DAILY).marketplace.platforms}
+    returns = {c: p.return_90d_cents / p.gross_90d_cents for c, p in rows.items()}
+    cancels = {c: p.cancel_90d_cents / p.gross_90d_cents for c, p in rows.items()}
+    assert returns["qoo10"] < returns["naver_smart_store"] < returns["coupang"]
+    assert cancels["coupang"] < cancels["naver_smart_store"] < cancels["qoo10"]
+    seller = USD_SELLERS[DAILY]
+    assert sum(platform_share_factor(seller, PLATFORM_RETURN_PERCENT, c) * pct for c, pct in seller.channel_percent) == 100
 
 def underwrite(case, principal=500_000):
     return features.compute_usd_underwriting(
@@ -170,7 +179,7 @@ def test_actual_policy_endpoint_selects_by_contract():
 def test_usd_flow_rejects_a_gap_that_would_drop_pending_receipts():
     case = case_for(BAKERY)
     delayed = date(2026, 12, 1)
-    assert sum(s.net_cents for s in case.pending if AS_OF <= s.settled_on < delayed) == 369645
+    assert sum(s.net_cents for s in case.pending if AS_OF <= s.settled_on < delayed) == 369666
     with pytest.raises(ValueError, match="contiguous"):
         postloan.generate_usd_postloan(case, delayed, 1120, loan_id="after-gap",
                                        amount_cents=500000, installment_cents=84000)

@@ -98,3 +98,18 @@ def ip_filter_on(runner: Runner, ip: str) -> str:
     set_env(runner, FILTER_ENV, "true")
     provision(runner)
     return ip
+
+def ensure_gateway_running(runner: Runner) -> bool:
+    """App Gateway가 Stopped면 시작합니다(약 6분). 시작했으면 True. 테넌트 비용 자동화가 매일 밤 게이트웨이를
+    멈추므로(2026-12-01 확인) smoke가 콘솔 관문을 보기 전에 부릅니다."""
+    env = get_env(runner)
+    if not env.get("AZURE_RESOURCE_GROUP") or not env.get("APPGW_NAME"):
+        return False
+    az = subscription_runner(runner, env)
+    target = ["-g", env["AZURE_RESOURCE_GROUP"], "-n", env["APPGW_NAME"]]
+    state = az(["az", "network", "application-gateway", "show", *target, "--query", "operationalState",
+                "-o", "tsv"]).strip()
+    if state != "Stopped":
+        return False
+    az(["az", "network", "application-gateway", "start", *target, "-o", "none"])
+    return True

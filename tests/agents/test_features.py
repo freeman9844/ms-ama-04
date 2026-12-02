@@ -54,11 +54,11 @@ def _mkt_names(uw):
 @pytest.mark.parametrize(
     ("applicant_id", "months", "inflow", "dscr", "buffer", "vol", "match"),
     [
-        ("seller-dailylook-01", 12, 2_143_679, 7.445, 28.7, 0.172, 1.0),
-        ("seller-mangwon-02", 12, 1_325_411, 4.413, 28.8, 0.211, 1.0),
-        ("seller-glowlab-03", 12, 1_582_306, 4.19, 25.8, 0.228, 1.0),
-        ("seller-knitroom-04", 4, 1_090_373, 3.828, 29.1, 0.07, 1.0),
-        ("seller-candle-05", 12, 816_151, 3.15, 29.2, 0.101, 1.0),
+        ("seller-dailylook-01", 12, 2_143_966, 7.449, 28.7, 0.172, 1.0),
+        ("seller-mangwon-02", 12, 1_325_577, 4.415, 28.8, 0.211, 1.0),
+        ("seller-glowlab-03", 12, 1_582_489, 4.191, 25.8, 0.228, 1.0),
+        ("seller-knitroom-04", 4, 1_090_337, 3.828, 29.1, 0.069, 1.0),
+        ("seller-candle-05", 12, 816_101, 3.149, 29.2, 0.101, 1.0),
     ],
 )
 def test_features_match_calibration(cases, applicant_id, months, inflow, dscr, buffer, vol, match):
@@ -91,10 +91,10 @@ def test_policy_outcomes_for_demo_applicants(cases, applicant_id, decision, code
 def test_signals_explain_dscr(cases):
     uw = _underwrite(cases, "seller-dailylook-01")
     s = uw.signals
-    assert s["avg_monthly_noi_cents"] == 635_012
+    assert s["avg_monthly_noi_cents"] == 635_300
     assert s["avg_monthly_debt_service_cents"] == 0
     assert s["new_installment_cents"] == 85_289
-    assert s["avg_monthly_owner_draw_cents"] == 686_679
+    assert s["avg_monthly_owner_draw_cents"] == 686_966
     assert s["classification_rules"] == "classify-v1"
     assert uw.features.dscr == round(s["avg_monthly_noi_cents"] / s["new_installment_cents"], 3)
 

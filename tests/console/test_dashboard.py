@@ -242,6 +242,13 @@ def test_usd_marketplace_rows_show_sales_mix_order_value_late_shipments_and_payo
     assert [r["share"] for r in partial["platforms"]] == ["—", "—"]
 
 
+def test_usd_marketplace_names_the_retired_own_store_channel_as_legacy():
+    platforms = [{"platform": "own_store", "gross_90d_cents": 100}]
+    for lang, name in (("en", "Own store (legacy)"), ("ko", "자사몰(이전)")):
+        with i18n.use(lang):
+            card = usd_detail(marketplace={"available": True, "platforms": platforms})["marketplace"]
+        assert card["platforms"][0]["platform"] == name
+
 def test_usd_marketplace_partial_amounts_do_not_become_a_total():
     card = usd_detail(marketplace={"available": True, "platforms": [
         {"platform": "coupang", "pending_settlement_cents": 150}, {"platform": "11st"}]})["marketplace"]

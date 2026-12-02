@@ -253,6 +253,8 @@ def _settlement_cycle(platform: str) -> str:
 
 
 def _platform(code: str | None) -> str:
+    if code == "own_store":  # 2026-12-01 eBay·Qoo10 도입 전에 저장된 문서
+        return _("Own store (legacy)")
     return USD_CHANNEL_NAMES.get(code, code or "—")
 
 
