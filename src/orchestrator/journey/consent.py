@@ -484,7 +484,7 @@ async def handle_lifecycle_start(client: Any, body: str, store: Any) -> str | No
     if not should_start(status):
         log.info("중복 수명주기 시작 무시: %s (%s)", instance, status)
         return None
-    return await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, msg.model_dump(mode="json"))
+    return await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, msg.model_dump(mode="json", exclude_none=True))
 
 
 def _record_purpose_end(store: Any, cmd: UsdConsentCommand) -> str:
@@ -523,7 +523,7 @@ async def handle_consent_command(client: Any, body: str, store: Any) -> str:
     if status in ACTIVE:
         payload = {**tags, "requested_by": cmd.requested_by}
         if cmd.action == "purpose_end":
-            payload |= {"purpose": cmd.purpose, "delete_at": cmd.delete_at.isoformat()}
+            payload |= {"purpose": cmd.purpose, "delete_at": delete_at}
         await client.raise_event(instance, cmd.action, payload)
         outcome = "raised"
     elif should_start(status):
@@ -535,7 +535,7 @@ async def handle_consent_command(client: Any, body: str, store: Any) -> str:
             requested_by=cmd.requested_by,
             delete_at=delete_at,
         )
-        await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, start.model_dump(mode="json"))
+        await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, start.model_dump(mode="json", exclude_none=True))
         outcome = "started"
     else:
         if consent and consent.get("status") in ENDED_CONSENT and not consent.get("deletion_complete"):
@@ -550,7 +550,7 @@ async def handle_consent_command(client: Any, body: str, store: Any) -> str:
                 requested_by=cmd.requested_by,
                 delete_at=purpose_end["delete_at"] if purpose_end else None,
             )
-            await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, start.model_dump(mode="json"))
+            await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, start.model_dump(mode="json", exclude_none=True))
             return "retried"
         log.info("끝난 동의 수명주기 명령 무시: %s (%s)", instance, status)
         return "ignored"

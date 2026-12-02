@@ -706,6 +706,19 @@ def test_lifecycle_start_starts_once():
     assert asyncio.run(handle_lifecycle_start(client, "{}", store)) is None
 
 
+def test_lifecycle_start_input_omits_absent_delete_at():
+    # 이전 빌드의 LifecycleStart는 delete_at을 모른다(extra="forbid"). 롤백 뒤 재생이 깨지지 않게 None은 싣지 않는다.
+    body = json.dumps({**USD, "consent_id": "c-1", "expires_at": EXPIRES.isoformat()})
+    store = MemoryStore()
+    store.upsert("consents", {**USD, "id": "c-1", "consent_id": "c-1", "expires_at": EXPIRES.isoformat(), "status": "granted"})
+    client = FakeClient()
+    asyncio.run(handle_lifecycle_start(client, body, store))
+    backfill = FakeClient({"consent-c-1": "Failed"})
+    asyncio.run(handle_consent_command(backfill, command(action="expire_now"), store))
+    for (_, _, payload) in (client.started[0], backfill.started[0]):
+        assert "delete_at" not in payload
+
+
 @pytest.mark.parametrize("status", ["Running", "Pending"])
 def test_command_raises_event_and_withdraws_running_journey(status):
     client = FakeClient({"consent-c-1": status, "app-1": "Running"})
@@ -789,7 +802,7 @@ def test_purpose_end_keeps_earlier_recorded_delete_at():
     assert asyncio.run(handle_consent_command(client, purpose_command(purpose="loan_repaid"), store)) == "raised"
     assert store.read("consents", "c-1", "c-1")["purpose_end"] == earlier
     assert client.raised[0][1] == "purpose_end"
-    assert datetime.fromisoformat(client.raised[0][2]["delete_at"]) == START + timedelta(days=30)
+    assert datetime.fromisoformat(client.raised[0][2]["delete_at"]) == START + timedelta(days=5)
 
 
 def test_purpose_end_without_lifecycle_starts_with_delete_at():
