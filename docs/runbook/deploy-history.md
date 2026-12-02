@@ -1282,3 +1282,14 @@ python -m ops smoke
 - **증거 재측정:** 리드 백테스트 [`usd-lead-20261202113554`](../../eval/reports/usd-lead-20261202113554/report.md), 조기경보 평가 [`job-eval-5qk0rop`](../../eval/reports/job-eval-5qk0rop/report.md), 심사 평가 [`job-eval-u385zzj`](../../eval/reports/job-eval-u385zzj/report.md), 심사·안전성 평가 [`job-eval-vt80bia`](../../eval/reports/job-eval-vt80bia/report.md)(주입 저항 100%, PII 0/463, 반사실 일관성 75%).
 - **끝 상태:** 창 닫힘, WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지.
 - **되돌릴 때:** PR #46 이미지로 `ops deploy all`을 다시 하면 예전 공통 반품·취소율로 돌아갑니다. 저장된 신청 문서는 바뀌지 않습니다.
+
+## 2026-12-02 에이전트 자율 수준 공백 해소: 동의 목적 종료·추심 단계 자율·ADR-013 (PR #49)
+
+- **범위:** 신청 거절·실패·결정 없이 종료와 대출 상환 완료 때 동의 목적을 끝내고(`purpose_end`) 30일 뒤 삭제합니다. 목적 종료 뒤에는 갱신 안내를 보내지 않고, 상환 완료 대출(`repaid_at`)은 재생을 다시 시작할 수 없습니다(409). 추심은 저위험 첫 연체만 사전 승인 문구로 자동 발송하고(`COLLECTIONS_AUTO_SEND`, 기본 켜짐·인프라 설정 없음), 나머지는 사유 코드와 함께 심사역 승인을 기다립니다. 동의 기간은 365일입니다. [ADR-013](../adr/ADR-013-agent-autonomy-mapping.md).
+- **배포 순서:** `window open --acr` → `ops deploy all`(이미지 `20261202095324`, Function zip 성공) → `ops smoke` `job-smoke-vjex1uy` 성공 → **`window close`**.
+- **라이브 확인:**
+  - 배포 전 동의 `cc8b17bc…`(`app-20261202-2591aa`)에 갱신 안내를 보내 32초 뒤 "Renewal notice"가 보였습니다. 기존 수명주기 인스턴스가 새 코드에서 `remind_now`를 처리했습니다(App Insights).
+  - 새 신청 `app-20261202-853622` 거절 뒤 동의 탭에 "Scheduled deletion: 2027-01-01 (purpose ended: Application declined)", `Expire now (demo)` 뒤 삭제 증명 `Complete`.
+  - dailylook 대출 `app-20261124-803ef5` 재생 `rp-c5abd5f50c` 13주차 첫 추심 건이 승인 대기로 오고 "Why officer approval: … Hardship signal: sales_slump …"가 보였습니다. 이때 AI 게이트웨이 토큰 한도 초과로 초안은 대체 초안이었습니다. 제안은 대기 상태로 두었습니다.
+- **끝 상태:** 창 닫힘, WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. 인프라 변경 없음.
+- **되돌릴 때:** PR #48 이미지로 `ops deploy all`을 다시 하면 이전 동작으로 돌아갑니다. 새 코드가 만든 `purpose_ended` 동의와 `autonomy`가 있는 제안서는 이전 코드가 상태를 모르므로 되돌리기 전에 정리해야 합니다. 수명주기 입력에는 `delete_at`이 없을 때 키를 넣지 않아 이전 코드도 읽습니다.
