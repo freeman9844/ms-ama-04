@@ -49,6 +49,7 @@ def acts(**overrides):
         "evaluate_policy": lambda _: ELIGIBLE,
         "assess_credit": lambda _: ASSESSED,
         "register_monitoring": lambda p: {"loan_id": p["application_id"]},
+        "end_consent_purpose": lambda p: {"consent_id": p["consent_id"], "delete_at": None},
     }
     return base | overrides
 
@@ -319,3 +320,46 @@ def test_withdrawal_of_another_consent_is_ignored(run_journey):
     assert [e.name for e in ctx.events].count("consent_withdrawn") == 3
     assert [e.name for e in ctx.events].count("officer_decision") == 1
     assert ctx.saved[-1]["withdrawal"] is None and "withdrawn" not in statuses(ctx)
+
+
+def purpose_ends(ctx):
+    return [c.input for c in ctx.called("end_consent_purpose")]
+
+
+def test_decline_ends_underwriting_consent_purpose(run_journey):
+    result, ctx = run_journey(START, acts(), [("event", DECLINE)])
+    assert result["status"] == "declined"
+    assert purpose_ends(ctx) == [{"consent_id": "c-1", "purpose": "declined", "application_id": "app-1"}]
+    (call,) = ctx.called("end_consent_purpose")
+    assert call.retry is None
+    # 최종 상태를 저장한 뒤에 보낸다.
+    assert ctx.calls.index(call) > max(i for i, c in enumerate(ctx.calls) if c.name == "save_document")
+
+
+def test_closed_without_decision_ends_purpose(run_journey):
+    result, ctx = run_journey(START, acts(), [("timer",), ("timer",)])
+    assert result["status"] == "closed_no_decision"
+    assert purpose_ends(ctx) == [{"consent_id": "c-1", "purpose": "closed_no_decision", "application_id": "app-1"}]
+
+
+def test_failure_after_consent_ends_purpose(run_journey):
+    result, ctx = run_journey(START, acts(underwrite=boom))
+    assert result["status"] == "failed"
+    assert purpose_ends(ctx) == [{"consent_id": "c-1", "purpose": "failed", "application_id": "app-1"}]
+
+
+def test_failure_before_consent_sends_nothing(run_journey):
+    result, ctx = run_journey(START, acts(request_consent=boom))
+    assert result["status"] == "failed" and purpose_ends(ctx) == []
+
+
+@pytest.mark.parametrize("outcomes", [[("event", APPROVE)], [("withdraw", WITHDRAW)]])
+def test_approve_and_withdraw_do_not_end_purpose(run_journey, outcomes):
+    result, ctx = run_journey(START, acts(), outcomes)
+    assert result["status"] in ("approved", "withdrawn") and purpose_ends(ctx) == []
+
+
+def test_purpose_end_failure_keeps_final_status(run_journey):
+    result, ctx = run_journey(START, acts(end_consent_purpose=boom), [("event", DECLINE)])
+    assert result["status"] == "declined" and ctx.saved[-1]["status"] == "declined"
+    assert len(ctx.called("end_consent_purpose")) == 1

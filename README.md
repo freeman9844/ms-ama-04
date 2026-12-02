@@ -8,7 +8,7 @@ Case Study 18 캡스톤 데모다. 소상공인 운전자금 대출 심사를 2�
 
 [![AMALend Azure 아키텍처(2026-11-30, USD 심사): 심사역 콘솔, 대출 단계를 조율하는 Durable Functions, APIM AI 게이트웨이(에이전트별 연결·Decision-1.1 분류 API), 대출 심사·사후 관리·콘솔 지원을 맡는 Foundry 에이전트의 연결 관계](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)
 
-현행 에이전트는 9개다. 그림의 데이터 수집(AG-DATA) 카드는 KRW 시절 에이전트이고, USD 경로의 데이터 수집은 LLM을 부르지 않는 결정적 코드다([에이전트](docs/agents.md#데이터-수집결정적-단계-에이전트-아님)).
+현행 에이전트는 9개다. 그림의 데이터 수집(AG-DATA) 카드는 KRW 시절 에이전트이고, USD 경로의 데이터 수집은 LLM을 부르지 않는 결정적 코드다([에이전트](docs/agents.md#데이터-수집결정적-l3)). 추심(AG-COLL) 카드의 "sent only after officer approval"은 2026-12-02 이전 설명이고, 지금은 첫 연체·저위험이면 에이전트가 직접 보내는 단계 자율이다([ADR-013](docs/adr/ADR-013-agent-autonomy-mapping.md)).
 
 인프라 관점: [as-built 구성도](docs/diagrams/architecture-v4-en/01-amalend-asbuilt-en.png). 그림은 code-authored spec으로 생성한 이미지이고 사실의 기준은 같은 폴더의 spec.md·facts.json이다. 알려진 그림 오류(배지 번호 중복·누락)는 같은 폴더 pptx 노트에 적었다.
 
@@ -49,7 +49,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [비즈니스 케이스](docs/business-case.md) | 이해관계자·사업 목표와 데모 측정값 대조, 단위 경제, 미추진 비용, 파일럿 지표 |
 | [아키텍처](docs/architecture.md) | 컨테이너·네트워크·신청 흐름·사후 흐름·계약·장애 도메인·확장 경로 |
 | [에이전트](docs/agents.md) | 에이전트별 역할·도구·가드레일과 공통 런타임 |
-| [ADR 색인](docs/adr/README.md) | 아키텍처 결정 기록 ADR-001\~012(오케스트레이션·모델 배포·결정론 정책·네트워크·인증·AI 게이트웨이·App Gateway WAF 진입·USD 단일 상품과 i18n 등) |
+| [ADR 색인](docs/adr/README.md) | 아키텍처 결정 기록 ADR-001\~013(오케스트레이션·모델 배포·결정론 정책·네트워크·인증·AI 게이트웨이·App Gateway WAF 진입·USD 단일 상품과 i18n·에이전트 자율 수준 등) |
 | [위협 모델](docs/security/threat-model.md) | STRIDE + AI 위험, 통제와 잔여 위험 |
 | [비용 모델](docs/cost-model.md) | 건당 AI 비용·월 고정비·월 물량별 건당 총비용 |
 | [한계와 운영 전환](docs/limitations.md) | as-built 한계, 상위 Spec 위험 현황, 운영 전환 체크리스트 |
@@ -120,3 +120,4 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | App Insights 전 구간 | 콘솔·Mock API·평가·운영 Job까지 App Insights 연결(PR #42\~43) | [기록](docs/runbook/deploy-history.md#2026-12-01-콘솔mock-api평가운영-job-app-insights-연결pr-42) |
 | eBay·Qoo10 | 자사몰 → 업종별 해외 채널(eBay·Qoo10), 마켓 판매 성과 표에서 등급을 빼고 객단가·지연 출고율·정산 주기 추가(PR #44\~46) | [기록](docs/runbook/deploy-history.md#2026-12-01-마켓-ebayqoo10-도입과-마켓-판매-성과-표-정리pr-4445) |
 | 플랫폼별 반품·취소율 | 플랫폼별 반품·취소율, 이전 자사몰 표시, `ops smoke` 게이트웨이 자동 시작, 리드·평가 재측정(PR #47) | [기록](docs/runbook/deploy-history.md#2026-12-02-플랫폼별-반품취소율-게이트웨이-자동-시작-증거-재측정pr-47) · [`usd-lead-20261202113554`](eval/reports/usd-lead-20261202113554/report.md) |
+| 에이전트 자율 수준 | 추심 단계 자율(저위험 첫 연체 자동 발송), 동의 목적 종료(거절·미결·실패·상환 완료 뒤 30일 유예 삭제), 다섯 에이전트 대응([ADR-013](docs/adr/ADR-013-agent-autonomy-mapping.md)) | [Spec](docs/superpowers/specs/2026-12-02-agent-autonomy-gaps-design.md) |

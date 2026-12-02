@@ -100,6 +100,11 @@ def register_monitoring(payload: dict) -> dict:
     return ACTIVITIES["register_monitoring"](deps(), payload)
 
 
+@app.activity_trigger(input_name="payload")
+def end_consent_purpose(payload: dict) -> dict:
+    return ACTIVITIES["end_consent_purpose"](deps(), payload)
+
+
 @app.queue_trigger(arg_name="msg", queue_name="consent-lifecycle", connection="AzureWebJobsStorage")
 @app.durable_client_input(client_name="client")
 async def consent_lifecycle_start(msg: func.QueueMessage, client: df.DurableOrchestrationClient) -> None:

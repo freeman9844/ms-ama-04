@@ -166,6 +166,12 @@
   "Tax filings": "세무 신고 내역",
   "Card and PG settlements": "카드·PG 정산 내역",
   "Consent period expired": "동의 기간 만료",
+  "Purpose ended": "목적 종료",
+  "Application declined": "신청 거절",
+  "Closed without decision": "결정 없이 종료",
+  "Processing failed": "처리 실패",
+  "Loan repaid": "상환 완료",
+  "Scheduled deletion: %(date)s (purpose ended: %(purpose)s)": "삭제 예정: %(date)s (목적 종료: %(purpose)s)",
   "Working-capital loan underwriting": "운전자금 대출 심사",
   "Enter a loan term of 6 to 12 months.": "대출 기간은 6~12개월로 입력해야 합니다."
 }

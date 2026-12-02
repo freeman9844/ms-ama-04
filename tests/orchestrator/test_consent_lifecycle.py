@@ -17,6 +17,7 @@ from agents.runtime import AgentRun, FoundryAgents
 from journey.activities import ConsentEnded, Deps, _remember_foundry, assemble_data, request_consent
 from journey.adapters import BlobRawStore, CosmosStore, HttpMockApi, HttpPolicyApi
 from journey.models import KST
+from journey import consent as consent_module
 from journey.consent import (
     CONSENT_ACTIVITIES,
     LIFECYCLE_ORCHESTRATOR,
@@ -620,6 +621,55 @@ def test_deletion_failure_skips_deletion_notice(run_lifecycle):
     assert not ctx.called("send_consent_notice") and ctx.custom_status == "deletion_failed"
 
 
+def end_payload(days, purpose="declined"):
+    return {"requested_by": "system:journey", "purpose": purpose,
+            "delete_at": (START + timedelta(days=days)).isoformat()}
+
+
+def test_purpose_end_moves_expiry_and_skips_renewal(run_lifecycle):
+    result, ctx = run_lifecycle([("purpose_end", end_payload(3)), ("timer",)])
+    assert result == {"consent_id": "c-1", "status": "deleted", "reason": "purpose_ended", "notice": "sent"}
+    assert names(ctx) == [("delete_consent_data", "purpose_end"), ("send_consent_notice", "deletion")]
+    assert ctx.timers[-1].input == START + timedelta(days=3)
+    assert ctx.called("delete_consent_data")[0].input["requested_by"] == "system:journey"
+
+
+def test_earlier_purpose_end_wins(run_lifecycle):
+    _, ctx = run_lifecycle([("purpose_end", end_payload(3)), ("purpose_end", end_payload(9)), ("timer",)])
+    assert ctx.timers[-1].input == START + timedelta(days=3)
+    assert [e.name for e in ctx.events].count("purpose_end") == 3
+
+
+def test_revoke_during_purpose_grace_deletes_as_revoked(run_lifecycle):
+    result, ctx = run_lifecycle([("purpose_end", end_payload(3)), ("revoke", {"requested_by": "borrower:x"})])
+    assert result["reason"] == "revoked"
+    assert ctx.called("delete_consent_data")[0].input["requested_by"] == "borrower:x"
+
+
+def test_past_delete_at_deletes_without_timer(run_lifecycle):
+    result, ctx = run_lifecycle([("purpose_end", end_payload(-1))])
+    assert result["reason"] == "purpose_ended" and len(ctx.timers) == 1  # 첫 대기 타이머만
+
+
+def test_remind_now_after_purpose_end_sends_no_renewal(run_lifecycle):
+    outcomes = [("purpose_end", end_payload(3)), ("remind_now", {"requested_by": "officer"}), ("timer",)]
+    result, ctx = run_lifecycle(outcomes)
+    assert result["reason"] == "purpose_ended"
+    assert names(ctx) == [("delete_consent_data", "purpose_end"), ("send_consent_notice", "deletion")]
+    assert [e.name for e in ctx.events].count("remind_now") == 2
+    assert ctx.timers[-1].input == START + timedelta(days=3)
+    assert ctx.called("delete_consent_data")[0].input["requested_by"] == "system:journey"
+    assert ctx.custom_status == "deleted"
+
+
+def test_initial_purpose_end_waits_for_grace(run_lifecycle):
+    result, ctx = run_lifecycle([("timer",)], initial="purpose_end", requested_by="system:journey",
+                                delete_at=(START + timedelta(days=2)).isoformat())
+    assert result["reason"] == "purpose_ended" and ctx.timers[0].input == START + timedelta(days=2)
+    assert names(ctx) == [("delete_consent_data", "purpose_end"), ("send_consent_notice", "deletion")]
+    assert ctx.custom_status == "deleted"
+
+
 # --- 큐 처리 ---
 
 
@@ -654,6 +704,19 @@ def test_lifecycle_start_starts_once():
     running = FakeClient({"consent-c-1": "Running"})
     assert asyncio.run(handle_lifecycle_start(running, body, store)) is None and not running.started
     assert asyncio.run(handle_lifecycle_start(client, "{}", store)) is None
+
+
+def test_lifecycle_start_input_omits_absent_delete_at():
+    # 이전 빌드의 LifecycleStart는 delete_at을 모른다(extra="forbid"). 롤백 뒤 재생이 깨지지 않게 None은 싣지 않는다.
+    body = json.dumps({**USD, "consent_id": "c-1", "expires_at": EXPIRES.isoformat()})
+    store = MemoryStore()
+    store.upsert("consents", {**USD, "id": "c-1", "consent_id": "c-1", "expires_at": EXPIRES.isoformat(), "status": "granted"})
+    client = FakeClient()
+    asyncio.run(handle_lifecycle_start(client, body, store))
+    backfill = FakeClient({"consent-c-1": "Failed"})
+    asyncio.run(handle_consent_command(backfill, command(action="expire_now"), store))
+    for (_, _, payload) in (client.started[0], backfill.started[0]):
+        assert "delete_at" not in payload
 
 
 @pytest.mark.parametrize("status", ["Running", "Pending"])
@@ -703,6 +766,76 @@ def test_command_after_failed_deletion_restarts_lifecycle_to_retry(ended, initia
     store.upsert("consents", {**store.read("consents", "c-1", "c-1"), "deletion_complete": True})
     again = FakeClient({"consent-c-1": "Completed"})
     assert asyncio.run(handle_consent_command(again, cmd, store)) == "ignored" and not again.started
+
+
+DELETE_AT = (START + timedelta(days=30)).isoformat()
+
+
+def purpose_command(delete_at=DELETE_AT, purpose="declined"):
+    return command(action="purpose_end", requested_by="system:journey", purpose=purpose, delete_at=delete_at)
+
+
+def granted_doc(store, **fields):
+    store.upsert("consents", {**USD, "id": "c-1", "consent_id": "c-1", "application_id": "app-1",
+                              "expires_at": EXPIRES.isoformat(), "status": "granted", **fields})
+
+
+def test_purpose_end_command_records_schedule_and_raises_event():
+    store = MemoryStore()
+    granted_doc(store)
+    client = FakeClient({"consent-c-1": "Running", "app-1": "Running"})
+    assert asyncio.run(handle_consent_command(client, purpose_command(), store)) == "raised"
+    record = store.read("consents", "c-1", "c-1")["purpose_end"]
+    assert (record["purpose"], datetime.fromisoformat(record["delete_at"])) == ("declined", START + timedelta(days=30))
+    assert datetime.fromisoformat(record["at"]).tzinfo is not None
+    assert store.read("consents", "c-1", "c-1")["status"] == "granted"
+    ((instance, name, payload),) = client.raised  # 철회가 아니므로 신청 여정에는 알리지 않는다
+    assert (instance, name) == ("consent-c-1", "purpose_end")
+    assert payload == {**USD, "requested_by": "system:journey", "purpose": "declined", "delete_at": record["delete_at"]}
+
+
+def test_purpose_end_keeps_earlier_recorded_delete_at():
+    store = MemoryStore()
+    earlier = {"purpose": "declined", "at": START.isoformat(), "delete_at": (START + timedelta(days=5)).isoformat()}
+    granted_doc(store, purpose_end=earlier)
+    client = FakeClient({"consent-c-1": "Running"})
+    assert asyncio.run(handle_consent_command(client, purpose_command(purpose="loan_repaid"), store)) == "raised"
+    assert store.read("consents", "c-1", "c-1")["purpose_end"] == earlier
+    assert client.raised[0][1] == "purpose_end"
+    assert datetime.fromisoformat(client.raised[0][2]["delete_at"]) == START + timedelta(days=5)
+
+
+def test_purpose_end_without_lifecycle_starts_with_delete_at():
+    store = MemoryStore()
+    granted_doc(store)
+    client = FakeClient({"consent-c-1": "Failed"})
+    assert asyncio.run(handle_consent_command(client, purpose_command(), store)) == "started"
+    (_, _, payload) = client.started[0]
+    assert payload["initial"] == "purpose_end" and payload["requested_by"] == "system:journey"
+    assert datetime.fromisoformat(payload["delete_at"]) == START + timedelta(days=30)
+    assert store.read("consents", "c-1", "c-1")["purpose_end"]["purpose"] == "declined"
+
+
+def test_purpose_end_for_deleted_consent_is_ignored_and_doc_untouched():
+    store = MemoryStore()
+    granted_doc(store, status="purpose_ended", deletion_complete=True)
+    before = store.read("consents", "c-1", "c-1")
+    client = FakeClient({"consent-c-1": "Completed"})
+    assert asyncio.run(handle_consent_command(client, purpose_command(), store)) == "ignored"
+    assert store.read("consents", "c-1", "c-1") == before and not client.raised and not client.started
+
+
+def test_command_after_failed_purpose_end_deletion_retries_with_recorded_delete_at():
+    store = MemoryStore()
+    record = {"purpose": "declined", "at": START.isoformat(), "delete_at": (START + timedelta(days=5)).isoformat()}
+    granted_doc(store, status="purpose_ended", deletion_complete=False, purpose_end=record)
+    before = store.read("consents", "c-1", "c-1")
+    client = FakeClient({"consent-c-1": "Completed"})
+    assert asyncio.run(handle_consent_command(client, command(action="remind_now", requested_by="officer"), store)) == "retried"
+    (_, _, payload) = client.started[0]
+    assert payload["initial"] == "purpose_end"
+    assert datetime.fromisoformat(payload["delete_at"]) == START + timedelta(days=5)
+    assert store.read("consents", "c-1", "c-1") == before
 
 
 def test_command_for_unknown_completed_or_invalid_is_dropped():
@@ -1028,6 +1161,32 @@ def test_sweep_rediscovers_failed_notice_without_repeating_deletion(mock_client,
     assert deps.store.read(PROOFS_CONTAINER, cid, cid) == proof
     assert deps.agents.deleted_conversations.count("conv_a") == 1
     assert deps.agents.deleted_containers == ["cntr_1"]
+
+
+def test_sweep_deletes_raw_leftover_of_purpose_ended_consent(mock_client, monkeypatch):
+    # 목적 종료로 지우는 중에 원천 쓰기가 끼어들어 남은 데이터도 정리 스캔이 찾아 지운다.
+    deps = make_deps(mock_client, FoundryRunner())
+    cid = granted(deps)["consent_id"]
+    request = end(cid, reason="purpose_ended", trigger="purpose_end", by="system:journey")
+    doc = deps.store.read("consents", cid, cid)
+    deps.store.upsert("consents", dict(doc, status="purpose_ended", raw_write_count=1, deletion_request=request))
+    deps.raw.put_json(f"consent-{cid}", "flow.json", {"sample": 1})
+    cosmos = repair_scan(deps.store, cid)
+    monkeypatch.setattr(deps.store, "pending_raw_repairs", cosmos.pending_raw_repairs, raising=False)
+    assert cosmos.pending_raw_repairs() == [cid]
+    sweep_raw_repairs(deps)
+    proof = deps.store.read(PROOFS_CONTAINER, cid, cid)
+    assert proof["complete"] and proof["reason"] == "purpose_ended" and proof["trigger"] == "purpose_end"
+    assert deps.raw.manifest(f"consent-{cid}") is None
+    assert not cosmos.pending_raw_repairs()
+
+
+def test_foundry_repair_without_request_keeps_purpose_end_trigger(monkeypatch):
+    seen = []
+    deps = SimpleNamespace(store=SimpleNamespace(read=lambda *_: None))
+    monkeypatch.setattr(consent_module, "delete_consent_data", lambda _, request: seen.append(request))
+    consent_module.repair_foundry(deps, {"id": "c-9", "status": "purpose_ended"})
+    assert seen == [{"consent_id": "c-9", "reason": "purpose_ended", "trigger": "purpose_end", "requested_by": "system"}]
 
 
 def test_repair_accepts_verified_legacy_checkpoint_before_ack(mock_client, monkeypatch):

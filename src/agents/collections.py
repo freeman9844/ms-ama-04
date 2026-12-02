@@ -4,6 +4,9 @@
 - 에이전트는 제안만 한다(propose: 보낼 승인 스크립트, 재조정 상담 여부, 이유). 아무것도 보내지 않는다.
   제안서(build_proposal)는 실제로 보낼 문구·판단 근거·정책 확인 결과를 결정적으로 조립하고,
   심사역이 승인·수정·반려한 결정(settle_proposal)만 발송·재조정 요청이 된다(재조정 결정도 사람만 한다).
+- 단계 자율(autonomy_for, 설계 §5.2): 어려움 신호 없는 첫 연체에 에이전트가 사전 승인 스크립트(AUTO_SEND_SCRIPTS)를
+  제안했고 정책 확인을 모두 통과하면 심사역 승인 없이 그 문구를 그대로 보낸다(by="agent"). 판정은 LLM 없이 규칙으로 한다.
+  그 밖의 건(재연체·어려움 신호·폴백 제안·검사 실패)은 모두 심사역 승인을 기다린다.
 - 상환일 3일 전 안내(remind)는 LLM 없이 결정적으로 보낸다.
 - 공정 추심 규칙(7일 7회, 08:00~21:00 KST)은 발송 시점에 결정적으로 강제한다. 위반이면 발송하지 않고 deferred로 남긴다.
   심사역이 승인·수정한 문구는 실제 시각으로 검사한다.
@@ -63,6 +66,8 @@ USD_SCRIPTS = {
 # 미납과 함께 볼 때 재조정 상담 근거가 되는 조기경보 원인(스펙 §7.1).
 HARDSHIP_CAUSES = {"sales_slump", "settlement_hold", "return_spike", "high_cost_borrowing"}
 _HARDSHIP_CATEGORIES = [c.value for c in HardshipCategory if c.value != "none"]
+# 저위험 첫 연체에 심사역 승인 없이 보낼 수 있는 사전 승인 스크립트(단계 자율, 설계 §5.2).
+AUTO_SEND_SCRIPTS = ("check_in", "payment_reminder", "missed_payment")
 
 INSTRUCTIONS = ("Review the missed installment and contacts. Propose only an approved script "
                 "using propose. Never send a message. Explain grounds in English; monetary evidence is USD cents. "
@@ -428,6 +433,28 @@ class Settled:
     errors: list[str]
 
 
+def autonomy_for(case: RepaymentCase, proposal: Mapping[str, Any], *, enabled: bool) -> dict[str, Any]:
+    """자동 발송(auto)인지 심사역 승인(officer)인지 LLM 없이 정한다. reasons는 승인으로 보내는 사유 코드다."""
+    reasons = []
+    if not enabled:
+        reasons.append("auto_send_disabled")
+    if case.missed_count != 1:
+        reasons.append("not_first_miss")
+    if proposal.get("script_id") not in AUTO_SEND_SCRIPTS:
+        reasons.append("script_needs_officer")
+    # 경보 원인은 case에서 읽는다(제안서 evidence.recent_alert에는 secondary_causes가 없다).
+    alert = case.recent_alert or {}
+    signals = [(proposal.get("hardship") or {}).get("category")]
+    signals += [c for c in (alert.get("primary_cause"), *(alert.get("secondary_causes") or ())) if c in HARDSHIP_CAUSES]
+    if alert.get("severity") == "high":
+        signals.append("severity_high")
+    reasons += [f"hardship_signal:{s}" for s in dict.fromkeys(s for s in signals if s)]
+    if proposal.get("by") == "fallback":
+        reasons.append("fallback_draft")
+    reasons += [f"check_failed:{k['id']}" for k in proposal.get("checks") or () if not k.get("ok")]
+    return {"mode": "officer" if reasons else "auto", "reasons": reasons}
+
+
 def usd_text_choices(script: str, decision: str, case: RepaymentCase) -> list[str]:
     if script not in USD_SCRIPTS:
         return []
@@ -458,12 +485,17 @@ def settle_proposal(
     now: datetime,
     officer_id: str,
     case: RepaymentCase,
+    by: Literal["officer", "agent"] = "officer",
 ) -> Settled:
-    """심사역 결정(승인·수정·반려)을 적용한다(스펙 §7.3). 오류가 있으면 아무것도 보내거나 바꾸지 않는다."""
+    """심사역 결정(승인·수정·반려)을 적용한다(스펙 §7.3). 오류가 있으면 아무것도 보내거나 바꾸지 않는다.
+
+    by="agent"는 저위험 첫 연체 자동 발송이다. 심사역이 없으므로 officer_id를 남기지 않는다.
+    """
     unchanged = dict(proposal)
     if proposal.get("status") != "pending_officer":
         return Settled(unchanged, None, None, ["이미 결정된 제안입니다."])
     reason = (reason or "").strip()
+    decider = {"decided_by": by, "officer_id": officer_id if by == "officer" else None}
     # 재조정 상담은 에이전트 권고일 뿐, 심사역이 명시적으로 포함할 때만 요청을 만든다(기본은 문구만 발송).
     hardship = proposal.get("hardship") if include_hardship is True else None
     if include_hardship is True and not hardship and decision in ("approve", "modify"):
@@ -475,7 +507,7 @@ def settle_proposal(
     elif decision == "reject":
         if not reason:
             return Settled(unchanged, None, None, ["반려 사유를 입력해 주세요."])
-        decided = {**proposal, "status": "rejected", "officer_id": officer_id, "decided_at": now.isoformat(),
+        decided = {**proposal, "status": "rejected", **decider, "decided_at": now.isoformat(),
                    "decision_reason": reason}
         return Settled(decided, None, None, [])
     else:
@@ -483,9 +515,10 @@ def settle_proposal(
     issues = proposal_text_issues(send_text, str(proposal.get("script_id")), decision, case)
     if issues:
         return Settled(unchanged, None, None, issues)
-    contact = remind(case.case_id, contacts, case.contact_on, now, script_id=str(proposal.get("script_id")), by="officer",
+    contact = remind(case.case_id, contacts, case.contact_on, now, script_id=str(proposal.get("script_id")), by=by,
                      text=send_text)
-    contact["officer_id"] = officer_id
+    if by == "officer":
+        contact["officer_id"] = officer_id
     restructure = None
     if hardship:
         restructure = {
@@ -495,7 +528,7 @@ def settle_proposal(
             "status": "pending_officer",
             "created_at": now.isoformat(),
         }
-    decided = {**proposal, "status": "approved" if decision == "approve" else "modified", "officer_id": officer_id,
+    decided = {**proposal, "status": "approved" if decision == "approve" else "modified", **decider,
                "decided_at": now.isoformat(), "decision_reason": reason}
     if decision == "modify":
         decided["sent_text"] = send_text

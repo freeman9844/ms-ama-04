@@ -1,10 +1,12 @@
 import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from pydantic import ValidationError
 
+from journey.activities import COMMAND_QUEUE, Deps, end_consent_purpose, send_purpose_end
 from journey.metering import METER_KEY
-from journey.models import UsdStartRequest
+from journey.models import PURPOSE_END_GRACE_DAYS, UsdConsentCommand, UsdStartRequest
 from shared.contracts import USD_V1
 
 # test_journey.py와 같은 상수(importlib 모드라 테스트 모듈끼리 import할 수 없다).
@@ -133,3 +135,58 @@ def test_meta_and_tags_are_passed_only_when_present(run_journey):
     assert "_tags" not in tagged.called("register_monitoring")[0].input
     doc = tagged.saved[-1]
     assert (doc["source"], doc["run_id"], doc["submitted_at"]) == ("load", "load-1", "2026-11-01T14:59:00+00:00")
+
+
+class _Store:
+    def __init__(self, *docs):
+        self.docs = {d["id"]: d for d in docs}
+
+    def read(self, container, item_id, partition_key):
+        assert container == "consents"
+        return self.docs.get(item_id)
+
+
+class _Queue:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, queue, message):
+        self.sent.append((queue, message))
+
+
+NOW = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
+
+
+def purpose_deps(status="granted", queue=None):
+    store = _Store({**USD, "id": "c-1", "consent_id": "c-1", "status": status})
+    return Deps(store=store, raw=None, mock=None, policy=None, events=None, pseudonym_key=b"k" * 32,
+                clock=lambda: NOW, queue=queue)
+
+
+def test_end_consent_purpose_queues_command_after_grace():
+    queue = _Queue()
+    result = end_consent_purpose(
+        purpose_deps(queue=queue), {"consent_id": "c-1", "purpose": "declined", "application_id": "app-1"})
+    delete_at = NOW + timedelta(days=PURPOSE_END_GRACE_DAYS)
+    assert result == {"consent_id": "c-1", "delete_at": delete_at.isoformat()}
+    ((name, message),) = queue.sent
+    assert name == COMMAND_QUEUE == "consent-commands"
+    command = UsdConsentCommand.model_validate(message)
+    assert (command.action, command.purpose, command.requested_by) == ("purpose_end", "declined", "system:journey")
+    assert command.delete_at == NOW + timedelta(days=30)
+    # 철회 이벤트 경로와 섞이지 않게 신청 ID는 싣지 않는다. 빈 필드도 싣지 않는다.
+    assert "application_id" not in message and None not in message.values()
+
+
+@pytest.mark.parametrize("status", ["expired", "revoked", "purpose_ended"])
+def test_send_purpose_end_skips_ended_consent(status):
+    queue = _Queue()
+    assert send_purpose_end(purpose_deps(status, queue), "c-1", "declined", "system:journey") is None
+    assert queue.sent == []
+
+
+def test_send_purpose_end_skips_missing_consent_or_queue():
+    queue = _Queue()
+    assert send_purpose_end(purpose_deps(queue=queue), "c-9", "failed", "system:journey") is None
+    assert queue.sent == []
+    assert send_purpose_end(purpose_deps(), "c-1", "failed", "system:journey") is None

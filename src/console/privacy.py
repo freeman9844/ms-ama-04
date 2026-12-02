@@ -5,7 +5,16 @@ from typing import Any, Protocol
 from agents.notices import DECISION_LABELS, RETAINED, REASON_LABELS, SCOPE_LABELS
 from journey.models import CONSENT_PURPOSE
 
-CONSENT_STATUS_LABELS = {"granted": "Active", "expired": "Expired", "revoked": "Revoked", "void": "Void"}
+CONSENT_STATUS_LABELS = {
+    "granted": "Active", "expired": "Expired", "revoked": "Revoked", "void": "Void", "purpose_ended": "Purpose ended",
+}
+# 동의 문서 purpose_end.purpose(목적이 끝난 까닭). 동의 문서의 purpose(동의 목적 문구)와 다르다.
+PURPOSE_END_LABELS = {
+    "declined": "Application declined",
+    "closed_no_decision": "Closed without decision",
+    "failed": "Processing failed",
+    "loan_repaid": "Loan repaid",
+}
 GRIEVANCE_STATUS_LABELS = {
     "pending_officer": "Pending",
     "resolved_upheld": "Uphold original decision",
@@ -28,6 +37,7 @@ RETAINED_NOTE_LABELS = {"심사 판단 기록(파생 지표와 근거 ID)": RETA
 
 LABEL_FILTERS = {
     "consent_status": CONSENT_STATUS_LABELS,
+    "purpose_end_label": PURPOSE_END_LABELS,
     "grievance_status": GRIEVANCE_STATUS_LABELS,
     "outcome_label": OUTCOME_LABELS,
     "notice_label": NOTICE_LABELS,

@@ -137,6 +137,17 @@ SCRIPT_LABELS = {
     "early_reminder": "5-day early reminder",
     "self_plan_offer": "Repayment plan offer",
 }
+# 추심 제안서가 심사역 승인으로 간 사유(agents.collections.autonomy_for·run_collections의 autonomy.reasons).
+# 사유 코드는 "hardship_signal:sales_slump"처럼 콜론 뒤 세부를 달 수 있다.
+AUTONOMY_REASON_LABELS = {
+    "auto_send_disabled": "Auto-send is turned off",
+    "not_first_miss": "Not the first missed installment",
+    "script_needs_officer": "Script needs officer approval",
+    "hardship_signal": "Hardship signal",
+    "fallback_draft": "Fallback draft (agent unavailable)",
+    "check_failed": "Check failed",
+    "send_time_check": "Blocked by the send-time check",
+}
 CONTACT_STATUS_LABELS = {"sent": "Sent", "deferred": "Deferred", "skipped": "Skipped"}
 CONTACT_REASON_LABELS = {"contact_hours": "Outside contact hours", "weekly_limit": "Over 7 contacts in 7 days", "no_options": "No options to choose"}
 PROPOSAL_LABELS = {
@@ -159,9 +170,9 @@ BORROWER_PLAN_LABELS = {
     "kept": "Keep current schedule",
     "expired": "Expired",
 }
-# 차주 화면 "받은 안내"에 싣는 연락(3일 전 기본 안내·조기경보 단계 안내·5일 전 추가 안내·심사역 승인 추심 문구).
-# 기본 안내는 문구가 기록되지 않아 스크립트 라벨로 보인다.
-BORROWER_NOTICE_BY = ("reminder", "early_warning", "early_reminder", "officer")
+# 차주 화면 "받은 안내"에 싣는 연락(3일 전 기본 안내·조기경보 단계 안내·5일 전 추가 안내·심사역 승인 추심 문구·
+# 저위험 첫 연체 자동 발송 추심 문구). 기본 안내는 문구가 기록되지 않아 스크립트 라벨로 보인다.
+BORROWER_NOTICE_BY = ("reminder", "early_warning", "early_reminder", "officer", "agent")
 # 템플릿 필터 이름 → 라벨(없는 값은 원문 그대로).
 MONITORING_FILTERS = {
     "hold_label": HOLD_LABELS,
@@ -423,6 +434,13 @@ def signal_metrics(weeks: list[dict[str, Any]]) -> dict[int, set[str]]:
 def stage_label(stage: str | None) -> str:
     # 단계 "Watch"(관찰)는 조치 라벨 "Monitor"와 다른 영어다.
     return _(STAGE_LABELS.get(stage or "", stage or "-"))
+
+
+def autonomy_reason_label(reason: str | None) -> str:
+    """승인 사유 코드 → 표시명. 콜론 뒤 세부는 번역하지 않고 그대로 붙인다(예: "Hardship signal: sales_slump")."""
+    code, sep, detail = (reason or "").partition(":")
+    text = i18n.label(AUTONOMY_REASON_LABELS, code)
+    return f"{text}: {detail}" if sep else text
 
 
 def metric_label(metric: str | None) -> str:

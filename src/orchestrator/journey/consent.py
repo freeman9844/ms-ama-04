@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 
@@ -34,11 +34,14 @@ from shared.product_context import product_tags
 log = logging.getLogger("journey.consent")
 LIFECYCLE_ORCHESTRATOR = "consent_lifecycle"
 PROOFS_CONTAINER = "deletion_proofs"
-COMMANDS = ("revoke", "expire_now", "remind_now")
+COMMANDS = ("revoke", "expire_now", "remind_now", "purpose_end")
 ACTIVE = ("Running", "Pending")
 # 끝낸 동작 → (삭제 사유, 계기)
-_END = {"revoke": ("revoked", "revoke"), "expire_now": ("expired", "expire_now"), "timer": ("expired", "timer")}
-_EVENTS = {"expired": "consent.expired", "revoked": "consent.revoked"}
+_END = {"revoke": ("revoked", "revoke"), "expire_now": ("expired", "expire_now"), "timer": ("expired", "timer"),
+        "purpose_end": ("purpose_ended", "purpose_end")}
+_EVENTS = {"expired": "consent.expired", "revoked": "consent.revoked", "purpose_ended": "consent.purpose_ended"}
+# 끝난 상태 → 삭제 요청이 남지 않았을 때 쓰는 계기
+_TRIGGERS = {"revoked": "revoke", "purpose_ended": "purpose_end"}
 
 
 class IncompleteDeletion(RuntimeError):
@@ -151,7 +154,7 @@ def repair_foundry(deps: Deps, consent: dict) -> None:
     proof = deps.store.read(PROOFS_CONTAINER, cid, cid) or {}
     request = consent.get("deletion_request") or {
         "consent_id": cid, "reason": consent["status"],
-        "trigger": proof.get("trigger", "revoke" if consent["status"] == "revoked" else "timer"),
+        "trigger": proof.get("trigger", _TRIGGERS.get(consent["status"], "timer")),
         "requested_by": proof.get("requested_by", "system"),
     }
     try:
@@ -384,18 +387,39 @@ CONSENT_ACTIVITIES: dict[str, Callable[[Deps, Any], Any]] = {
 }
 
 
+def _aware(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
 def consent_lifecycle(ctx: Any, retry: Any) -> Steps:
-    """만료(또는 철회·지금 만료)까지 기다린 뒤 삭제한다. 갱신 시점(만료 7일 전)에 안내를 한 번 보낸다."""
+    """만료(또는 철회·지금 만료)까지 기다린 뒤 삭제한다. 갱신 시점(만료 7일 전)에 안내를 한 번 보낸다.
+
+    목적 종료(purpose_end)는 만료를 delete_at으로 앞당기고(더 이른 값이 이긴다) 갱신 안내를 건너뛴다.
+    """
     start = UsdLifecycleStart.model_validate(_json(ctx.get_input()))
     tags = product_tags(start.model_dump())
     consent_id, expires = start.consent_id, start.expires_at
     renewal = renewal_at(expires)
     action, by = start.initial, start.requested_by
-    reminded = False
+    delete_at = start.delete_at
+    reminded = purposed = False
+    purpose_by = "system"
     # 외부 이벤트 태스크는 완료될 때까지 재사용한다(entry 오케스트레이션과 같은 이유).
     events = {name: ctx.wait_for_external_event(name) for name in COMMANDS}
     ctx.set_custom_status("waiting")
     while True:
+        if action == "purpose_end":
+            if delete_at is not None:
+                expires = min(expires, delete_at)
+            reminded, purposed, purpose_by, action = True, True, by, None
+            ctx.set_custom_status("purpose_ended")
+        if action == "remind_now" and purposed:
+            # 목적 종료 뒤에는 갱신 안내를 이미 보낸 것으로 취급한다.
+            action = None
         if action == "remind_now":
             try:
                 yield ctx.call_activity("send_consent_notice", {**tags, "consent_id": consent_id, "kind": "renewal"})
@@ -407,7 +431,7 @@ def consent_lifecycle(ctx: Any, retry: Any) -> Steps:
             break
         now = _now(ctx)
         if now >= expires:
-            action, by = "timer", "system"
+            action, by = ("purpose_end", purpose_by) if purposed else ("timer", "system")
             break
         if not reminded and now >= renewal:
             action = "remind_now"
@@ -420,8 +444,10 @@ def consent_lifecycle(ctx: Any, retry: Any) -> Steps:
         action = next(name for name, task in events.items() if task is winner)
         payload = _json(winner.result)
         by = str(payload.get("requested_by") or "unknown")[:64] if isinstance(payload, dict) else "unknown"
-        if action == "remind_now":
+        if action in ("remind_now", "purpose_end"):
             events[action] = ctx.wait_for_external_event(action)
+        if action == "purpose_end":
+            delete_at = _aware(payload.get("delete_at")) if isinstance(payload, dict) else None
 
     reason, trigger = _END[action]
     ctx.set_custom_status("deleting")
@@ -458,7 +484,22 @@ async def handle_lifecycle_start(client: Any, body: str, store: Any) -> str | No
     if not should_start(status):
         log.info("중복 수명주기 시작 무시: %s (%s)", instance, status)
         return None
-    return await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, msg.model_dump(mode="json"))
+    return await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, msg.model_dump(mode="json", exclude_none=True))
+
+
+def _record_purpose_end(store: Any, cmd: UsdConsentCommand) -> str:
+    """동의 문서에 목적 종료를 남기고 실제 삭제 시각을 돌려준다. 이미 같거나 더 이른 delete_at이면 그대로 둔다."""
+    wanted = cmd.delete_at.isoformat()
+
+    def mark(doc: dict[str, Any]) -> bool | None:
+        prior = doc.get("purpose_end")
+        if prior and datetime.fromisoformat(prior["delete_at"]) <= cmd.delete_at:
+            return False
+        doc["purpose_end"] = {"purpose": cmd.purpose, "at": datetime.now(UTC).isoformat(), "delete_at": wanted}
+        return None
+
+    doc = update_doc(store, "consents", cmd.consent_id, cmd.consent_id, mark)
+    return ((doc or {}).get("purpose_end") or {}).get("delete_at", wanted)
 
 
 async def handle_consent_command(client: Any, body: str, store: Any) -> str:
@@ -476,8 +517,14 @@ async def handle_consent_command(client: Any, body: str, store: Any) -> str:
     tags = product_tags(consent)
     if tags != product_tags(cmd.model_dump()) or cmd.application_id and cmd.application_id != consent.get("application_id"):
         return "invalid"
+    delete_at = None
+    if cmd.action == "purpose_end" and (status in ACTIVE or should_start(status)):
+        delete_at = _record_purpose_end(store, cmd)
     if status in ACTIVE:
-        await client.raise_event(instance, cmd.action, {**tags, "requested_by": cmd.requested_by})
+        payload = {**tags, "requested_by": cmd.requested_by}
+        if cmd.action == "purpose_end":
+            payload |= {"purpose": cmd.purpose, "delete_at": delete_at}
+        await client.raise_event(instance, cmd.action, payload)
         outcome = "raised"
     elif should_start(status):
         start = UsdLifecycleStart(
@@ -486,20 +533,24 @@ async def handle_consent_command(client: Any, body: str, store: Any) -> str:
             expires_at=consent["expires_at"],
             initial=cmd.action,
             requested_by=cmd.requested_by,
+            delete_at=delete_at,
         )
-        await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, start.model_dump(mode="json"))
+        await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, start.model_dump(mode="json", exclude_none=True))
         outcome = "started"
     else:
         if consent and consent.get("status") in ENDED_CONSENT and not consent.get("deletion_complete"):
             # 삭제가 끝내 실패해 수명주기가 끝났다. 끝난 사유 그대로 다시 시작해 미완료 항목을 다시 지운다.
+            ended = consent["status"]
+            purpose_end = consent.get("purpose_end") if ended == "purpose_ended" else None
             start = UsdLifecycleStart(
                 **tags,
                 consent_id=cmd.consent_id,
                 expires_at=consent["expires_at"],
-                initial="revoke" if consent["status"] == "revoked" else "expire_now",
+                initial="revoke" if ended == "revoked" else "purpose_end" if purpose_end else "expire_now",
                 requested_by=cmd.requested_by,
+                delete_at=purpose_end["delete_at"] if purpose_end else None,
             )
-            await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, start.model_dump(mode="json"))
+            await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, start.model_dump(mode="json", exclude_none=True))
             return "retried"
         log.info("끝난 동의 수명주기 명령 무시: %s (%s)", instance, status)
         return "ignored"

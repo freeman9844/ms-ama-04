@@ -74,6 +74,7 @@ from console.monitoring import (
     SEVERITY_LABELS,
     TRIGGER_LABELS,
     MonitoringStore,
+    autonomy_reason_label,
     borrower_plan,
     installment_label,
     load_monitoring_raw,
@@ -305,6 +306,7 @@ def _templates() -> Environment:
     env.filters["action_label"] = lambda s: i18n.label(ACTION_LABELS, s)
     env.filters["trigger_label"] = lambda s: i18n.label(TRIGGER_LABELS, s)
     env.filters["stage_label"] = stage_label
+    env.filters["autonomy_reason"] = autonomy_reason_label
     env.filters["metric_label"] = metric_label
     env.filters["repayment_label"] = lambda s: i18n.label(REPAYMENT_LABELS, s)
     env.filters["seller_initial"] = lambda s: str(USD_SELLERS[s].business_name if s in USD_SELLERS else s)[:1]
@@ -945,6 +947,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
     def replay(loan_id: str, posted: Posted = Depends(decider_form)) -> HTMLResponse:
         user = posted.user
         loan = loan_or_404(loan_id)
+        if loan.get("repaid_at"):
+            return loan_page(user, loan, 409, error=_("This loan is repaid. A new replay cannot start."))
         if replay_in_progress(loan.get("monitoring"), deps.clock()):
             return loan_page(user, loan, 409, error=_("A replay is already in progress."))
         if replay_held(loan.get("monitoring")):
@@ -1176,7 +1180,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             consent_id=consent_id, action="revoke", requested_by=f"borrower:{applicant_id}"[:64],
             application_id=doc.get("application_id"),
         )
-        queue_servicing(CONSENT_COMMAND_QUEUE, doc, command)
+        # 목적 종료 전용 필드(purpose·delete_at)는 비어 있으면 싣지 않는다(이전 버전 오케스트레이터가 extra를 거부한다).
+        queue_servicing(CONSENT_COMMAND_QUEUE, doc, command, exclude_none=True)
         return customer_sent(user, applicant_id, "consents", _(
             "Requested revocation of consent %(id)s. A deletion proof appears once the source data is deleted.", id=consent_id))
 
@@ -1240,7 +1245,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         command = ConsentCommand(
             consent_id=consent_id, action=action, requested_by=user.user_id, application_id=application_id
         )
-        queue_servicing(CONSENT_COMMAND_QUEUE, doc, command)
+        queue_servicing(CONSENT_COMMAND_QUEUE, doc, command, exclude_none=True)
         return sent(user, _("Sent the '%(action)s' command to consent %(id)s.", id=consent_id, action=i18n.label(DEMO_ACTIONS, action)),
                     f"/applications/{quote(application_id, safe='')}", _("Back to application details"))
 

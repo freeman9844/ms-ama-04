@@ -14,7 +14,7 @@ from agents.incident import new_watch
 from agents.monitoring import WEEKS
 from agents.repayment import item_key
 from agents.runtime import AgentRun
-from journey.activities import Deps, assemble_data, register_monitoring, request_consent, underwrite
+from journey.activities import ENDED_CONSENT, Deps, assemble_data, register_monitoring, request_consent, underwrite
 from journey.adapters import HttpMockApi
 from journey import monitoring as monitoring_module
 from journey.models import KST, REPLAY_GUARD
@@ -25,6 +25,7 @@ from journey.monitoring import (
     TOPIC_ALERT,
     TOPIC_FLOW,
     TOPIC_REPAYMENT,
+    _settle_payoff,
     handle_flow_update,
     handle_replay,
     handle_restructure_decision,
@@ -162,7 +163,7 @@ def mock_app():
 class RegistrationStore(MemoryStore):
     def pending_raw_repairs(self):
         return [i for (c, i), d in self.docs.items() if c == "consents" and (d.get("deletion_notice_pending") or d.get("raw_repair_pending")
-                or d.get("raw_write_count") and d.get("status") in ("revoked", "expired"))]
+                or d.get("raw_write_count") and d.get("status") in ENDED_CONSENT)]
 
     def prior_contact_slots(self, borrower, lo, hi):
         ids = {i for (c, i), d in self.docs.items() if c == LOANS and d.get("applicant_id") == borrower}
@@ -786,6 +787,9 @@ def test_usd_officer_to_servicing(run_journey, seller, stress, high):
                 if source == "flow":
                     return [dict(r, loan_id="another") if r.get("loan_id") else r for r in rows]
                 return rows
+        # 다 갚은 대출은 새 재생을 막는다. 대출 불일치 검사는 repaid_at을 지운 문서로 본다.
+        assert doc["repaid_at"] and monitoring_module.start_replay(replace(deps, mock=WrongLoanFeed()), LOAN) is None
+        deps.store.upsert(LOANS, {k: v for k, v in loan(deps).items() if k != "repaid_at"})
         with pytest.raises(ValueError, match="loan"):
             monitoring_module.start_replay(replace(deps, mock=WrongLoanFeed()), LOAN)
 
@@ -1615,15 +1619,168 @@ def test_legacy_pause_alert_id_still_promotes(mock_app):
     assert loan(deps)["monitoring"]["status"] == "awaiting_resume"
 
 
-def test_new_replay_rebuilds_the_ledger(mock_app):
+def purpose_ends(deps):
+    return [m for q, m in deps.queue.sent if q == "consent-commands" and m["action"] == "purpose_end"]
+
+
+def test_repaid_replay_ends_both_consents_and_marks_loan(mock_app):
+    deps = make_deps(mock_app)
+    underwriting = approved_loan(deps, BAKERY)
+    replay(deps)
+    doc = loan(deps)
+    assert doc["monitoring"]["status"] == "completed"
+    assert all(s["status"] == "paid" for s in doc["repayment"]["schedule"])
+    sent = purpose_ends(deps)
+    assert {m["purpose"] for m in sent} == {"loan_repaid"} and {m["requested_by"] for m in sent} == {"system:monitoring"}
+    assert {m["consent_id"] for m in sent} == {underwriting["consent_id"], doc["monitoring"]["consent_id"]}
+    assert len(sent) == 2 and doc["repaid_at"] == NOW.isoformat()
+    assert doc["monitoring_consent_ids"] == [doc["monitoring"]["consent_id"]]
+
+
+def test_completed_with_missed_installment_keeps_consents(mock_app):
+    deps = make_deps(mock_app)  # dailylook: 마지막 회차 미납
+    approved_loan(deps)
+    rid = replay(deps)["replay_id"]
+    resume_until_done(deps, rid)
+    doc = loan(deps)
+    assert doc["monitoring"]["status"] == "completed"
+    assert any(s["status"] != "paid" for s in doc["repayment"]["schedule"])
+    assert not purpose_ends(deps) and not doc.get("repaid_at")
+
+
+def test_settle_payoff_twice_sends_once(mock_app):
+    deps = make_deps(mock_app)
+    approved_loan(deps, BAKERY)
+    replay(deps)
+    doc = loan(deps)
+    doc.pop("repaid_at")
+    deps.store.upsert(LOANS, doc)
+    deps.queue.sent.clear()
+    assert _settle_payoff(deps, LOAN) is True
+    assert len(purpose_ends(deps)) == 2
+    assert _settle_payoff(deps, LOAN) is False  # 동의는 아직 granted(큐 미처리)여도 repaid_at이 막는다
+    assert len(purpose_ends(deps)) == 2
+
+
+def test_payoff_without_monitoring_consent_ids_uses_current(mock_app):
+    deps = make_deps(mock_app)
+    underwriting = approved_loan(deps, BAKERY)
+    replay(deps)
+    doc = loan(deps)
+    for key in ("repaid_at", "monitoring_consent_ids"):
+        doc.pop(key)
+    deps.store.upsert(LOANS, doc)
+    deps.queue.sent.clear()
+    assert _settle_payoff(deps, LOAN) is True
+    assert sorted(m["consent_id"] for m in purpose_ends(deps)) == sorted(
+        [underwriting["consent_id"], doc["monitoring"]["consent_id"]])
+
+
+def test_payoff_ends_earlier_replays_consents_and_survives_one_send_failure(mock_app, monkeypatch, caplog):
+    deps = make_deps(mock_app)
+    underwriting = approved_loan(deps, BAKERY)
+    replay(deps)
+    first = loan(deps)["monitoring"]["consent_id"]
+    doc = loan(deps)
+    doc.pop("repaid_at")
+    deps.store.upsert(LOANS, doc)
+    replay(deps)  # 상환 완료 기록 전(예: 이 기능 이전)의 대출은 다시 재생할 수 있다
+    doc = loan(deps)
+    second = doc["monitoring"]["consent_id"]
+    assert doc["monitoring_consent_ids"] == [first, second]
+    doc.pop("repaid_at")
+    deps.store.upsert(LOANS, doc)
+    deps.queue.sent.clear()
+    send = deps.queue.send
+
+    def flaky(queue, message):
+        if message.get("consent_id") == first:
+            raise RuntimeError("queue down")
+        send(queue, message)
+
+    monkeypatch.setattr(deps.queue, "send", flaky)
+    assert _settle_payoff(deps, LOAN) is True
+    assert sorted(m["consent_id"] for m in purpose_ends(deps)) == sorted([underwriting["consent_id"], second])
+    assert "상환 완료 목적 종료 명령 실패" in caplog.text
+
+
+def test_redelivered_final_week_settles_payoff_once(mock_app):
+    outbox = Outbox()
+    deps = make_deps(mock_app, events=outbox)
+    approved_loan(deps, BAKERY)
+    replay(deps)
+    pump(deps, outbox)
+    assert loan(deps)["repaid_at"] and len(purpose_ends(deps)) == 2
+    last = outbox.bodies(TOPIC_FLOW)[-1]
+    handle_flow_update(deps, last)
+    assert len(purpose_ends(deps)) == 2
+    doc = loan(deps)  # 앞선 시도가 명령만 보내고 repaid_at 기록 전에 실패한 경우: 재전달이 다시 처리한다
+    doc.pop("repaid_at")
+    deps.store.upsert(LOANS, doc)
+    handle_flow_update(deps, last)
+    assert loan(deps)["repaid_at"] and len(purpose_ends(deps)) == 4
+
+
+def refuse_repaid_writes(monkeypatch, deps):
+    """repaid_at 기록만 계속 etag 충돌로 만든다(update_doc이 Conflict를 낸다)."""
+    replace_doc = deps.store.replace
+    monkeypatch.setattr(deps.store, "replace", lambda c, doc, etag: False if doc.get("repaid_at") else replace_doc(c, doc, etag))
+
+
+def test_inline_payoff_conflict_keeps_replay_completed(mock_app, monkeypatch):
+    deps = make_deps(mock_app)
+    approved_loan(deps, BAKERY)
+    refuse_repaid_writes(monkeypatch, deps)
+    replay(deps)
+    mon = loan(deps)["monitoring"]
+    assert (mon["status"], mon["processed_week"], mon["error"]) == ("completed", WEEKS, None)
+    assert not loan(deps).get("repaid_at") and len(purpose_ends(deps)) == 2
+
+
+def test_resume_to_completion_survives_payoff_conflict(mock_app, monkeypatch):
+    deps = make_deps(mock_app)
+    approved_loan(deps, BAKERY)
+    rid = replay(deps)["replay_id"]
+    doc = loan(deps)  # 마지막 주차에서 멈췄다가 재개를 기다리는 상환 완료 대출
+    doc.pop("repaid_at")
+    doc["monitoring"].update(status="awaiting_resume", paused_week=WEEKS)
+    deps.store.upsert(LOANS, doc)
+    deps.queue.sent.clear()
+    refuse_repaid_writes(monkeypatch, deps)
+    assert replay(deps, action="resume", replay_id=rid)["from_week"] == WEEKS + 1
+    assert loan(deps)["monitoring"]["status"] == "completed" and len(purpose_ends(deps)) == 2
+    monkeypatch.undo()
+    assert replay(deps, action="resume", replay_id=rid) is None  # 큐 재시도는 accept에서 걸러진다
+
+
+def test_repaid_loan_rejects_new_replay(mock_app):
     deps = make_deps(mock_app)
     approved_loan(deps, BAKERY)
     first = replay(deps)["replay_id"]
+    before = loan(deps)
+    consents = [i for c, i in deps.store.docs if c == "consents"]
+    assert before["repaid_at"]
+    assert replay(deps) is None
+    after = loan(deps)
+    assert after["monitoring"]["replay_id"] == first and after["monitoring_consent_ids"] == before["monitoring_consent_ids"]
+    assert [i for c, i in deps.store.docs if c == "consents"] == consents
+
+
+def test_new_replay_rebuilds_the_ledger(mock_app):
+    # 다 갚은 대출은 다시 재생할 수 없다(test_repaid_loan_rejects_new_replay). 8주차 고객 응답 대기로 멈추는 대출을 멈춘 뒤 다시 재생한다.
+    deps = make_deps(mock_app)
+    approved_loan(deps)
+    first = replay(deps)["replay_id"]
+    settle_holds(deps)
+    assert replay(deps, action="stop", replay_id=first)["status"] == "stopped"
     second = replay(deps)["replay_id"]
     assert second != first
-    schedule = loan(deps)["repayment"]["schedule"]
-    assert len(schedule) == 6 and all(s["status"] == "paid" and not s["case_id"] for s in schedule)  # 26주 안에 6회 모두
-    assert [c["by"] for c in contacts(deps, second)] == ["reminder"] * 6
+    doc = loan(deps)
+    schedule = doc["repayment"]["schedule"]
+    assert len(schedule) == 6 and [s["status"] for s in schedule] == ["paid"] + ["scheduled"] * 5
+    assert [c["by"] for c in contacts(deps, second)].count("reminder") == 1  # 이전 재생의 안내 기록을 물려받지 않는다
+    assert len(doc["monitoring_consent_ids"]) == 2 and doc["monitoring_consent_ids"][-1] == doc["monitoring"]["consent_id"]
+    assert not doc.get("repaid_at")
 
 
 def test_reminder_is_not_resent_when_a_week_is_retried(mock_app):
@@ -2316,6 +2473,97 @@ def test_missed_payment_creates_proposal_and_pauses_without_contact(mock_app):
     assert not [c for c in contacts(deps, mon["replay_id"]) if c["by"] in ("agent", "fallback", "officer")]
 
 
+class FirstMissAgents(ScriptedAgents):
+    """Collections: 어려움 신호 없이 사전 승인 스크립트(missed_payment)만 제안한다."""
+
+    def run(self, spec, input_text, handlers):
+        if spec.name == EW_AGENT:
+            return super().run(spec, input_text, handlers)
+        self.calls.append(spec.name)
+        assert handlers["propose"]({"script_id": "missed_payment", "reason": "The installment did not clear."}) == {"accepted": True}
+        output = {"decision": "proposed", "reason": "Proposed a missed payment notice."}
+        return AgentRun(spec.name, "1", f"conv-{len(self.calls)}", spec.output_model.model_validate(output), [], 1, 1)
+
+
+def first_miss(mock_app, before=lambda deps: None, **fields):
+    deps = replace(missing_first_due(make_deps(mock_app, agents=FirstMissAgents())), **fields)
+    approved_loan(deps, applicant_id=BAKERY)
+    before(deps)
+    replay_id = replay(deps)["replay_id"]
+    case = cases(deps)[0]
+    assert case["missed_count"] == 1 and not case.get("recent_alert")
+    return deps, replay_id, case
+
+
+def test_first_miss_auto_sends_without_hold(mock_app):
+    deps, rid, case = first_miss(mock_app)
+    p = case["proposal"]
+    assert case["status"] == "contacted" and p["status"] == "approved"
+    assert p["decided_by"] == "agent" and p["officer_id"] is None and p["autonomy"] == {"mode": "auto", "reasons": []}
+    (sent,) = [c for c in contacts(deps, rid) if c["by"] == "agent"]
+    assert sent["status"] == "sent" and sent["text"] == p["text"] and "officer_id" not in sent
+    mon = loan(deps)["monitoring"]
+    # 첫 연체(5주차)에서 멈추지 않고 이어 간다. 다음 미납은 재연체라 심사역 승인을 기다린다.
+    assert mon["paused_week"] > case["week"] and mon["pause_case_id"] != case["id"]
+    second = cases(deps)[1]
+    assert second["proposal"]["autonomy"] == {"mode": "officer", "reasons": ["not_first_miss"]}
+    assert [c["by"] for c in officer_contacts(deps, rid)] == ["agent"]
+
+
+def test_auto_send_redelivery_records_contact_once(mock_app, monkeypatch):
+    outbox = Outbox()
+    deps = missing_first_due(make_deps(mock_app, events=outbox, agents=FirstMissAgents()))
+    approved_loan(deps, applicant_id=BAKERY)
+    rid = replay(deps)["replay_id"]
+    pump(deps, outbox, topics=(TOPIC_FLOW,))
+    body = outbox.bodies(TOPIC_REPAYMENT)[0]
+    fail_once(monkeypatch, "_append_contact")  # 문서는 썼지만 연락 기록 전에 실패한 경우
+    with pytest.raises(RuntimeError, match="503"):
+        handle_repayment_updated(deps, body)
+    assert not officer_contacts(deps, rid)
+    handle_repayment_updated(deps, body)
+    handle_repayment_updated(deps, body)
+    assert [c["by"] for c in officer_contacts(deps, rid)] == ["agent"]
+    assert deps.store.read(ALERTS, json.loads(body)["case_id"], LOAN)["status"] == "contacted"
+
+
+def test_auto_send_blocked_by_weekly_limit_goes_to_officer(mock_app):
+    def full_week(deps):
+        deps.store.upsert(LOANS, dict(id="old", applicant_id=BAKERY))
+        deps.store.upsert(ALERTS, dict(id="contacts-old", loan_id="old", contacts=[
+            dict(ref=f"old-{i}", by="officer", on=FIRST_DUE.isoformat(), status="sent") for i in range(7)]))
+
+    deps, rid, case = first_miss(mock_app, full_week)
+    p = case["proposal"]
+    assert p["status"] == "pending_officer" and case["status"] == "proposal_pending"
+    assert p["autonomy"]["mode"] == "officer" and "check_failed:weekly_limit" in p["autonomy"]["reasons"]
+    assert loan(deps)["monitoring"]["status"] == "paused"
+    assert not [c for c in contacts(deps, rid) if c["by"] == "agent"]
+
+
+def test_auto_send_blocked_at_send_time_goes_to_officer(mock_app, monkeypatch):
+    monkeypatch.setattr(monitoring_module, "fair_check", lambda *a: "contact_hours")
+    deps, rid, case = first_miss(mock_app)
+    p = case["proposal"]
+    assert p["status"] == "pending_officer" and case["status"] == "proposal_pending"
+    assert p["autonomy"] == {"mode": "officer", "reasons": ["send_time_check:contact_hours"]}
+    assert "decided_by" not in p and loan(deps)["monitoring"]["status"] == "paused"
+    assert not [c for c in contacts(deps, rid) if c["by"] == "agent"]
+
+
+def test_auto_send_disabled_keeps_officer_hold(mock_app):
+    deps, rid, case = first_miss(mock_app, collections_auto_send=False)
+    p = case["proposal"]
+    assert p["status"] == "pending_officer" and p["autonomy"] == {"mode": "officer", "reasons": ["auto_send_disabled"]}
+    assert loan(deps)["monitoring"]["holds"] == ["collections_proposal"]
+
+
+def test_fallback_draft_never_auto_sends(mock_app):
+    deps, rid, case = missed_without_agents(mock_app)
+    p = case["proposal"]
+    assert p["status"] == "pending_officer" and "fallback_draft" in p["autonomy"]["reasons"]
+    assert loan(deps)["monitoring"]["status"] == "paused"
+
 @pytest.mark.parametrize("live,accepted", [(70000, False), (70001, True)])
 def test_usd_collection_worker_rechecks_live_cent_balance(mock_app, live, accepted):
     from shared.contracts import USD_V1
@@ -2563,6 +2811,16 @@ def test_invalid_resume_stop_requests_are_dropped(mock_app, fields):
 def recording_deps(mock_app, fail_on=(), **fields):
     deps = make_deps(mock_app, **fields)
     return replace(deps, mock=RecordingMock(deps.mock, fail_on))
+
+
+def test_monitoring_consent_lasts_one_year_to_cover_the_longest_tenor(mock_app):
+    deps = make_deps(mock_app)
+    approved_loan(deps, BAKERY)
+    replay(deps)
+    cid = loan(deps)["monitoring"]["consent_id"]
+    consent = deps.store.read("consents", cid, cid)
+    granted, expires = (datetime.fromisoformat(str(consent[k])) for k in ("granted_at", "expires_at"))
+    assert abs(expires - granted - timedelta(days=365)) < timedelta(days=1)
 
 
 def test_replay_passes_terms_and_pg_scope(mock_app):

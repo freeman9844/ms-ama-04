@@ -9,7 +9,7 @@
   <td>{{ c.consent_id }}</td>
   <td>{{ c.purpose }}</td>
   <td>{% for s in c.scopes %}<span class="chip">{{ s|scope_label }}</span>{% endfor %}</td>
-  <td><span class="status c-{{ c.status }}">{{ c.status|consent_status }}</span>{% if c.ended_at %} {{ c.ended_at }}{% endif %}{% if c.lifecycle_error %} <span class="chip warn">{{ c.lifecycle_error }}</span>{% endif %}</td>
+  <td><span class="status c-{{ c.status }}">{{ c.status|consent_status }}</span>{% if c.ended_at %} {{ c.ended_at }}{% endif %}{% if c.lifecycle_error %} <span class="chip warn">{{ c.lifecycle_error }}</span>{% endif %}{% if c.status == "granted" and c.purpose_end %}<br><small>{{ _("Scheduled deletion: %(date)s (purpose ended: %(purpose)s)", date=(c.purpose_end.delete_at|kst)[:10], purpose=c.purpose_end.purpose|purpose_end_label) }}</small>{% endif %}</td>
   <td>{{ c.expires_at }}</td>
   <td>{% for n in c.notices or [] %}<span class="chip">{{ n.kind|notice_label }}</span>{% endfor %}</td>
   <td>

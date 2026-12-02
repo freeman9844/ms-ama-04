@@ -212,6 +212,18 @@ def test_replay_is_blocked_while_one_is_running(setup):
     assert queue2.sent == [(REPLAY_QUEUE, {"loan_id": "app-1", **USD})]
 
 
+def test_repaid_loan_shows_disabled_replay_and_rejects_post(setup):
+    client, queue, *_ = setup(loan=make_loan() | {"repaid_at": "2026-11-30T09:00:00+09:00"})
+    client.cookies.set("ama_locale_v2", "en")
+    token = csrf(client)
+    page = client.get("/loans/app-1", headers=OFFICER).text
+    assert re.search(r'action="/loans/app-1/replay">\s*<input[^>]*>\s*<button type="submit" disabled>', page)
+    assert "Loan repaid" in page
+    r = client.post("/loans/app-1/replay", data={"csrf": token}, headers=OFFICER)
+    assert r.status_code == 409 and "This loan is repaid. A new replay cannot start." in r.text
+    assert queue.sent == []
+
+
 def test_restructure_form_waits_for_replay_to_finish(setup):
     # 재생 중에는 자동 새로 고침이 입력 중인 사유를 지우므로 결정 폼을 숨긴다.
     client, *_ = setup(loan=make_loan(status="replaying", started_at=NOW - timedelta(minutes=5)))
@@ -403,7 +415,7 @@ def test_alert_card_without_followup_says_alert_alone_does_not_contact(setup, ma
     client, *_ = setup(alerts=[make_alert(mask)])
     page = client.get("/loans/app-1", headers=OFFICER).text
     assert "심사역 검토 대상 · 이 경보로 나간 차주 연락 없음" in page
-    assert "높음 경보가 처음 나면 잔고 부족 예상 알림" in page and "심사역이 승인해야 보냅니다" in page
+    assert "높음 경보가 처음 나면 잔고 부족 예상 알림" in page and "그 밖에는 심사역 승인을 기다립니다" in page
     assert "경보만으로는 연락하지 않고" not in page
 
 
@@ -569,6 +581,63 @@ def test_proposal_not_pending_is_409(setup, mask):
     nocase = client.post("/loans/app-1/cases/rc-nope/proposal", data={"csrf": csrf(client), "decision": "approve"},
                          headers=OFFICER)
     assert nocase.status_code == 404 and queue.sent == []
+
+
+def test_auto_sent_proposal_shows_agent_badge(setup, mask):
+    contact = {"ref": "rc-rp-1-i1", "on": "2026-11-02", "at": NOW.isoformat(), "script_id": "missed_payment",
+               "status": "sent", "reason": None, "by": "agent", "text": "Auto-sent reminder text."}
+    done = make_proposal_case(mask, status="approved", decided_by="agent", officer_id=None, decided_at=NOW.isoformat(),
+                              decision_reason="Auto-sent: first missed installment with a pre-approved script",
+                              contact=contact, autonomy={"mode": "auto", "reasons": []})
+    client, *_ = setup(loan=held_loan("paused"), alerts=[done])
+    client.cookies.set("ama_locale_v2", "en")
+    page = client.get("/loans/app-1", headers=OFFICER).text
+    card = page[page.index('id="rc-rp-1-i1"'):]
+    card = card[:card.index("</section>")]
+    assert "Sent by agent (auto, pre-approved script)" in card and "Auto-sent reminder text." in card
+    assert "Officer decision" not in card and "Why officer approval" not in card and "None" not in card
+    assert f'action="{PROPOSAL_PATH}"' not in card
+    checks = card[card.index('<ul class="checks">'):]
+    checks = checks[:checks.index("</ul>")]
+    assert len(done["proposal"]["checks"]) == 6 and checks.count("<li>") == 6
+    for label in ("Approved script", "Contact hours", "7 contacts in 7 days", "No banned phrases",
+                  "No pseudonym tokens", "Restructuring grounds"):
+        assert label in checks, label
+    ko = client.get("/loans/app-1?lang=ko", headers=OFFICER).text
+    assert "에이전트 발송(자동, 사전 승인 문구)" in ko[ko.index('id="rc-rp-1-i1"'):]
+
+
+def test_pending_proposal_shows_why_officer_approval(setup, mask):
+    case = make_proposal_case(mask, autonomy={"mode": "officer", "reasons": ["hardship_signal:sales_slump"]})
+    old = make_proposal_case(mask)
+    client, *_ = setup(loan=held_loan("paused"), alerts=[case])
+    client.cookies.set("ama_locale_v2", "en")
+    page = client.get("/loans/app-1", headers=OFFICER).text
+    assert "Why officer approval: Hardship signal: sales_slump" in page[page.index('id="rc-rp-1-i1"'):]
+    assert f'action="{PROPOSAL_PATH}"' in page
+    many = make_proposal_case(mask, autonomy={"mode": "officer", "reasons": [
+        "not_first_miss", "check_failed:weekly_limit", "send_time_check:contact_hours", "unknown_code"]})
+    client, *_ = setup(loan=held_loan("paused"), alerts=[many])
+    client.cookies.set("ama_locale_v2", "en")
+    page = client.get("/loans/app-1", headers=OFFICER).text
+    assert ("Why officer approval: Not the first missed installment · Check failed: weekly_limit · "
+            "Blocked by the send-time check: contact_hours · unknown_code") in page
+    # 옛 제안서(autonomy 없음)는 사유 줄이 없다.
+    client, *_ = setup(loan=held_loan("paused"), alerts=[old])
+    client.cookies.set("ama_locale_v2", "en")
+    assert "Why officer approval" not in client.get("/loans/app-1", headers=OFFICER).text
+
+
+def test_collections_note_describes_tiered_autonomy(setup):
+    client, *_ = setup()
+    client.cookies.set("ama_locale_v2", "en")
+    page = client.get("/loans/app-1", headers=OFFICER).text
+    assert ("The agent sends a pre-approved reminder on its own only for a first missed installment without "
+            "hardship signals. Every other message waits for officer approval.") in page
+    assert "may be sent only after officer approval" not in page
+    assert "which is sent only after officer approval" not in page
+    assert ("proposes a message based on this alert; a first missed installment without hardship signals may be "
+            "auto-sent with a pre-approved script, otherwise it waits for officer approval.") in page
 
 
 def test_proposal_form_waits_for_replay_and_needs_decider(setup, mask):

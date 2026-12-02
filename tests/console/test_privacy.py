@@ -394,6 +394,31 @@ def test_application_detail_shows_consents_with_demo_buttons(env):
     assert "/expire_now" not in client.get("/applications/app-1", headers=AUDITOR_H).text
 
 
+def test_granted_consent_with_purpose_end_shows_scheduled_deletion(env):
+    client, _, privacy = env
+    privacy.consents["c-1"]["purpose_end"] = {"purpose": "declined", "at": "2026-12-02T09:00:00+09:00",
+                                              "delete_at": "2027-01-01T09:00:00+09:00"}
+    line = "Scheduled deletion: 2027-01-01 (purpose ended: Application declined)"
+    english = {"Cookie": "ama_locale_v2=en"}
+    assert line in client.get("/applications/app-1", headers={**OFFICER, **english}).text
+    assert line in client.get(f"{HOME}/consents", headers={**CUSTOMER, **english}).text
+    korean = client.get(f"{HOME}/consents", headers=CUSTOMER).text
+    assert "삭제 예정: 2027-01-01 (목적 종료: 신청 거절)" in korean
+    # 목적 종료가 끝나 동의가 더 이상 유효하지 않으면 예정 삭제일을 보이지 않는다.
+    privacy.consents["c-1"]["status"] = "purpose_ended"
+    assert "Scheduled deletion" not in client.get("/applications/app-1", headers={**OFFICER, **english}).text
+
+
+def test_purpose_ended_consent_shows_label(env):
+    client, _, privacy = env
+    privacy.consents["c-0"]["status"] = "purpose_ended"
+    english = {"Cookie": "ama_locale_v2=en"}
+    officer = client.get("/applications/app-2", headers={**OFFICER, **english}).text
+    customer = client.get(f"{HOME}/consents", headers={**CUSTOMER, **english}).text
+    for page in (officer, customer):
+        assert '<span class="status c-purpose_ended">Purpose ended</span>' in page
+
+
 @pytest.mark.parametrize("action", ["expire_now", "remind_now"])
 def test_demo_consent_command_uses_principal(env, action):
     client, queue, _ = env
@@ -804,13 +829,16 @@ def test_borrower_sees_received_notices(plan_env):
         {"ref": "rc-rp-1-i1", "on": "2026-10-01", "at": NOW.isoformat(), "script_id": "missed_payment",
          "status": "sent", "reason": None, "by": "officer", "text": "심사역이 승인한 안내 문구입니다.",
          "officer_id": "oid-officer"},
+        {"ref": "rc-rp-1-i0", "on": "2026-09-20", "at": NOW.isoformat(), "script_id": "missed_payment",
+         "status": "sent", "reason": None, "by": "agent", "text": "자동 발송된 미납 안내 문구입니다."},
     ]}}
     client, _ = plan_env(plan_loan(offer_status="open", change_status=None), contacts)
     page = client.get(f"{BORROWER}/notices", headers=CUSTOMER).text
     start = page.index('id="notices"')
     section = page[start:page.index("</section>", start)]
     assert '<li class="n-notices active">' in page
-    for s in ("2026-09-10", "잔고 부족 예상 안내 문구입니다.", "2026-10-01", "심사역이 승인한 안내 문구입니다.", "발송"):
+    for s in ("2026-09-10", "잔고 부족 예상 안내 문구입니다.", "2026-10-01", "심사역이 승인한 안내 문구입니다.", "발송",
+              "2026-09-20", "자동 발송된 미납 안내 문구입니다."):
         assert s in section, s
     for hidden in ("2026-10-02", "2026-09-29", "2026-09-30"):
         assert hidden not in section
