@@ -382,6 +382,23 @@ def test_answer_prose_translates_nested_reviewed_citations():
     assert sent == ["Compare the reviewed evidence"]
 
 
+def test_answer_translation_cannot_change_bound_values():
+    sent = []
+
+    def lossy_mark(text):
+        sent.append(text)
+        return text.replace("-$8.02", "$8.02").replace("80.2%", "82%").replace("Coupang", "Other")
+
+    refs = ("cashflow.monthly.0.revenue_cents: -$8.02; "
+            "cashflow.settlement.pg_reconciliation_ratio: 80.2%; "
+            "marketplace.platforms.0.platform: Coupang")
+    answer = f"Answer: Compare -$8.02 with 80.2% on Coupang ({refs})"
+    rendered = str(answer_markup(answer, lossy_mark))
+    assert "Compare -$8.02 with 80.2% on Coupang" in rendered
+    assert all(value not in text for text in sent for value in ("-$8.02", "80.2%", "Coupang"))
+    assert f"({refs})" in rendered
+
+
 def test_model_html_remains_escaped():
     html = str(answer_markup(
         'Answer: <script>alert("x")</script> (policy.decision: <b>refer</b>)', lambda text: text))

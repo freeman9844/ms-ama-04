@@ -66,6 +66,17 @@ _REF_LABELS = ("Reviewed evidence", "Next check", "Answer", "Explanation", "Veri
 _REFS = re.compile(r"^(.*?)\s*\(([A-Za-z_][A-Za-z0-9_.:-]*: .*)\)$")
 
 
+def _cited_detail(detail: str, refs: str, mark: Callable[[str], Any]) -> Markup:
+    values = {ref.partition(": ")[2] for ref in refs.split("; ") if ": " in ref}
+    values.discard("")
+    if not values:
+        return Markup("{}").format(mark(detail))
+    pattern = "(" + "|".join(re.escape(value) for value in sorted(values, key=len, reverse=True)) + ")"
+    # Keep server-bound values out of both stored and deferred machine translation.
+    return Markup("").join(Markup("{}").format(part if part in values else mark(part))
+                           for part in re.split(pattern, detail) if part)
+
+
 def _answer_line(line: str, mark: Callable[[str], Any]) -> Any:
     fixed = catalog(line)
     if fixed:
@@ -79,7 +90,8 @@ def _answer_line(line: str, mark: Callable[[str], Any]) -> Any:
         found = _REFS.match(rest)
         if not found:
             return Markup("{}: {}").format(shown, mark(rest) if label in ("Answer", "Explanation") else rest)
-        return Markup("{}: {} ({})").format(shown, mark(found.group(1)), found.group(2))
+        return Markup("{}: {} ({})").format(
+            shown, _cited_detail(found.group(1), found.group(2), mark), found.group(2))
     return Markup("{}: {}").format(shown, mark(rest))
 
 

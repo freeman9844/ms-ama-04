@@ -112,3 +112,36 @@ def test_platform_names_and_unapproved_officer_amount_have_correct_identity():
     assert facts["marketplace.platforms.0.platform"].display == "Coupang"
     assert facts["marketplace.platforms.0.gross_90d_cents"].display == "$1.00"
     assert facts["officer_decision.amount_cents"].value is None
+
+
+@pytest.mark.parametrize("text,paths", [
+    ("Revenue declined from [[e:cashflow.monthly.0.revenue_cents]] to "
+     "[[e:cashflow.monthly.1.revenue_cents]].",
+     ["cashflow.monthly.0.revenue_cents", "cashflow.monthly.1.revenue_cents"]),
+    ("The approved amount was [[e:officer_decision.amount_cents]].",
+     ["officer_decision.amount_cents"]),
+])
+def test_recorded_trends_and_decisions_are_not_new_verdicts(text, paths):
+    facts = answer_facts({
+        "cashflow": {"monthly": [{"revenue_cents": 100_000}, {"revenue_cents": 80_000}]},
+        "officer_decision": {"decision": "approve", "amount_cents": 50_000},
+    })
+    reply = draft(text, paths)
+    assert validate_draft(reply, facts, 100_000) == []
+    assert render_draft(reply, facts).startswith("Answer: ")
+
+
+def test_policy_trace_cents_preserve_currency():
+    facts = answer_facts({"policy": {"trace": [
+        {"field": "max_amount_cents", "observed": 300_000.0, "threshold": 10_000.0},
+    ]}})
+    path = "policy.trace.0.threshold"
+    assert facts[path].unit == "USD"
+    assert facts[path].value == 10_000
+    assert "$100.00" in render_draft(draft("The minimum is [[e:" + path + "]].", [path]), facts)
+
+
+@pytest.mark.parametrize("value", [True, 1.5, float("inf")])
+def test_policy_trace_rejects_nonintegral_cents(value):
+    with pytest.raises(ValueError):
+        answer_facts({"policy": {"trace": [{"field": "max_amount_cents", "threshold": value}]}})

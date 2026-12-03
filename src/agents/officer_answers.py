@@ -17,8 +17,11 @@ from shared.sellers import USD_CHANNEL_NAMES
 PLACEHOLDER = re.compile(r"\[\[e:([A-Za-z0-9_.:-]+)\]\]")
 UNAVAILABLE = "The requested evidence is not available."
 VERIFICATION_FAILED = "The explanation could not be verified."
-_VERDICT = re.compile(r"\b(?:approv\w*|declin\w*|reject\w*|defer judgment)\b", re.I)
-_CURRENCY = re.compile(r"[$%€£₩]|\b(?:dollars?|cents?|USD|KRW|percent|percentage)\b", re.I)
+_VERDICT = re.compile(
+    r"\b(?:(?:approve|decline|reject)\s+(?:the\s+)?(?:full\s+)?(?:loan|request|application)|"
+    r"(?:i|we)\s+(?:approve|decline|reject)|defer judgment)\b", re.I,
+)
+_CURRENCY = re.compile(r"[$%€£₩]|\b(?:dollars?|cents?|USD|percent|percentage)\b", re.I)
 _LABELS = {"answer": "Answer", "explanation": "Explanation", "check": "Next check"}
 
 
@@ -52,15 +55,17 @@ def answer_facts(snapshot: Mapping[str, Any]) -> dict[str, EvidenceFact]:
 
     def add(path: str, value: Any, *, metric: str = "") -> None:
         field = path.rsplit(".", 1)[-1]
+        name = metric or field
         unit = "text"
-        if field.endswith("_cents"):
+        if name.endswith("_cents"):
+            if metric and type(value) is float and math.isfinite(value) and value.is_integer():
+                value = int(value)
             if value is not None and type(value) is not int:
                 raise ValueError("Invalid cent evidence")
             unit = "USD"
         elif type(value) in (int, float):
             if not math.isfinite(value):
                 raise ValueError("Invalid numeric evidence")
-            name = metric or field
             if name.endswith(("_ratio", "_share", "_rate_90d")) or name == "assumed_annual_rate":
                 unit = "percent"
             elif name.endswith("_pp"):
