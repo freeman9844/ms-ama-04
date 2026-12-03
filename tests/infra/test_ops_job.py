@@ -1,5 +1,6 @@
 import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -9,6 +10,7 @@ JOB = "Microsoft.App/jobs"
 CA = "Microsoft.App/containerApps"
 COSMOS_READER = "00000000-0000-0000-0000-000000000001"
 METRICS_PUBLISHER = "3913510d-42f4-4e42-8a64-420c390055eb"
+ALERTS_JSON = Path(__file__).resolve().parents[2] / "src" / "shared" / "ops_alerts.json"
 
 
 def _ops(exp) -> dict:
@@ -90,6 +92,17 @@ def test_alerts_and_workbook(variant):
     wb = variant.one("Microsoft.Insights/workbooks")
     data = json.loads(wb["properties"]["serializedData"])
     assert "journey.step" in json.dumps(data) and wb["properties"]["category"] == "workbook"
+
+
+def test_alert_rules_come_from_shared_json(variant):
+    spec = json.loads(ALERTS_JSON.read_text(encoding="utf-8"))
+    rules = {r["name"]: r["properties"] for r in variant.of_type("Microsoft.Insights/scheduledQueryRules")}
+    assert set(rules) == {a["name"] for a in spec} and len(spec) == 4
+    for a in spec:
+        p = rules[a["name"]]
+        assert (p["windowSize"], p["evaluationFrequency"], p["description"]) == (a["window"], a["frequency"], a["description"])
+        assert p["criteria"]["allOf"][0]["query"] == a["query"]
+    assert "loadJsonContent('../../src/shared/ops_alerts.json')" in (INFRA / "modules" / "ops-insights.bicep").read_text(encoding="utf-8")
 
 
 def test_foundry_project_traces_to_app_insights(variant):

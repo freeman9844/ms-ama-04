@@ -67,36 +67,7 @@ resource group 'Microsoft.Insights/actionGroups@2023-01-01' = if (hasEmail) {
   }
 }
 
-var alerts = [
-  {
-    name: 'alert-agent-step-failure'
-    description: '에이전트 단계(assemble·classify·assess) 실패·안전망 비율 > 1% (1시간, 표본 ≥ 10)'
-    window: 'PT1H'
-    frequency: 'PT15M'
-    query: 'AppTraces | where Message == "journey.step" and tostring(Properties.agent) =~ "true" | summarize total = count(), bad = countif(tostring(Properties.outcome) != "ok") | where total >= 10 and bad * 100.0 / total > 1'
-  }
-  {
-    name: 'alert-policy-circuit-open'
-    description: 'Policy 서킷 open 이벤트 (15분)'
-    window: 'PT15M'
-    frequency: 'PT5M'
-    query: 'AppTraces | where Message == "policy.circuit" and tostring(Properties.state) == "open"'
-  }
-  {
-    name: 'alert-gateway-throttle'
-    description: 'AI 게이트웨이(APIM) 429 비율 > 5% (1시간, 표본 ≥ 20). 에이전트 TPM이 부하보다 낮다는 신호'
-    window: 'PT1H'
-    frequency: 'PT15M'
-    query: 'AppRequests | where AppRoleName startswith "apim-" | summarize total = count(), throttled = countif(ResultCode == "429") | where total >= 20 and throttled * 100.0 / total > 5'
-  }
-  {
-    name: 'alert-function-failures'
-    description: '오케스트레이터 함수 실행 실패 ≥ 3건 (1시간)'
-    window: 'PT1H'
-    frequency: 'PT15M'
-    query: 'AppRequests | where AppRoleName startswith "func-" and Success == false | summarize failed = count() | where failed >= 3'
-  }
-]
+var alerts = loadJsonContent('../../src/shared/ops_alerts.json')
 
 resource rules 'Microsoft.Insights/scheduledQueryRules@2023-03-15-preview' = [for a in alerts: {
   name: a.name
@@ -136,3 +107,5 @@ resource workbook 'Microsoft.Insights/workbooks@2023-06-01' = {
     serializedData: loadTextContent('ops-workbook.json')
   }
 }
+
+output workbookId string = workbook.id
