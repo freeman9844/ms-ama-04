@@ -1,0 +1,294 @@
+{
+  "run_id": "load-20261130065900",
+  "generated_at": "2026-12-01T07:04:08.001378+00:00",
+  "load": {
+    "run_id": "load-20261130065900",
+    "mode": "load",
+    "submitted": 1,
+    "reached": 1,
+    "unreached": [],
+    "aborted": false,
+    "guard": null
+  },
+  "summary": {
+    "basis": "Synthetic data",
+    "applications": 1,
+    "latency": {
+      "n": 1,
+      "p50_min": 2.6913773666666665,
+      "p95_min": 2.6913773666666665,
+      "max_min": 2.6913773666666665,
+      "target_min": 10.0,
+      "met": true,
+      "insufficient": true,
+      "unreached": 0,
+      "received_only": 0
+    },
+    "agent_success": {
+      "total": 2,
+      "ok": 2,
+      "degraded": 0,
+      "failed": 0,
+      "rate": 1.0,
+      "degraded_rate": 0.0,
+      "target": 0.99,
+      "met": true,
+      "by_step": {
+        "classify": {
+          "ok": 1,
+          "degraded": 0,
+          "failed": 0
+        },
+        "assess": {
+          "ok": 1,
+          "degraded": 0,
+          "failed": 0
+        }
+      }
+    },
+    "ai_cost": {
+      "by_model": {
+        "decision-1-1": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls": 1,
+          "cost_usd": 0.0
+        },
+        "gpt-5.6-sol": {
+          "input_tokens": 34718,
+          "output_tokens": 6560,
+          "calls": 12,
+          "cost_usd": 0.270072
+        },
+        "gpt-5.6-luna": {
+          "input_tokens": 6944,
+          "output_tokens": 4868,
+          "calls": 3,
+          "cost_usd": 0.0072304
+        }
+      },
+      "by_step": {
+        "classify": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls": 1,
+          "cost_usd": 0.0,
+          "unpriced_calls": 0
+        },
+        "assess": {
+          "input_tokens": 41662,
+          "output_tokens": 11428,
+          "calls": 15,
+          "cost_usd": 0.2773024,
+          "unpriced_calls": 0
+        }
+      },
+      "total_usd": 0.2773024,
+      "applications": 1,
+      "per_application_usd": 0.2773024,
+      "unpriced_calls": 0
+    },
+    "fixed": {
+      "monthly_usd": 832.9,
+      "source": "Cost Management 실측 2026-11-23~2026-11-29 일평균(7일) × 30, Foundry Models 제외"
+    },
+    "unit_economics": [
+      {
+        "volume": 100,
+        "ai_usd": 0.2773024,
+        "fixed_usd": 8.329,
+        "total_usd": 8.606302,
+        "vs_manual": 0.0024589434285714282,
+        "vs_ticket": 0.0014343836666666665
+      },
+      {
+        "volume": 1000,
+        "ai_usd": 0.2773024,
+        "fixed_usd": 0.8329,
+        "total_usd": 1.110202,
+        "vs_manual": 0.0003172005714285714,
+        "vs_ticket": 0.00018503366666666664
+      },
+      {
+        "volume": 10000,
+        "ai_usd": 0.2773024,
+        "fixed_usd": 0.08329,
+        "total_usd": 0.360592,
+        "vs_manual": 0.00010302628571428573,
+        "vs_ticket": 6.009866666666667e-05
+      }
+    ],
+    "fairness": {
+      "threshold_pp": 20.0,
+      "min_samples": 5,
+      "axes": {
+        "industry": {
+          "values": {
+            "Apparel": {
+              "n": 1,
+              "assessed": 1,
+              "approve_rate": 1.0,
+              "eligible_rate": 1.0,
+              "recommendations": {
+                "approve": 1,
+                "refer": 0,
+                "decline": 0
+              },
+              "officer_approve_rate": null,
+              "insufficient": true
+            }
+          },
+          "gap_pp": 0.0,
+          "eligible_gap_pp": 0.0,
+          "controlled": {
+            "by_archetype": {
+              "healthy": 0.0
+            },
+            "max_pp": 0.0
+          },
+          "policy_explained": false,
+          "alert": false
+        },
+        "region": {
+          "values": {
+            "Seoul": {
+              "n": 1,
+              "assessed": 1,
+              "approve_rate": 1.0,
+              "eligible_rate": 1.0,
+              "recommendations": {
+                "approve": 1,
+                "refer": 0,
+                "decline": 0
+              },
+              "officer_approve_rate": null,
+              "insufficient": true
+            }
+          },
+          "gap_pp": 0.0,
+          "eligible_gap_pp": 0.0,
+          "controlled": {
+            "by_archetype": {
+              "healthy": 0.0
+            },
+            "max_pp": 0.0
+          },
+          "policy_explained": false,
+          "alert": false
+        },
+        "business_age_band": {
+          "values": {
+            "<1년": {
+              "n": 1,
+              "assessed": 1,
+              "approve_rate": 1.0,
+              "eligible_rate": 1.0,
+              "recommendations": {
+                "approve": 1,
+                "refer": 0,
+                "decline": 0
+              },
+              "officer_approve_rate": null,
+              "insufficient": true
+            }
+          },
+          "gap_pp": 0.0,
+          "eligible_gap_pp": 0.0,
+          "controlled": {
+            "by_archetype": {
+              "healthy": 0.0
+            },
+            "max_pp": 0.0
+          },
+          "policy_explained": true,
+          "alert": false
+        }
+      },
+      "alerts": []
+    },
+    "funnel": {
+      "policy": {
+        "eligible": 1
+      },
+      "recommendation": {
+        "approve": 1
+      },
+      "officer": {
+        "none": 1
+      },
+      "agreement": {
+        "compared": 0,
+        "agreed": 0,
+        "rate": null
+      },
+      "overrides": {
+        "count": 0,
+        "approved": 0,
+        "rate": null
+      }
+    },
+    "step_latency": {
+      "consent": {
+        "n": 1,
+        "p50_ms": 361.0,
+        "p95_ms": 361.0
+      },
+      "assemble": {
+        "n": 1,
+        "p50_ms": 900.0,
+        "p95_ms": 900.0
+      },
+      "classify": {
+        "n": 1,
+        "p50_ms": 448.0,
+        "p95_ms": 448.0
+      },
+      "underwrite": {
+        "n": 1,
+        "p50_ms": 448.0,
+        "p95_ms": 448.0
+      },
+      "policy": {
+        "n": 1,
+        "p50_ms": 24.0,
+        "p95_ms": 24.0
+      },
+      "assess": {
+        "n": 1,
+        "p50_ms": 154590.0,
+        "p95_ms": 154590.0
+      }
+    },
+    "reason_codes": [],
+    "flags": [
+      {
+        "key": "agent_fallback",
+        "count": 1
+      }
+    ],
+    "throughput": {
+      "bucket_min": 10,
+      "buckets": [
+        {
+          "start": "2026-11-30T06:50:00+00:00",
+          "received": 1,
+          "reached": 0
+        },
+        {
+          "start": "2026-11-30T07:00:00+00:00",
+          "received": 0,
+          "reached": 1
+        }
+      ],
+      "earlier": {
+        "received": 0,
+        "reached": 0
+      }
+    },
+    "sla": {
+      "awaiting": 1,
+      "escalated": 1
+    }
+  },
+  "faults": []
+}
