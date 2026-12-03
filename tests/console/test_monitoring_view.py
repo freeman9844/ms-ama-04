@@ -228,6 +228,56 @@ def test_auto_contacts_in_view(loan_with_ledger, alert_with_cause):
     assert stages[1]["text"] is None
 
 
+def test_auto_contacts_include_stage_three_and_auto_flag(loan_with_ledger, alert_with_cause):
+    mon = loan_with_ledger["monitoring"]
+    aid = alert_with_cause["id"]
+    mon["escalation"] = {
+        "stage1": {"alert_id": aid, "on": "2026-09-20", "status": "sent", "reason": None},
+        "stage2": {"alert_id": aid, "on": "2026-09-27", "status": "sent", "reason": None, "auto": True, "change_id": "ac-x-s2"},
+        "stage3": {"alert_id": aid, "on": "2026-10-04", "status": "skipped", "reason": "already_moved", "auto": True, "change_id": None},
+    }
+    v = loan_view(loan_with_ledger, [alert_with_cause], None, KEY, restore=False, contacts=CONTACTS)
+    stages = v["alerts"][0]["auto_contacts"]
+    assert [(c["stage"], c["status"], c["auto"]) for c in stages] == [(1, "sent", False), (2, "sent", True), (3, "skipped", True)]
+    assert (stages[1]["script_id"], stages[2]["script_id"]) == ("auto_move_notice", "auto_split_notice")
+    assert (stages[1]["change_id"], stages[2]["change_id"]) == ("ac-x-s2", None)
+    assert v["auto_adjust"] == "none"
+
+
+def test_loan_page_shows_auto_applied_history_and_consent(loan_with_ledger, alert_with_cause):
+    aid = alert_with_cause["id"]
+    loan_with_ledger["auto_adjust"] = {"consented": True, "terms_version": "aa-v1",
+                                       "consented_at": "2026-09-01T00:00:00+00:00", "withdrawn_at": None}
+    loan_with_ledger["monitoring"]["escalation"] = {
+        "stage1": None,
+        "stage2": {"alert_id": aid, "on": "2026-09-27", "status": "sent", "reason": None, "auto": True, "change_id": "ac-x-s2"},
+        "stage3": {"alert_id": aid, "on": "2026-10-04", "status": "skipped", "reason": "already_moved", "auto": True, "change_id": None},
+    }
+    loan_with_ledger["repayment"] = {"installment_cents": 100, "schedule": [
+        {"no": 2, "due_on": "2026-10-05", "status": "scheduled", "txn_id": None, "case_id": None}]}
+    loan_with_ledger["repayment"]["plan_history"] = [{
+        "change_id": "ac-x-s2", "option": "move", "applied_from": "2026-09-28",
+        "before": [{"key": "i2", "due_on": "2026-10-01", "amount_cents": 100}],
+        "after": [{"key": "i2", "due_on": "2026-10-05", "amount_cents": 100}],
+        "officer_id": None, "decided_at": "2026-09-27T01:00:00+00:00", "decided_by": "auto", "consent_terms_version": "aa-v1"}]
+    deps = ConsoleDeps(store=None, raw=FakeRaw(), queue=FakeQueue(), pseudonym_key=KEY, clock=lambda: NOW,
+                       monitoring=FakeMonitoring([loan_with_ledger], [alert_with_cause]))
+    client = TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"})
+    html = client.get(f"/loans/{loan_with_ledger['id']}", headers=OFFICER).text
+    # "Automatic schedule adjustment"는 고객 콘솔(Task 5)이 이미 "상환 일정 자동 조정"으로 옮겼다(카탈로그 중복 금지).
+    for s in ("사전 동의에 따라 자동 적용(aa-v1)", "이미 미룬 회차", "상환일 자동 이동 안내", "<dt>상환 일정 자동 조정</dt><dd>켜짐</dd>"):
+        assert s in html, s
+    history = html[html.index("상환 일정 변경 이력"):]
+    history = history[:history.index("</table>")]
+    assert "사전 동의에 따라 자동 적용(aa-v1)" in history and "None" not in history
+    assert "사전 동의에 따라 자동 적용(aa-v1)" in html[html.index('id="ew-rp-l1-w03"'):]
+
+
+def test_loan_page_shows_auto_adjust_absent_for_old_loan(client, legacy_loan):
+    html = client.get(f"/loans/{legacy_loan['id']}", headers=OFFICER).text
+    assert "<dt>상환 일정 자동 조정</dt><dd>동의 없음</dd>" in html
+
+
 def test_old_alert_without_check_action_renders(client, legacy_loan):
     html = client.get(f"/loans/{legacy_loan['id']}", headers=OFFICER).text
     card = html[html.index('id="ew-rp-legacy-w01"'):]

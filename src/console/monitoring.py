@@ -137,6 +137,8 @@ SCRIPT_LABELS = {
     "balance_warning": "Low-balance warning",
     "early_reminder": "5-day early reminder",
     "self_plan_offer": "Repayment plan offer",
+    "auto_move_notice": "Automatic due-date move notice",
+    "auto_split_notice": "Automatic installment split notice",
 }
 # 추심 제안서가 심사역 승인으로 간 사유(agents.collections.autonomy_for·run_collections의 autonomy.reasons).
 # 사유 코드는 "hardship_signal:sales_slump"처럼 콜론 뒤 세부를 달 수 있다.
@@ -150,7 +152,13 @@ AUTONOMY_REASON_LABELS = {
     "send_time_check": "Blocked by the send-time check",
 }
 CONTACT_STATUS_LABELS = {"sent": "Sent", "deferred": "Deferred", "skipped": "Skipped"}
-CONTACT_REASON_LABELS = {"contact_hours": "Outside contact hours", "weekly_limit": "Over 7 contacts in 7 days", "no_options": "No options to choose"}
+CONTACT_REASON_LABELS = {
+    "contact_hours": "Outside contact hours",
+    "weekly_limit": "Over 7 contacts in 7 days",
+    "no_options": "No options to choose",
+    "already_moved": "Installment already moved",
+    "ambiguous_scheduled_debit": "Scheduled debit could not be identified",
+}
 PROPOSAL_LABELS = {
     "paid": "Closed: paid in full",
     "superseded": "Closed: balance changed",
@@ -324,6 +332,7 @@ def loan_view(
         **({"signal_hits": signal_metrics(weeks)} if usd else {}),
         **_plan_view(loan.get("repayment") or {}),
         "holds": sorted(mon.get("holds") or (), key=lambda h: list(HOLD_LABELS).index(h) if h in HOLD_LABELS else 99),
+        "auto_adjust": auto_adjust_state(loan),
     }
 
 
@@ -486,14 +495,19 @@ def _key_label(key: str) -> str:
 def _auto_contacts(
     mon: Mapping[str, Any], alert_id: str | None, contacts: Mapping[str, Any] | None
 ) -> list[dict[str, Any]]:
-    """이 경보로 나간 단계 자동 안내(조기경보 1·2단계). 문구는 연락 기록 문서에서 ref로 찾는다."""
+    """이 경보로 나간 단계 자동 안내(조기경보 1·2·3단계). 문구는 연락 기록 문서에서 ref로 찾는다.
+
+    사전 동의 대출의 2·3단계(auto)는 일정을 바로 바꾸고 알린 기록이다. 옛 문서에는 stage3 키가 없다."""
     escalation = mon.get("escalation") or {}
     by_ref = {c.get("ref"): c for c in (contacts or {}).get("contacts") or () if c.get("by") == "early_warning"}
     out = []
-    for stage in (1, 2):
+    for stage in (1, 2, 3):
         rec = escalation.get(f"stage{stage}")
         if not rec or not alert_id or rec.get("alert_id") != alert_id:
             continue
+        auto = bool(rec.get("auto"))
+        default_script = {1: "balance_warning", 2: "auto_move_notice" if auto else "self_plan_offer",
+                          3: "auto_split_notice"}[stage]
         sent = by_ref.get(f"{mon.get('replay_id')}-s{stage}") if rec.get("status") != "skipped" else None
         out.append(
             {
@@ -501,7 +515,9 @@ def _auto_contacts(
                 "on": rec.get("on"),
                 "status": rec.get("status"),
                 "reason": rec.get("reason"),
-                "script_id": (sent or {}).get("script_id") or ("balance_warning" if stage == 1 else "self_plan_offer"),
+                "auto": auto,
+                "change_id": rec.get("change_id"),
+                "script_id": (sent or {}).get("script_id") or default_script,
                 "text": (sent or {}).get("text"),
             }
         )
