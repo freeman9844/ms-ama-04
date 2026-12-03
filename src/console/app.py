@@ -1102,11 +1102,14 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         base = f"/borrower/{quote(applicant_id, safe='')}"
         return base if page == "status" else f"{base}/{page}"
 
+    def newest_first(applications: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return sorted(applications, key=lambda d: str(d.get("submitted_at") or ""), reverse=True)
+
     def borrower_page(user: Principal, applicant_id: str, page: str = "status", status_code: int = 200,
                       **ctx: Any) -> HTMLResponse:
         store = privacy()
         consents = store.consents_for_applicant(applicant_id)
-        applications = deps.store.for_applicant(applicant_id)
+        applications = newest_first(deps.store.for_applicant(applicant_id))
         loans = borrower_loans(applicant_id, applications) if page in {"plans", "notices"} else []
         grievances = store.grievances_for_applicant(applicant_id)
         rows = [
@@ -1114,7 +1117,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
              "amount": doc.get("requested_amount_cents"), "tenor": doc.get("requested_tenor_months"),
              "s": customer_status(doc),
              "link": doc.get("source") == "customer"}
-            for doc in sorted(applications, key=lambda d: str(d.get("submitted_at") or ""), reverse=True)
+            for doc in applications
         ]
         return render(
             BORROWER_PAGES[page], user, status_code,
@@ -1124,12 +1127,14 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         )
 
     def borrower_loans(applicant_id: str, applications: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """신청별 대출(대출 id = 신청 id). 모니터링이 없으면 빈 목록."""
+        """최신 대출(대출 id = 신청 id) 하나. 최신 신청이 대출 전이면 직전 대출. 없거나 모니터링이 없으면 빈 목록."""
         if deps.monitoring is None:
             return []
-        loans = (deps.monitoring.get_loan(doc["application_id"]) for doc in applications)
-        return [loan for doc, loan in zip(applications, loans, strict=True)
-                if loan is not None and loan.get("applicant_id") == applicant_id and is_usd(doc) and is_usd(loan)]
+        for doc in newest_first(applications):
+            loan = deps.monitoring.get_loan(doc["application_id"])
+            if loan is not None and loan.get("applicant_id") == applicant_id and is_usd(doc) and is_usd(loan):
+                return [loan]
+        return []
 
     def borrower_plans(loans: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """대출별 셀프 플랜 제안과 받은 안내."""

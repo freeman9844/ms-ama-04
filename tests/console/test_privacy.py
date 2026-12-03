@@ -135,6 +135,7 @@ def raw(usd_raw):
 @pytest.fixture
 def env(make_usd_doc, raw, key):
     decided = make_usd_doc(id="app-2", application_id="app-2", status="approved",
+                           submitted_at="2026-10-01T09:00:00+09:00",
                            officer_decision=dict(USD, decision="approve", officer_id="oid-officer",
                                                  amount_cents=500_000, conditions=[], reason=""))
     other = make_usd_doc(id="app-9", application_id="app-9", applicant_id="seller-knitroom-04", status="declined",
@@ -160,7 +161,8 @@ def env(make_usd_doc, raw, key):
                                 resolved_at="2026-11-02T12:00:00+09:00")],
     )
     queue = FakeQueue()
-    deps = ConsoleDeps(store=FakeStore([make_usd_doc(), decided, other]), raw=raw, queue=queue, pseudonym_key=key,
+    deps = ConsoleDeps(store=FakeStore([make_usd_doc(submitted_at="2026-11-01T09:00:00+09:00"), decided, other]),
+                       raw=raw, queue=queue, pseudonym_key=key,
                        privacy=privacy, new_grievance_id=lambda: "grv-new001")
     return TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"}), queue, privacy
 
@@ -231,19 +233,20 @@ def test_unknown_customer_menu_is_404(env):
     assert client.get(f"{HOME}/nope", headers=CUSTOMER).status_code == 404
 
 
-def test_status_page_lists_own_applications_with_customer_status(env):
+def test_status_page_shows_only_latest_application(env):
     client, _, _ = env
     page = client.get(HOME, headers=CUSTOMER).text
-    assert "app-1" in page and "app-2" in page and "app-9" not in page
-    assert "승인" in page and "$5000" in page and "심사" in page
+    assert "app-1" in page and "app-2" not in page and "app-9" not in page
+    assert "<table" not in page and "심사" in page
+    # 신청 상세 링크는 고객이 낸 신청(source == "customer")에만 있다.
+    assert 'href="/apply/app-1"' not in page
 
 
 def test_status_page_shows_latest_application_as_hero(env):
     client, _, _ = env
     page = client.get(HOME, headers=CUSTOMER).text
     hero = page.split('class="card hero-card"', 1)[1].split("</section>", 1)[0]
-    first_row = re.search(r'<tbody>.*?<tr><td>(?:<a [^>]*>)?([\w-]+)', page, re.S).group(1)
-    assert first_row in hero and 'aria-current="step"' in hero
+    assert "app-1" in hero and 'aria-current="step"' in hero
 
 
 def test_status_page_without_applications_has_no_hero(env):
@@ -718,11 +721,11 @@ PLANS = f"{BORROWER}/plans"
 
 @pytest.fixture
 def plan_env(make_usd_doc, raw, key):
-    def build(loan, contacts=None):
+    def build(loan, contacts=None, docs=None, loans=None):
         queue = FakeQueue()
-        deps = ConsoleDeps(store=FakeStore([make_usd_doc()]), raw=raw, queue=queue, pseudonym_key=key,
+        deps = ConsoleDeps(store=FakeStore(docs or [make_usd_doc()]), raw=raw, queue=queue, pseudonym_key=key,
                            privacy=FakePrivacy([consent("c-1", "app-1")], [], []),
-                           monitoring=FakeMonitoring([loan], [], contacts),
+                           monitoring=FakeMonitoring(loans or [loan], [], contacts),
                            clock=lambda: datetime.fromisoformat("2026-09-30T15:00:00+00:00"))
         return TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"}), queue
 
@@ -892,3 +895,32 @@ def test_plans_page_without_own_loan_has_no_offer(plan_env):
     client, _ = plan_env(loan)
     section = self_plan(client.get(PLANS, headers=CUSTOMER).text)
     assert "실행된 대출이 없습니다." in section and "<form" not in section
+
+
+def two_loans(make_usd_doc):
+    docs = [make_usd_doc(submitted_at="2026-09-01T09:00:00+09:00"),
+            make_usd_doc(id="app-3", application_id="app-3", submitted_at="2026-11-01T09:00:00+09:00")]
+    old = plan_loan(offer_status="open", change_status=None)
+    new = plan_loan(offer_status="kept", change_status=None) | {"id": "app-3"}
+    return docs, old, new
+
+
+def test_plans_show_only_latest_loan(plan_env, make_usd_doc):
+    docs, old, new = two_loans(make_usd_doc)
+    client, _ = plan_env(old, docs=docs, loans=[old, new])
+    section = self_plan(client.get(PLANS, headers=CUSTOMER).text)
+    assert "app-3" in section and "app-1" not in section and f'action="{PLAN_PATH}"' not in section
+
+
+def test_plans_fall_back_to_previous_loan_when_latest_has_none(plan_env, make_usd_doc):
+    docs, old, _ = two_loans(make_usd_doc)
+    client, _ = plan_env(old, docs=docs, loans=[old])
+    section = self_plan(client.get(PLANS, headers=CUSTOMER).text)
+    assert "app-1" in section and f'action="{PLAN_PATH}"' in section
+
+
+def test_notices_show_only_latest_loan(plan_env, make_usd_doc):
+    docs, old, new = two_loans(make_usd_doc)
+    client, _ = plan_env(old, offer_contact(), docs=docs, loans=[old, new])
+    section = notices_section(client)
+    assert OFFER_TEXT not in section and "app-1" not in section
