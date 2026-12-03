@@ -3,8 +3,17 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from mockapis.consent import ConsentError, ConsentRegistry, issue_token, verify_token
-from shared.contracts import ConsentGrant, ConsentScope
+from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
+
+from mockapis.consent import (
+    AuthorityUnavailable,
+    BlobConsentRegistry,
+    ConsentError,
+    ConsentRegistry,
+    issue_token,
+    verify_token,
+)
+from shared.contracts import USD_V1, ConsentGrant, ConsentScope
 
 KST = timezone(timedelta(hours=9))
 NOW = datetime(2026, 10, 1, 9, 0, tzinfo=KST)
@@ -96,3 +105,69 @@ def test_registry_revokes_well_formed_id_it_never_granted():
 def test_registry_ttl_bounds(ttl):
     with pytest.raises(ValueError):
         ConsentRegistry().grant("a1", [ACCOUNT], "loan-application", ttl, NOW)
+
+class _Blob:
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+
+    def readall(self) -> bytes:
+        return self.data
+
+
+class FakeContainer:
+    def __init__(self) -> None:
+        self.blobs: dict[str, bytes] = {}
+        self.reads: list[str] = []
+
+    def upload_blob(self, name, data, overwrite=False):
+        if name in self.blobs and not overwrite:
+            raise ResourceExistsError("exists")
+        self.blobs[name] = data
+
+    def download_blob(self, name):
+        self.reads.append(name)
+        if name not in self.blobs:
+            raise ResourceNotFoundError("missing")
+        return _Blob(self.blobs[name])
+
+
+class BrokenContainer(FakeContainer):
+    def download_blob(self, name):
+        raise RuntimeError("storage down")
+
+
+def _blob_grant(reg, scopes=(ACCOUNT, ConsentScope.TAX), ttl=timedelta(days=365)):
+    return reg.grant("seller-x", scopes, "loan-application", ttl, NOW, USD_V1)
+
+
+def test_blob_registry_keeps_grant_for_get():
+    c = FakeContainer()
+    reg = BlobConsentRegistry(c)
+    g = _blob_grant(reg)
+    assert reg.get(g.consent_id) == g
+    assert reg.active(g.consent_id) is True
+    assert c.blobs[g.consent_id] == b"active"
+    assert set(c.blobs) == {g.consent_id, f"{g.consent_id}.grant"}
+
+
+def test_blob_registry_get_unknown_returns_none():
+    assert BlobConsentRegistry(FakeContainer()).get("0" * 32) is None
+
+
+@pytest.mark.parametrize("cid", ["../x", "A" * 32, "0" * 32 + ".grant"])
+def test_blob_registry_get_rejects_malformed_id(cid):
+    c = FakeContainer()
+    assert BlobConsentRegistry(c).get(cid) is None
+    assert c.reads == []
+
+
+def test_blob_registry_revoke_keeps_grant():
+    reg = BlobConsentRegistry(FakeContainer())
+    g = _blob_grant(reg, scopes=(ACCOUNT,), ttl=timedelta(days=30))
+    assert reg.revoke(g.consent_id) is True
+    assert reg.active(g.consent_id) is False and reg.get(g.consent_id) == g
+
+
+def test_blob_registry_get_read_failure_is_unavailable():
+    with pytest.raises(AuthorityUnavailable):
+        BlobConsentRegistry(BrokenContainer()).get("0" * 32)

@@ -106,3 +106,15 @@
   days: "2026-11-30"
   title_en: "A confidence that is not a number"
   title_ko: "숫자가 아닌 신뢰도"
+- ref: day-28
+  days: "2026-11-30 – 2026-12-01"
+  title_en: "A chart that drops where the data ends"
+  title_ko: "데이터가 끝나는 곳에서 떨어지는 그래프"
+- ref: day-29
+  days: "2026-12-02"
+  title_en: "Is an agent that is just code still an agent?"
+  title_ko: "코드뿐인 에이전트도 에이전트일까"
+- ref: day-30
+  days: "2026-12-03"
+  title_en: "An error message is an interface too"
+  title_ko: "에러 메시지도 에이전트의 인터페이스다"

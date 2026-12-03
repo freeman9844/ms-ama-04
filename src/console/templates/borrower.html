@@ -6,14 +6,7 @@
 <h1>{{ _("Application status") }}</h1>
 {% if rows %}{% set latest = rows[0] %}
 {{ hero(latest.s, latest.application_id, applicant_id|usd_seller, latest.amount, latest.tenor) }}
-<table>
-  <thead><tr><th>{{ _("Application no.") }}</th><th>{{ _("Received on") }}</th><th>{{ _("Requested amount") }}</th><th>{{ _("Status") }}</th></tr></thead>
-  <tbody>{% for r in rows %}
-<tr><td>{% if r.link %}<a href="/apply/{{ r.application_id|path }}">{{ r.application_id }}</a>{% else %}{{ r.application_id }}{% endif %}</td>
-<td>{{ r.received_on }}</td><td>{{ r.amount|usd_cents }}</td>
-<td><span class="apply-status s-{{ r.s.tone }}">{{ r.s.label }}</span>{% if r.s.approved %} · {% if r.s.amount_cents is not none %}{{ _("Approved amount") }} {{ r.s.amount_cents|usd_cents }}{% else %}{{ _("Approved amount unavailable") }}{% endif %}{% endif %}</td></tr>
-{% endfor %}</tbody>
-</table>
+{% if latest.link %}<p><a href="/apply/{{ latest.application_id|path }}">{{ _("Application details") }}</a></p>{% endif %}
 {% else %}
 <p>{{ _("No applications yet.") }}</p>
 {% endif %}

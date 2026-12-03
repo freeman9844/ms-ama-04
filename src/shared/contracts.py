@@ -203,6 +203,22 @@ class Recommendation(StrEnum):
     REFER = "refer"
 
 
+# 승인 가능성 점수(0~100) 구간. 권고와 점수는 같은 구간에 있어야 한다.
+APPROVAL_SCORE_BANDS: dict[Recommendation, tuple[int, int]] = {
+    Recommendation.APPROVE: (70, 100),
+    Recommendation.REFER: (40, 69),
+    Recommendation.DECLINE: (0, 39),
+}
+
+
+def score_in_band(recommendation: Recommendation | str, score: object) -> bool:
+    try:
+        lo, hi = APPROVAL_SCORE_BANDS[Recommendation(recommendation)]
+    except ValueError:
+        return False
+    return type(score) is int and lo <= score <= hi
+
+
 # M: 계산 지표, S: 월별 계열, P: 정책 판정 값, W: 사후 주간 계열, B: 사후 모니터링 기준선·업종 집단.
 # 예) M:dscr, S:2026-07:revenue, P:R108:threshold, W:3:revenue, B:index:01
 EVIDENCE_ID_PATTERN = r"^[MSPWBF]:[A-Za-z0-9_.:-]+$"
@@ -265,11 +281,15 @@ class CreditAssessment(_Assessment):
 
     schema_version: Literal["2"]
     recommendation: Recommendation
+    # 선택 필드: 점수 도입(2026-12-03) 전 의견에는 없다.
+    approval_score: StrictInt | None = Field(default=None, ge=0, le=100)
 
     @model_validator(mode="after")
     def _reviewed(self) -> "CreditAssessment":
         if not self.review.passed:
             raise ValueError("검토를 통과해야 전액 의견을 발행할 수 있다")
+        if self.approval_score is not None and not score_in_band(self.recommendation, self.approval_score):
+            raise ValueError("승인 가능성 점수는 권고 구간 안에 있어야 한다")
         return self
 
 

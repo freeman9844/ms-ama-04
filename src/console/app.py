@@ -827,21 +827,23 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             return await chat_reply(answer_topic(snapshot, topic, "en"))
         started = time.monotonic()
         result, answer = "ok", None
+        failed_usage = (0, 0)
         try:
             answer = await run_in_threadpool(partial(deps.chat.ask, mask=masker.mask), snapshot,
                                              clean_history(body.get("history")), question, "en")
-        except GatewayThrottled:
-            result = "throttled"
-        except GatewayBlocked:
-            result = "blocked"
-        except AgentError:
-            result = "failed"
+            if answer.verification_failed:
+                result = "verification_failed"
+        except AgentError as error:
+            result = ("throttled" if isinstance(error, GatewayThrottled)
+                      else "blocked" if isinstance(error, GatewayBlocked) else "failed")
+            failed_usage = (error.input_tokens, error.output_tokens)
         except Exception:  # noqa: BLE001 - 토큰 발급 실패 등. 본문 없이 결과 코드만 남긴다
             result = "failed"
         chat_log.info(
-            "officer_chat application_id=%s result=%s latency_ms=%d input_tokens=%d output_tokens=%d",
+            "officer_chat application_id=%s result=%s latency_ms=%d input_tokens=%d output_tokens=%d issues=%s",
             application_id, result, int((time.monotonic() - started) * 1000),
-            answer.input_tokens if answer else 0, answer.output_tokens if answer else 0,
+            answer.input_tokens if answer else failed_usage[0], answer.output_tokens if answer else failed_usage[1],
+            ",".join(answer.issue_codes) if answer else "",
         )
         if answer is None:
             return _chat_error(result, usd)
@@ -1106,11 +1108,14 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         base = f"/borrower/{quote(applicant_id, safe='')}"
         return base if page == "status" else f"{base}/{page}"
 
+    def newest_first(applications: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return sorted(applications, key=lambda d: str(d.get("submitted_at") or ""), reverse=True)
+
     def borrower_page(user: Principal, applicant_id: str, page: str = "status", status_code: int = 200,
                       **ctx: Any) -> HTMLResponse:
         store = privacy()
         consents = store.consents_for_applicant(applicant_id)
-        applications = deps.store.for_applicant(applicant_id)
+        applications = newest_first(deps.store.for_applicant(applicant_id))
         loans = borrower_loans(applicant_id, applications) if page in {"plans", "notices"} else []
         grievances = store.grievances_for_applicant(applicant_id)
         rows = [
@@ -1118,31 +1123,36 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
              "amount": doc.get("requested_amount_cents"), "tenor": doc.get("requested_tenor_months"),
              "s": customer_status(doc),
              "link": doc.get("source") == "customer"}
-            for doc in sorted(applications, key=lambda d: str(d.get("submitted_at") or ""), reverse=True)
+            for doc in applications
         ]
+        # 동의 관리: 최신 신청의 동의(심사 + 사후 감시, 대출 id = 신청 id)가 현재, 나머지는 이전 기록이다.
+        latest_id = rows[0]["application_id"] if rows else None
+        current = [c for c in consents if latest_id is None or c.get("application_id") == latest_id]
+        past = [c for c in consents if c not in current]
         return render(
             BORROWER_PAGES[page], user, status_code,
-            applicant_id=applicant_id, consents=consents, rows=rows,
+            applicant_id=applicant_id, consents=current, past_consents=past, rows=rows,
             applications=applications, grievances=grievances,
             plans=borrower_plans(loans) if page in {"plans", "notices"} else [], **ctx,
         )
 
     def borrower_loans(applicant_id: str, applications: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """신청별 대출(대출 id = 신청 id). 모니터링이 없으면 빈 목록."""
+        """최신 대출(대출 id = 신청 id) 하나. 최신 신청이 대출 전이면 직전 대출. 없거나 모니터링이 없으면 빈 목록."""
         if deps.monitoring is None:
             return []
-        loans = (deps.monitoring.get_loan(doc["application_id"]) for doc in applications)
-        return [loan for doc, loan in zip(applications, loans, strict=True)
-                if loan is not None and loan.get("applicant_id") == applicant_id and is_usd(doc) and is_usd(loan)]
+        for doc in newest_first(applications):
+            loan = deps.monitoring.get_loan(doc["application_id"])
+            if loan is not None and loan.get("applicant_id") == applicant_id and is_usd(doc) and is_usd(loan):
+                return [loan]
+        return []
 
     def borrower_plans(loans: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """대출별 셀프 플랜 제안과 받은 안내."""
         plans = []
-        today = deps.clock().astimezone(KST).date().isoformat()
         for loan in loans:
             replay_id = (loan.get("monitoring") or {}).get("replay_id")
             contacts = deps.monitoring.get_contacts(loan["id"], replay_id) if replay_id else None
-            plans.append(borrower_plan(loan, contacts, today))
+            plans.append(borrower_plan(loan, contacts))
         return plans
 
     @app.get("/borrower", response_class=HTMLResponse)

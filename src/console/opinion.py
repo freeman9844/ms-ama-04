@@ -11,6 +11,7 @@ from console import charts, i18n
 from console.assessment import RECOMMENDATION_TONES, claim_check
 from console.dashboard import POLICY_DECISIONS, RECOMMENDATION_LABELS, usd_tick
 from console.i18n import _
+from shared.contracts import APPROVAL_SCORE_BANDS, Recommendation, score_in_band
 
 RECOMMENDATION_MEANINGS = {
     "approve": "Current evidence supports approving the full request. The officer makes the final decision.",
@@ -280,6 +281,17 @@ def policy_cents_ids(policy: Mapping[str, Any] | None) -> frozenset[str]:
                      if (r.get("field") or "").endswith("_cents") for key in ("observed", "threshold"))
 
 
+def _score_kpi(assessment: Mapping[str, Any]) -> dict[str, str]:
+    # 저장 문서는 재검증하지 않으므로 권고 구간 안의 정수만 표시한다.
+    rec, score = assessment.get("recommendation") or "", assessment.get("approval_score")
+    if not score_in_band(rec, score):
+        return {"score": "—", "score_sub": "", "score_tone": "neutral"}
+    lo, hi = APPROVAL_SCORE_BANDS[Recommendation(rec)]
+    band = i18n.label(RECOMMENDATION_LABELS, rec, "No opinion")
+    return {"score": f"{score} / 100", "score_sub": _("%(band)s band (%(lo)s–%(hi)s)", band=band, lo=lo, hi=hi),
+            "score_tone": RECOMMENDATION_TONES[rec]}
+
+
 def opinion_panel(view: Mapping[str, Any]) -> dict[str, Any] | None:
     assessment = view.get("assessment")
     if not assessment:
@@ -298,9 +310,7 @@ def opinion_panel(view: Mapping[str, Any]) -> dict[str, Any] | None:
             "review": (_("Passed") if review.get("passed") else _("Not passed")) if review else "-",
             "review_sub": _("Round %(n)s", n=review["rounds"]) if charts.is_num(review.get("rounds")) else "",
             "review_tone": "green" if review.get("passed") else ("red" if review else "neutral"),
-            "tokens": f"{usage['tokens']:,}" if usage else "-",
-            "tokens_sub": _("Agent step %(s)ss", s=usage["seconds"]) if usage and usage["seconds"] is not None
-            else "",
+            **_score_kpi(assessment),
         },
         "claims": claims,
         "mix": _evidence_mix(counts),

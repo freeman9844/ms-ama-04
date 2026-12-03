@@ -1,10 +1,7 @@
 {% extends "customer_base.html" %}
 {% set nav = "consents" %}
 {% block title %}{{ _("Consent management") }} · AMA Lending {{ _("Customer console") }}{% endblock %}
-{% block main %}
-<h1>{{ _("Consent management") }}</h1>
-<section id="consents">
-{% for c in consents %}
+{% macro consent_card(c) %}
 <article class="consent">
   <h3>{{ c.purpose|purpose_label }} <span class="status c-{{ c.status }}">{{ c.status|consent_status }}</span> <small>{{ c.consent_id }}</small></h3>
   <p>{% for s in c.scopes %}<span class="chip">{{ s|scope_label }}</span>{% endfor %} · {{ _("Expires %(date)s", date=c.expires_at) }}{% if c.ended_at %} · {{ _("Ended %(date)s", date=c.ended_at) }}{% endif %}</p>
@@ -19,8 +16,21 @@
   </form>
   {% endif %}
 </article>
+{% endmacro %}
+{% block main %}
+<h1>{{ _("Consent management") }}</h1>
+<section id="consents">
+{% for c in consents %}
+{{ consent_card(c) }}
 {% else %}
 <p>{{ _("No consent records.") }}</p>
 {% endfor %}
+{% if past_consents %}
+<details class="past-consents"><summary>{{ _("Previous consent records (%(n)s)", n=past_consents|length) }}</summary>
+{% for c in past_consents %}
+{{ consent_card(c) }}
+{% endfor %}
+</details>
+{% endif %}
 </section>
 {% endblock %}

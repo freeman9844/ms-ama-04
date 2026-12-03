@@ -51,9 +51,12 @@ GOOD = {
         {"metric_id": "M:dscr", "current": 7.449, "target": 1.0, "explanation": "Weaker coverage would change the opinion."}
     ],
     "officer_checks": [],
+    "approval_score": 85,
 }
+BAND_SCORE = {"approve": 85, "refer": 55, "decline": 20}
 SUPPORTED = {
     "summary_supported": True,
+    "score_supported": True,
     "verdicts": [
         {"claim_index": 0, "supported": True, "reason": "Matches M:dscr."},
         {"claim_index": 1, "supported": True, "reason": "Matches M:cash_buffer_days."},
@@ -160,6 +163,13 @@ def test_specs_are_strict_with_tools_and_code_interpreter():
     assert (r.name, r.model, r.tools, r.instructions) == (
         "underwriting-reviewer", "gpt-5.4-mini", (), REVIEWER_INSTRUCTIONS)
     assert_strict(REVIEWER_OUTPUT_SCHEMA)
+
+
+def test_analyst_is_told_to_query_and_cite_transactions():
+    # d632262에서 이 지시가 빠져 분석가가 거래를 조회·인용하지 않았고 콘솔 '근거 거래'가 비었다.
+    assert "query_transactions" in ANALYST_INSTRUCTIONS and "txn_ids" in ANALYST_INSTRUCTIONS
+    txn_ids = ANALYST_OUTPUT_SCHEMA["properties"]["claims"]["items"]["properties"]["txn_ids"]
+    assert "query_transactions" in txn_ids["description"]
 
 
 def test_context_requires_usd_features_and_transactions(cases):
@@ -398,8 +408,47 @@ def test_full_request_policy_bounds(cases, decision, cap, allowed):
     ctx = context(cases)
     ctx = replace(ctx, policy={**ctx.policy, "decision": decision, "max_amount_cents": cap})
     for rec in ("approve", "refer", "decline"):
-        issues = check_grounding(draft(recommendation=rec), ctx)
+        issues = check_grounding(draft(recommendation=rec, approval_score=BAND_SCORE[rec]), ctx)
         assert bool(issues) == (rec not in allowed), (rec, issues)
+
+
+def test_schemas_require_score():
+    assert ANALYST_OUTPUT_SCHEMA["properties"]["approval_score"] == {"type": "integer"}
+    assert "approval_score" in ANALYST_OUTPUT_SCHEMA["required"]
+    assert "score_supported" in REVIEWER_OUTPUT_SCHEMA["required"]
+    assert "70" in ANALYST_INSTRUCTIONS and "40" in ANALYST_INSTRUCTIONS
+
+
+@pytest.mark.parametrize("score", [101, -1, 69, True])  # GOOD은 approve
+def test_grounding_rejects_score_outside_band(cases, score):
+    issues = check_grounding(draft(approval_score=score), context(cases))
+    assert any(i.startswith("approval_score:") for i in issues)
+
+
+def test_grounding_accepts_band_edge(cases):
+    issues = check_grounding(draft(approval_score=70), context(cases))
+    assert not [i for i in issues if i.startswith("approval_score")]
+
+
+def test_policy_bound_decline_rejects_high_score(cases):
+    ctx = context(cases)
+    ctx = replace(ctx, policy={**ctx.policy, "max_amount_cents": AMOUNT - 1})
+    assert not check_grounding(draft(recommendation="decline", approval_score=20), ctx)
+    issues = check_grounding(draft(recommendation="decline", approval_score=75), ctx)
+    assert any(i.startswith("approval_score:") for i in issues)
+
+
+def test_reviewer_sees_score_and_band(cases):
+    payload = _payload(context(cases), draft())
+    assert payload["approval_score"] == 85 and payload["score_band"] == {"approve": [70, 100]}
+
+
+def test_score_not_supported_triggers_retry_without_leaking_reason(cases):
+    rejected = SUPPORTED | {"score_supported": False, "feedback": "private-score-text"}
+    r = run_assess(context(cases), FakeRunner([GOOD, GOOD], [rejected, SUPPORTED]))
+    assert r.assessment.approval_score == 85 and r.assessment.review.rounds == 2
+    issues = r.record["rounds"][0]["review_issues"]
+    assert any(i.startswith("approval_score:") for i in issues) and "private-score-text" not in str(issues)
 
 
 def test_unrecognized_policy_never_publishes_an_opinion(cases):
@@ -579,7 +628,8 @@ def test_reviewer_failure_is_not_a_pass(cases):
 def test_hard_policy_failure_precedes_evidence_referral_on_retry(cases):
     ctx = context(cases)
     ctx = replace(ctx, policy={**ctx.policy, "decision": "refer", "max_amount_cents": AMOUNT - 1})
-    runner = FakeRunner([GOOD | {"recommendation": "refer"}, GOOD | {"recommendation": "decline"}], [SUPPORTED])
+    runner = FakeRunner([GOOD | {"recommendation": "refer", "approval_score": 55},
+                         GOOD | {"recommendation": "decline", "approval_score": 20}], [SUPPORTED])
     a = run_assess(ctx, runner).assessment
     assert a.recommendation == "decline" and a.review.rounds == 2
 

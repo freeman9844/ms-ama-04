@@ -34,7 +34,7 @@ def published_opinion(assessment: Any, requested: int | None = None) -> dict[str
     """Keep the reviewed vote, not audit notes or explicit counteroffers embedded in prose."""
     if opinion_state(assessment) not in CURRENT:
         return None
-    result = {k: assessment[k] for k in ("schema_version", "recommendation", "models") if k in assessment}
+    result = {k: assessment[k] for k in ("schema_version", "recommendation", "approval_score", "models") if k in assessment}
     result["review"] = {k: assessment["review"][k] for k in ("passed", "rounds") if k in assessment["review"]}
     summary = assessment.get("summary")
     usd = assessment.get("product_version") == "usd-v1"
