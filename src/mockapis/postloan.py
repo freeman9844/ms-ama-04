@@ -7,6 +7,8 @@
 입금으로만 남는다(정산 원장은 그대로). 마켓 블립(MARKET_BLIP): 장부는 그대로고 마켓 취소율만 한 주 튄다.
 선행 일수 백테스트 전용(셀러에 배정하지 않음): 점진 매출 감소(SALES_DECLINE, 3주차부터 매주 주문 6%p씩, 40%에서 멈춤),
 지급 유보(PAYOUT_FREEZE, 3주차부터 주력 플랫폼 지급 90일 유보). `onset_shift`는 모든 충격 시점을 같은 일수만큼 늦춘다.
+출금 동의 누락(MISSED_DEBIT): 자금 문제가 아닌 운영 장애로 1회차 자동이체만 빠지고 5영업일 뒤 다시 출금된다.
+추심 단계 자율(어려움 신호 없는 첫 미납 → 사전 승인 문구 자동 발송) 데모 장면이며, 조기경보 백테스트에서는 뺀다.
 - 상환: 30일 주기 상환일(`shared.repayment.due_dates`) 또는 상환 기간(`tenor_months`)의 원리금 일정. 기준일은 흐름의
   첫 거래일이다(오케스트레이터가 같은 기준으로 원장을 만든다).
 - 원장·주문은 대출 전 8주(PRE_LOAN_DAYS)부터 남겨 기준선을 만들 수 있게 한다. 흐름은 지난해 같은 시기 주문
@@ -62,6 +64,9 @@ USD_DECLINE_STEP_PERCENT = 6  # 점진 매출 감소: 충격 뒤 매주 주문�
 USD_DECLINE_FLOOR_PERCENT = 40  # 이 비율에서 멈춘다
 USD_DECLINE_GRADE_PERCENT = 70  # 주문이 이 비율 아래로 내려가면 주력 플랫폼 등급이 한 단계 내려간다
 USD_FREEZE_DAYS = 90  # 지급 유보: 주력 플랫폼 지급을 이 일수만큼 묶었다가 사흘 뒤 푼다
+# 출금 동의 누락(MISSED_DEBIT): 1회차 자동이체가 빠지고, 이 영업일 수 뒤 다시 출금된다(잔액은 건강하다)
+USD_DEBIT_RETRY_INSTALLMENT = 1
+USD_DEBIT_RETRY_BUSINESS_DAYS = 5
 
 
 class FlowScenario(StrEnum):
@@ -74,13 +79,15 @@ class FlowScenario(StrEnum):
     MARKET_BLIP = "market_blip"  # 장부는 그대로고 마켓 취소율만 한 주 튄다
     SALES_DECLINE = "sales_decline"  # 백테스트 전용: 주문이 매주 조금씩 줄어든다
     PAYOUT_FREEZE = "payout_freeze"  # 백테스트 전용: 주력 플랫폼이 지급을 90일 유보한다
+    MISSED_DEBIT = "missed_debit"  # 운영 장애: 1회차 자동이체만 빠지고 한 주 뒤 다시 출금된다(경보 대상 아님)
 
     @classmethod
     def _missing_(cls, value: object) -> "FlowScenario | None":
         return cls.SALES_SLUMP if value == "stacking" else None  # 옛 재생 문서 호환(2026-11-11)
 
 
-# USD 사후 시나리오: 업종이 다른 건강 셀러 네 곳이 원인 하나씩을 맡고, USD 전용 장면 둘이 더해진다. 나머지는 STABLE.
+# USD 사후 시나리오: 업종이 다른 건강 셀러 네 곳이 원인 하나씩을 맡고, USD 전용 장면 둘과 출금 누락 장면 하나가 더해진다.
+# 나머지는 STABLE.
 USD_POSTLOAN_SCENARIOS: dict[str, FlowScenario] = {
     "seller-dailylook-01": FlowScenario.SALES_SLUMP,
     "seller-gearstore-06": FlowScenario.SETTLEMENT_HOLD,
@@ -88,6 +95,7 @@ USD_POSTLOAN_SCENARIOS: dict[str, FlowScenario] = {
     "seller-tangerine-15": FlowScenario.COST_SURGE,
     "seller-snackbox-22": FlowScenario.ADVANCE_AFTER_LOAN,
     "seller-tint-17": FlowScenario.MARKET_BLIP,
+    "seller-petcare-16": FlowScenario.MISSED_DEBIT,
 }
 
 
@@ -211,6 +219,8 @@ def _usd_scenario(scenario: FlowScenario, seller, start: date) -> dict:
     if scenario is FlowScenario.ADVANCE_AFTER_LOAN:
         # The lender keeps buying payouts that settle after the 26 weeks, so the last week still gets its advances.
         return {"advance_from": start + timedelta(days=USD_POSTLOAN_ADVANCE_DAY), "advance_to": date.max}
+    if scenario is FlowScenario.MISSED_DEBIT:
+        return {"debit_retry": (USD_DEBIT_RETRY_INSTALLMENT, USD_DEBIT_RETRY_BUSINESS_DAYS)}
     return {}
 
 

@@ -8,9 +8,10 @@
 
 | 시간(계획) | 장면 | 화면 | 대상 | 보여 주는 것(평가 기준) |
 |---|---|---|---|---|
-| 0:00\~0:20 (20초) | S1 고객 신청 | 고객 콘솔 `/apply?applicant_id=seller-snackbox-22` → `/apply/<ID>` | 라이브 1건 | 서류 없이 동의만으로 접수, 동의 범위 4종(A3·A4·B3) |
-| 0:20\~1:05 (45초) | S2 양방향 대조와 심사역 결정 | `/applications/<ID>`의 `Policy decision`·`Evidence transactions`·`Officer decision` 탭 | 사전 건 O1·R2 + 라이브 건(지연 시 사전 건 O3) | 마켓 데이터가 판정을 올리고(기회) 내림(위험), 결정은 사람·코드(A2·A3·A7·B7) |
-| 1:05\~1:40 (35초) | S3 사후 감시와 추심 제안 승인 | `/loans/<대출 ID>`의 `Agent watch journal`·`Collections proposal` | 사전 대출 L1 | 추심 단계 자율: 저위험 첫 연체는 자동 발송, 상환 곤란 신호면 심사역 승인(`Why officer approval` 줄)·연락 규칙 재검사(A3·A4·A7) |
+| 0:00\~0:15 (15초) | S1 고객 신청 | 고객 콘솔 `/apply?applicant_id=seller-snackbox-22` → `/apply/<ID>` | 라이브 1건 | 서류 없이 동의만으로 접수, 동의 범위 4종(A3·A4·B3) |
+| 0:15\~0:55 (40초) | S2 양방향 대조와 심사역 결정 | `/applications/<ID>`의 `Policy decision`·`Evidence transactions`·`Officer decision` 탭 | 사전 건 O1·R2 + 라이브 건(지연 시 사전 건 O3) | 마켓 데이터가 판정을 올리고(기회) 내림(위험), 결정은 사람·코드(A2·A3·A7·B7) |
+| 0:55\~1:25 (30초) | S3 사후 감시와 추심 제안 승인 | `/loans/<대출 ID>`의 `Agent watch journal`·`Collections proposal` | 사전 대출 L1 | 상환 곤란 신호가 있으면 심사역 승인(`Why officer approval` 줄)·연락 규칙 재검사(A3·A4·A7) |
+| 1:25\~1:40 (15초) | S3b 에이전트 자동 발송 | `/loans/<대출 ID>`의 `Collections proposal` | 사전 대출 A1 | 위험 신호 없는 첫 연체는 추심 에이전트가 스스로 보냄(`Sent by agent (auto, pre-approved script)`, A7) |
 | 1:40\~2:00 (20초) | S4 동의 만료와 삭제 증명 | `Consent & data` 탭 `Expire now (demo)` → `/consents/<ID>/proof` | 라이브 건 + 사전 증명 P | 동의가 끝나면 원천 데이터를 지우고 항목별 검증 증명을 남김(A3·A4) |
 | 합계 2:00 | | | | |
 
@@ -49,7 +50,9 @@
 3. **WAF 허용 IP.** WAF 정책 `waf-amalend`의 사용자 규칙 `allowOperatorOnly`가 허용 IP 밖의 요청을 403으로 막습니다([ADR-011](../adr/ADR-011-appgw-waf-entry.md)). 상태는 `python -m ops waf ip-filter status`. 발표 장소의 공인 IP를 미리 알면 `python -m ops waf ip-filter on --ip <IP>`로 영구 반영합니다(프로비저닝, 실측 약 4분 23초). 당일에 알게 되면 T-30분의 임시 추가를 씁니다. 절차 원문은 [배포 — 운영자 IP가 바뀔 때](../runbook/deploy.md#운영자-ip가-바뀔-때)입니다.
 4. **사전 준비 건 확인·생성.** [fallback의 사전 준비 건](fallback.md#사전-준비-건-usd) 표의 각 건을 콘솔에서 열어 "기대 상태"와 같은지 확인합니다. 특히:
    - O3(`app-20261125-2db997`)·R2(`app-20261126-c66727`)가 아직 `Awaiting officer`인지.
-   - 사전 대출 L1을 만들고, 재생을 돌려 **추심 제안이 `Awaiting officer approval`(심사역 승인 대기)인 채로 재생이 멈춘** 상태로 둡니다(만드는 법은 fallback 표). 26주 재생은 주마다 최소 3초(`REPLAY_WEEK_SECONDS`)에 에이전트 시간이 더해져 2분 안에 라이브로 보일 수 없습니다.
+   - 사전 대출 L1을 만들고, 재생을 돌려 **추심 제안이 `Awaiting officer approval`(심사역 승인 대기)인 채로 재생이 멈춘** 상태로 둡니다(만드는 법은 fallback 표). 26주 재생은 주마다 최소 3초(`REPLAY_WEEK_SECONDS`)에 에이전트 시간이 더해져 2분 안에 라이브로 보일 수 없습니다. 제안 이유가 "(기본 규칙)" 계열(`Why officer approval`에 `Fallback draft`)이면 모델 한도에 걸린 것이니 L1을 다시 만듭니다.
+   - 사전 대출 A1을 만들고(`seller-petcare-16`, 만드는 법은 fallback 표) 26주 재생을 끝까지 돌려 `Collections proposal` 카드에 `Sent by agent (auto, pre-approved script)`가 보이는지 확인합니다. 재생을 **08:00\~21:00(KST) 안에** 돌립니다(에이전트 자동 발송도 실제 시각으로 연락 시간을 재검사합니다). 카드가 `Awaiting officer approval`이고 `Why officer approval`에 `Fallback draft (agent unavailable)`·`Blocked by the send-time check`가 보이면 결정하지 말고 A1을 다시 만듭니다.
+   - **L1·A1을 만들기 전 2시간과 만든 뒤 데모까지는** 다른 재생·평가(`ops eval`, `ops gateway probe`)를 돌리지 않습니다. 같은 APIM 분당 토큰 한도를 나눠 써서 추심 에이전트가 폴백 제안으로 떨어집니다(2026-12-01 L1 폴백 사례).
    - 사전 증명 P: 버리는 신청 1건의 동의를 만료시켜 `Deletion proof`가 `Complete`인 증명 주소를 적어 둡니다.
 5. **녹화본.** 리허설 때 대본대로 화면을 녹화해 발표 PC에 둡니다(저장소에 넣지 않음, 합성 데이터 화면만).
 6. **리허설.** [rehearsal-checklist](rehearsal-checklist.md)로 최소 2회 시간을 잽니다.
@@ -75,63 +78,83 @@
    | 4 | `/applications/app-20261126-c66727` | S2 위험 장면 R2(Ilsan Vitamin House) |
    | 5 | `/applications/app-20261125-2db997` | S2 결정 대체 건 O3(Boseong Tea House) |
    | 6 | `/loans/<L1 ID>` | S3 사전 대출 L1 |
-   | 7 | `/consents/<P 동의 ID>/proof` | S4 대체 증명 P |
+   | 7 | `/loans/<A1 ID>` | S3b 사전 대출 A1(Bundang Pet Care Shop) |
+   | 8 | `/consents/<P 동의 ID>/proof` | S4 대체 증명 P |
 
-7. 탭 5의 O3가 아직 `Awaiting officer`, 탭 6의 추심 제안이 아직 `Awaiting officer approval`, 탭 7이 `Complete`인지 봅니다.
+7. 탭 5의 O3가 아직 `Awaiting officer`, 탭 6의 추심 제안이 아직 `Awaiting officer approval`, 탭 7에 `Sent by agent (auto, pre-approved script)`, 탭 8이 `Complete`인지 봅니다.
 8. 현재 시각이 08:00\~21:00(KST) 밖이면 S3의 발송 결과가 `Deferred`(`Outside contact hours`)로 끝난다는 것을 알고 대사를 준비합니다.
 9. 라이브 신청 ID를 적을 메모를 준비합니다.
 
-## S1 · 0:00\~0:20 고객 신청 (20초, 라이브)
+## S1 · 0:00\~0:15 고객 신청 (15초, 라이브)
 
 - **클릭:** 탭 1(`Working-capital loan application`, 신청 사업자 Mapo Snack Box). `Consent to data use`(데이터 이용 동의)의 체크박스 3개(bank account transaction history · Hometax tax filing records · PG and marketplace settlement records)를 모두 켜고, `Requested amount (USD, $100–$10,000)`는 기본값 `5000`, `Loan term (months, 6–12)`는 `6` 그대로 `Apply`(신청하기). `Application status`(신청 현황) 화면의 신청 ID를 메모합니다.
 - **말:** "온라인 마켓 셀러가 서류 없이 신청합니다. 은행 계좌, 홈택스, 그리고 PG·마켓 정산 기록 이용에 동의하면 접수됩니다. 이 동의가 은행만 보는 심사와 다른 판정을 가능하게 합니다."
 - **보여 주는 것:** 체크박스 3개가 동의 범위 4종(`account`·`tax`·`pg`·`marketplace`, `src/orchestrator/journey/models.py`)으로 기록됩니다. 덱의 "4종 동의"는 이 범위 수이고 화면 체크박스는 3개입니다. 금액·기간 검증은 `src/shared/money.py`(10,000\~1,000,000 cents)와 `src/console/customer.py`. 기준: A3(동의 범위 안 데이터 사용), A4(접수부터 동작), B3.
 - **전환 지점:** `Apply`가 503 또는 "New USD applications are not open yet."이면 접수가 닫힌 것입니다 → 바로 S2로 넘어가고 결정은 사전 건 O3로 합니다([fallback](fallback.md#장애-유형별-감지와-대응) "신규 접수 닫힘").
 
-## S2 · 0:20\~1:05 양방향 대조와 심사역 결정 (45초)
+## S2 · 0:15\~0:55 양방향 대조와 심사역 결정 (40초)
 
-**(1) 기회 장면 O1 — 15초.** 탭 3(`app-20261125-5ea829`, Mapo Snack Box, 기록상 `Approved` $5,000).
+**(1) 기회 장면 O1 — 13초.** 탭 3(`app-20261125-5ea829`, Mapo Snack Box, 기록상 `Approved` $5,000).
 
 - **클릭:** `Policy decision`(정책 판정) 탭. 버전 `usd-v2`와 비교 줄 "`Bank and tax records only`(은행·세무 기록만 볼 때) **Refer to officer** → `With settlement and marketplace data`(정산·마켓 데이터 반영) **Eligible**", 그 아래 `Why the decision changed`(판정이 달라진 이유)에서 R103(현금 여유 부족)을 S003("Fast, fully reconciled settlements offset a thin cash buffer")이 대체한 것을 가리킵니다.
 - **말:** "은행 잔고만 보면 현금 여유가 얇아 사람 검토로 넘어갈 셀러입니다. 정산이 빠르고 은행 입금과 완전히 맞는다는 마켓 데이터가 그 약점을 상쇄해, 같은 규칙에서 적격이 됩니다. 판정은 LLM이 아니라 버전 있는 YAML 규칙입니다."
 
-**(2) 위험 장면 R2 — 15초.** 탭 4(`app-20261126-c66727`, Ilsan Vitamin House).
+**(2) 위험 장면 R2 — 13초.** 탭 4(`app-20261126-c66727`, Ilsan Vitamin House).
 
 - **클릭:** `Policy decision` 탭에서 "`Bank and tax records only` **Eligible** → `With settlement and marketplace data` **Refer to officer**"와 R108("Settlement deposits do not reconcile")·R112("Settlements appear sold to an early-payout lender"). 이어서 `Evidence transactions`(근거 거래) 탭에서 근거 거래 ID를 짚습니다.
 - **말:** "반대로 은행만 보면 적격인데, 정산 원장을 대사해 보니 정산 채권이 선정산업체에 넘어간 흔적이 있습니다. 숨은 위험이 드러나 사람 검토로 올라갑니다. 의견의 숫자마다 근거 거래 ID가 붙어 있고, 코드가 먼저 검증합니다."
 - 시간이 남거나 질문이 있으면 R1(`app-20261126-64989a`, Bucheon Toy Land, R111 주문 취소 급증)도 같은 방식입니다.
 
-**(3) 심사역 결정 — 15초.** 탭 2(`/`)에서 메모한 라이브 건을 엽니다.
+**(3) 심사역 결정 — 14초.** 탭 2(`/`)에서 메모한 라이브 건을 엽니다.
 
 - **라이브 건이 `Awaiting officer`이면:** `Policy decision` 탭에서 O1과 같은 대조가 나온 것을 한 번 보이고, `Officer decision`(심사역 결정) 탭 → `Approve` 선택, `Approved amount` `5000`, `Reason`에 한 줄(예: "Reconciled settlements offset thin buffer") → `Send decision`(결정 보내기). "Decision (approve) sent to the queue. The orchestrator re-checks the policy limit before changing the status."가 뜨고 1초 뒤 상세로 돌아가면 끝입니다.
 - **아니면(기본 경로로 예상):** 탭 5의 O3(`app-20261125-2db997`, Boseong Tea House, 은행만 볼 때 R004 → 반영 후 S005로 `Refer to officer`, 한도 $5,000) → `Officer decision` 탭 → `Approve`, 금액 `5000`, `Reason` 입력 → `Send decision`.
 - **말:** "에이전트는 추천만 합니다. 결정은 심사역이 하고, 사람 검토 판정을 승인할 때는 사유가 없으면 코드가 받지 않습니다. 정책 한도를 넘는 금액도 막습니다. 결정은 큐로 오케스트레이터에 전달됩니다."
 - **보여 주는 것:** 양방향 8장면은 `tests/mockapis/test_usd_scenes.py`로 고정(덱 22장). 결정 규칙은 `src/orchestrator/journey/validation.py`(`Refer to officer` 승인은 `Reason` 필수, 금액은 정책 한도 이하, `Ineligible` 승인은 override 확인과 사유 필요). 기준: A2(결정론 정책), A3·A7(사람 결정 관문), B7(같은 셀러의 판정 차이를 숫자로).
-- **전환 지점:** S2 시작(0:20) 때 라이브 건이 `Awaiting officer`가 아니면 기다리지 않고 O3로 결정합니다. 2026-11-03 리허설에서 제출부터 심사역 대기까지 62초였으므로(원화 시절), O3 경로가 사실상 기본입니다. `Send decision` 뒤 10초 넘게 `Waiting for the decision to apply`면 "결정은 큐를 거쳐 반영됩니다"라고 말하고 S3로 넘어갑니다.
+- **전환 지점:** S2 시작(0:15) 때 라이브 건이 `Awaiting officer`가 아니면 기다리지 않고 O3로 결정합니다. 2026-11-03 리허설에서 제출부터 심사역 대기까지 62초였으므로(원화 시절), O3 경로가 사실상 기본입니다. `Send decision` 뒤 10초 넘게 `Waiting for the decision to apply`면 "결정은 큐를 거쳐 반영됩니다"라고 말하고 S3로 넘어갑니다.
 
-## S3 · 1:05\~1:40 사후 감시와 추심 제안 승인 (35초)
+## S3 · 0:55\~1:25 사후 감시와 추심 제안 승인 (30초)
 
 탭 6(`/loans/<L1 ID>`). 재생이 멈춰 "Replay paused after processing week N. Pending items:"가 보이는 상태입니다.
 
-- **클릭(10초):** KPI 줄(`Loan`, `Replay progress`, `Alerts`, `Lowest cash buffer`)과 `Agent watch journal`(에이전트 감시 일지)에서 경보가 처음 뜬 주와 `Why now` 한 줄을 짚습니다. 신호 없는 연속 주는 한 줄(`Weeks 1–3`)로 접혀 있고, 그래프의 주 칸과 일지의 주차 링크를 누르면 서로의 같은 주로 이동해 강조됩니다.
-- **클릭(15초):** 아래 `Collections proposal`(추심 제안, 상태 `Awaiting officer approval`) 카드의 `Why officer approval: Hardship signal: …`(심사역 승인이 필요한 이유) 줄, `Basis`(미납 회차·최근 경보·7일 연락 횟수)와 `Policy check results`, `Message to send to the customer`를 보여 줍니다.
-- **클릭(10초):** `Collections proposal decision`에서 `Approve (send the proposed message as is)`(승인(제안 문구 그대로 발송)) → `Send decision`. 재조정 상담 권고가 있으면 체크박스(`Also create a restructuring consultation request…`)는 켜지 않습니다(시간 밖).
-- **말:** "대출 이후에도 에이전트가 매주 입금·정산·마켓 신호를 보고 연체보다 먼저 경보를 냅니다. 추심 에이전트는 첫 연체이고 위험 신호가 없으면 사전 승인 문구를 스스로 보냅니다. 이 건은 상환 곤란 신호가 있어서, 카드에 적힌 이유로 심사역 승인으로 왔습니다. 승인된 문구도 실제 발송 시점에 연락 가능 시간과 7일 7회 한도를 다시 검사합니다."
-- **보여 주는 것:** 단계 자율 추심([ADR-013](../adr/ADR-013-agent-autonomy-mapping.md)): 자동 발송 여부는 LLM 밖 코드가 정하고, 승인으로 온 이유가 카드에 보입니다. 데모 시나리오의 미납은 모두 상환 곤란 원인이라 화면에는 늘 승인 대기가 나오고, 자동 발송(`Sent by agent (auto, pre-approved script)`)은 단위 테스트로 증명합니다. 심사역 승인은 `approve`/`modify`/`reject`(거절은 사유 필수). 연락 규칙 문구는 화면 하단 "Approved or edited messages are rechecked at the actual send time…". 기준: A7(가드레일 안의 자율), A3(공정 추심), A4(사후 감시까지 동작).
+- **클릭(8초):** KPI 줄(`Loan`, `Replay progress`, `Alerts`, `Lowest cash buffer`)과 `Agent watch journal`(에이전트 감시 일지)에서 경보가 처음 뜬 주와 `Why now` 한 줄을 짚습니다. 신호 없는 연속 주는 한 줄(`Weeks 1–3`)로 접혀 있고, 그래프의 주 칸과 일지의 주차 링크를 누르면 서로의 같은 주로 이동해 강조됩니다.
+- **클릭(14초):** 아래 `Collections proposal`(추심 제안, 상태 `Awaiting officer approval`) 카드의 `Why officer approval: Hardship signal: …`(심사역 승인이 필요한 이유) 줄, `Basis`(미납 회차·최근 경보·7일 연락 횟수)와 `Policy check results`, `Message to send to the customer`를 보여 줍니다.
+- **클릭(8초):** `Collections proposal decision`에서 `Approve (send the proposed message as is)`(승인(제안 문구 그대로 발송)) → `Send decision`. 재조정 상담 권고가 있으면 체크박스(`Also create a restructuring consultation request…`)는 켜지 않습니다(시간 밖).
+- **말:** "대출 이후에도 에이전트가 매주 입금·정산·마켓 신호를 보고 연체보다 먼저 경보를 냅니다. 이 셀러는 매출이 꺾인 뒤 미납이 났고, 상환 곤란 신호가 있어 카드에 적힌 이유로 심사역 승인으로 왔습니다. 승인된 문구도 실제 발송 시점에 연락 가능 시간과 7일 7회 한도를 다시 검사합니다."
+- **보여 주는 것:** 단계 자율 추심([ADR-013](../adr/ADR-013-agent-autonomy-mapping.md)): 자동 발송 여부는 LLM 밖 코드(`autonomy_for`)가 정하고, 승인으로 온 이유가 카드에 보입니다. 심사역 승인은 `approve`/`modify`/`reject`(거절은 사유 필수). 연락 규칙 문구는 화면 하단 "Approved or edited messages are rechecked at the actual send time…". 기준: A7(가드레일 안의 자율), A3(공정 추심), A4(사후 감시까지 동작).
 - **전환 지점:** 탭 6이 안 열리거나 제안이 이미 결정돼 있으면 참고 대출(`app-20261126-373b6b`)의 감시 일지·원장만 보여 주고 승인은 말로 설명합니다. 발송 결과가 `Deferred`(`Outside contact hours`)여도 오류가 아닙니다.
+
+## S3b · 1:25\~1:40 에이전트 자동 발송 (15초)
+
+탭 7(`/loans/<A1 ID>`, Bundang Pet Care Shop). 26주 재생이 끝난 대출입니다.
+
+- **클릭(5초):** `Repayment ledger`의 1회차 행에서 `Collections case`가 열렸고 `Outstanding balance`가 $0(5영업일 뒤 재출금으로 정리)인 것, KPI의 `Alerts`가 0인 것을 짚습니다. 표 위 안내문 "The agent sends a pre-approved reminder on its own only for a first missed installment without hardship signals."가 규칙입니다.
+- **클릭(10초):** `Collections proposal` 카드의 `Sent by agent (auto, pre-approved script)` 칩, 모두 ✔인 `Policy check results`, `Delivery result: Sent`와 보낸 문구를 보여 줍니다. 결정 폼이 없습니다.
+- **말:** "이 셀러는 자동이체 동의가 만료돼 1회차가 빠졌을 뿐 매출과 잔고는 건전합니다. 첫 연체이고 위험 신호가 없으며 사전 승인 문구라서, 추심 에이전트가 사람을 기다리지 않고 직접 안내를 보냈습니다. 일주일 뒤 재출금으로 정리됐습니다. 사람은 상환 곤란 차주에게 집중합니다."
+- **보여 주는 것:** 같은 코드 규칙이 L1은 사람에게, A1은 에이전트에게 보냄(자율 범위를 코드가 정함). 장면 데이터는 `src/mockapis/postloan.py`의 `missed_debit` 시나리오, 판정은 `tests/orchestrator/test_monitoring_handlers.py`의 petcare 장면 테스트로 고정. 기준: A7(L3 자율), A3(자율에도 연락 규칙 검사), B7(사람 부담 감소).
+- **전환 지점:** 카드가 `Awaiting officer approval`(폴백 초안 등)이면 결정하지 않고 `Why officer approval` 줄을 짚어 "에이전트 초안이 아니면 자동 발송하지 않는다"로 말을 바꿉니다([fallback](fallback.md#장애-유형별-감지와-대응) "추심 제안이 기본 규칙").
 
 ## S4 · 1:40\~2:00 동의 만료와 삭제 증명 (20초)
 
 - **클릭(8초):** 라이브 건 상세(탭 2에서 연 화면)의 `Consent & data`(동의·데이터) 탭 → `Consent` 표에서 상태 `Active` 행의 `Expire now (demo)`(지금 만료(데모)). 접수 화면이 뜹니다.
-- **클릭(12초):** 탭 7(사전 증명 P, `/consents/<ID>/proof`)의 `Deletion proof <ID>` **Complete**, `Deleted items` 표(`Source data (Blob)` 등 항목마다 `Verified`), 삭제 전 원천 파일의 sha256 목록, `Retained items`(심사 판단 기록: 파생 지표와 근거 ID)를 보여 줍니다. 라이브 건의 `Deletion proof` 링크가 이미 생겼으면 그쪽을 엽니다.
+- **클릭(12초):** 탭 8(사전 증명 P, `/consents/<ID>/proof`)의 `Deletion proof <ID>` **Complete**, `Deleted items` 표(`Source data (Blob)` 등 항목마다 `Verified`), 삭제 전 원천 파일의 sha256 목록, `Retained items`(심사 판단 기록: 파생 지표와 근거 ID)를 보여 줍니다. 라이브 건의 `Deletion proof` 링크가 이미 생겼으면 그쪽을 엽니다.
 - **보조(질문이 나오면):** 이 변경 배포 뒤 거절로 결정한 건(예: R3을 `Decline` + `Reason`으로 결정한 건)의 `Consent & data` 탭에는 `Scheduled deletion: <날짜> (purpose ended: Application declined)`가 보입니다. 목적이 끝난 동의는 1년 만료를 기다리지 않고 30일 유예 뒤 같은 경로로 지웁니다.
 - **말:** "동의가 끝나면 원천 데이터는 항목마다 지우고 지운 것을 다시 확인해 증명으로 남깁니다. 설명 책임을 위해 판단 근거 ID와 파생 지표만 남깁니다. 거절되거나 상환이 끝나 목적이 끝난 동의도 30일 유예 뒤 지웁니다."
 - **보여 주는 것:** 동의 수명주기와 항목별 삭제 검증([ADR-009](../adr/ADR-009-deletion-vs-explainability.md), 덱 18장). `Expire now (demo)`는 신청 상태를 바꾸지 않습니다. 기준: A3, A4.
-- **전환 지점:** 라이브 건이 없거나(S1 실패) 동의 행에 버튼이 없으면 클릭은 건너뛰고 탭 7만 보여 줍니다.
+- **전환 지점:** 라이브 건이 없거나(S1 실패) 동의 행에 버튼이 없으면 클릭은 건너뛰고 탭 8만 보여 줍니다.
 
 ## 마무리
 
-"마켓 데이터로 은행만으로는 막히던 셀러의 대출을 열고, 숨은 위험은 거르고, 신용 결정과 상환 곤란 차주 연락은 사람이 하고, 동의가 끝나면 지운 증거까지 남깁니다." 한 문장으로 2:00 안에 닫고 덱 12장으로 돌아갑니다.
+"마켓 데이터로 은행만으로는 막히던 셀러의 대출을 열고, 숨은 위험은 거르고, 위험 없는 연락은 에이전트가 직접, 신용 결정과 상환 곤란 차주 연락은 사람이 하고, 동의가 끝나면 지운 증거까지 남깁니다." 한 문장으로 2:00 안에 닫고 덱 12장으로 돌아갑니다.
+
+## 먼저 밝힐 한계 (질문이 나오기 전에 한 줄씩)
+
+심사위원이 묻기 전에 짧게 말하면 신뢰가 오릅니다. 시간이 없으면 마무리 문장 뒤 한 줄만 고릅니다.
+
+- **합성 데이터:** 모든 셀러·거래는 합성이고, 판정 조건은 실제 연체·민원으로 보정하지 않았습니다([limitations](../limitations.md)).
+- **자동 발송 장면:** A1은 자율을 보이려고 만든 운영 오류 시나리오(`missed_debit`)입니다. 다른 미납 시나리오는 모두 상환 곤란 원인이라 승인으로 갑니다.
+- **재생은 압축 시간:** 26주를 주 단위로 재생하고, 연락은 실제로 보내지 않고 기록만 합니다.
+- **모델 한도:** 재생·평가가 같은 APIM 분당 토큰 한도를 나눠 써서 몰리면 폴백 제안으로 떨어집니다. 폴백은 늘 사람 승인으로 갑니다.
 
 ## 부록: 질문이 나올 때 쓰는 보조 장면 (2분 밖)
 
@@ -148,3 +171,4 @@
 - 2026-11-29: 원화 데이터 정리와 USD 전용·영어 기본 전환([ADR-012](../adr/ADR-012-usd-only-english-i18n.md)). 원화 사전 건은 지워졌고 `/legacy`는 404입니다.
 - 2026-11-30: 이 대본을 USD·영어 화면과 덱 10장 동선(양방향 대조·추심 제안·삭제 증명)으로 다시 썼습니다. USD 화면 리허설은 아직 없습니다.
 - 2026-12-02: 추심 단계 자율과 동의 목적 종료([ADR-013](../adr/ADR-013-agent-autonomy-mapping.md)). S3 카드에 `Why officer approval` 줄, S4에 거절 건 예정 삭제일(보조)을 더했습니다.
+- 2026-12-02: 자동 발송 장면 S3b(사전 대출 A1, `seller-petcare-16` `missed_debit` 시나리오)를 더하고 S1·S2·S3를 줄였습니다. 먼저 밝힐 한계, L1·A1 준비 전후 재생·평가 금지를 더했습니다.

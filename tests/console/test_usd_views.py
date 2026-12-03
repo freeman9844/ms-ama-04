@@ -1202,7 +1202,8 @@ def test_pickers_list_only_scene_sellers_but_hidden_sellers_still_apply():
     client = TestClient(create_app(fixtures.build_deps()))
     picker = client.get("/borrower").text
     listed = re.findall(r'href="/apply\?applicant_id=([^"]+)"', picker)
-    assert len(listed) == 15 and "seller-gearstore-06" in listed and "seller-popup-29" in listed
+    assert len(listed) == 16 and "seller-gearstore-06" in listed and "seller-popup-29" in listed
+    assert "seller-petcare-16" in listed
     assert "Daejeon Bakery" not in picker and "Haeundae Beauty Lab" not in picker
     new = client.get("/applications/new").text
     assert re.findall(r'<option value="(seller-[^"]+)"', new) == listed

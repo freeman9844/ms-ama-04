@@ -287,6 +287,23 @@ def test_advance_after_loan_diverts_top_platform_payouts():
     assert adv and all(t.platform_code is None and t.booked_on >= onset - timedelta(days=5) for t in adv)
 
 
+def test_missed_debit_skips_first_installment_and_retries_a_week_later():
+    from agents.repayment import repayment_debit
+    from shared.krcalendar import add_business_days
+    case = case_for("seller-petcare-16")
+    flow = postloan.generate_usd_postloan(case, AS_OF, 1001, loan_id="loan-usd", amount_cents=500_000,
+                                          installment_cents=84_000)
+    assert flow.scenario is postloan.FlowScenario.MISSED_DEBIT
+    debits = [t for t in flow.transactions if repayment_debit(t, "loan-usd")]
+    first_due = postloan.due_dates(flow.start, postloan.POSTLOAN_DAYS)[0]
+    assert [t.scheduled_item_key for t in debits] == [None, "i2", "i3", "i4", "i5", "i6"]
+    retry = debits[0]
+    assert retry.booked_on == add_business_days(first_due, postloan.USD_DEBIT_RETRY_BUSINESS_DAYS)
+    assert retry.amount_cents == -84_000
+    # 잔액은 건강하다: 출금 동의 문제일 뿐 자금 부족이 아니다.
+    assert min(t.balance_after_cents for t in flow.transactions if t.booked_on >= first_due) > 84_000
+
+
 def test_prior_year_orders_cover_loan_period_shifted_one_year():
     case = case_for("seller-campgear-23")
     flow = postloan.generate_usd_postloan(case, AS_OF, 1001, loan_id="loan-usd", amount_cents=500_000,

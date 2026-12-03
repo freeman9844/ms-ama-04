@@ -86,7 +86,8 @@ def simulate_usd(seller: UsdSeller, key: str, start: date, end: date, seed: int,
                  return_rate=None, deduction_rate=None, hold: UsdPayoutHold | None = None,
                  stress_from: date | None = None, advance_from: date | None = None,
                  advance_to: date | None = None, growth_from: date | None = None,
-                 sales_percent: Callable[[date], int] | None = None) -> UsdBooks:
+                 sales_percent: Callable[[date], int] | None = None,
+                 debit_retry: tuple[int, int] | None = None) -> UsdBooks:
     """Inclusive period. Materialize a payout once; that same net books the bank credit.
 
     return_rate(order_day) and deduction_rate(payout_day) return Decimal shares; hold withholds one platform's payouts.
@@ -95,6 +96,8 @@ def simulate_usd(seller: UsdSeller, key: str, start: date, end: date, seed: int,
     The lender buys payouts settling through advance_to (default end).
     The seller's season_percent and, from growth_from on, growth_percent scale daily sales and inventory purchases.
     sales_percent(order_day) scales daily sales only (inventory purchases keep their pace).
+    debit_retry=(installment no, business days) skips that installment's scheduled debit (lapsed debit authorization)
+    and collects it later as an unmarked repayment debit, so the ledger allocates it to the oldest balance.
     """
     rng = random.Random(seed)
     meta = USD_V1.model_dump()
@@ -106,6 +109,7 @@ def simulate_usd(seller: UsdSeller, key: str, start: date, end: date, seed: int,
     advances = defaultdict(list)
     advanced = max(seller.channel_percent, key=lambda c: c[1])[0] if advance_from else None
     stress_loans = 0
+    retries: dict[date, int] = {}
     return_factor = {code: platform_share_factor(seller, PLATFORM_RETURN_PERCENT, code) for code, _ in seller.channel_percent}
 
     def is_advanced(s):
@@ -191,8 +195,12 @@ def simulate_usd(seller: UsdSeller, key: str, start: date, end: date, seed: int,
                     post(floor - balance, "Owner withdrawal", "TRANSFER_OUT")
             if installments and d in installments:
                 number, amount = installments[d]
-                if balance >= amount:
+                if debit_retry and number == debit_retry[0]:
+                    retries[add_business_days(d, debit_retry[1])] = amount
+                elif balance >= amount:
                     post(-amount, "AMALend loan repayment", "AUTO_DEBIT", loan=loan_id, item=f"i{number}")
+            if d in retries and balance >= retries[d]:
+                post(-retries.pop(d), "AMALend loan repayment", "AUTO_DEBIT", loan=loan_id)
         d += timedelta(days=1)
     return UsdBooks(tuple(txns), tuple(payouts), tuple(orders),
                     tuple(s for day in sorted(deposits) for s in deposits[day]))

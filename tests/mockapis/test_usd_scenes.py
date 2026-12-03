@@ -313,6 +313,12 @@ def test_tint_blip_never_alerts():
     assert all(line["stage"] in ("normal", "watch", "resolved") for line in scene_replay("seller-tint-17"))
 
 
+def test_petcare_missed_debit_opens_no_incident():
+    # 자동 발송 장면: 첫 미납에 열린 경보가 없어야 추심 단계 자율이 auto가 된다.
+    lines = scene_replay("seller-petcare-16")
+    assert all(line["stage"] == "normal" for line in lines), [(l["week"], l["signals"]) for l in lines if l["signals"]]
+
+
 STABLE_SELLERS = sorted(s for s in USD_SELLERS
                         if postloan.USD_POSTLOAN_SCENARIOS.get(s, postloan.FlowScenario.STABLE)
                         is postloan.FlowScenario.STABLE and case_at(s, AS_OF).marketplace is not None)

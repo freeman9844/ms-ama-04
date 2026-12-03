@@ -61,7 +61,7 @@ Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3)
 
 ## 결과
 - 장점: 다섯 에이전트가 요구 수준으로 동작한다는 것을 코드 위치와 함께 말할 수 있다. 목적이 끝난 원천 데이터는 1년 대신 30일 유예 뒤 지워지고, 삭제 증명에 사유 `purpose_ended`가 남는다. 저위험 첫 연체는 사람 없이 나가고, 상환 곤란 차주는 늘 사람이 본다. 심사역 화면에 "Sent by agent (auto, pre-approved script)" 또는 "Why officer approval: …"로 판정 사유가 보인다.
-- 대가: 데모 시나리오 5개(dailylook 매출 급감, gearstore 정산 보류, linen 반품 급증, tangerine 비용 급증, snackbox 고금리 차입)의 미납은 모두 곤란 원인이라 라이브 데모의 추심은 늘 승인 대기로 간다. 자동 발송은 단위 테스트(`tests/agents/test_collections.py`, `tests/orchestrator/test_monitoring_handlers.py`)로만 증명한다. 6개월을 넘는 대출은 26주 재생 안에 상환이 끝나지 않아 `loan_repaid`에 이르지 않는다. 미납·부분납이 남은 대출의 동의는 1년 만료까지 남는다. 이미 끝난 신청·대출에는 소급하지 않는다. 이의 제기가 열려 있어도 유예가 끝나면 삭제한다([한계](../limitations.md)).
+- 대가: 데모 시나리오 5개(dailylook 매출 급감, gearstore 정산 보류, linen 반품 급증, tangerine 비용 급증, snackbox 고금리 차입)의 미납은 모두 곤란 원인이라 승인 대기로 간다. 라이브 데모의 자동 발송은 2026-12-02에 추가한 운영 오류 장면(`seller-petcare-16`, 시나리오 `missed_debit`: 자동이체 동의 만료로 1회차 미출금 → 5영업일 뒤 재출금, 경보 없음) 하나로 보이고, 조건별 판정은 단위 테스트(`tests/agents/test_collections.py`, `tests/orchestrator/test_monitoring_handlers.py`)가 증명한다. 6개월을 넘는 대출은 26주 재생 안에 상환이 끝나지 않아 `loan_repaid`에 이르지 않는다. 미납·부분납이 남은 대출의 동의는 1년 만료까지 남는다. 이미 끝난 신청·대출에는 소급하지 않는다. 이의 제기가 열려 있어도 유예가 끝나면 삭제한다([한계](../limitations.md)).
 
 ## 재검토 조건
 - 실제 추심 데이터에서 자동 발송 건의 민원·수정률이 쌓여 조건을 넓히거나 좁힐 근거가 생길 때.
