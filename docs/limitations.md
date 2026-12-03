@@ -165,7 +165,7 @@
   - `console-translator` 품질 신호는 `console.translate` 로거를 INFO로 올린 뒤(`src/console/main.py`) `AppTraces`에서 읽는다. 올리기 전에는 0행이었으므로 **배포 뒤 확인:** 로그 형식(`result=`)이 신호가 읽는 값과 맞는지, 사전 번역 실패 로그(Functions `pretranslate … failed`)가 잡히는지 본다. 같은 이유로 동의 안내·이의 회신의 `source` 저장 위치와 translate 로거 출력은 배포 뒤 다시 확인한다.
   - 콘솔 관리 ID의 Monitoring Reader(리소스 그룹 범위)로 Log Analytics 쿼리와 Resource Health 읽기가 모두 되는지, 콘솔에서 `api.loganalytics.io`·`management.azure.com`으로 나가는 호출이 NSG에서 막히지 않는지는 배포 뒤 실제 호출로 확인한다. 부족하면 작업 영역 범위 `Log Analytics Reader`를 더한다.
   - 조회가 실패한 부분은 회색 ◌ "일부 조회 실패"로 보이고 그 부분의 요약 숫자는 "—"다. 실패를 정상으로 그리지 않지만, 어느 쪽 문제인지(권한·네트워크·쿼리)는 콘솔 로그(`console.system`)로 구분해야 한다.
-  - 최근 예외는 선택한 기간(1시간·24시간)을 따르고, 경보 "충족" 여부는 각 경보의 창(`src/shared/ops_alerts.json`)으로 따로 계산한다. 화면의 기간과 경보 창이 달라 같은 시각에 "예외는 보이는데 경보는 미충족"일 수 있다.
+  - 최근 예외는 선택한 기간(1시간·24시간·7일)을 따르고, 경보 "충족" 여부는 각 경보의 창(`src/shared/ops_alerts.json`)으로 따로 계산한다. 화면의 기간과 경보 창이 달라 같은 시각에 "예외는 보이는데 경보는 미충족"일 수 있다.
   - 시스템 신호(흐름도·에이전트 시스템 열·예외)는 부하·장애 주입·smoke 트래픽을 포함하고 품질 신호는 제외한다. 부하 시험 중에는 두 신호의 표본이 다르다.
   - 발화된 경보 이력, 추이 저장, 콘솔에서의 조치는 범위 밖이다. 이력이 필요하면 조회 모듈을 재사용해 스냅샷 Job으로 옮긴다(설계 안 B).
 - Python Durable은 오케스트레이터 → 활동 트레이스를 잇지 않아, 신청 단위 연결은 `application_id` KQL 조인으로 한다. (P6b)

@@ -52,7 +52,16 @@ def test_page_frame_has_four_sections_and_period_links(key):
         assert f'hx-get="/system/{part}?hours=24"' in body
     assert 'hx-get="/system/alerts?hours=24"' in body and 'id="agents"' in body
     assert body.count('hx-trigger="load, every 60s, refresh from:body"') == 4
-    assert 'href="/system?hours=1"' in body and 'href="/system?hours=24"' in body
+    assert 'href="/system?hours=1"' in body and 'href="/system?hours=24"' in body and 'href="/system?hours=168"' in body
+
+
+def test_last_7_days_period(key):
+    source = FakeSource()
+    c = _client(key, SystemHealth(source, Links(None, None, None)))
+    body = c.get("/system?hours=168", headers=principal(AUDITOR)).text
+    assert 'hx-get="/system/flow?hours=168"' in body and "최근 7일" in body
+    assert c.get("/system/alerts?hours=168", headers=principal(AUDITOR)).status_code == 200
+    assert source.spans["exceptions"] == [timedelta(hours=168)]
 
 
 def test_bad_hours_is_422(key):
@@ -96,7 +105,17 @@ def test_flow_draws_nodes_edges_and_links(key):
     assert "<svg" in body and 'class="edge lv-' in body and "dashed" in body
     assert '<a href="#agents">' in body
     assert "portal.azure.com/#@/resource" in body and "429 10.0%" in body
+    assert ">100건</tspan>" in body and ">0.0%</tspan>" in body and "<title>100건 · 실패 0.0%</title>" in body
     assert "stray-thing" in body
+
+
+def test_flow_shows_unhealthy_state_instead_of_rates(key):
+    down = [{**RESOURCES[0], "availability": "Unavailable"}]
+    gateway = [{"subscription": "gw-analyst", "api": "openai", "total": 100, "failed": 0, "throttled": 10,
+                "blocked": 0, "backend_failed": 0, "p95_ms": 900}]
+    body = _client(key, _health(resources=down, logs={"gateway": gateway})).get(
+        "/system/flow?hours=1", headers=principal(AUDITOR)).text
+    assert "사용 불가" in body and "429 10.0%" not in body
 
 
 def test_agents_table_shows_quality_header_and_insufficient_sample(key):

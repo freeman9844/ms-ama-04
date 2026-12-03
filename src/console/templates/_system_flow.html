@@ -20,7 +20,7 @@
   </defs>
   {% for e in view.edges %}
   <line class="edge lv-{{ e.level }}{% if e.dashed %} dashed{% endif %}" x1="{{ e.x1 }}" y1="{{ e.y1 }}" x2="{{ e.x2 }}" y2="{{ e.y2 }}" marker-end="url(#arrow-{{ e.level }})"/>
-  {% if e.text %}<text class="edge-text lv-{{ e.level }}" x="{{ e.tx }}" y="{{ e.ty }}" text-anchor="middle">{{ e.text }}</text>{% endif %}
+  {% if e.text %}<text class="edge-text lv-{{ e.level }}" x="{{ e.tx }}" y="{{ e.ty }}" text-anchor="middle"><title>{{ e.title }}</title><tspan x="{{ e.tx }}" dy="-12">{{ e.count }}</tspan><tspan x="{{ e.tx }}" dy="12">{{ e.text }}</tspan></text>{% endif %}
   {% endfor %}
   {% for n in view.nodes %}
   {% if n.link %}<a href="{{ n.link }}"{% if n.link.startswith("http") %} target="_blank" rel="noopener"{% endif %}>{{ node_body(n) }}</a>{% else %}{{ node_body(n) }}{% endif %}
