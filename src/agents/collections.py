@@ -69,10 +69,17 @@ _HARDSHIP_CATEGORIES = [c.value for c in HardshipCategory if c.value != "none"]
 # 저위험 첫 연체에 심사역 승인 없이 보낼 수 있는 사전 승인 스크립트(단계 자율, 설계 §5.2).
 AUTO_SEND_SCRIPTS = ("check_in", "payment_reminder", "missed_payment")
 
+PROPOSE_HINT = ("Rewrite reason and hardship_note as short plain English with qualitative grounds. "
+                "Do not cite dates, dollar amounts or numbers other than the installment number and missed count; "
+                "the officer already sees the installment details.")
+
 INSTRUCTIONS = ("Review the missed installment and contacts. Propose only an approved script "
                 "using propose. Never send a message. Explain grounds in English; monetary evidence is USD cents. "
                 "Default to missed_payment. Suggest hardship consultation only for repeated missed payments or "
                 "qualifying recent causes (sales_slump, settlement_hold, return_spike, high_cost_borrowing). "
+                "Keep reason short and qualitative: do not cite dates, dollar amounts or numbers other than "
+                "the installment number and missed count. If propose returns an error, fix the text and "
+                "call propose again. "
                 "Never set new repayment terms. Only an officer may approve a message or request.")
 
 TOOLS: tuple[dict[str, Any], ...] = (
@@ -289,8 +296,12 @@ class CollectionsContext:
         texts = [str(args.get("reason") or "")]
         if category:
             texts.append(str(args.get("hardship_note") or ""))
-        if any(usd_language.issues(s, [self.case.amount_cents], [self.case.missed_count]) or _banned_in(s) for s in texts):
-            return {"error": "invalid_proposal_language_or_evidence"}
+        found = [i for s in texts for i in usd_language.issues(
+            s, [self.case.amount_cents], [self.case.missed_count, self.case.installment_no])]
+        if found or any(_banned_in(s) for s in texts):
+            # 모델이 고쳐 다시 제안할 수 있게 거절 사유를 돌려준다.
+            return {"error": "invalid_proposal_language_or_evidence", "issues": found or ["banned_phrase"],
+                    "hint": PROPOSE_HINT}
         if category:
             hardship = {"category": category, "note": self.mask(str(args.get("hardship_note") or ""))[:NOTE_MAX]}
         self.draft = {

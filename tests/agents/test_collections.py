@@ -216,6 +216,21 @@ def test_propose_rejects_bad_args_and_bounds_note():
     assert len(long.draft["hardship"]["note"]) == 300
 
 
+def test_rejected_propose_explains_issues_so_agent_can_retry():
+    from dataclasses import replace
+    c = ctx(c=replace(case(), installment_no=3))
+    bad = c.propose({"script_id": "missed_payment", "hardship_category": "", "hardship_note": "",
+                     "reason": "Installment 3 due 2026-11-15 is unpaid; 7 days late."})
+    assert bad["error"] == "invalid_proposal_language_or_evidence" and c.draft is None
+    assert "7" in bad["issues"] and "date" in bad["hint"].lower()
+    assert c.propose({"script_id": "missed_payment", "hardship_category": "", "hardship_note": "",
+                      "reason": "Installment 3 is the first missed payment (1 in total) with no recent alert."}) == {"accepted": True}
+
+
+def test_instructions_tell_agent_to_keep_reason_free_of_uncited_figures():
+    assert "dates" in INSTRUCTIONS and "call propose again" in INSTRUCTIONS
+
+
 def test_tool_outputs_mask_check_action():
     alert = {**recent_alert(), "check_action": "Check Jane Doe transactions."}
     got = make_ctx(c=case(recent=alert), mask=lambda s: s.replace("Jane Doe", "[[PERSON_1]]")).get_case({})
