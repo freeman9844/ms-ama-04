@@ -32,7 +32,7 @@
 - 테넌트 정책(MCAPS)의 Modify 정책이 Key Vault·Cosmos·Storage의 `publicNetworkAccess`를 Disabled로, 로컬 인증을 끈다. 배포 창이 실제로 여는 것은 Foundry 계정·ACR·Functions뿐이고, 닫힌 서비스의 데이터 작업은 VNet 안 Job으로 한다(정책 우회 없음). (P2)
 - 앱 비밀은 운영자 PC의 azd `.env`에 평문으로 있다. 운영 설계는 Key Vault 참조와 정기 교체다. (P3)
 - Key Vault 제거 보호(purge protection)는 끈 채 둔다(수용한 예외). teardown이 결정적 이름 `kv<접미사>`를 다시 쓰려고 삭제한 볼트를 purge하는데(`src/ops/lifecycle.py`), 제거 보호를 켜면 보존 기간(7일) 동안 같은 이름으로 다시 만들 수 없다. 그래서 soft delete(7일)만 있고, 그 사이 권한 있는 주체가 purge하면 비밀을 복구할 수 없다. 비밀은 가명 키·게이트웨이 인증서뿐이고 둘 다 ops가 다시 만든다. 운영 전환 시 제거 보호를 켜고 teardown purge를 뺀다(`infra/modules/keyvault.bicep`).
-- App Gateway ID(`id-appgw`)의 Key Vault Secrets User는 인증서 비밀 하나가 아니라 볼트 범위라 가명 키도 읽을 수 있다. 인증서 비밀 `appgw-console`은 첫 provision 뒤 ops가 만들고 같은 배포에서 게이트웨이가 바로 읽어야 해, 비밀 범위 역할로 바꾸면 새 환경에서 권한 전파 지연으로 게이트웨이 생성이 실패할 수 있다.
+- App Gateway ID(`id-appgw`)의 Key Vault Secrets User는 인증서 비밀 하나가 아니라 볼트 범위라 가명 키도 읽을 수 있다. 인증서 비밀 `appgw-console`은 첫 provision 뒤 ops가 만들고 같은 배포에서 게이트웨이가 바로 읽어야 해, 비밀 범위 역할로 바꾸면 새 환경에서 권한 전파 지연으로 게이트웨이 생성이 실패할 수 있다. 오케스트레이터·콘솔 ID는 `pseudonym-key` 비밀 범위로만 읽는다(2026-12-04).
 - Easy Auth는 클라이언트 비밀 없이 id_token(암시적 흐름)만 쓴다. 운영 설계는 인증 코드 흐름이다. (P4b)
 - 데모 모드(`CONSOLE_AUTH_ENABLED=false`)에서는 WAF 운영자 IP 규칙이 진입을 막고, 그 앞의 데모 로그인(`/login`)은 공유 비밀번호(`CONSOLE_DEMO_PASSWORD`, 2026-11-27 `375b478`부터, 값이 비면 아무 비밀번호나 통과) 하나만 확인한다. 시도 횟수 제한·사용자 식별이 없고 로그아웃은 GET이며, 결정 기록의 심사역 ID는 고정 값 `demo-operator`다. (P4b, 2026-11-27 갱신)
 - 데모 인증(Easy Auth 꺼짐 + WAF 운영자 IP 규칙 + 공유 데모 비밀번호)은 모든 결정을 고정 주체 `demo-operator`로 기록해 감사 추적에 실제 신원이 없다. 복원은 환경 변수로 끝나지 않고 `window open` → `deploy console` → `window close` 재배포(실측 약 12분, `docs/runbook/deploy-history.md:250`)와 테넌트 관리자 동의가 선행돼야 한다([ADR-007](adr/ADR-007-demo-auth-mode.md), `src/console/adapters.py:229`).
