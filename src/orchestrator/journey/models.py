@@ -272,6 +272,16 @@ class OfferExpire(BaseModel):
     officer_id: str = Field(min_length=1, max_length=64)
 
 
+class AutoAdjustWithdraw(BaseModel):
+    """고객의 상환 일정 자동 조정 끄기. 다음 단계부터 적용되고 다시 켜지 않는다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["auto_adjust_withdraw"]
+    loan_id: str = Field(pattern=LOAN_ID_PATTERN)
+    requested_by: str = Field(min_length=1, max_length=64)
+
+
 def _message_kind(value: Any) -> str:
     if isinstance(value, Mapping):
         return value.get("kind", "restructure")
@@ -280,14 +290,15 @@ def _message_kind(value: Any) -> str:
 
 # restructure-decisions 큐 메시지(kind로 가른다. kind가 없으면 옛 재조정 결정).
 OFFICER_MESSAGE: TypeAdapter[
-    RestructureDecision | CollectionsDecision | PlanChoice | PlanDecision | OfferExpire
+    RestructureDecision | CollectionsDecision | PlanChoice | PlanDecision | OfferExpire | AutoAdjustWithdraw
 ] = TypeAdapter(
     Annotated[
         Annotated[RestructureDecision, Tag("restructure")]
         | Annotated[CollectionsDecision, Tag("collections")]
         | Annotated[PlanChoice, Tag("plan_choice")]
         | Annotated[PlanDecision, Tag("plan_change")]
-        | Annotated[OfferExpire, Tag("offer_expire")],
+        | Annotated[OfferExpire, Tag("offer_expire")]
+        | Annotated[AutoAdjustWithdraw, Tag("auto_adjust_withdraw")],
         Discriminator(_message_kind),
     ]
 )

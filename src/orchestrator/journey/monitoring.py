@@ -76,6 +76,7 @@ from journey.models import (
     USD_MONITORING_SCOPES,
     OFFICER_MESSAGE,
     AlertRaised,
+    AutoAdjustWithdraw,
     CollectionsDecision,
     FlowUpdated,
     OfferExpire,
@@ -659,6 +660,7 @@ def process_week(deps: Deps, loan_id: str, replay_id: str, week: int) -> dict[st
     if week == WEEKS and not (_week_cases(entry) or pending_holds(loan, None)):
         mon["status"] = "completed"
     loan["updated_at"] = deps.clock().isoformat()
+    _keep_stored_auto_adjust(deps, loan_id, loan)
     deps.store.upsert(LOANS, loan)
     if deps.events is not None:
         if entry["alert_id"]:
@@ -1437,6 +1439,8 @@ def handle_restructure_decision(deps: Deps, body: str) -> bool:
         return _decide_plan(deps, msg)
     if isinstance(msg, OfferExpire):
         return _expire_offer(deps, msg)
+    if isinstance(msg, AutoAdjustWithdraw):
+        return _withdraw_auto_adjust(deps, msg)
     log.warning("아직 처리하지 않는 결정 종류: %s %s", msg.kind, msg.loan_id)
     return False
 
@@ -1462,6 +1466,29 @@ def _decide_on_loan(deps: Deps, loan_id: str, decide: Any) -> bool:
             _refresh_hold(deps, loan_id)
             return True
     raise RuntimeError(f"동시 수정이 이어져 결정을 기록하지 못함: {loan_id}")
+
+
+def _withdraw_auto_adjust(deps: Deps, msg: AutoAdjustWithdraw) -> bool:
+    """고객의 자동 조정 끄기. 다음 단계부터 비동의 흐름을 따른다. 이미 껐으면 재전달, 동의가 없으면 버린다."""
+
+    def decide(loan: dict[str, Any]) -> bool | None:
+        state = auto_adjust_state(loan)
+        if state == "off":
+            return None
+        if state == "none":
+            log.warning("자동 조정 동의 없음: %s", msg.loan_id)
+            return False
+        loan["auto_adjust"].update(withdrawn_at=deps.clock().isoformat(), withdrawn_by=msg.requested_by)
+        return True
+
+    return _decide_on_loan(deps, msg.loan_id, decide)
+
+
+def _keep_stored_auto_adjust(deps: Deps, loan_id: str, loan: dict[str, Any]) -> None:
+    """주차 처리 도중 들어온 끄기를 주차 저장이 덮어쓰지 않게 저장소의 auto_adjust를 이어받는다."""
+    stored = deps.store.read(LOANS, loan_id, loan_id)
+    if stored and stored.get("auto_adjust") is not None:
+        loan["auto_adjust"] = stored["auto_adjust"]
 
 
 def _open_offer_of(loan: dict[str, Any], offer_id: str) -> tuple[dict[str, Any] | None, bool | None]:

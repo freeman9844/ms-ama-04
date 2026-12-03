@@ -2815,6 +2815,7 @@ def test_collections_decision_for_case_without_proposal_is_dropped(mock_app):
         {"kind": "plan_choice", "loan_id": LOAN, "offer_id": "of-1", "option": "move"},
         {"kind": "plan_change", "loan_id": LOAN, "change_id": "pc-1", "decision": "approve", "officer_id": "o-1"},
         {"kind": "offer_expire", "loan_id": LOAN, "offer_id": "of-1", "officer_id": "o-1"},
+        {"kind": "auto_adjust_withdraw", "loan_id": LOAN, "requested_by": "b"},
         {"kind": "bogus", "loan_id": LOAN},
     ],
 )
@@ -3370,3 +3371,42 @@ def test_auto_adjust_week_retry_applies_once(mock_app, monkeypatch):
     assert (esc["stage2"]["status"], esc["stage2"]["change_id"]) == ("sent", f"ac-{rid}-s2")
     assert [h["change_id"] for h in led["plan_history"]].count(f"ac-{rid}-s2") == 1
     assert [c["ref"] for c in by_kind(deps, rid, "early_warning")].count(f"{rid}-s2") == 1
+
+
+# --- 고객의 자동 조정 끄기 ---
+
+
+def withdraw(deps):
+    return plan_message(deps, "auto_adjust_withdraw", requested_by="borrower:seller-dailylook-01")
+
+
+def test_withdraw_auto_adjust(mock_app):
+    deps = make_deps(mock_app)
+    approved_loan(deps, auto_adjust=AA)
+    assert withdraw(deps) is True
+    aa = loan(deps)["auto_adjust"]
+    assert (aa["withdrawn_at"], aa["withdrawn_by"]) == (NOW.isoformat(), "borrower:seller-dailylook-01")
+    assert withdraw(deps) is False   # 재전달
+
+
+def test_withdraw_without_consent_is_dropped(mock_app):
+    deps = make_deps(mock_app)
+    approved_loan(deps)
+    assert withdraw(deps) is False and loan(deps)["auto_adjust"] is None
+
+
+def test_withdraw_during_week_is_kept_and_stage_two_offers_plan(mock_app, monkeypatch):
+    real, done = monitoring_module._repayment_week, []
+
+    def wrapped(deps, *a, **k):
+        if not done:
+            done.append(withdraw(deps))  # 1주차 처리 도중(읽은 뒤·저장 전)에 끄기가 들어온다
+        return real(deps, *a, **k)
+
+    monkeypatch.setattr(monitoring_module, "_repayment_week", wrapped)
+    deps, rid = high_replay(mock_app, auto_adjust=AA)
+    assert done == [True]
+    doc = loan(deps)
+    assert doc["auto_adjust"]["withdrawn_at"] == NOW.isoformat()
+    assert doc["repayment"]["offer"]["offer_id"] == f"of-{rid}"       # 비동의 흐름
+    assert doc["monitoring"]["status"] == "awaiting_customer"
