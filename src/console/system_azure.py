@@ -23,7 +23,7 @@ _HEALTH_MARKER = re.compile(r"/providers/Microsoft\.ResourceHealth", re.IGNORECA
 
 _APPLICATIONS_QUERY = (
     "SELECT c.underwriting.classification AS classification, c.assessment.review AS review, "
-    "IS_DEFINED(c.assessment_run) AS has_run, "
+    "IS_OBJECT(c.assessment_run) AS has_run, "
     "(IS_DEFINED(c.assessment) AND NOT IS_NULL(c.assessment)) AS has_assessment, c.flags "
     f"FROM c WHERE c.updated_at >= @since AND {REAL_ONLY}"
 )

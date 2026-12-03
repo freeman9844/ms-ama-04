@@ -13,6 +13,14 @@ def test_classifier_and_reviewer():
     assert (q["underwriting-analyst"].total, q["underwriting-analyst"].adopted, q["underwriting-analyst"].extra) == (3, 2, 1)
 
 
+def test_analyst_denominator_excludes_applications_without_a_run():
+    apps = [{"has_run": True, "has_assessment": True, "flags": []},
+            {"has_run": False, "has_assessment": False, "flags": []},
+            {"has_run": False, "has_assessment": False, "flags": ["assessment_unavailable"]}]
+    q = quality_rows(QualityInputs(apps=apps))["underwriting-analyst"]
+    assert (q.total, q.adopted, q.extra) == (2, 1, 1)
+
+
 def test_early_warning_excludes_stored():
     lines = [{"agent": "agent", "kind": "call", "stage": "high", "base_stage": "medium"},
              {"agent": "fallback", "kind": "call", "stage": "medium", "base_stage": "medium"},

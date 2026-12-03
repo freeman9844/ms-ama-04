@@ -16,19 +16,19 @@
   </div>
 </div>
 
-<section class="sys-section" id="system-summary" hx-get="/system/summary?hours={{ hours }}" hx-trigger="load, every 60s, refresh from:body" hx-swap="innerHTML">
+<section class="sys-section" id="system-summary" hx-get="/system/summary?hours={{ hours }}" hx-trigger="load, every 60s, refresh from:body" hx-swap="innerHTML" data-failed-text="{{ _('Query failed') }}">
   <p class="note">{{ _("Loading…") }}</p>
 </section>
 
-<section class="card sys-section" id="system-flow" hx-get="/system/flow?hours={{ hours }}" hx-trigger="load, every 60s, refresh from:body" hx-swap="innerHTML">
+<section class="card sys-section" id="system-flow" hx-get="/system/flow?hours={{ hours }}" hx-trigger="load, every 60s, refresh from:body" hx-swap="innerHTML" data-failed-text="{{ _('Query failed') }}">
   <p class="note">{{ _("Loading…") }}</p>
 </section>
 
-<section class="card sys-section" id="agents" hx-get="/system/agents?hours={{ hours }}" hx-trigger="load, every 60s, refresh from:body" hx-swap="innerHTML">
+<section class="card sys-section" id="agents" hx-get="/system/agents?hours={{ hours }}" hx-trigger="load, every 60s, refresh from:body" hx-swap="innerHTML" data-failed-text="{{ _('Query failed') }}">
   <p class="note">{{ _("Loading…") }}</p>
 </section>
 
-<section class="card sys-section" id="system-alerts" hx-get="/system/alerts?hours={{ hours }}" hx-trigger="load, every 60s, refresh from:body" hx-swap="innerHTML">
+<section class="card sys-section" id="system-alerts" hx-get="/system/alerts?hours={{ hours }}" hx-trigger="load, every 60s, refresh from:body" hx-swap="innerHTML" data-failed-text="{{ _('Query failed') }}">
   <p class="note">{{ _("Loading…") }}</p>
 </section>
 

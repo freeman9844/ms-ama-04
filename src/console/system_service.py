@@ -46,8 +46,10 @@ QUERIES: dict[str, str] = {
         'failed = countif(Success == false and not(ResultCode matches regex "^4[0-9][0-9]$" and ResultCode != "429")) '
         "by role = AppRoleName"
     ),
+    # requests와 같은 규칙이다. Cosmos SDK의 query plan 400, Foundry의 확인용 404 같은 정상 4xx를 실패로 세지 않는다.
     "dependencies": (
-        "AppDependencies | summarize total = count(), failed = countif(Success == false), "
+        "AppDependencies | summarize total = count(), "
+        'failed = countif(Success == false and not(ResultCode matches regex "^4[0-9][0-9]$" and ResultCode != "429")), '
         "p95_ms = percentile(DurationMs, 95) by role = AppRoleName, target = Target"
     ),
     "gateway": (
@@ -193,7 +195,11 @@ class SystemHealth:
             hit = self._cache.get(key)
             if hit is not None and self.clock() - hit.at < self.ttl:
                 return hit
-            section = compute()
+            try:
+                section = compute()
+            except Exception as exc:  # 조회 밖(규칙·집계)의 예외도 500 대신 회색 실패로 돌려준다
+                _LOG.warning("system health section failed section=%s error=%s", key[0], type(exc).__name__)
+                section = self._failed(_error_name(exc))
             if section.ok:
                 self._cache[key] = section
             else:

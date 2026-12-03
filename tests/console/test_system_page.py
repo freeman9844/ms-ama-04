@@ -143,6 +143,27 @@ def test_failed_queries_are_gray_and_counts_are_unknown(key):
     assert gray_notice in flow
 
 
+def test_compute_exception_renders_gray_failure_not_500(key):
+    bad = QualityInputs(apps=[{"classification": {"metrics": 5}}])
+    c = _client(key, _health(quality=bad))
+    r = c.get("/system/agents?hours=1", headers=principal(AUDITOR))
+    assert r.status_code == 200 and "조회 실패" in r.text and "lv-ok" not in r.text
+    s = c.get("/system/summary?hours=1", headers=principal(AUDITOR))
+    assert s.status_code == 200 and "일부 조회 실패" in s.text
+
+
+def test_sections_carry_localized_failure_text_for_htmx_errors(key):
+    body = _client(key, _health()).get("/system", headers=principal(AUDITOR)).text
+    assert body.count('data-failed-text="조회 실패"') == 4
+
+
+def test_system_js_handles_failed_partial_refresh():
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[2] / "src" / "console" / "static" / "system.js").read_text(encoding="utf-8")
+    assert "htmx:responseError" in js and "htmx:sendError" in js and "failedText" in js
+    assert "innerHTML" not in js and "eval(" not in js
+
+
 def test_help_explains_signal_windows(key):
     body = _client(key, _health()).get("/system", headers=principal(AUDITOR)).text
     assert "<details" in body and "시스템 신호는 부하·장애 시험을 포함하고, 품질 신호는 제외합니다." in body

@@ -151,6 +151,35 @@ def test_requests_query_excludes_4xx_but_keeps_429():
     assert "Success == false" in q and '"^4[0-9][0-9]$"' in q and 'ResultCode != "429"' in q
 
 
+def test_dependencies_query_applies_same_4xx_rule_as_requests():
+    from console.system_service import QUERIES
+    rule = 'countif(Success == false and not(ResultCode matches regex "^4[0-9][0-9]$" and ResultCode != "429"))'
+    assert rule in QUERIES["requests"] and rule in QUERIES["dependencies"]
+
+
+def test_dependency_edge_stays_ok_when_failures_are_filtered_client_errors():
+    # 400만 있던 Cosmos 의존성은 KQL이 failed=0으로 돌려주므로 화살표가 OK다.
+    dep = [{"role": "console", "target": "cosmos-x.documents.azure.com", "total": 500, "failed": 0, "p95_ms": 5}]
+    flow = SystemHealth(FakeSource(logs={"dependencies": dep}), NONE).flow(1).data
+    edge = next(e for e in flow["edges"] if (e["src"], e["dst"]) == ("console", "cosmos"))
+    assert edge["level"] is Level.OK
+
+
+def test_compute_exception_becomes_failed_section_not_error(caplog):
+    from console.system_quality import QualityInputs
+    bad = QualityInputs(apps=[{"classification": {"metrics": 5}}])
+    now = [datetime(2026, 12, 3, tzinfo=UTC)]
+    src = FakeSource(quality=bad)
+    s = SystemHealth(src, NONE, clock=lambda: now[0])
+    with caplog.at_level("WARNING", logger="console.system"):
+        section = s.agents(1)
+    assert section.ok is False and section.error == "AttributeError"
+    assert "AttributeError" in caplog.text and "object has no attribute" not in caplog.text
+    before = src.calls.count("gateway")
+    s.agents(1)
+    assert src.calls.count("gateway") == before + 1
+    assert s.summary(1).data["partial"] is True
+
 def test_deployed_resource_names_match_exactly_one_node():
     from console.system_rules import NODES
     deployed = {

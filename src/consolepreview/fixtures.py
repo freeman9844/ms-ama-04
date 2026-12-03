@@ -553,6 +553,8 @@ class PreviewSystemSource:
             if assessed:
                 app["review"] = {"passed": True, "rounds": 1 if i < 42 else 2}
             apps.append(app)
+        # 진행 중인 신청은 assessment_run이 null이라 has_run이 false다. 품질 분모에 들어가면 안 된다.
+        apps += [{"has_run": False, "has_assessment": False, "flags": []} for _ in range(3)]
         ew_lines = [{"agent": "fallback" if i == 0 else "agent", "kind": "call", "stage": "watch",
                      "base_stage": "watch" if i % 8 else "normal"} for i in range(40)]
         proposals = [{"by": "fallback" if i == 0 else "agent", "mode": "auto" if i % 3 == 0 else "review"} for i in range(24)]

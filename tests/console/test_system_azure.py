@@ -120,6 +120,14 @@ def test_cosmos_quality_projects_five_sources_with_real_only_and_since():
     assert "JOIN w IN c.monitoring.weeks" in db.containers["loans"].calls[0]["query"]
 
 
+def test_has_run_ignores_null_assessment_run():
+    # 새 신청서는 "assessment_run": null로 시작하고 Cosmos에서 IS_DEFINED(null)은 true다.
+    db = Db()
+    AzureSystemSource(workspace_id="w", scope="/s", credential=None, db=db).cosmos_quality(datetime(2026, 12, 3, tzinfo=UTC))
+    query = db.containers["applications"].calls[0]["query"]
+    assert "IS_OBJECT(c.assessment_run) AS has_run" in query and "IS_DEFINED(c.assessment_run)" not in query
+
+
 def test_translate_logger_is_info():
     # console.main은 import 때 build_deps()를 부르므로 소스로 확인한다.
     text = (ROOT / "src" / "console" / "main.py").read_text(encoding="utf-8")
