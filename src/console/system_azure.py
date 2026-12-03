@@ -80,6 +80,8 @@ class AzureSystemSource:
             pages += 1
             if pages > MAX_PAGES:
                 raise RuntimeError("resource health paging did not finish")
+            if not url.startswith(f"{ARM}/"):
+                raise RuntimeError("resource health nextLink points outside ARM")
             response = self._http.get(url, headers=headers, timeout=TIMEOUT_S)
             response.raise_for_status()
             body = response.json()

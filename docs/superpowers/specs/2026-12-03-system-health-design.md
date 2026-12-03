@@ -150,7 +150,7 @@ officer-assistant       ●   15   0%   0    1    3.1s   48K   2%     —       
 - **의존성 대상(위험 3):** `AppDependencies.Target`은 호스트명(`*.documents.azure.com`, `*.queue.core.windows.net`, `*.blob.core.windows.net`, `*.vault.azure.net`, `ais-*.services.ai.azure.com`, `ca-policy.*`, `ca-mockapi.*`)이라 `EDGES.match`가 그대로 맞는다. 호출 역할 이름은 `console`·`orchestrator`·`policy`·`mockapi`이고 Functions 요청 역할은 `func-*`다. `Target`에는 SDK 스팬 이름(`ContainerProxy.read_item` 등)도 섞여 있으나 어느 `match`에도 걸리지 않는다. Service Bus 대상은 없다(일시 정지).
 - **노드 이름 접두사:** 실제 이름은 Application Gateway `agw-*`, Foundry `ais-*`, Storage `stfn*`(큐·테이블)·`stdat*`(데이터 Blob)·`stagt*`(Foundry 에이전트 저장소)다. 기존 접두사 `appgw`·`aif`/`foundry`는 맞지 않았고 `queues`·`blob`이 같은 `st` 접두사로 세 계정에 모두 걸렸다. `appgw`→`agw`, `foundry`→`ais`, `queues`→`stfn`, `blob`→`stdat`로 고쳤다. `stagt*`는 "기타 리소스"에 나온다. `models`는 접두사가 비어 있어 어떤 리소스와도 맞지 않는다(의도대로).
 - **채팅·번역 결과 코드:** `chat`의 `result`는 `ok`·`blocked` 같은 코드값이다. `translate`는 `console.translate` 로거가 INFO가 아니어서 0행이었다(`main.py`에서 INFO로 올림, 배포 뒤 확인 필요).
-- **콘솔 실패율:** 24시간 `AppRequests` 기준 `console` 역할은 3,769건 중 960건이 `Success == false`다. 7일 기준 실패의 대부분이 404(1,067건)이고 405·422·409가 뒤따른다. 노드 실패율 기준(> 1%)으로는 주의로 보인다. 4xx를 실패로 셀지는 정해야 한다(Task 9 한계에 적을지 결정).
+- **콘솔 실패율:** 24시간 `AppRequests`에서 `console` 역할은 3,769건 중 960건이 `Success == false`였고 대부분 4xx(404 등)였다. 결정: 노드 실패율에서 4xx(429 제외)는 실패로 세지 않는다(`requests` 쿼리 수정, 5xx·429·숫자가 아닌 코드는 실패). 수정 뒤 24시간 `console`은 3,790건 중 실패 0건이다.
 - **Cosmos 원천:** 사설망 전용이라 이 단계에서는 실행하지 못했다. 쿼리는 코드(`monitoring.py`) 경로와 단위 테스트로만 확인했다.
 - **아직 못 한 것(위험 4):** 콘솔 컨테이너에서의 `api.loganalytics.io`·`management.azure.com` 도달은 배포 뒤 확인한다.
 

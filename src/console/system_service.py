@@ -41,7 +41,12 @@ EXCEPTIONS_HOURS = 24
 
 # 열 이름과 값은 배포 환경 Log Analytics에서 확인했다(spec "위험·확인 필요").
 QUERIES: dict[str, str] = {
-    "requests": "AppRequests | summarize total = count(), failed = countif(Success == false) by role = AppRoleName",
+    # 4xx(429 제외)는 클라이언트 오류라 노드 실패로 세지 않는다. 5xx·429·숫자가 아니거나 빈 코드는 실패다.
+    "requests": (
+        "AppRequests | summarize total = count(), "
+        'failed = countif(Success == false and not(ResultCode matches regex "^4[0-9][0-9]$" and ResultCode != "429")) '
+        "by role = AppRoleName"
+    ),
     "dependencies": (
         "AppDependencies | summarize total = count(), failed = countif(Success == false), "
         "p95_ms = percentile(DurationMs, 95) by role = AppRoleName, target = Target"

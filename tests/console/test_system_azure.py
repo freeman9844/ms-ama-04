@@ -53,15 +53,30 @@ def test_logs_sets_server_timeout_and_returns_rows():
 
 
 def test_resource_health_follows_next_link():
-    pages = {"https://management.azure.com/s/providers/Microsoft.ResourceHealth/availabilityStatuses?api-version=2024-02-01":
-                 {"value": [{"id": "/s/providers/Microsoft.App/containerApps/ca-console/providers/Microsoft.ResourceHealth/availabilityStatuses/current",
-                             "properties": {"availabilityState": "Available"}}], "nextLink": "https://next"},
-             "https://next": {"value": []}}
+    first = "https://management.azure.com/s/providers/Microsoft.ResourceHealth/availabilityStatuses?api-version=2024-02-01"
+    nxt = "https://management.azure.com/s/providers/Microsoft.ResourceHealth/availabilityStatuses?api-version=2024-02-01&$skiptoken=x"
+    pages = {first: {"value": [{"id": "/s/providers/Microsoft.App/containerApps/ca-console/providers/Microsoft.ResourceHealth/availabilityStatuses/current",
+                                "properties": {"availabilityState": "Available"}}], "nextLink": nxt},
+             nxt: {"value": []}}
     http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=pages[str(r.url)])))
     cred = SimpleNamespace(get_token=lambda *_: SimpleNamespace(token="t"))
     [r] = AzureSystemSource(workspace_id="w", scope="/s", credential=cred, db=None, http=http).resources()
     assert (r["name"], r["type"], r["availability"]) == ("ca-console", "Microsoft.App/containerApps", "Available")
     assert r["id"] == "/s/providers/Microsoft.App/containerApps/ca-console"
+
+
+def test_resource_health_refuses_foreign_next_link_without_sending_token():
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        return httpx.Response(200, json={"value": [], "nextLink": "https://evil.example/next"})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    cred = SimpleNamespace(get_token=lambda *_: SimpleNamespace(token="t"))
+    with pytest.raises(RuntimeError):
+        AzureSystemSource(workspace_id="w", scope="/s", credential=cred, db=None, http=http).resources()
+    assert len(seen) == 1 and seen[0].startswith("https://management.azure.com/")
 
 
 def test_resource_health_error_raises():

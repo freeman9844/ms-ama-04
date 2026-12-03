@@ -136,6 +136,12 @@ def test_tokens_query_counts_total_tokens_only():
     assert "_MS.MetricNamespace" not in QUERIES["tokens"]  # AppMetrics에는 네임스페이스가 남지 않는다
 
 
+def test_requests_query_excludes_4xx_but_keeps_429():
+    from console.system_service import QUERIES
+    q = QUERIES["requests"]
+    assert "Success == false" in q and '"^4[0-9][0-9]$"' in q and 'ResultCode != "429"' in q
+
+
 def test_deployed_resource_names_match_exactly_one_node():
     from console.system_rules import NODES
     deployed = {
