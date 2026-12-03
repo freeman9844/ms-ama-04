@@ -53,28 +53,27 @@ def stage_message(stage: int, *, due_on: date, amount: int, balance: int | None,
     raise ValueError(f"unknown stage: {stage}")
 
 
-_AUTO_BASIS = "Under the automatic schedule adjustment you agreed to when you applied,"
-_AUTO_OFF = "You can turn off future adjustments here:"
+_AUTO_BASIS = "As agreed at application, we auto-adjusted your schedule:"
+_AUTO_OFF = "Turn off future changes:"
 
 
 def auto_adjust_message(option: str, *, before: Sequence[Mapping[str, Any]], after: Sequence[Mapping[str, Any]],
                         link: str) -> tuple[str, str]:
     """자동 조정 통지 (script_id, 문구). before·after는 plan_history 항목({key, due_on, amount_cents}) 형식이다.
 
-    날짜·금액·링크만 넣고 개인 식별 정보는 넣지 않는다.
+    날짜·금액·링크만 넣고 개인 식별 정보는 넣지 않는다. 신청인 ID 64자 링크에서도 MESSAGE_MAX 안에 들도록 짧게 쓴다.
     """
     if option == "move":
         first, moved = before[0], after[0]
         later = len(before) - 1
-        rest = f", along with {later} later installment{'s' if later > 1 else ''}" if later else ""
-        return "auto_move_notice", (f"{_AUTO_BASIS} your {format_usd(first['amount_cents'])} payment due {first['due_on']} "
-                                    f"has moved to {moved['due_on']}{rest}. {_AUTO_OFF} {link}")
+        rest = f", and {later} later installment{'s' if later > 1 else ''}" if later else ""
+        return "auto_move_notice", (f"{_AUTO_BASIS} {format_usd(first['amount_cents'])} due {first['due_on']} "
+                                    f"is now due {moved['due_on']}{rest}. {_AUTO_OFF} {link}")
     if option == "split":
         original, (part1, part2) = before[0], after
-        return "auto_split_notice", (f"{_AUTO_BASIS} your {format_usd(original['amount_cents'])} payment due "
-                                     f"{original['due_on']} is now split into {format_usd(part1['amount_cents'])} due "
-                                     f"{part1['due_on']} and {format_usd(part2['amount_cents'])} due {part2['due_on']}. "
-                                     f"{_AUTO_OFF} {link}")
+        return "auto_split_notice", (f"{_AUTO_BASIS} {format_usd(original['amount_cents'])} due {original['due_on']} "
+                                     f"is now {format_usd(part1['amount_cents'])} due {part1['due_on']} and "
+                                     f"{format_usd(part2['amount_cents'])} due {part2['due_on']}. {_AUTO_OFF} {link}")
     raise ValueError(f"unknown auto-adjust option: {option}")
 
 

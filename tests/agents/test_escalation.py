@@ -56,6 +56,19 @@ def test_auto_messages_pass_policy_and_name_dates():
         auto_adjust_message("keep", before=[], after=[], link="x")
 
 
+# 신청인 ID 최대 64자(journey.models)와 넉넉한 최악 금액·회차 수에서도 문구 길이 정책을 지킨다.
+_BIG = {"due_on": "2027-12-31", "amount_cents": 99_999_999}
+
+
+@pytest.mark.parametrize("option, before, after", [
+    ("move", [{"key": f"i{n}", **_BIG} for n in range(100)], [{"key": "i0", **_BIG}]),
+    ("split", [{"key": "i3", **_BIG}], [{"key": "i3p1", **_BIG}, {"key": "i3p2", **_BIG}]),
+])
+def test_auto_messages_fit_with_longest_link(option, before, after):
+    _, text = auto_adjust_message(option, before=before, after=after, link=f"/borrower/{'x' * 64}/plans")
+    assert message_issues(text) == []
+
+
 def test_stage_messages_pass_message_policy():
     for stage, bal in ((1, 90_000), (1, None), (2, None)):
         _, text = stage_message(stage, due_on=date(2026, 12, 2), amount=117_000, balance=bal, link=plan_link("seller-x"))
