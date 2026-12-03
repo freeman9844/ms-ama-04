@@ -161,6 +161,11 @@ PROPOSAL_LABELS = {
 PLAN_OPTION_LABELS = {"move": "Due-date move", "split": "Installment split", "keep": "Keep current schedule"}
 OFFER_LABELS = {"open": "Awaiting customer response", "chosen": "Customer choice", "kept": "Chose to keep", "expired": "Expired (continued without customer response)"}
 PLAN_CHANGE_LABELS = {"pending_officer": "Awaiting officer approval", "approved": "Approved", "declined": "Rejected"}
+# 재생 오류 코드(monitoring.error). 예외 문자열 오류는 라벨이 없어 원문 그대로 보인다.
+REPLAY_ERROR_LABELS = {
+    "monitoring_consent_ended": "Replay stopped because the consent ended.",
+    "consent_reissue_unavailable": "This application's consent cannot be used for a replay. Please apply again.",
+}
 # 차주 화면의 셀프 플랜 상태(borrower_plan의 status). 심사역 ID·결정 사유는 차주에게 보이지 않는다.
 BORROWER_PLAN_LABELS = {
     "open": "Please choose a plan",
@@ -184,6 +189,7 @@ MONITORING_FILTERS = {
     "plan_option_label": PLAN_OPTION_LABELS,
     "offer_label": OFFER_LABELS,
     "plan_change_label": PLAN_CHANGE_LABELS,
+    "replay_error_label": REPLAY_ERROR_LABELS,
     "borrower_plan_label": BORROWER_PLAN_LABELS,
     "basis_label": BASIS_LABELS,
     "basis_metric_label": BASIS_METRIC_LABELS,

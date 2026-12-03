@@ -365,5 +365,7 @@
   "Installment %(no)s-%(part)s": "%(no)s-%(part)s회차",
   "No marketplace data": "마켓 자료 없음",
   "Message to send if modified": "수정하면 보낼 문구",
-  "This loan is repaid. A new replay cannot start.": "상환이 끝난 대출입니다. 새 재생을 시작할 수 없습니다."
+  "This loan is repaid. A new replay cannot start.": "상환이 끝난 대출입니다. 새 재생을 시작할 수 없습니다.",
+  "Replay stopped because the consent ended.": "동의가 끝나 재생을 멈췄습니다.",
+  "This application's consent cannot be used for a replay. Please apply again.": "이 신청의 동의로는 재생할 수 없습니다. 새로 신청해 주세요."
 }

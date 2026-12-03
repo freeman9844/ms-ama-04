@@ -217,7 +217,7 @@
   <dt>{{ _("Loan") }}</dt><dd>{{ l.amount_cents|usd_cents }} / {{ _("%(n)s months", n=l.tenor_months) }} · {{ l.decision }} · {{ l.approved_at|kst }} KST</dd>
   <dt>{{ _("Baseline") }}</dt><dd>{{ _("Avg weekly revenue %(revenue)s · cash buffer %(days)s days", revenue=l.baseline.avg_weekly_revenue_cents|usd_cents, days=l.baseline.cash_buffer_days) }}</dd>
   {% if m.replay_id %}<dt>{{ _("Replay") }}</dt><dd>{{ m.replay_id }} · {{ m.mode }} · {{ _("%(done)s/%(total)s weeks", done=m.processed_week, total=replay_weeks) }} · {{ _("Started %(at)s", at=m.started_at) }}{% if m.resumed_at %} · {{ _("Resumed %(n)s times", n=m.resumed_at|length) }}{% endif %}{% if m.stopped_at %} · {{ _("Stopped %(at)s", at=m.stopped_at) }}{% endif %}</dd>{% endif %}
-  {% if m.error %}<dt>{{ _("Error") }}</dt><dd class="error">{{ m.error }}</dd>{% endif %}
+  {% if m.error %}<dt>{{ _("Error") }}</dt><dd class="error">{{ m.error|replay_error_label }}</dd>{% endif %}
 </dl>
 </section>
 {% if v.pii == "restored" %}<p class="pii restored">{{ _("Showing restored real names (CreditOfficer/CreditManager role).") }}</p>
