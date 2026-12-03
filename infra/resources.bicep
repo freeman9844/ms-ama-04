@@ -120,6 +120,7 @@ var role = {
   acrPush: '8311e382-0749-4cb8-b61a-304f252e45ec'
   metricsPublisher: '3913510d-42f4-4e42-8a64-420c390055eb'
   queueSender: 'c6a89b2d-59bc-44d0-9896-0f6e12d7b80a'
+  monitoringReader: '43d0d8ad-25c7-4714-9337-8ba259a9fe05'
 }
 var sp = 'ServicePrincipal'
 var hasOperator = !empty(operatorPrincipalId)
@@ -674,6 +675,12 @@ module caConsole 'modules/container-app.bicep' = {
       { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
       { name: 'OTEL_SERVICE_NAME', value: 'console' }
       { name: 'OTEL_PYTHON_FASTAPI_EXCLUDED_URLS', value: 'healthz' }
+      // 시스템 상태 화면(src/console/system_azure.py build_system). 로그 쿼리는 workspace customer ID, 딥링크는 ARM ID를 씁니다.
+      { name: 'MONITOR_WORKSPACE_ID', value: monitoring.outputs.lawCustomerId }
+      { name: 'MONITOR_SCOPE', value: resourceGroup().id }
+      { name: 'MONITOR_APPI_ID', value: monitoring.outputs.appiId }
+      { name: 'MONITOR_WORKBOOK_ID', value: opsInsights.outputs.workbookId }
+      { name: 'MONITOR_APIM_ID', value: resourceId('Microsoft.ApiManagement/service', names.apim) }
     ], consoleAuthEnabled ? [] : [
       { name: 'CONSOLE_AUTH_MODE', value: 'demo' }
       { name: 'CONSOLE_DEMO_ROLE', value: consoleDemoRole }
@@ -682,6 +689,16 @@ module caConsole 'modules/container-app.bicep' = {
     ])
     // 데모 로그인 비밀번호(비면 module이 빼므로 아무 비밀번호나 받습니다). IP 규칙을 끈 테스트 기간의 진입 차단입니다.
     secretEnv: consoleAuthEnabled ? {} : { CONSOLE_DEMO_PASSWORD: consoleDemoPassword }
+  }
+}
+
+// 시스템 상태 화면은 로그 쿼리와 Resource Health를 리소스 그룹 전체에서 읽습니다(읽기 전용).
+module consoleRgRoles 'modules/rg-roles.bicep' = {
+  name: 'console-rg-roles'
+  params: {
+    roleAssignments: [
+      { principalId: identities.outputs.consolePrincipalId, roleId: role.monitoringReader, principalType: sp }
+    ]
   }
 }
 
