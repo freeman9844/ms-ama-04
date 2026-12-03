@@ -1,0 +1,26 @@
+{% import "_system.html" as sy %}
+{% if not s.ok %}
+{{ sy.failed(s, portal) }}
+{% else %}
+{% set d = s.data %}
+<div class="grid-4 sys-summary">
+  <div class="card kpi sys-badge lv-{{ d.badge }}">
+    <div class="kpi-label">{{ _("Overall") }}</div>
+    <div class="kpi-value">{{ sy.lv(d.badge, sy.level_word(d.badge)) }}</div>
+    {% if d.partial %}<div class="kpi-sub">{{ sy.lv("warn", _("Some queries failed")) }}</div>{% endif %}
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">{{ _("Agent quality") }}</div>
+    <div class="kpi-value">{{ _("Quality warnings: %(n)s", n=d.quality_warn) }}</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">{{ _("Alerts met") }}</div>
+    <div class="kpi-value">{{ d.alerts_met if d.alerts_met is not none else "-" }}/{{ d.alerts_total }}</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">{{ _("Resources available") }}</div>
+    <div class="kpi-value">{{ d.available }}/{{ d.resources }}</div>
+  </div>
+</div>
+{{ sy.stamp(s) }}
+{% endif %}

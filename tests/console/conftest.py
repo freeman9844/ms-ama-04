@@ -1,8 +1,10 @@
+import time
 from datetime import date
 
 import pytest
 
 from agents.data_assembly import build_pseudonymizer
+from console.system_quality import QualityInputs
 from shared.contracts import USD_V1, UsdTransaction
 from shared.usd_source import UsdProfile
 
@@ -21,6 +23,29 @@ TXNS = [
                    description="카드매출 정산", txn_type_code="CARD_SETTLE"),
 ]
 USD_TXNS = TXNS
+
+
+class FakeSource:
+    def __init__(self, logs=None, resources=None, fail=(), delay=None, quality=None):
+        self.rows, self.res, self.fail, self.delay, self.calls = logs or {}, resources or [], set(fail), delay or {}, []
+        self.quality = quality
+
+    def resources(self):
+        if "resources" in self.fail:
+            raise RuntimeError("arm down")
+        return self.res
+
+    def logs(self, name, kql, timespan):
+        self.calls.append(name)
+        time.sleep(self.delay.get(name, 0))
+        if name in self.fail:
+            raise RuntimeError(f"{name} failed")
+        return self.rows.get(name, [])
+
+    def cosmos_quality(self, since):
+        if "cosmos" in self.fail:
+            raise RuntimeError("cosmos down")
+        return self.quality or QualityInputs()
 
 
 def mask(text: str) -> str:

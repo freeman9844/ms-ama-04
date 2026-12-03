@@ -1,25 +1,9 @@
 import time
 from datetime import UTC, datetime, timedelta
 
-from console.system_quality import QualityInputs
 from console.system_rules import ALERT_TARGET, Level
 from console.system_service import Links, SystemHealth, load_alerts
-
-
-class FakeSource:
-    def __init__(self, logs=None, resources=None, fail=(), delay=None, quality=None):
-        self.rows, self.res, self.fail, self.delay, self.calls = logs or {}, resources or [], set(fail), delay or {}, []
-        self.quality = quality
-    def resources(self):
-        if "resources" in self.fail: raise RuntimeError("arm down")
-        return self.res
-    def logs(self, name, kql, timespan):
-        self.calls.append(name); time.sleep(self.delay.get(name, 0))
-        if name in self.fail: raise RuntimeError(f"{name} failed")
-        return self.rows.get(name, [])
-    def cosmos_quality(self, since):
-        if "cosmos" in self.fail: raise RuntimeError("cosmos down")
-        return self.quality or QualityInputs()
+from tests.console.conftest import FakeSource
 
 
 NONE = Links(None, None, None)

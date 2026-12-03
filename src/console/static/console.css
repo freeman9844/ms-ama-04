@@ -502,3 +502,52 @@ td.cell-warn { background: #fff6e0; color: var(--warn); font-weight: 600; }
 .login-hint { margin: .9rem 0 0; color: var(--muted); font-size: .85rem; text-align: center; }
 .login-card .lang-switch { margin-top: 1rem; color: var(--muted); text-align: center; }
 .login-card .lang-switch strong { color: var(--fg); }
+
+/* 시스템 상태 화면 */
+.n-system a::before { content: "◍"; }
+.lv { display: inline-flex; align-items: baseline; gap: .3rem; font-weight: 600; }
+.lv-ok .sym, .lv.lv-ok { color: var(--good); }
+.lv-warn .sym, .lv.lv-warn { color: var(--warn); }
+.lv-bad .sym, .lv.lv-bad { color: var(--bad); }
+.lv-gray .sym, .lv.lv-gray { color: var(--muted); }
+.sys-section { margin-bottom: 1rem; }
+.sys-section h2 { margin-top: 0; }
+.sys-period { display: flex; gap: .25rem; }
+.sys-period a { padding: .4rem .8rem; border-radius: var(--radius-btn); border: 1px solid var(--line); background: var(--card); color: var(--fg-2); text-decoration: none; font-weight: 500; }
+.sys-period a.current { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-dark); font-weight: 700; }
+.sys-failed { padding: .8rem 1rem; border: 1px dashed var(--c-neutral); border-radius: var(--radius-btn); background: #f2f4f6; }
+.sys-failed p { margin: .2rem 0; }
+.sys-links a { margin-right: 1rem; }
+.sys-stamp { margin: .5rem 0 0; }
+.sys-badge .kpi-value { font-size: 1.3rem; }
+.sys-flow { overflow-x: auto; }
+.flow-svg { display: block; width: 100%; min-width: 760px; height: auto; font-family: inherit; }
+.flow-svg a { cursor: pointer; }
+.flow-svg .box { fill: #fff; stroke-width: 2; }
+.flow-svg .node.lv-ok .box { stroke: var(--c-green); }
+.flow-svg .node.lv-warn .box { stroke: var(--c-amber); fill: #fff6e0; }
+.flow-svg .node.lv-bad .box { stroke: var(--c-red); fill: #ffe9ec; }
+.flow-svg .node.lv-gray .box { stroke: var(--c-neutral); stroke-dasharray: 3 3; fill: #f2f4f6; }
+.flow-svg .node:hover .box { stroke-width: 3; }
+.flow-svg .node-label { font-size: 12.5px; font-weight: 700; fill: var(--fg); }
+.flow-svg .node-metric { font-size: 12px; font-weight: 600; }
+.flow-svg .node.lv-ok .node-metric { fill: var(--good); }
+.flow-svg .node.lv-warn .node-metric { fill: var(--warn); }
+.flow-svg .node.lv-bad .node-metric { fill: var(--bad); }
+.flow-svg .node.lv-gray .node-metric { fill: var(--muted); }
+.flow-svg .edge { fill: none; stroke-width: 2; }
+.flow-svg .edge.dashed { stroke-dasharray: 6 4; }
+.flow-svg .edge.lv-ok, .flow-svg .arrow.lv-ok path { stroke: var(--c-green); fill: var(--c-green); }
+.flow-svg .edge.lv-warn, .flow-svg .arrow.lv-warn path { stroke: var(--c-amber); fill: var(--c-amber); }
+.flow-svg .edge.lv-bad, .flow-svg .arrow.lv-bad path { stroke: var(--c-red); fill: var(--c-red); }
+.flow-svg .edge.lv-gray, .flow-svg .arrow.lv-gray path { stroke: var(--c-neutral); fill: var(--c-neutral); }
+.flow-svg .arrow path { stroke: none; }
+.flow-svg .edge-text { font-size: 11px; font-weight: 600; stroke: none; paint-order: stroke; }
+.flow-svg .edge-text.lv-ok { fill: var(--good); }
+.flow-svg .edge-text.lv-warn { fill: var(--warn); }
+.flow-svg .edge-text.lv-bad { fill: var(--bad); }
+.flow-svg .edge-text.lv-gray { fill: var(--muted); }
+.sys-others { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; }
+.sys-others small { color: var(--muted); }
+.sys-agents td, .sys-agents th { white-space: nowrap; }
+.sys-help { margin-top: 1rem; }

@@ -1,0 +1,124 @@
+import base64
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from console.app import ConsoleDeps, create_app
+from console.auth import AUDITOR
+from console.system_quality import QualityInputs
+from console.system_service import Links, SystemHealth
+from tests.console.conftest import FakeSource
+
+OID = "http://schemas.microsoft.com/identity/claims/objectidentifier"
+NONE = Links(None, None, None)
+APIM_ID = "/subscriptions/s/resourceGroups/rg/providers/Microsoft.ApiManagement/service/apim-x"
+RESOURCES = [
+    {"id": APIM_ID, "name": "apim-x", "type": "Microsoft.ApiManagement/service", "availability": "Available"},
+    {"id": "/x/stray", "name": "stray-thing", "type": "Microsoft.Foo/bars", "availability": "Degraded"},
+]
+
+
+def principal(*roles):
+    claims = [{"typ": OID, "val": "oid-a"}, {"typ": "name", "val": "감사"}] + [{"typ": "roles", "val": r} for r in roles]
+    body = {"auth_typ": "aad", "name_typ": "name", "role_typ": "roles", "claims": claims}
+    return {"X-MS-CLIENT-PRINCIPAL": base64.b64encode(json.dumps(body).encode()).decode()}
+
+
+def _client(key, system) -> TestClient:
+    deps = ConsoleDeps(store=None, raw=None, queue=None, pseudonym_key=key, system=system)
+    return TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"})
+
+
+def _health(**kw) -> SystemHealth:
+    return SystemHealth(FakeSource(**kw), Links("/x/appi", "/x/wb", None))
+
+
+def test_system_requires_login_and_config(key):
+    assert _client(key, None).get("/system").status_code == 401
+    r = _client(key, None).get("/system", headers=principal(AUDITOR))
+    assert r.status_code == 404 and "system health not configured" in r.text
+
+
+def test_nav_has_system_link(key):
+    r = _client(key, SystemHealth(FakeSource(), Links(None, None, None))).get("/system", headers=principal(AUDITOR))
+    assert '<a href="/system">시스템 상태</a>' in r.text and 'hx-get="/system/flow?hours=1"' in r.text
+
+
+def test_page_frame_has_four_sections_and_period_links(key):
+    body = _client(key, _health()).get("/system?hours=24", headers=principal(AUDITOR)).text
+    for part in ("summary", "flow", "agents"):
+        assert f'hx-get="/system/{part}?hours=24"' in body
+    assert 'hx-get="/system/alerts"' in body and 'id="agents"' in body
+    assert body.count('hx-trigger="load, every 60s, refresh from:body"') == 4
+    assert 'href="/system?hours=1"' in body and 'href="/system?hours=24"' in body
+
+
+def test_bad_hours_is_422(key):
+    c = _client(key, SystemHealth(FakeSource(), Links(None, None, None)))
+    assert c.get("/system/flow?hours=7", headers=principal(AUDITOR)).status_code == 422
+    assert c.get("/system?hours=7", headers=principal(AUDITOR)).status_code == 422
+
+
+def test_partial_requires_config(key):
+    r = _client(key, None).get("/system/flow", headers=principal(AUDITOR))
+    assert r.status_code == 404
+
+
+def test_failed_section_is_gray_not_green(key):
+    c = _client(key, SystemHealth(FakeSource(fail={"gateway"}), Links(None, None, None)))
+    body = c.get("/system/agents?hours=1", headers=principal(AUDITOR)).text
+    assert "조회 실패" in body and "lv-ok" not in body
+
+
+def test_failed_section_keeps_app_insights_link(key):
+    body = _client(key, _health(fail={"gateway"})).get("/system/agents?hours=1", headers=principal(AUDITOR)).text
+    assert "조회 실패" in body and "portal.azure.com" in body
+
+
+def test_summary_shows_no_data_badge_on_quiet_hour(key):
+    body = _client(key, SystemHealth(FakeSource(), Links(None, None, None))).get("/system/summary", headers=principal(AUDITOR)).text
+    assert "데이터 부족" in body and "lv-gray" in body
+
+
+def test_summary_reports_partial_failure(key):
+    body = _client(key, _health(fail={"requests"})).get("/system/summary", headers=principal(AUDITOR)).text
+    assert "일부 조회 실패" in body
+
+
+def test_flow_draws_nodes_edges_and_links(key):
+    gateway = [{"subscription": "gw-analyst", "api": "openai", "total": 100, "failed": 0, "throttled": 10,
+                "blocked": 0, "backend_failed": 0, "p95_ms": 900}]
+    body = _client(key, _health(resources=RESOURCES, logs={"gateway": gateway})).get(
+        "/system/flow?hours=1", headers=principal(AUDITOR)).text
+    assert "<svg" in body and 'class="edge lv-' in body and "dashed" in body
+    assert '<a href="#agents">' in body
+    assert "portal.azure.com/#@/resource" in body and "429 10.0%" in body
+    assert "stray-thing" in body
+
+
+def test_agents_table_shows_quality_header_and_insufficient_sample(key):
+    body = _client(key, _health()).get("/system/agents", headers=principal(AUDITOR)).text
+    assert "품질(최근 24시간)" in body and "표본 부족" in body and "underwriting-analyst" in body
+    assert "txn-classifier (Decision-1.1)" in body
+
+
+def test_alerts_section_lists_conditions(key):
+    body = _client(key, _health(logs={"alert-gateway-throttle": [{"x": 1}],
+                                       "exceptions": [{"role": "console", "type": "CosmosHttpResponseError", "count": 2}]})
+                   ).get("/system/alerts", headers=principal(AUDITOR)).text
+    assert "alert-gateway-throttle" in body and "충족" in body
+    assert "CosmosHttpResponseError" in body
+
+
+def test_help_explains_signal_windows(key):
+    body = _client(key, _health()).get("/system", headers=principal(AUDITOR)).text
+    assert "<details" in body and "시스템 신호는 부하·장애 시험을 포함하고, 품질 신호는 제외합니다." in body
+
+
+@pytest.mark.parametrize("part", ["summary", "flow", "agents", "alerts"])
+def test_partials_have_no_inline_style(key, part):
+    body = _client(key, SystemHealth(FakeSource(resources=RESOURCES, quality=QualityInputs()), Links("/x/appi", "/x/wb", APIM_ID))
+                   ).get(f"/system/{part}", headers=principal(AUDITOR)).text
+    assert "style=" not in body
+    assert "style=" not in _client(key, _health()).get("/system", headers=principal(AUDITOR)).text
