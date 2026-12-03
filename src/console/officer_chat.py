@@ -62,8 +62,8 @@ CHAT_ERRORS: dict[str, tuple[int, str]] = {
 }
 
 
-_REF_LABELS = ("Reviewed evidence", "Next check")
-_REFS = re.compile(r"^(.*?)\s*\(([^()]*)\)$")
+_REF_LABELS = ("Reviewed evidence", "Next check", "Answer", "Explanation", "Verified evidence")
+_REFS = re.compile(r"^(.*?)\s*\(([A-Za-z_][A-Za-z0-9_.:-]*: .*)\)$")
 
 
 def _answer_line(line: str, mark: Callable[[str], Any]) -> Any:
@@ -78,7 +78,7 @@ def _answer_line(line: str, mark: Callable[[str], Any]) -> Any:
         # 인용 근거: 본문(detail)만 번역 경로로 보내고 괄호 안 근거 경로·값은 원문 그대로 둔다.
         found = _REFS.match(rest)
         if not found:
-            return Markup("{}: {}").format(shown, rest)
+            return Markup("{}: {}").format(shown, mark(rest) if label in ("Answer", "Explanation") else rest)
         return Markup("{}: {} ({})").format(shown, mark(found.group(1)), found.group(2))
     return Markup("{}: {}").format(shown, mark(rest))
 

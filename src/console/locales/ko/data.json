@@ -1,4 +1,11 @@
 {
+  "Answer": "답변",
+  "Explanation": "설명",
+  "Verified evidence": "확인된 근거",
+  "Reviewed recommendation": "검토된 권고",
+  "The explanation could not be verified.": "설명을 검증하지 못했습니다.",
+  "The requested evidence is not available.": "요청한 근거 자료가 없습니다.",
+  "No verified evidence is available for this topic.": "이 주제에 대해 확인된 근거 자료가 없습니다.",
   "Coupang": "쿠팡",
   "11st": "11번가",
   "eBay": "이베이",

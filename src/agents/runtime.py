@@ -28,6 +28,8 @@ class AgentError(RuntimeError):
         super().__init__(message)
         self.conversation_id = conversation_id
         self.containers = containers
+        self.input_tokens = 0
+        self.output_tokens = 0
 
 
 MAX_RETRY_AFTER_S = 10.0

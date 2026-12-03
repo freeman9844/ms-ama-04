@@ -121,9 +121,10 @@ def test_deterministic_rejection_shares_single_revision_budget():
                                   GatewayBlocked("blocked", "review-error"), AgentError("error", "review-error")])
 def test_review_failure_cannot_publish_or_retry_draft(error):
     runner = FakeRunner(sequence=[_run(), error])
-    with pytest.raises(type(error)):
+    with pytest.raises(type(error)) as captured:
         OfficerChat(runner, "m").ask({"policy": {"decision": "refer"}}, [], "?")
     assert len(runner.calls) == 2 and runner.deleted == ["draft-1", "review-error"]
+    assert (captured.value.input_tokens, captured.value.output_tokens) == (20, 10)
 
 
 def test_error_after_revision_deletes_all_conversations():
@@ -180,6 +181,14 @@ def test_recorded_money_and_followup_reach_generator_without_rewriting():
     chat.ask({"application": _app()}, history, question)
     assert runner.calls[0][1]["question"] == question and runner.calls[0][1]["history"] == history
     assert runner.calls[0][1]["answer_language"] == "en"
+
+
+def test_missing_opinion_does_not_block_recommendations_on_factual_checks():
+    runner = FakeRunner(result=_run("cashflow.features.dscr"))
+    reply = OfficerChat(runner, "m").ask(
+        {"cashflow": {"features": {"dscr": .8}}}, [], "What do you recommend checking about cash flow?")
+    assert "0.8" in reply.answer and "no current reviewed opinion" not in reply.answer
+    assert len(runner.calls) == 2
 
 
 @pytest.mark.parametrize("text", ["Recommend a smaller loan.", "Approve the full request.",
