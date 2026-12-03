@@ -66,7 +66,7 @@
    ```
    회사 NAT처럼 출구 IP가 바뀌면 403이 반복되니 IP마다 `/32`를 더합니다.
 3. `python -m ops resume`(Service Bus를 지워 둔 경우만, 약 5분), `python -m ops smoke` 통과, `python -m ops fault status`가 `source: off`, `policy: off`인지 확인합니다. (`source`가 `flaky`면 사후 재생이 실패합니다.)
-4. 로그인: `https://amalend-gaz7yh2zic7zc.koreacentral.cloudapp.azure.com/login`(또는 `azd env get-value CONSOLE_URL`), `User ID`는 `demo.officer`, `Password`는 `azd env get-value CONSOLE_DEMO_PASSWORD`(컨테이너 앱 `ca-console` 비밀 `console-demo-password`와 같은 값)로 화면 밖에서 붙여 넣습니다. 고객 콘솔(`/apply`, `/borrower`)도 같은 로그인 세션을 씁니다. 자체 서명 인증서 경고가 뜨면 넘깁니다.
+4. 로그인: `azd env get-value CONSOLE_URL`로 콘솔 주소를 확인해 `/login`을 엽니다. `User ID`는 `demo.officer`, `Password`는 `azd env get-value CONSOLE_DEMO_PASSWORD`(컨테이너 앱 `ca-console` 비밀 `console-demo-password`와 같은 값)로 화면 밖에서 붙여 넣습니다. 고객 콘솔(`/apply`, `/borrower`)도 같은 로그인 세션을 씁니다. 자체 서명 인증서 경고가 뜨면 넘깁니다.
 5. 발표 언어를 정합니다(기본 영어, 한국어면 `한국어` 클릭 한 번).
 6. 브라우저 탭을 이 순서로 엽니다:
 

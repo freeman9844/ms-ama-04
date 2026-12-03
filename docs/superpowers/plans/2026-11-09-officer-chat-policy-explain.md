@@ -265,7 +265,7 @@ Expected: 모두 PASS
 - [ ] **Step 1: 전체 테스트** — `.\.venv\Scripts\python -m pytest -q` → 실패 0.
 - [ ] **Step 2: 배포 창 열기** — `.\.venv\Scripts\python -m ops window open --acr` → 성공.
 - [ ] **Step 3: 콘솔 배포** — `.\.venv\Scripts\python -m ops deploy console --acr` → 새 이미지 태그 기록. 스모크가 시간 초과면 `agw-amalend`의 `operationalState`를 보고 `Stopped`면 `az network application-gateway start` 후 `ops smoke`.
-- [ ] **Step 4: 콘솔 IP 확인** — provision이 `allowOperatorOnly`를 `CONSOLE_IP`만 남기므로, 브라우저 IP(167.220.232.89 등)가 빠졌으면 다시 더한다. `/`·`/loans` 200.
+- [ ] **Step 4: 콘솔 IP 확인** — provision이 `allowOperatorOnly`를 `CONSOLE_IP`만 남기므로, 브라우저 IP가 빠졌으면 다시 더한다. `/`·`/loans` 200.
 - [ ] **Step 5: 라이브 4문항** — 세션 파일 `officer_chat_live.py`의 질문을 다음으로 바꿔 실행: "금리 구간 기준은?", "한도는 어떻게 계산됐나?", "R102는 왜 안 걸렸나?", "구간별 금리는?". 앞의 세 답은 "(정책 규정"·"(정책 계산)" 출처와 규정과 맞는 수치, 마지막은 "자료에 없음". 콘솔 로그에 질문 원문이 없는지 확인.
 - [ ] **Step 6: 배포 창 닫기** — `.\.venv\Scripts\python -m ops window close`.
 - [ ] **Step 7: 배포 기록** — 이미지 태그·라이브 결과를 `docs/runbook/deploy-history.md`에 한 항목으로 적는다.

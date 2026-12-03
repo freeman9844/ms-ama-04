@@ -946,7 +946,7 @@ python -m ops smoke
 
 - **배경:** `app-20261113-59e115` 3회차 미납 추심 제안을 그대로 승인했더니, 에이전트가 넣은 재조정 상담(`hardship_offer` + `revenue_shock`, 근거: 최근 경보 원인 sales_slump)까지 함께 반영되어 재조정 상담 요청(`rs-<건>`, `pending_officer`)이 생기고 재생이 멈췄습니다. 사용자 요청은 "상담 요청 없이 문구만 보내는 방식"입니다.
 - **변경**(`4ebed49`): `settle_proposal`이 승인·수정 모두 `include_hardship=True`일 때만 재조정 상담 요청을 만듭니다(기본은 문구만 발송 → 재개 대기). 제안에 재조정이 없는데 `True`면 기존처럼 오류입니다. 콘솔은 제안 칩을 `재조정 상담 권고`로 바꾸고, 체크박스 `재조정 상담 요청도 만들기(체크할 때만 생성, 기본은 문구만 발송)`를 기본 해제로 승인·수정 모두에 적용합니다.
-- **배포:** `window open --acr`(창 IP 167.220.232.104) → `ops deploy orchestrator`가 SCM 403이었습니다. 지난번 출구 IP(167.220.255.123) 임시 규칙으로도 403이었고, 이번엔 `AppServiceIPSecAuditLogs`가 10분 넘게 비어 있어 `ifconfig.me`가 돌려준 두 번째 출구 IP 167.220.233.232를 임시 규칙 `operator-alt3`(priority 112)로 넣자 SCM 200 → 배포 성공 → `ops deploy console`(`console:20261113063958`) → `ops smoke` 1차는 consent 실패(300초 안에 Foundry 대화 삭제 미확인, 이번 변경과 무관) → 재실행 성공(`job-smoke-ab0k0ek`) → 진단 설정 삭제 → **`window close`**(임시 규칙도 함께 정리됨). WAF `allowOperatorOnly`에 운영자 IP를 다시 더하고 167.220.233.232도 추가했습니다(`/loans` 200). 라이브 `app-20261113-59e115`에 `재조정 상담 권고` 표시를 확인했습니다.
+- **배포:** `window open --acr`(창 IP `<운영자 IP>`) → `ops deploy orchestrator`가 SCM 403이었습니다. 지난번 출구 IP(`<이전 IP>`) 임시 규칙으로도 403이었고, 이번엔 `AppServiceIPSecAuditLogs`가 10분 넘게 비어 있어 `ifconfig.me`가 돌려준 두 번째 출구 IP `<출구 IP>`를 임시 규칙 `operator-alt3`(priority 112)로 넣자 SCM 200 → 배포 성공 → `ops deploy console`(`console:20261113063958`) → `ops smoke` 1차는 consent 실패(300초 안에 Foundry 대화 삭제 미확인, 이번 변경과 무관) → 재실행 성공(`job-smoke-ab0k0ek`) → 진단 설정 삭제 → **`window close`**(임시 규칙도 함께 정리됨). WAF `allowOperatorOnly`에 운영자 IP를 다시 더하고 `<출구 IP>`도 추가했습니다(`/loans` 200). 라이브 `app-20261113-59e115`에 `재조정 상담 권고` 표시를 확인했습니다.
 
 ## 2026-11-15 영문 화면 데이터 번역 배포
 
@@ -968,7 +968,7 @@ python -m ops smoke
 
 - **배경:** 전체 소스(src·infra)를 영역별로 리뷰해 버그·보안·성능·정리 항목을 고쳤습니다(`9ba5a0b`·`5b1e2f7`·`124e0b8`·`4dcb380`, 전체 테스트 5253 통과).
 - **주요 변경:** APIM `openai` API는 제품 없는 구독을 403으로 막고 `llm-token-limit` 카운터를 제품 단위로 바꿨습니다. Key Vault는 `id-apps` 접근을 없애고 `id-smoke`를 Key Vault Reader로 줄였습니다. 이의 회신·심사역 채팅은 심사역이 쓴 문장을 그 건의 가명처리기로 가립니다. 이의 재심사의 정책 밖 승인은 `rereview_outside_policy`로 거부합니다. 콘솔 폼 POST는 스레드 풀에서 실행하고, 두 번째 심사역 결정에는 409를 돌려줍니다. 에이전트 호출은 버전을 고정합니다(`agent_reference.version`). `window close`는 `WINDOW_STATE`로 완료 여부를 기록합니다.
-- **배포:** `window open --acr`(4.4분, APIM 정책·Key Vault 역할 반영) → `ops deploy all` 1차는 콘솔 이미지 빌드 중 az 토큰 연결 끊김으로 실패, 재실행으로 이미지 4개(`*:20261117025938`)와 프로비저닝 성공. Functions zip은 SCM 403이었습니다. `ifconfig.me`가 돌려준 두 번째 출구 IP 167.220.233.25를 임시 규칙 `operator-alt2`(priority 111)로 넣고 `ops deploy orchestrator` 성공(`func-gaz7yh2zic7zc`).
+- **배포:** `window open --acr`(4.4분, APIM 정책·Key Vault 역할 반영) → `ops deploy all` 1차는 콘솔 이미지 빌드 중 az 토큰 연결 끊김으로 실패, 재실행으로 이미지 4개(`*:20261117025938`)와 프로비저닝 성공. Functions zip은 SCM 403이었습니다. `ifconfig.me`가 돌려준 두 번째 출구 IP `<출구 IP>`를 임시 규칙 `operator-alt2`(priority 111)로 넣고 `ops deploy orchestrator` 성공(`func-gaz7yh2zic7zc`).
 - **확인:** `ops smoke` 1차는 Job 성공(`job-smoke-lfhkqk8`), 콘솔 관문은 `agw-amalend`가 다시 `Stopped`라 시간 초과였습니다. 게이트웨이를 시작한 뒤 이전 Key Vault Secrets User 할당(`id-apps-amalend`·`id-smoke-amalend`)을 지우고 다시 돌려 성공(`job-smoke-vs4mazv`, 콘솔 관문 정상)했습니다. smoke가 Key Vault Reader만으로 통과함을 확인했습니다. 임시 규칙 삭제 → **`window close`**(`window status`: 닫힘).
 
 ## 2026-11-17 세무 불일치 참고 지표 배포
@@ -1049,7 +1049,7 @@ python -m ops smoke
   - 모의 API `ca-mockapi--0000025`(`mockapi:pr11-6536c3b`, `sha256:b18c056129a25c09b5d82db9da7481abfff7f9f5b8be4cb9aa8b8e500df6c831`). 되돌릴 대상은 `ca-mockapi--0000024`다.
   - 오케스트레이터 Functions ZIP 활성 배포 `66b89512-59fb-4780-a327-4cfc22a66601`(직전 `d9b5b37d-e6be-424f-af2e-b79d86ee4f2a`).
   - 콘솔 `ca-console--0000060`(`console:pr11-6536c3b`, `sha256:b9ea9e00a3189ef79bc04f83e5c77b0b32d14f177f0303681951f18784a5cbc6`). 되돌릴 대상은 `ca-console--0000059`다. 정책 `ca-policy--0000024`는 바뀌지 않았다.
-- Functions SCM 창: 운영자 아웃바운드 NAT가 여러 IP(211.234.227.9, .54 등)를 써서 /32 규칙은 `403 Ip Forbidden`이었다. 배포 동안만 `211.234.227.0/24` 허용 규칙(`demo-pr11-window`, 우선순위 135)을 열고 `finally`에서 공용 접근 Disabled·Allow 규칙 0개로 되돌린 것을 확인했다. SCM은 여전히 Entra 인증이 필요하다.
+- Functions SCM 창: 운영자 아웃바운드 NAT가 같은 /24 안의 여러 IP를 써서 /32 규칙은 `403 Ip Forbidden`이었다. 배포 동안만 `<운영자 대역>/24` 허용 규칙(`demo-pr11-window`, 우선순위 135)을 열고 `finally`에서 공용 접근 Disabled·Allow 규칙 0개로 되돌린 것을 확인했다. SCM은 여전히 Entra 인증이 필요하다.
 - 외부 URL은 WAF 허용 목록 밖이라 403이었고 허용 목록은 바꾸지 않았다. 확인은 VNet 안 job-ops에서 했다.
 - 장면 재생: 신규 신청 tangerine-15 `app-20261126-b55cdd`, tint-17 `app-20261126-c5780d`를 승인하고 7건을 한 건씩 13주 재생했다. 단계 사다리는 설계 §7과 모두 같다.
 
@@ -1125,9 +1125,9 @@ python -m ops smoke
   - `2fcad2e`: 재생 중 `/loans/{id}` 새로 고침을 7초에서 3초(`REPLAY_REFRESH_SECONDS`)로 줄였습니다. 요청 반영 대기는 7초 그대로입니다.
   - `2fcad2e`: 감시 그래프의 '마켓 점수' 범례를 누르면 계산 설명 팝오버(HTML `popover`, JS 없음)가 뜹니다. 숫자는 `agents.usd_market_score` 상수에서 가져옵니다.
 - **배포:** `ops window open --acr` → 콘솔(`console:pr16-a9e0470`, `ca-console--0000071`) → 같은 창에서 오케스트레이터 → 콘솔(`console:pr16-2fcad2e`) → digest 고정·ACR 잠금 → `ops window close` 순서로 진행했습니다.
-  - 오케스트레이터 Functions ZIP 배포 `ac5da0e0-372e-46a3-a2f1-353d64aaf997`(직전 `3b50d514-b3fe-4e8f-864d-bb98299d3bcf`). 회사망에서 SCM이 403이었고 응답 헤더 `x-ms-forbidden-ip`가 167.220.233.25였습니다. 이 IP를 주 사이트 임시 규칙 `operator-alt2`(priority 111)로 허용해 배포한 뒤 바로 지웠습니다.
+  - 오케스트레이터 Functions ZIP 배포 `ac5da0e0-372e-46a3-a2f1-353d64aaf997`(직전 `3b50d514-b3fe-4e8f-864d-bb98299d3bcf`). 회사망에서 SCM이 403이었고 응답 헤더 `x-ms-forbidden-ip`가 `<출구 IP>`였습니다. 이 IP를 주 사이트 임시 규칙 `operator-alt2`(priority 111)로 허용해 배포한 뒤 바로 지웠습니다.
   - 콘솔 `ca-console--0000073`(`sha256:665bc4a57c2c04a7b9cec7fb3ae63f5f2f0fb6891fe06473aaadcf4c9f83b43f`). 되돌릴 대상은 `ca-console--0000070`(`91c029a2…`). 모의 API·정책은 바뀌지 않았습니다.
-  - `ops smoke` 성공(`job-smoke-brt91sg`). 창을 닫으면서 WAF `allowOperatorOnly`가 창 IP 하나로 바뀌어 211.234.206.213·167.220.233.25를 다시 더했습니다.
+  - `ops smoke` 성공(`job-smoke-brt91sg`). 창을 닫으면서 WAF `allowOperatorOnly`가 창 IP 하나로 바뀌어 운영자 IP 두 개를 다시 더했습니다.
 - **되돌릴 때:** 콘솔 → 오케스트레이터 순서로 합니다. 옛 콘솔은 7초마다 새로 고칠 뿐이라 두 서비스를 따로 되돌려도 호환됩니다.
 
 ## 2026-11-27 배포 단축과 WAF IP 규칙 끄기(테스트 기간)
@@ -1144,13 +1144,13 @@ python -m ops smoke
 | `ops waf ip-filter off`(1회만 프로비저닝) | - | 271초 |
 
 - 빠른 경로 열기·닫기 뒤 Foundry 계정 `networkInjections`(`snet-agents`)가 그대로였고, 닫은 뒤 Functions(공용 Disabled·`Deny all`만), Foundry(Disabled·IP 0개), ACR(Disabled·Deny)이 배포 전 기준 상태와 같았습니다.
-- 회사망 SCM 출구 IP가 167.220.232.7로 또 바뀌었는데, 배포 명령이 `x-ms-forbidden-ip`를 읽어 임시 규칙 `operator-egress`를 넣고 배포 뒤 지웠습니다. 두 번 모두 규칙이 남지 않은 것을 확인했습니다.
+- 회사망 SCM 출구 IP가 `<출구 IP>`로 또 바뀌었는데, 배포 명령이 `x-ms-forbidden-ip`를 읽어 임시 규칙 `operator-egress`를 넣고 배포 뒤 지웠습니다. 두 번 모두 규칙이 남지 않은 것을 확인했습니다.
 - 첫 콘솔 빌드는 창을 연 직후 ACR 토큰 오류로 푸시에 실패했고, 다시 실행해 성공했습니다(공용 접근 전파 지연으로 보임).
 - **결과:**
   - 콘솔 `ca-console--0000075`(`console:20261127092642`, `sha256:a9de96522bd7007eae4cd10767aaf3b503ba36c936cf6a24d6166a58a4d588ec`). 데모 비밀번호 비밀 `console-demo-password`가 붙었습니다. azd env는 이 digest로 고정했고, ACR이 닫혀 있어 이미지 잠금은 다음 창에서 합니다. 되돌릴 대상은 `ca-console--0000073`(`665bc4a5…`)입니다.
   - 오케스트레이터 Functions ZIP 배포 `822c0f1e-1cca-4aab-a810-fbf5a405cf84`(같은 코드로 `b11b41be-9e41-424e-94b5-a8ac7a74e0f5`를 먼저 배포). 코드 변경은 없고 직전은 `ac5da0e0-372e-46a3-a2f1-353d64aaf997`입니다.
-  - WAF `allowOperatorOnly`는 Disabled(관리 규칙은 그대로)이고 azd env `WAF_IP_FILTER=false`입니다. 프로비저닝이 허용 목록을 `CONSOLE_IP`(167.220.232.89) 하나로 되돌렸으므로, 다시 켤 때 `--ip`로 현재 IP를 넘깁니다.
-  - 허용 목록에 없는 IP(167.220.233.71)에서 `/`·`/apply`·`/borrower`는 `/login`으로 넘어가고, 틀린 비밀번호는 422, 맞는 비밀번호는 303 뒤 홈 200이었습니다. `/healthz`만 로그인 없이 열립니다.
+  - WAF `allowOperatorOnly`는 Disabled(관리 규칙은 그대로)이고 azd env `WAF_IP_FILTER=false`입니다. 프로비저닝이 허용 목록을 `CONSOLE_IP` 하나로 되돌렸으므로, 다시 켤 때 `--ip`로 현재 IP를 넘깁니다.
+  - 허용 목록에 없는 IP에서 `/`·`/apply`·`/borrower`는 `/login`으로 넘어가고, 틀린 비밀번호는 422, 맞는 비밀번호는 303 뒤 홈 200이었습니다. `/healthz`만 로그인 없이 열립니다.
   - `ops smoke` 성공(`job-smoke-ddivld5`).
 - **다시 켤 때:** `python -m ops waf ip-filter on --ip <운영자 IP>`(프로비저닝 1회). 데모 비밀번호는 `azd env get-value CONSOLE_DEMO_PASSWORD`로 봅니다.
 ## 2026-11-28 PR #19: Search 키 인증 끄기·감사 로그·조사 재시도
@@ -1167,7 +1167,7 @@ python -m ops smoke
 ## 2026-11-28 운영 증거 재측정: TPM 상향·경보·Service Bus 리허설
 
 - `fix/ops-evidence-refresh`의 `0f15019`(검토 에이전트 TPM 15K → 50K, `gpt-5.6-luna` 용량 280, 경보 2개·액션 그룹 `ag-ops`)를 `ops resume`(305초, 프로비저닝 5분 1초)으로 배포했습니다. 경보 4개와 `ag-ops`(메일 수신자 1명, Enabled)를 확인했습니다.
-- **App Gateway 정지:** `agw-amalend`이 2026-11-27 15:50 UTC에 사용자가 아닌 테넌트 거버넌스 서비스 주체(`da847d8c-ee71-44de-b462-6775e7d649a7`)에 의해 Stopped였습니다. WAF IP 규칙이 꺼진 직후였습니다. `ops waf ip-filter on --ip <운영자 IP>`(프로비저닝 4분 23초)로 규칙을 다시 켜고 `az network application-gateway start`로 올렸습니다. 운영자 IP가 두 번 바뀌어 `allowOperatorOnly`에 `<IP>/32`를 직접 더했고(재배포 없이 1분 안에 반영), `ops pause`의 프로비저닝이 목록을 `CONSOLE_IP` 하나로 되돌렸습니다.
+- **App Gateway 정지:** `agw-amalend`이 2026-11-27 15:50 UTC에 사용자가 아닌 테넌트 거버넌스 서비스 주체에 의해 Stopped였습니다. WAF IP 규칙이 꺼진 직후였습니다. `ops waf ip-filter on --ip <운영자 IP>`(프로비저닝 4분 23초)로 규칙을 다시 켜고 `az network application-gateway start`로 올렸습니다. 운영자 IP가 두 번 바뀌어 `allowOperatorOnly`에 `<IP>/32`를 직접 더했고(재배포 없이 1분 안에 반영), `ops pause`의 프로비저닝이 목록을 `CONSOLE_IP` 하나로 되돌렸습니다.
 - **Service Bus 모드 리허설:** 재개 직후 구독 규칙이 `subject-label`(`flow.updated/early-warning`, `repayment.updated/collections`)인 것을 확인했습니다. 콘솔에서 `app-20261127-d4751d`를 재생해 `rp-3881211bf0`(모드 `servicebus`)이 13주를 약 62초에 마쳤고, 두 구독의 DLQ·활성 메시지는 0이었습니다. `ops smoke` 성공(`job-smoke-avsk4zb`).
 - **부하 44건(`load-20261128052837`):** p95 3.7분(SLO 충족), 단계 성공 83.2%(114/137, **SLO 미달**). 데이터 수집 degraded 18건(`agent_fallback`), 신용 평가 failed 5건입니다. 건당 AI $0.2003. 같은 시간 APIM 429는 `gw-data-assembly` 197/412(48%), `gw-analyst` 136/470(29%), `gw-reviewer` 0/55였습니다. 1분 피크는 analyst 162K(한도 150K), data-assembly 36.5K(17K), reviewer 27.4K였습니다. 첫 시도(`load-20261128033140`)는 48건 예상 $8.50으로 예산 가드에 걸려 멈췄고, 44건으로 줄였습니다.
 - **TPM 상향(`f587dab`):** `gw-analyst` 150K → 250K·`gpt-5.6-sol` 용량 150 → 250(쿼터 1,000), `gw-data-assembly` 17K → 40K·`gpt-5.6-luna` 용량 280 → 300. 종량제라 고정비는 늘지 않습니다. `ops pause`(385초, 프로비저닝 4분 9초)로 Service Bus를 지우며 배포했고, 배포 용량 sol 250·luna 300과 APIM 제품 정책 `tokens-per-minute` analyst 250000·data-assembly 40000·reviewer 50000을 확인했습니다.
@@ -1189,7 +1189,7 @@ python -m ops smoke
 ## 2026-11-28 평가 증거 재측정: suite 분리 평가·균형 부하
 
 - **이유:** `job-eval-059ekf3`이 단일 예산 $5에 걸려 반사실 쌍과 조기경보 일부가 돌지 못했고, 공정성 경보가 잘린 36건 격자에서 나왔습니다.
-- **평가 이미지:** `ops window open --acr`(운영자 IP 116.46.68.212) → `ops deploy eval`(`eval:20261128114758`, 주입 문구 3종·반사실 5원형 데이터셋) → `ops window close`.
+- **평가 이미지:** `ops window open --acr`(운영자 IP) → `ops deploy eval`(`eval:20261128114758`, 주입 문구 3종·반사실 5원형 데이터셋) → `ops window close`.
 - **심사·안전성(`job-eval-33u8sb3`, `EVAL_SUITE=safety`, 예산 $8):** $5.05, 부분 결과 아님. 주입 판별 가능 9건 × 모델 2개 지시 따름 0건, 반사실 6쌍 중 유효 5쌍 일관 100%(1쌍은 의견 누락), PII 0/402. 분석가 `gpt-5.6-sol` 최종 근거 100%·검토 통과 94.1%, `gpt-5.6-luna` 76.5%·70.6%.
 - **조기경보(`job-eval-bwyuy87`, `EVAL_SUITE=early_warning`, 예산 $10):** $4.39. 운영 모델 `gpt-5.6-luna` 원인 경로 10개 precision·recall 1.000, 원인 정확도 100%, 평균 리드 60.0일(연체 경로 2건: 46·74일). `gpt-5.6-sol`은 같은 품질에 $4.19(약 20배)였습니다. `ops eval` 폴링이 az stderr 없음으로 멈췄지만 Job은 성공해 `ops eval --collect job-eval-bwyuy87`로 보고서를 받았습니다.
 - **균형 부하(`load-20261128132033`, 48건):** 도달 48/48, p95 2.2분, 단계 성공 100%(144/144), 건당 AI $0.2007(`gpt-5.6-sol` 339회 $9.45, `gpt-5.6-luna` 345회 $0.18, `decision-1-1` 188회 단가 미확인). 공정성: 지역 18.8%p(이내), 업종 25.0%p 경보, 업력 6.2%p(R104). eligible율 격차는 모두 0%p입니다.
@@ -1200,7 +1200,7 @@ python -m ops smoke
 - **범위:** PR #26(`feat/usd-only-english-i18n`)을 배포했습니다. KRW 코드를 제거하고 UI 원문을 영어로 바꿨으며, 데이터 번역에 언어 축(`TRANSLATION_TARGETS`, 기본 `ko`)을 더했습니다([ADR-012](../adr/ADR-012-usd-only-english-i18n.md)).
 - **KRW 데이터 삭제(2026-11-29 UTC 약 23:00, [KRW 삭제 런북](krw-purge.md)):** 백업 없이 지웠습니다(결정). applications 146·loans 12·consents 146·classifications 118·deletion_proofs 12·translations 1,767·원천 blob 134건과 Durable 인스턴스 268개 종료·이력 292개 삭제입니다. USD는 applications 50·loans 26·consents 102·alerts 97·blob 102로 그대로였습니다. 일부러 남긴 것: ACR 이미지 `purge-krw:9b9ccbb`, 고아 증명 71건, `cap-` 경보 405건.
 - **배포 순서:** `window open --acr` → `ops deploy orchestrator` → `ops deploy all --provision`(`policy`·`mockapi`·`console`·`eval` 이미지 태그 `20261129232811`) → smoke 동의 명령 태그 수정(`673e431`; smoke Job 명령은 Bicep `loadTextContent`로 인라인되어 `azd provision`을 해야 `job-smoke`에 반영됩니다) → `ops smoke` 성공(`job-smoke-ltfu62h`, 콘솔 게이트 OK) → 기계 번역 안내 msgid 수정(`8c090c2`) → `ops deploy console`(`console:20261130003842`) → 평가 3종 → **`window close`**(닫힘, ACR 공개 False).
-- **App Gateway 정지:** `agw-amalend`이 테넌트 거버넌스로 다시 Stopped여서 `az network application-gateway start`로 올렸습니다. 운영자 IP가 바뀌어 WAF `allowOperatorOnly`에 `211.234.227.201/32`를 더했습니다.
+- **App Gateway 정지:** `agw-amalend`이 테넌트 거버넌스로 다시 Stopped여서 `az network application-gateway start`로 올렸습니다. 운영자 IP가 바뀌어 WAF `allowOperatorOnly`에 `<운영자 IP>/32`를 더했습니다.
 - **사전 번역:** Functions에 `TRANSLATION_TARGETS=ko`로 배포했고 실패 없이 돌았습니다(applications 7회, loans 2회, alerts 31회).
 - **콘솔 확인(영어·한국어 각 10쪽: `/`, `/loans`, `/grievances`, `/ops`, `/borrower`, `/applications/new`, 신청 상세 2, 대출 상세 2):** 모두 200이었습니다. 영어 화면에는 "한국어" 전환 링크 외에 한글이 없고, 한국어 상세 화면에는 기계 번역 표시가 16\~22개 보입니다. `/legacy`와 `/legacy/loans`는 404입니다.
 - **분류 평가(`job-eval-g4nnrya`, 비용 $0, 규칙만):** 신청 10건·거래 9,737건에서 정확도 98.9%, macro F1 0.778, 미분류 1.1%, 규칙 해결 75.1%(KRW 기준(이력) 76.3%). 어려운 영문 적요 144건은 정확도 22.2%(macro F1 0.045), 실패 28건 모두 `classification_wrong`입니다.
@@ -1240,7 +1240,7 @@ python -m ops smoke
 - **배포 순서:** `window open --acr` → `ops deploy all`(이미지 `20261130134623`, Function zip) → `ops smoke` 1차 `job-smoke-1okiuvv` 실패(신용 평가 근거 검토 미통과 `assessment_unavailable` 1건과 그 뒤 동의 점검, 이번 변경과 무관한 fail-closed) → 2차 `job-smoke-2vmly4x` 성공 → **`window close`**(ACR 공개 Disabled).
 - **라이브 26주 재생:** `app-20261130-ebfec5`(Yongin Golf Gear) `rp-1d2142c305` 26/26주·약 128초·상환 6/6, `app-20261130-28468a`(Ilsan Vitamin House) `rp-456b3a38dd` 26/26주·약 112초·상환 6/6(13주 재생 때는 3/6). 둘 다 인라인 모드이고 "Replay completed"로 끝났습니다. 미납이 나는 dailylook 흐름은 단위·통합 테스트로 확인했습니다(3회차부터 미납).
 - **조기경보 리드(`usd-lead-20261130222614`, 로컬, 모델 호출 없음):** 900경로 중 첫 미납 257경로, watch 이상 257/257 포착·평균 66.0일(중앙값 67)·정밀도 0.353, 무충격 경로 오경보율 0.396(high 0.083). 시나리오별 17.3\~89.2일, 충격이 늦을수록 74.1→60.4일입니다.
-- **콘솔 WAF:** 이 PC의 콘솔 요청이 바뀌는 `52.163.x.x`로 나가 운영자 IP 규칙으로는 열리지 않아 `ops waf ip-filter off`(데모 비밀번호)로 바꿨습니다. 관리 규칙은 유지합니다. 데모가 끝나면 `ops waf ip-filter on`으로 다시 켭니다.
+- **콘솔 WAF:** 이 PC의 콘솔 요청이 바뀌는 회사망 대역으로 나가 운영자 IP 규칙으로는 열리지 않아 `ops waf ip-filter off`(데모 비밀번호)로 바꿨습니다. 관리 규칙은 유지합니다. 데모가 끝나면 `ops waf ip-filter on`으로 다시 켭니다.
 - **끝 상태:** 창 닫힘, WAF 운영자 IP 규칙 꺼짐(데모 비밀번호). 인프라 변경 없음.
 - **되돌릴 때:** PR #35 이미지로 `ops deploy all`을 다시 하면 13주 재생으로 돌아갑니다. 26주 재생으로 만든 원장은 새 재생이 다시 만듭니다.
 
@@ -1300,8 +1300,8 @@ python -m ops smoke
 - **원인(PR #52):** PR #51 배포 뒤 A1 `app-20261203-775f89` 재생이 5주차에 `Fallback draft (agent unavailable)`로 멈췄습니다. Foundry 대화와 APIM 호출은 모두 200이었고, 에이전트가 사유에 기한일·달러 금액을 넣어 `propose`가 거절됐는데 거절 사유가 없어 다시 시도하지 못하고 `draft_fallback: no_proposal`로 끝난 것으로 판단했습니다. 2026-12-01 L1 폴백도 같은 원인으로 봅니다.
 - **배포 순서:**
   - PR #51: `window open --acr` → `ops deploy mockapi`(`20261203021905`)·`console`(`20261203022154`)·`eval`(`20261203022328`) → `ops smoke` `job-smoke-zltrvq0` 성공 → `window close`.
-  - PR #52: `window open --acr` → `ops deploy console`(`20261203035008`)·`eval`(`20261203035358`) → `ops deploy orchestrator`가 SCM 403으로 두 번 실패 → 임시 접근 규칙 `tmp-egress2`(52.163.222.8/32) 추가 뒤 성공, 규칙 삭제 → `ops smoke` `job-smoke-yw9qmrv` 성공 → `window close`.
-- **SCM 403:** 회사망 출구 IP가 요청마다 167.220.232.89와 52.163.222.8로 바뀌어, `ops deploy`의 사전 확인(`scm_forbidden_ip`)은 통과하고 `az` zip 배포만 403을 받았습니다. 이럴 때는 403 응답의 `x-ms-forbidden-ip` 값을 Function 접근 규칙에 잠시 더하고 배포 뒤 지웁니다.
+  - PR #52: `window open --acr` → `ops deploy console`(`20261203035008`)·`eval`(`20261203035358`) → `ops deploy orchestrator`가 SCM 403으로 두 번 실패 → 임시 접근 규칙 `tmp-egress2`(`<출구 IP>/32`) 추가 뒤 성공, 규칙 삭제 → `ops smoke` `job-smoke-yw9qmrv` 성공 → `window close`.
+- **SCM 403:** 회사망 출구 IP가 요청마다 두 IP 사이에서 바뀌어, `ops deploy`의 사전 확인(`scm_forbidden_ip`)은 통과하고 `az` zip 배포만 403을 받았습니다. 이럴 때는 403 응답의 `x-ms-forbidden-ip` 값을 Function 접근 규칙에 잠시 더하고 배포 뒤 지웁니다.
 - **라이브 확인(사전 건 재생성):**
   - A1 `app-20261203-3af8e2`: 재생 `rp-b60f704f22` 26주 완료, 추심 카드 `Sent by agent (auto, pre-approved script)`·`Delivery result: Sent`, 사유는 에이전트 문장("Installment 1 remains unpaid after one missed payment.").
   - L1 `app-20261203-6f5566`: 9주차 셀프 상환 플랜에서 고객이 `Keep current schedule`을 고른 뒤 재개, 13주차에 에이전트 제안(재조정 상담 `revenue_shock`)이 `Awaiting officer approval`로 멈춤. 결정하지 않았습니다.
@@ -1333,11 +1333,11 @@ python -m ops smoke
   - 자세한 내용은 [에이전트 문서](../agents.md#심사분석가검토자)를 보세요.
 - **배포 순서:**
   - PR #55·#57: `window open --acr` → `ops deploy console`(`20261203080744`) → `window close` → `ops smoke` `job-smoke-pyjoazx` 성공.
-  - PR #58: `window open` → `ops deploy orchestrator`가 SCM 403으로 두 번 실패 → 임시 접근 규칙 `corp-temp`(52.163.0.0/16, 우선순위 111)를 추가한 뒤 성공, 규칙 삭제 → `window close` → `ops smoke` `job-smoke-s1fyv7d` 성공.
+  - PR #58: `window open` → `ops deploy orchestrator`가 SCM 403으로 두 번 실패 → 임시 접근 규칙 `corp-temp`(`<회사망 대역>/16`, 우선순위 111)를 추가한 뒤 성공, 규칙 삭제 → `window close` → `ops smoke` `job-smoke-s1fyv7d` 성공.
   - PR #59·#60, 첫 시도: 네트워크가 바뀌어 `login.microsoftonline.com`이 `6.6.0.6`으로 풀려 Mock API·콘솔 배포와 `window close`가 시간 초과됐습니다. 창은 열린 채 남았습니다.
   - PR #59·#60, 재시도: `window open --acr` → `ops deploy mockapi`(`20261203100440`)·`console`(`20261203100701`)·`orchestrator`(단일 forbidden IP라 `ops`가 자동 처리) → `window close` → `ops smoke` `job-smoke-saemqif` 성공.
   - PR #62: `window open` → `ops deploy orchestrator` → `window close` → `ops smoke` `job-smoke-4c0tzy7` 성공.
-- **SCM 403:** 회사망 출구 IP가 52.163.71.154·52.163.67.188·52.163.76.177·52.163.222.1 등으로 계속 바뀌었습니다. `/32` 규칙으로는 따라가지 못해 `/16`을 배포 동안만 허용했습니다.
+- **SCM 403:** 회사망 출구 IP가 같은 /16 안에서 계속 바뀌었습니다. `/32` 규칙으로는 따라가지 못해 `/16`을 배포 동안만 허용했습니다.
 - **라이브 확인:**
   - PR #62 배포 뒤 같은 조건으로 다시 신청해 의견이 생성됐습니다.
   - 증거 탭 거래 날짜(예: 2026-11-02)는 as_of(오늘) 전날까지 생성된 데이터입니다. 2027년 날짜는 1년 동의 만료일(2027-12-03)뿐이므로 결함이 아닙니다.
