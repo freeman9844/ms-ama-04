@@ -2,7 +2,7 @@
 
 - 작성일: 2026-11-29
 - 상태: 초안(사용자 검토 대기)
-- 관련: [USD 전환 계획](../plans/2026-11-24-english-usd-service.md), [USD 전환 런북](../../runbook/usd-cutover.md), [에이전트 문서 · 영문 화면 번역](../../AGENTS.md#영문-화면-번역), [화면 번역 규칙](../../../src/console/locales/README.md)
+- 관련: [USD 전환 계획](../plans/2026-11-24-english-usd-service.md), [USD 전환 런북](../../runbook/usd-cutover.md), [에이전트 문서 · 영문 화면 번역](../../agents.md#다국어-데이터-번역), [화면 번역 규칙](../../../src/console/locales/README.md)
 
 ## 1. 의도와 배경
 

@@ -1,4 +1,4 @@
-"""문서 허브 검사: 필수 문서, 상대 링크, 저장소 경로, 경로 표기."""
+"""문서 허브 검사: 필수 문서, 상대 링크·앵커, 저장소 경로, 경로 표기."""
 import re
 from pathlib import Path
 from urllib.parse import unquote
@@ -77,6 +77,35 @@ def test_required_doc_exists(rel):
 @pytest.mark.parametrize("doc", hub_docs(), ids=_id)
 def test_relative_links_resolve(doc):
     broken = [t for t in links(doc) if not (doc.parent / t).resolve().exists()]
+    assert broken == []
+
+
+def _slug(heading: str) -> str:
+    """GitHub 제목 앵커: 링크·코드 표시를 벗기고 소문자, 글자·숫자·`-`·`_`·공백만 남겨 공백을 `-`로."""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).replace("`", "").strip().lower()
+    return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
+
+
+def anchors(doc: Path) -> set[str]:
+    out, seen = set(), {}
+    for heading in re.findall(r"^#{1,6}\s+(.+?)\s*#*$", _text(doc), re.M):
+        slug = _slug(heading)
+        n = seen.get(slug, 0)
+        seen[slug] = n + 1
+        out.add(slug if n == 0 else f"{slug}-{n}")
+    return out
+
+
+@pytest.mark.parametrize("doc", hub_docs(), ids=_id)
+def test_anchor_links_resolve(doc):
+    broken = []
+    for target in LINK.findall(_text(doc)):
+        path, sep, frag = target.partition("#")
+        if not sep or re.match(r"^[a-z][a-z0-9+.-]*:", path):
+            continue
+        dest = (doc.parent / unquote(path)).resolve() if path else doc
+        if dest.suffix == ".md" and dest.is_file() and unquote(frag).lower() not in anchors(dest):
+            broken.append(target)
     assert broken == []
 
 
