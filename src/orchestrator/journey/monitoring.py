@@ -185,8 +185,9 @@ def _collect_market_flow(
 
 
 def _market(deps: Deps, mon: dict[str, Any]) -> UsdMarketFlow | None:
-    """저장된 마켓 흐름을 읽는다. 없거나 형식이 틀리면 None. 경고는 재생마다 한 번만 남긴다."""
-    raw = deps.raw.get_json(raw_container(mon["consent_id"]), "market_flow.json")
+    """이번 재생이 받은 마켓 흐름을 읽는다. 받지 못했거나(missing) 없거나 형식이 틀리면 None. 경고는 재생마다 한 번만 남긴다."""
+    missing = mon.get("market") == "missing"  # 지난 재생이 같은 컨테이너에 남긴 파일을 쓰지 않는다
+    raw = None if missing else deps.raw.get_json(raw_container(mon["consent_id"]), "market_flow.json")
     market = None
     if raw is not None:
         try:
@@ -617,7 +618,8 @@ def process_week(deps: Deps, loan_id: str, replay_id: str, week: int) -> dict[st
     lo, hi = week_window(start, week)
     visible = [t for t in txns if t.booked_on <= hi]
     due_amounts = _due_list(loan)
-    raw = deps.raw.get_json(raw_container(mon["consent_id"]), "pg_flow.json")
+    # 재생은 모두 같은 심사 동의 컨테이너에 쓴다. 이번 재생에서 받지 못했으면(missing) 지난 재생 파일을 읽지 않는다.
+    raw = None if mon.get("pg") == "missing" else deps.raw.get_json(raw_container(mon["consent_id"]), "pg_flow.json")
     pg = UsdPgFlow.model_validate(raw) if raw is not None else None
     market = _market(deps, mon)
     obs = observe_usd(loan, visible, pg, week, due_amounts, market=market)

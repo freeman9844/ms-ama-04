@@ -2946,6 +2946,30 @@ def test_replay_continues_without_pg_flow(mock_app):
     assert started["replay_id"] == mon["replay_id"]
 
 
+def test_replay_ignores_optional_flows_left_by_an_earlier_replay(mock_app, monkeypatch):
+    # 재생은 모두 심사 동의 컨테이너에 쓴다. 이번 재생에서 받지 못한 PG·마켓 흐름은 지난 재생 파일로 대신하지 않는다.
+    deps = recording_deps(mock_app)
+    approved_loan(deps, BAKERY)
+    replay(deps)
+    doc = loan(deps)
+    doc.pop("repaid_at")
+    deps.store.upsert(LOANS, doc)
+    deps.mock.fail_on = {"pg_flow", "market_flow"}
+    seen = []
+    observe = monitoring_module.observe_usd
+
+    def spy(loan_doc, visible, pg, week, due, market=None):
+        seen.append((pg, market))
+        return observe(loan_doc, visible, pg, week, due, market=market)
+
+    monkeypatch.setattr(monitoring_module, "observe_usd", spy)
+    replay(deps)
+    mon = loan(deps)["monitoring"]
+    assert (mon["pg"], mon["market"], mon["status"]) == ("missing", "missing", "completed")
+    assert len(seen) == WEEKS and all(s == (None, None) for s in seen)
+    assert all("order_gross_cents" not in w["row"] for w in mon["weeks"])
+
+
 # --- 조기경보 단계 자동 안내와 셀프 상환 플랜(Task 7) ---
 
 
