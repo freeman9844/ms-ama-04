@@ -6,11 +6,11 @@ Case Study 18 캡스톤 데모다. 소상공인 운전자금 대출 심사를 2�
 
 ## 아키텍처 한눈에
 
-[![AMALend Azure 아키텍처(2026-11-30, USD 심사): 심사역 콘솔, 대출 단계를 조율하는 Durable Functions, APIM AI 게이트웨이(에이전트별 연결·Decision-1.1 분류 API), 대출 심사·사후 관리·콘솔 지원을 맡는 Foundry 에이전트의 연결 관계](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)
+[![AMALend Azure 아키텍처 v5(USD 심사, 식별자 익명화): 심사역 콘솔, 대출 단계를 조율하는 Durable Functions, APIM AI 게이트웨이(에이전트별 연결·Decision-1.1 분류 API), 9개 Foundry 에이전트와 결정적 데이터 수집의 연결 관계](docs/diagrams/architecture-v5-en-agents/01-amalend-agents-en.png)](docs/diagrams/architecture-v5-en-agents/01-amalend-agents-en.png)
 
-현행 에이전트는 9개다. 그림의 데이터 수집(AG-DATA) 카드는 KRW 시절 에이전트이고, USD 경로의 데이터 수집은 LLM을 부르지 않는 결정적 코드다([에이전트](docs/agents.md#데이터-수집결정적-l3)). 추심(AG-COLL) 카드의 "sent only after officer approval"은 2026-12-02 이전 설명이고, 지금은 첫 연체·저위험이면 에이전트가 직접 보내는 단계 자율이다([ADR-013](docs/adr/ADR-013-agent-autonomy-mapping.md)).
+편집형 소스: [YAML](docs/diagrams/architecture-v5-en-agents/amalend-architecture-agents-en.yaml) · [PPTX](docs/diagrams/architecture-v5-en-agents/amalend-architecture-agents-en.pptx). 현행 AI 에이전트는 9개이고 USD 데이터 수집(`data-collect`)은 LLM 없는 결정적 코드다([에이전트](docs/agents.md#데이터-수집결정적-l3)). 추심은 저위험 첫 연체 자동 발송·고위험 심사역 승인(단계 자율), 사전 동의(`aa-v1`) 고객은 2·3단계 상환 자동 조정(콘솔 철회 가능)을 적용한다([ADR-013](docs/adr/ADR-013-agent-autonomy-mapping.md)).
 
-인프라 관점: [as-built 구성도](docs/diagrams/architecture-v4-en/01-amalend-asbuilt-en.png). 그림은 code-authored spec으로 생성한 이미지이고 사실의 기준은 같은 폴더의 spec.md·facts.json이다. 알려진 그림 오류(배지 번호 중복·누락)는 같은 폴더 pptx 노트에 적었다.
+인프라 관점(이력): [as-built 구성도](docs/diagrams/architecture-v4-en/01-amalend-asbuilt-en.png) · [이전 v4 에이전트 구성도](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png). 사실의 기준은 `spec.md`·`facts.json` 및 `docs/architecture.md`다.
 
 자세히: [아키텍처](docs/architecture.md) · [에이전트](docs/agents.md) · [ADR 색인](docs/adr/README.md)
 
@@ -54,7 +54,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [비용 모델](docs/cost-model.md) | 건당 AI 비용·월 고정비·월 물량별 건당 총비용 |
 | [한계와 운영 전환](docs/limitations.md) | as-built 한계, 상위 Spec 위험 현황, 운영 전환 체크리스트 |
 | [증거 색인](docs/evidence.md) | 평가 루브릭 기준별 주장과 증거, 실측 보고서 목록 |
-| [사고 리더십](docs/thought-leadership.md) · [English](docs/thought-leadership.en.md) | 구축·측정에서 얻은 7가지 설계 원칙과 체크리스트(발행본 v1.1, USD 전환 반영, 영역 D). 웹: [국문](https://freeman9844.github.io/ms-ama-04/ko/white-paper/) · [English](https://freeman9844.github.io/ms-ama-04/en/white-paper/) |
+| [사고 리더십](docs/thought-leadership.md) · [English](docs/thought-leadership.en.md) | 구축·측정에서 얻은 7가지 설계 원칙과 체크리스트(발행본 v1.2, USD 전환·비용 분해·ADR-013 반영, 영역 D). 웹: [국문](https://freeman9844.github.io/ms-ama-04/ko/white-paper/) · [English](https://freeman9844.github.io/ms-ama-04/en/white-paper/) |
 | [발표 장표](docs/deck/capstone.pptx) · [대본](docs/deck/capstone.script.md) | 캡스톤 발표 34장과 장별 발표 대본(약 48분) |
 | [데모 대본](docs/demo/demo-script.md) · [폴백](docs/demo/fallback.md) · [리허설 체크리스트](docs/demo/rehearsal-checklist.md) · [예상 질문](docs/demo/qa-bank.md) | USD·영문 콘솔 기준 2분 라이브 데모 장면, 장애 시 대체 경로, 리허설 시간·판정 기준, 심사 질의응답 대비 |
 | [다국어(i18n)](src/console/locales/README.md) | 영어 원문·한국어 카탈로그 구조, 번역 규칙, 새 언어 추가 방법 |

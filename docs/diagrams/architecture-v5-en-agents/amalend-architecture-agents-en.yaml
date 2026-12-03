@@ -1,0 +1,353 @@
+deck:
+  title: "AMALend — Agentic Cash-Flow Lending on Azure"
+  level: L300
+  mode: fit
+  target_slides: 1
+  theme: light
+  brand: none
+  slide_numbers: false
+  topic_marker: false
+  footer: ""
+slides:
+  - layout: blank
+    title: ""
+    archetype: architecture
+    blocks:
+      - type: shapes
+        id: amalend-arch-v5
+        box: [16, 12, 1248, 696]
+        items:
+          # ================= HEADER (y=0..46) =================
+          - {kind: text, name: hdr-title, x: 0, y: 0, w: 960, h: 24, text: "AMALend — Agentic Cash-Flow Lending on Azure: 9 AI Agents + Deterministic Collection", size: 17, bold: true, color: "0F2942", align: left}
+          - {kind: text, name: hdr-sub, x: 0, y: 24, w: 980, h: 18, text: "Korea Central · rg-amalend · USD underwriting · Microsoft Foundry behind APIM AI Gateway · VNet + Private Endpoints · Keyless MI auth", size: 10, color: "475569", align: left}
+          - {kind: round, name: hdr-badge1, x: 992, y: 4, w: 86, h: 22, fill: "DCFCE7", line: "16A34A", radius: 4}
+          - {kind: text, name: hdr-badge1-t, x: 992, y: 5, w: 86, h: 20, text: "AS-BUILT", size: 9.5, bold: true, color: "15803D"}
+          - {kind: round, name: hdr-badge2, x: 1084, y: 4, w: 164, h: 22, fill: "EFF6FF", line: "2563EB", radius: 4}
+          - {kind: text, name: hdr-badge2-t, x: 1084, y: 5, w: 164, h: 20, text: "AMA Capstone · Case 18", size: 9.5, bold: true, color: "1D4ED8"}
+          - {kind: line, name: hdr-rule, x: 0, y: 44, x2: 1248, y2: 44, line: "FF8C00", line_w: 2.5}
+
+          # ================= EXTERNAL BAR (y=50..96) =================
+          - {kind: round, name: ext-user, x: 0, y: 52, w: 220, h: 42, fill: "F8FAFC", line: "94A3B8", radius: 5}
+          - {kind: text, name: ext-user-t, x: 8, y: 55, w: 204, h: 16, text: "Loan Officers · Sellers · Operators", size: 10, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: ext-user-s, x: 8, y: 72, w: 204, h: 18, text: "Browser · /apply · console · simulator", size: 9, color: "475569", align: left}
+
+          - {kind: round, name: ext-inet, x: 248, y: 52, w: 230, h: 42, fill: "F8FAFC", line: "94A3B8", radius: 5}
+          - {kind: text, name: ext-inet-t, x: 256, y: 55, w: 214, h: 16, text: "Internet / Public DNS", size: 10, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: ext-inet-s, x: 256, y: 72, w: 214, h: 18, text: "HTTPS 443 · single public entry", size: 9, color: "475569", align: left}
+
+          - {kind: round, name: ext-entra, x: 506, y: 52, w: 226, h: 42, fill: "F0F9FF", line: "0284C7", radius: 5}
+          - {kind: icon, name: ext-entra-i, x: 514, y: 60, w: 24, h: 24, icon: "azure:entra-managed-identities"}
+          - {kind: text, name: ext-entra-t, x: 544, y: 55, w: 182, h: 16, text: "Microsoft Entra ID", size: 10, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: ext-entra-s, x: 544, y: 72, w: 182, h: 18, text: "Managed identity tokens · RBAC", size: 9, color: "475569", align: left}
+
+          - {kind: round, name: ext-ops, x: 758, y: 52, w: 232, h: 42, fill: "FFF7ED", line: "EA580C", dash: true, radius: 5}
+          - {kind: text, name: ext-ops-t, x: 766, y: 55, w: 216, h: 16, text: "Operator Deploy Window", size: 10, bold: true, color: "9A3412", align: left}
+          - {kind: text, name: ext-ops-s, x: 766, y: 72, w: 216, h: 18, text: "azd · ops deploy / smoke / eval (temp IP)", size: 9, color: "9A3412", align: left}
+
+          - {kind: round, name: ext-prov, x: 1014, y: 52, w: 234, h: 42, fill: "F1F5F9", line: "94A3B8", dash: true, radius: 5}
+          - {kind: text, name: ext-prov-t, x: 1022, y: 55, w: 218, h: 16, text: "External Data (Mock in Demo)", size: 9.5, bold: true, color: "475569", align: left}
+          - {kind: text, name: ext-prov-s, x: 1022, y: 72, w: 218, h: 18, text: "Bank · Tax · PG · Marketplaces", size: 8.8, color: "64748B", align: left}
+
+          # External arrows
+          - {kind: arrow, name: arr-1, x: 220, y: 73, x2: 248, y2: 73, line: "0070C0", line_w: 1.8}
+
+          # ================= AZURE REGION + VNET FRAME (y=102..616) =================
+          - {kind: round, name: reg-frame, x: 0, y: 102, w: 1248, h: 514, fill: "FFFFFF", line: "EA580C", dash: true, line_w: 1.5, radius: 8}
+          - {kind: text, name: reg-lbl, x: 10, y: 105, w: 326, h: 16, text: "Azure Region · Korea Central · rg-amalend", size: 9.2, bold: true, color: "C2410C", align: left}
+
+          - {kind: round, name: vnet-frame, x: 10, y: 123, w: 1228, h: 485, fill: "FAFCFF", line: "1D4ED8", line_w: 1.5, radius: 7}
+          - {kind: text, name: vnet-lbl, x: 20, y: 126, w: 320, h: 16, text: "vnet-amalend · 192.168.0.0/16 · 6 subnets", size: 9.2, bold: true, color: "1E40AF", align: left}
+          - {kind: text, name: vnet-lbl-r, x: 940, y: 126, w: 288, h: 16, text: "All PaaS public access disabled · Keyless RBAC", size: 8.8, bold: true, color: "1E40AF", align: right}
+
+          # ================= TIER 1: ENTRY & MANAGEMENT (y=146..210) =================
+          - {kind: round, name: snet-appgw, x: 20, y: 146, w: 430, h: 64, fill: "FFFFFF", line: "3B82F6", dash: true, radius: 5}
+          - {kind: text, name: snet-appgw-t, x: 28, y: 148, w: 220, h: 14, text: "snet-appgw · 192.168.7.0/24", size: 8.8, bold: true, color: "1D4ED8", align: left}
+          - {kind: round, name: card-appgw, x: 28, y: 164, w: 414, h: 40, fill: "EFF6FF", line: "2563EB", radius: 4}
+          - {kind: icon, name: ic-appgw, x: 34, y: 172, w: 24, h: 24, icon: "azure:application-gateways"}
+          - {kind: text, name: t-appgw, x: 64, y: 166, w: 372, h: 16, text: "Application Gateway WAF v2 + Public IP (agw-amalend)", size: 10, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-appgw, x: 64, y: 183, w: 372, h: 16, text: "WAF Prevention · OWASP DRS 2.1 · Operator IP rule (fail-closed)", size: 9, color: "334155", align: left}
+
+          - {kind: round, name: mgmt-box, x: 466, y: 146, w: 762, h: 64, fill: "F8FAFC", line: "CBD5E1", radius: 5}
+          - {kind: text, name: mgmt-lbl, x: 474, y: 148, w: 260, h: 14, text: "Shared Security · Management · Observability", size: 8.8, bold: true, color: "475569", align: left}
+
+          - {kind: round, name: m-dns, x: 474, y: 164, w: 138, h: 40, fill: "FFFFFF", line: "94A3B8", radius: 4}
+          - {kind: icon, name: ic-dns, x: 480, y: 172, w: 22, h: 22, icon: "azure:dns-zones"}
+          - {kind: text, name: t-dns, x: 506, y: 166, w: 102, h: 16, text: "Private DNS ×14", size: 9.2, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-dns, x: 506, y: 183, w: 102, h: 15, text: "privatelink.*", size: 8.5, color: "475569", align: left}
+
+          - {kind: round, name: m-mi, x: 620, y: 164, w: 146, h: 40, fill: "FFFFFF", line: "94A3B8", radius: 4}
+          - {kind: icon, name: ic-mi, x: 626, y: 172, w: 22, h: 22, icon: "azure:managed-identities"}
+          - {kind: text, name: t-mi, x: 652, y: 166, w: 110, h: 16, text: "Managed IDs ×8", size: 9.2, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-mi, x: 652, y: 183, w: 110, h: 15, text: "Role-scoped RBAC", size: 8.5, color: "475569", align: left}
+
+          - {kind: round, name: m-nsg, x: 774, y: 164, w: 120, h: 40, fill: "FFFFFF", line: "94A3B8", radius: 4}
+          - {kind: icon, name: ic-nsg, x: 780, y: 172, w: 22, h: 22, icon: "azure:network-security-groups"}
+          - {kind: text, name: t-nsg, x: 806, y: 166, w: 84, h: 16, text: "NSGs ×6", size: 9.2, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-nsg, x: 806, y: 183, w: 84, h: 15, text: "1 per subnet", size: 8.5, color: "475569", align: left}
+
+          - {kind: round, name: m-acr, x: 902, y: 164, w: 150, h: 40, fill: "FFFFFF", line: "94A3B8", radius: 4}
+          - {kind: icon, name: ic-acr, x: 908, y: 172, w: 22, h: 22, icon: "azure:container-registries"}
+          - {kind: text, name: t-acr, x: 934, y: 166, w: 114, h: 16, text: "ACR (acr-<suffix>)", size: 9.2, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-acr, x: 934, y: 183, w: 114, h: 15, text: "App & job images", size: 8.5, color: "475569", align: left}
+
+          - {kind: round, name: m-obs, x: 1060, y: 164, w: 160, h: 40, fill: "FFFFFF", line: "94A3B8", radius: 4}
+          - {kind: icon, name: ic-obs, x: 1066, y: 172, w: 22, h: 22, icon: "azure:log-analytics-workspaces"}
+          - {kind: text, name: t-obs, x: 1092, y: 166, w: 124, h: 16, text: "Log Analytics + AI", size: 9.2, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-obs, x: 1092, y: 183, w: 124, h: 15, text: "Traces · 4 alert rules", size: 8.5, color: "475569", align: left}
+
+          # ================= TIER 2: APPS, ORCHESTRATOR, APIM & FOUNDRY HERO (y=220..502) =================
+          # Col 1: Container Apps Environment (x=20..268)
+          - {kind: round, name: snet-apps, x: 20, y: 220, w: 248, h: 282, fill: "F0FDF4", line: "16A34A", dash: true, radius: 6}
+          - {kind: text, name: snet-apps-t, x: 28, y: 223, w: 144, h: 15, text: "snet-apps-int · /24 (ACA)", size: 8.5, bold: true, color: "15803D", align: left}
+
+          - {kind: round, name: aca-console, x: 28, y: 242, w: 232, h: 66, fill: "FFFFFF", line: "0284C7", line_w: 1.5, radius: 5}
+          - {kind: icon, name: ic-console, x: 34, y: 256, w: 24, h: 24, icon: "azure:worker-container-app"}
+          - {kind: text, name: t-console, x: 64, y: 245, w: 190, h: 16, text: "Officer Console (ca-console)", size: 9.5, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-console, x: 64, y: 264, w: 190, h: 40, text: "FastAPI + HTMX · EN UI (KO trans)\nCosmos RO · HITL · Queue · Chat", size: 8.2, color: "334155", align: left}
+
+          - {kind: round, name: aca-policy, x: 28, y: 316, w: 232, h: 58, fill: "FFFFFF", line: "0D9488", radius: 5}
+          - {kind: icon, name: ic-policy, x: 34, y: 330, w: 24, h: 24, icon: "azure:worker-container-app"}
+          - {kind: text, name: t-policy, x: 64, y: 319, w: 190, h: 16, text: "Policy Engine (ca-policy)", size: 9.5, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-policy, x: 64, y: 337, w: 190, h: 32, text: "Deterministic YAML ruleset usd-v2\nCredit rules outside LLM · fail-closed", size: 8.2, color: "334155", align: left}
+
+          - {kind: round, name: aca-mock, x: 28, y: 382, w: 232, h: 54, fill: "FFFFFF", line: "64748B", radius: 5}
+          - {kind: icon, name: ic-mock, x: 34, y: 394, w: 24, h: 24, icon: "azure:worker-container-app"}
+          - {kind: text, name: t-mock, x: 64, y: 385, w: 190, h: 16, text: "Mock Data API (ca-mockapi)", size: 9.5, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-mock, x: 64, y: 402, w: 190, h: 30, text: "HMAC consent · /mydata /tax\n/pg /marketplace (sandbox)", size: 8.2, color: "334155", align: left}
+
+          - {kind: round, name: aca-jobs, x: 28, y: 444, w: 232, h: 50, fill: "FFFFFF", line: "64748B", radius: 5}
+          - {kind: icon, name: ic-jobs, x: 34, y: 454, w: 24, h: 24, icon: "azure:container-apps-environments"}
+          - {kind: text, name: t-jobs, x: 64, y: 447, w: 190, h: 16, text: "Container Apps Jobs ×3", size: 9.8, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-jobs, x: 64, y: 464, w: 190, h: 26, text: "job-smoke · job-eval · job-ops", size: 8.5, color: "334155", align: left}
+
+          # Col 2: Journey Orchestrator + APIM AI Gateway (x=284..496)
+          - {kind: round, name: snet-fn, x: 284, y: 220, w: 212, h: 150, fill: "FFFBEB", line: "D97706", dash: true, radius: 6}
+          - {kind: text, name: snet-fn-t, x: 292, y: 223, w: 196, h: 14, text: "snet-functions · 192.168.2.0/26", size: 8.8, bold: true, color: "B45309", align: left}
+          - {kind: round, name: fn-orch, x: 292, y: 241, w: 196, h: 121, fill: "FFFFFF", line: "D97706", line_w: 1.5, radius: 5}
+          - {kind: icon, name: ic-fn, x: 298, y: 250, w: 24, h: 24, icon: "azure:function-apps"}
+          - {kind: text, name: t-fn, x: 326, y: 244, w: 158, h: 28, text: "Journey Orchestrator\nFunctions Flex (FC1)", size: 9.6, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-fn, x: 298, y: 277, w: 184, h: 80, text: "func-<suffix>\n• Durable state graph (code-owned)\n• Runs agent tools inside VNet\n• Grounding check (2%) + fail-closed\n• Change-feed pre-translate ×4", size: 8.3, color: "334155", align: left}
+
+          - {kind: round, name: snet-apim, x: 284, y: 378, w: 212, h: 124, fill: "F0F9FF", line: "0284C7", dash: true, radius: 6}
+          - {kind: text, name: snet-apim-t, x: 292, y: 381, w: 120, h: 14, text: "snet-apim · /27 (int)", size: 8.5, bold: true, color: "0369A1", align: left}
+          - {kind: round, name: ai-apim, x: 292, y: 399, w: 196, h: 95, fill: "FFFFFF", line: "0284C7", line_w: 1.5, radius: 5}
+          - {kind: icon, name: ic-apim, x: 298, y: 408, w: 24, h: 24, icon: "azure:api-management-services"}
+          - {kind: text, name: t-apim, x: 326, y: 402, w: 158, h: 28, text: "API Management\nAI Gateway (Developer)", size: 9.6, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-apim, x: 298, y: 434, w: 184, h: 56, text: "apim-<suffix> · gw-* BYOM routes\n• Prompt Shields · per-agent TPM\n• MI auth · token metrics · Decision API", size: 8.2, color: "334155", align: left}
+
+          # Col 3 (HERO): Microsoft Foundry · 9 AI Agents + Deterministic Collection (x=514..1228)
+          - {kind: round, name: snet-agents, x: 514, y: 220, w: 714, h: 282, fill: "F5F3FF", line: "6D28D9", line_w: 1.8, radius: 7}
+          - {kind: text, name: snet-agents-t, x: 524, y: 223, w: 500, h: 15, text: "snet-agents · 192.168.0.0/24 — Microsoft Foundry Agent Service (Standard setup)", size: 9.2, bold: true, color: "5B21B6", align: left}
+          - {kind: text, name: snet-agents-r, x: 1030, y: 223, w: 190, h: 15, text: "ais-<suffix> · proj-lending", size: 8.8, bold: true, color: "6D28D9", align: right}
+
+          # Foundry Header Bar
+          - {kind: round, name: ai-foundry, x: 522, y: 241, w: 698, h: 30, fill: "EDE9FE", line: "7C3AED", radius: 4}
+          - {kind: icon, name: ic-foundry, x: 528, y: 245, w: 22, h: 22, icon: "azure:foundry-agent-service"}
+          - {kind: text, name: t-foundry, x: 556, y: 247, w: 656, h: 18, text: "9 Prompt Agents (Responses API · Strict Schema) + Deterministic USD Collection (no LLM)", size: 9.2, bold: true, color: "4C1D95", align: left}
+
+          # Lane A: Origination (x=522..778, y=276..442)
+          - {kind: round, name: lane-a, x: 522, y: 276, w: 256, h: 166, fill: "EFF6FF", line: "93C5FD", radius: 5}
+          - {kind: text, name: lane-a-t, x: 529, y: 278, w: 242, h: 15, text: "A. Origination (Before Loan)", size: 9, bold: true, color: "1D4ED8", align: left}
+
+          # A1: Deterministic data collection (NOT LLM!)
+          - {kind: round, name: ag-data, x: 528, y: 296, w: 118, h: 66, fill: "F8FAFC", line: "64748B", dash: true, radius: 4}
+          - {kind: rect, name: ag-data-bar, x: 528, y: 296, w: 4, h: 66, fill: "475569", line: "475569"}
+          - {kind: text, name: ag-data-t, x: 535, y: 299, w: 72, h: 14, text: "data-collect", size: 8.1, bold: true, color: "0F172A", align: left}
+          - {kind: round, name: ag-data-p, x: 608, y: 298, w: 34, h: 14, fill: "E2E8F0", line: "64748B", radius: 3}
+          - {kind: text, name: ag-data-pt, x: 608, y: 298, w: 34, h: 14, text: "CODE", size: 7.2, bold: true, color: "334155"}
+          - {kind: text, name: ag-data-s, x: 535, y: 315, w: 108, h: 44, text: "No LLM on USD path\nFetch consented data\n(gw-data unused)", size: 7.4, color: "475569", align: left}
+
+          # A2: txn-classifier
+          - {kind: round, name: ag-txn, x: 652, y: 296, w: 120, h: 66, fill: "FFFFFF", line: "7C3AED", radius: 4}
+          - {kind: rect, name: ag-txn-bar, x: 652, y: 296, w: 4, h: 66, fill: "7C3AED", line: "7C3AED"}
+          - {kind: text, name: ag-txn-t, x: 660, y: 299, w: 86, h: 14, text: "txn-classifier", size: 8.6, bold: true, color: "0F172A", align: left}
+          - {kind: round, name: ag-txn-p, x: 744, y: 298, w: 24, h: 14, fill: "DBEAFE", line: "2563EB", radius: 3}
+          - {kind: text, name: ag-txn-pt, x: 744, y: 298, w: 24, h: 14, text: "L2", size: 7.8, bold: true, color: "1D4ED8"}
+          - {kind: text, name: ag-txn-s, x: 660, y: 315, w: 108, h: 44, text: "rules → Decision-1.1\n→ luna fallback (20K)\nUnmatched memos only", size: 7.6, color: "334155", align: left}
+
+          # A3: underwriting-analyst
+          - {kind: round, name: ag-analyst, x: 528, y: 370, w: 118, h: 66, fill: "FFFFFF", line: "7C3AED", radius: 4}
+          - {kind: rect, name: ag-analyst-bar, x: 528, y: 370, w: 4, h: 66, fill: "7C3AED", line: "7C3AED"}
+          - {kind: text, name: ag-analyst-t, x: 536, y: 373, w: 84, h: 14, text: "uw-analyst", size: 8.6, bold: true, color: "0F172A", align: left}
+          - {kind: round, name: ag-analyst-p, x: 618, y: 372, w: 24, h: 14, fill: "DBEAFE", line: "2563EB", radius: 3}
+          - {kind: text, name: ag-analyst-pt, x: 618, y: 372, w: 24, h: 14, text: "L2", size: 7.8, bold: true, color: "1D4ED8"}
+          - {kind: text, name: ag-analyst-s, x: 536, y: 389, w: 106, h: 44, text: "gpt-5.6-sol · 250K TPM\nCredit memo + tools\n2% grounding check", size: 7.6, color: "334155", align: left}
+
+          # A4: underwriting-reviewer
+          - {kind: round, name: ag-reviewer, x: 652, y: 370, w: 120, h: 66, fill: "FFFFFF", line: "7C3AED", radius: 4}
+          - {kind: rect, name: ag-reviewer-bar, x: 652, y: 370, w: 4, h: 66, fill: "7C3AED", line: "7C3AED"}
+          - {kind: text, name: ag-reviewer-t, x: 660, y: 373, w: 86, h: 14, text: "uw-reviewer", size: 8.6, bold: true, color: "0F172A", align: left}
+          - {kind: round, name: ag-reviewer-p, x: 744, y: 372, w: 24, h: 14, fill: "DBEAFE", line: "2563EB", radius: 3}
+          - {kind: text, name: ag-reviewer-pt, x: 744, y: 372, w: 24, h: 14, text: "L2", size: 7.8, bold: true, color: "1D4ED8"}
+          - {kind: text, name: ag-reviewer-s, x: 660, y: 389, w: 108, h: 44, text: "gpt-5.6-luna · 50K TPM\nIndependent critique\n≤3 rounds (fail-closed)", size: 7.6, color: "334155", align: left}
+
+          # Critique loop arrow between analyst & reviewer
+          - {kind: arrow, name: arr-crit, x: 646, y: 403, x2: 652, y2: 403, line: "D97706", line_w: 2}
+
+          # Lane B: Post-Loan Monitoring (x=786..1054, y=276..442)
+          - {kind: round, name: lane-b, x: 786, y: 276, w: 268, h: 166, fill: "FFFBEB", line: "FCD34D", radius: 5}
+          - {kind: text, name: lane-b-t, x: 793, y: 278, w: 254, h: 15, text: "B. Post-Loan Monitoring & Care", size: 9, bold: true, color: "B45309", align: left}
+
+          # B1: early-warning-investigator
+          - {kind: round, name: ag-ew, x: 792, y: 296, w: 126, h: 66, fill: "FFFFFF", line: "7C3AED", radius: 4}
+          - {kind: rect, name: ag-ew-bar, x: 792, y: 296, w: 4, h: 66, fill: "7C3AED", line: "7C3AED"}
+          - {kind: text, name: ag-ew-t, x: 800, y: 299, w: 92, h: 14, text: "ew-investigator", size: 8.5, bold: true, color: "0F172A", align: left}
+          - {kind: round, name: ag-ew-p, x: 890, y: 298, w: 24, h: 14, fill: "FEE2E2", line: "DC2626", radius: 3}
+          - {kind: text, name: ag-ew-pt, x: 890, y: 298, w: 24, h: 14, text: "L4", size: 7.8, bold: true, color: "B91C1C"}
+          - {kind: text, name: ag-ew-s, x: 800, y: 315, w: 114, h: 44, text: "gpt-5.6-luna · 150K TPM\nWeekly signals · ±1 step\nStage 2/3 auto if aa-v1", size: 7.5, color: "334155", align: left}
+
+          # B2: collections-agent
+          - {kind: round, name: ag-coll, x: 924, y: 296, w: 124, h: 66, fill: "FFFFFF", line: "7C3AED", radius: 4}
+          - {kind: rect, name: ag-coll-bar, x: 924, y: 296, w: 4, h: 66, fill: "7C3AED", line: "7C3AED"}
+          - {kind: text, name: ag-coll-t, x: 931, y: 299, w: 86, h: 14, text: "collections", size: 8.4, bold: true, color: "0F172A", align: left}
+          - {kind: round, name: ag-coll-p, x: 1020, y: 298, w: 24, h: 14, fill: "FEF3C7", line: "D97706", radius: 3}
+          - {kind: text, name: ag-coll-pt, x: 1020, y: 298, w: 24, h: 14, text: "L3", size: 7.8, bold: true, color: "B45309"}
+          - {kind: text, name: ag-coll-s, x: 931, y: 315, w: 113, h: 44, text: "gpt-5.6-luna · 10K TPM\nTiered: low-risk auto;\nhigh-risk officer HITL", size: 7.4, color: "334155", align: left}
+
+          # B3: consent-notice-agent
+          - {kind: round, name: ag-consent, x: 792, y: 370, w: 126, h: 66, fill: "FFFFFF", line: "7C3AED", radius: 4}
+          - {kind: rect, name: ag-consent-bar, x: 792, y: 370, w: 4, h: 66, fill: "7C3AED", line: "7C3AED"}
+          - {kind: text, name: ag-consent-t, x: 800, y: 373, w: 92, h: 14, text: "consent-notice", size: 8.5, bold: true, color: "0F172A", align: left}
+          - {kind: round, name: ag-consent-p, x: 890, y: 372, w: 24, h: 14, fill: "FEE2E2", line: "DC2626", radius: 3}
+          - {kind: text, name: ag-consent-pt, x: 890, y: 372, w: 24, h: 14, text: "L4", size: 7.8, bold: true, color: "B91C1C"}
+          - {kind: text, name: ag-consent-s, x: 800, y: 389, w: 114, h: 44, text: "gpt-5.6-luna · 5K TPM\nExpiry & renewal notices\n365d + 30d purge proof", size: 7.5, color: "334155", align: left}
+
+          # B4: grievance-reply-agent
+          - {kind: round, name: ag-griev, x: 924, y: 370, w: 124, h: 66, fill: "FFFFFF", line: "7C3AED", radius: 4}
+          - {kind: rect, name: ag-griev-bar, x: 924, y: 370, w: 4, h: 66, fill: "7C3AED", line: "7C3AED"}
+          - {kind: text, name: ag-griev-t, x: 932, y: 373, w: 90, h: 14, text: "grievance-reply", size: 8.5, bold: true, color: "0F172A", align: left}
+          - {kind: round, name: ag-griev-p, x: 1020, y: 372, w: 24, h: 14, fill: "FEF3C7", line: "D97706", radius: 3}
+          - {kind: text, name: ag-griev-pt, x: 1020, y: 372, w: 24, h: 14, text: "L3", size: 7.8, bold: true, color: "B45309"}
+          - {kind: text, name: ag-griev-s, x: 932, y: 389, w: 112, h: 44, text: "gpt-5.6-luna · 5K TPM\nDrafts borrower replies\nOfficer approval required", size: 7.5, color: "334155", align: left}
+
+          # Lane C: Officer Console (x=1062..1220, y=276..442)
+          - {kind: round, name: lane-c, x: 1062, y: 276, w: 158, h: 166, fill: "ECFDF5", line: "6EE7B7", radius: 5}
+          - {kind: text, name: lane-c-t, x: 1069, y: 278, w: 144, h: 15, text: "C. Console Assist", size: 9, bold: true, color: "047857", align: left}
+
+          # C1: officer-assistant
+          - {kind: round, name: ag-chat, x: 1068, y: 296, w: 146, h: 66, fill: "FFFFFF", line: "7C3AED", radius: 4}
+          - {kind: rect, name: ag-chat-bar, x: 1068, y: 296, w: 4, h: 66, fill: "7C3AED", line: "7C3AED"}
+          - {kind: text, name: ag-chat-t, x: 1076, y: 299, w: 108, h: 14, text: "officer-assistant", size: 8.5, bold: true, color: "0F172A", align: left}
+          - {kind: round, name: ag-chat-p, x: 1186, y: 298, w: 24, h: 14, fill: "F1F5F9", line: "64748B", radius: 3}
+          - {kind: text, name: ag-chat-pt, x: 1186, y: 298, w: 24, h: 14, text: "L1", size: 7.8, bold: true, color: "475569"}
+          - {kind: text, name: ag-chat-s, x: 1076, y: 315, w: 134, h: 44, text: "gpt-6-luna · 200K TPM\nQ&A on pseudonymized\nsnapshot (7 zero-LLM chips)", size: 7.5, color: "334155", align: left}
+
+          # C2: console-translator
+          - {kind: round, name: ag-trans, x: 1068, y: 370, w: 146, h: 66, fill: "FFFFFF", line: "7C3AED", radius: 4}
+          - {kind: rect, name: ag-trans-bar, x: 1068, y: 370, w: 4, h: 66, fill: "7C3AED", line: "7C3AED"}
+          - {kind: text, name: ag-trans-t, x: 1076, y: 373, w: 108, h: 14, text: "console-translator", size: 8.4, bold: true, color: "0F172A", align: left}
+          - {kind: round, name: ag-trans-p, x: 1186, y: 372, w: 24, h: 14, fill: "F1F5F9", line: "64748B", radius: 3}
+          - {kind: text, name: ag-trans-pt, x: 1186, y: 372, w: 24, h: 14, text: "L1", size: 7.8, bold: true, color: "475569"}
+          - {kind: text, name: ag-trans-s, x: 1076, y: 389, w: 134, h: 44, text: "gpt-6-luna · 50K TPM\nEN primary → KO view\n(on-demand + pre-trans)", size: 7.5, color: "334155", align: left}
+
+          # Bottom strip inside Foundry: Models + AI Search (y=448..494)
+          - {kind: round, name: ai-models, x: 522, y: 448, w: 486, h: 46, fill: "FFFFFF", line: "7C3AED", radius: 4}
+          - {kind: icon, name: ic-models, x: 528, y: 458, w: 24, h: 24, icon: "azure:foundry-models"}
+          - {kind: text, name: t-models, x: 558, y: 450, w: 444, h: 16, text: "Model Deployments (Global Standard) · 6 declared / 8 total", size: 8.8, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-models, x: 558, y: 468, w: 444, h: 22, text: "Active: gpt-5.6-sol, gpt-5.6-luna, gpt-6-luna, decision-1-1 | Rollback: 5.4-mini, decision-1", size: 7.6, color: "475569", align: left}
+
+          - {kind: round, name: ai-search, x: 1014, y: 448, w: 206, h: 46, fill: "FFFFFF", line: "0284C7", radius: 4}
+          - {kind: icon, name: ic-search, x: 1020, y: 458, w: 24, h: 24, icon: "azure:cognitive-search"}
+          - {kind: text, name: t-search, x: 1050, y: 450, w: 164, h: 16, text: "AI Search (srch-<suffix>)", size: 8.8, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-search, x: 1050, y: 468, w: 164, h: 22, text: "Agent vector store · Entra auth", size: 7.7, color: "475569", align: left}
+
+          # ================= PE BAND (y=508..534) =================
+          - {kind: round, name: snet-pe, x: 20, y: 508, w: 1208, h: 26, fill: "EFF6FF", line: "3B82F6", dash: true, radius: 4}
+          - {kind: icon, name: ic-pe, x: 28, y: 511, w: 20, h: 20, icon: "azure:private-endpoints"}
+          - {kind: text, name: t-pe, x: 54, y: 512, w: 1166, h: 18, text: "snet-pe · 192.168.1.0/24 — Private Endpoints ×11 (Cosmos · Blob ×3 · Queue · Table · Key Vault · AI Search · Foundry · ACR · Functions) · All PaaS public access OFF", size: 8.8, bold: true, color: "1E40AF", align: left}
+
+          # ================= TIER 3: DATA, MESSAGING & SECRETS (y=542..602) =================
+          - {kind: round, name: data-grp, x: 20, y: 542, w: 944, h: 60, fill: "FAF5FF", line: "9333EA", dash: true, radius: 5}
+          - {kind: round, name: d-cosmos, x: 28, y: 547, w: 332, h: 50, fill: "FFFFFF", line: "7E22CE", radius: 4}
+          - {kind: icon, name: ic-cosmos, x: 34, y: 559, w: 24, h: 24, icon: "azure:azure-cosmos-db"}
+          - {kind: text, name: t-cosmos, x: 64, y: 550, w: 290, h: 15, text: "Cosmos DB NoSQL (cosmos-<suffix>) · 9 containers", size: 8.8, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-cosmos, x: 64, y: 566, w: 290, h: 28, text: "applications · consents · classifications · loans · alerts\ndeletion_proofs · grievances · translations · leases", size: 7.7, color: "475569", align: left}
+
+          - {kind: round, name: d-st, x: 368, y: 547, w: 304, h: 50, fill: "FFFFFF", line: "7E22CE", radius: 4}
+          - {kind: icon, name: ic-st, x: 374, y: 559, w: 24, h: 24, icon: "azure:storage-accounts"}
+          - {kind: text, name: t-st, x: 404, y: 550, w: 262, h: 15, text: "Storage Accounts ×3 (Private Endpoint)", size: 8.8, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-st, x: 404, y: 566, w: 262, h: 28, text: "stdat (source blobs) · stfn (8 queues + Durable)\nstagt (Foundry agent files)", size: 7.7, color: "475569", align: left}
+
+          - {kind: round, name: d-sb, x: 680, y: 547, w: 276, h: 50, fill: "FFFFFF", line: "94A3B8", dash: true, radius: 4}
+          - {kind: icon, name: ic-sb, x: 686, y: 559, w: 24, h: 24, icon: "azure:azure-service-bus"}
+          - {kind: text, name: t-sb, x: 716, y: 550, w: 234, h: 15, text: "Service Bus Premium (Paused by Default)", size: 8.8, bold: true, color: "475569", align: left}
+          - {kind: text, name: s-sb, x: 716, y: 566, w: 234, h: 28, text: "5 topics · inline queue fallback\nLive rehearsal verified (0 DLQ)", size: 7.7, color: "64748B", align: left}
+
+          - {kind: round, name: kv-grp, x: 974, y: 542, w: 254, h: 60, fill: "FFF7ED", line: "EA580C", dash: true, radius: 5}
+          - {kind: round, name: d-kv, x: 982, y: 547, w: 238, h: 50, fill: "FFFFFF", line: "EA580C", radius: 4}
+          - {kind: icon, name: ic-kv, x: 988, y: 559, w: 24, h: 24, icon: "azure:key-vaults"}
+          - {kind: text, name: t-kv, x: 1018, y: 550, w: 196, h: 15, text: "Key Vault (kv-<suffix>)", size: 8.8, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-kv, x: 1018, y: 566, w: 196, h: 28, text: "TLS cert · consent HMAC secret\nSecret lookup · PE · RBAC only", size: 7.7, color: "475569", align: left}
+
+          # ================= PRIMARY CONNECTIONS (clean non-overlapping channels) =================
+          # Internet -> AppGW (vertical entry axis)
+          - {kind: arrow, name: c-inet-agw, x: 356, y: 94, x2: 356, y2: 164, line: "0070C0", line_w: 2}
+          - {kind: text, name: l-inet-agw, x: 362, y: 105, w: 112, h: 15, text: "HTTPS 443 · WAF", size: 8, bold: true, color: "0070C0", align: left}
+
+          # AppGW -> Officer Console
+          - {kind: arrow, name: c-agw-con, x: 186, y: 204, x2: 186, y2: 242, line: "0070C0", line_w: 2}
+          - {kind: text, name: l-agw-con, x: 192, y: 206, w: 96, h: 14, text: "Backend HTTPS", size: 8, bold: true, color: "0070C0", align: left}
+
+          # Entra -> Managed IDs
+          - {kind: arrow, name: c-entra-mi, x: 692, y: 94, x2: 692, y2: 164, line: "7030A0", line_w: 1.6}
+          - {kind: text, name: l-entra-mi, x: 698, y: 105, w: 80, h: 14, text: "MI tokens", size: 8, bold: true, color: "7030A0", align: left}
+
+          # Deploy Window -> Functions (dashed)
+          - {kind: arrow, name: c-ops-fn, x: 874, y: 94, x2: 874, y2: 146, line: "D9534F", dash: true, line_w: 1.5}
+          - {kind: text, name: l-ops-fn, x: 880, y: 105, w: 120, h: 14, text: "Temp deploy window", size: 8, bold: true, color: "D9534F", align: left}
+
+          # Console <-> Orchestrator / Policy / Mock
+          - {kind: arrow, name: c-fn-pol, x: 292, y: 332, x2: 260, y2: 332, line: "0070C0", line_w: 1.8}
+          - {kind: arrow, name: c-fn-mock, x: 292, y: 356, x2: 260, y2: 396, line: "0070C0", line_w: 1.5}
+
+          # Orchestrator -> Foundry (HERO GOLD)
+          - {kind: arrow, name: c-fn-fnd, x: 488, y: 256, x2: 522, y2: 256, line: "D97706", line_w: 2.8}
+          - {kind: text, name: l-fn-fnd, x: 488, y: 238, w: 34, h: 14, text: "Run", size: 7.8, bold: true, color: "B45309"}
+
+          # Foundry -> APIM -> Models
+          - {kind: arrow, name: c-fnd-apim, x: 522, y: 422, x2: 488, y2: 422, line: "0070C0", line_w: 2}
+          - {kind: text, name: l-fnd-apim, x: 488, y: 405, w: 34, h: 14, text: "gw-*", size: 7.8, bold: true, color: "0070C0"}
+          - {kind: arrow, name: c-apim-mod, x: 488, y: 472, x2: 522, y2: 472, line: "0070C0", line_w: 2}
+
+          # Orchestrator -> APIM (Decision-1.1 API)
+          - {kind: arrow, name: c-fn-apim, x: 422, y: 362, x2: 422, y2: 399, line: "0070C0", line_w: 1.8}
+          - {kind: text, name: l-fn-apim, x: 426, y: 363, w: 80, h: 14, text: "Decision API", size: 7.8, bold: true, color: "0070C0", align: left}
+
+          # Tier 2 -> PE band (top stubs) & PE band -> Tier 3 (never cross PE text!)
+          - {kind: line, name: c-aca-pe, x: 144, y: 502, x2: 144, y2: 508, line: "0070C0", line_w: 1.8}
+          - {kind: arrow, name: c-pe-cos, x: 144, y: 534, x2: 144, y2: 547, line: "0070C0", line_w: 1.8}
+
+          - {kind: line, name: c-fn-pe, x: 430, y: 502, x2: 430, y2: 508, line: "7030A0", line_w: 1.8}
+          - {kind: arrow, name: c-pe-st1, x: 430, y: 534, x2: 430, y2: 547, line: "7030A0", line_w: 1.8}
+
+          - {kind: line, name: c-fnd-pe, x: 612, y: 502, x2: 612, y2: 508, line: "D9534F", dash: true, line_w: 1.5}
+          - {kind: arrow, name: c-pe-st2, x: 612, y: 534, x2: 612, y2: 547, line: "D9534F", dash: true, line_w: 1.5}
+
+          - {kind: line, name: c-sb-pe, x: 818, y: 502, x2: 818, y2: 508, line: "D9534F", dash: true, line_w: 1.5}
+          - {kind: arrow, name: c-pe-sb, x: 818, y: 534, x2: 818, y2: 547, line: "D9534F", dash: true, line_w: 1.5}
+
+          - {kind: line, name: c-kv-pe, x: 1100, y: 502, x2: 1100, y2: 508, line: "7030A0", line_w: 1.6}
+          - {kind: arrow, name: c-pe-kv, x: 1100, y: 534, x2: 1100, y2: 547, line: "7030A0", line_w: 1.6}
+
+          # ================= FOOTER: 3 GOVERNANCE PANELS (y=624..694) =================
+          - {kind: round, name: ft-1, x: 0, y: 624, w: 398, h: 70, fill: "F8FAFC", line: "CBD5E1", radius: 5}
+          - {kind: text, name: ft-1-t, x: 10, y: 627, w: 378, h: 15, text: "Legend & Autonomy Levels", size: 9, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: ft-1-s, x: 10, y: 643, w: 378, h: 48, text: "Gold = Agent invocation · Blue = One-way request · Purple = Two-way PE/RBAC · Red dashed = Conditional/Ops\nL1 Assist (grey) · L2 Recommend (blue) · L3 Act w/ approval (amber) · L4 Autonomous w/ fail-safe (red) · CODE Deterministic", size: 7.8, color: "334155", align: left}
+
+          - {kind: round, name: ft-2, x: 408, y: 624, w: 416, h: 70, fill: "F8FAFC", line: "CBD5E1", radius: 5}
+          - {kind: text, name: ft-2-t, x: 418, y: 627, w: 396, h: 15, text: "Agent Guardrails (Code-Enforced)", size: 9, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: ft-2-s, x: 418, y: 643, w: 396, h: 48, text: "• Pseudonymized inputs only · Tools run inside VNet by Orchestrator · Strict JSON schema + 2% grounding\n• Prompt Shields + per-agent TPM at APIM · Decision-1.1 via APIM decision API (MI auth, 120 RPM)", size: 7.8, color: "334155", align: left}
+
+          - {kind: round, name: ft-3, x: 834, y: 624, w: 414, h: 70, fill: "F8FAFC", line: "CBD5E1", radius: 5}
+          - {kind: text, name: ft-3-t, x: 844, y: 627, w: 394, h: 15, text: "Humans Stay in Control (ADR-013)", size: 9, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: ft-3-s, x: 844, y: 643, w: 394, h: 48, text: "• Credit decisions by Loan Officer (HITL) · Credit rules live in Policy Engine (fail-closed, never LLM)\n• Collections: low-risk 1st delinquency auto-send, high-risk needs HITL · Stage 2/3 auto-adjust only with aa-v1 opt-in", size: 7.8, color: "334155", align: left}
+    notes: |
+      AMALend의 Azure 구축 완료(As-Built) 아키텍처입니다. Korea Central 단일 리전의 스포크 VNet(192.168.0.0/16, 6개 서브넷) 위에 모든 PaaS의 공용 접근을 끄고 11개 Private Endpoint와 8개 사용자 할당 관리 ID로 무키 인증을 적용했습니다.
+      상단 외부 진입은 Application Gateway WAF v2 하나로 단일화했고 운영자 IP 규칙이 fail-closed로 동작합니다. 중단 왼쪽의 내부 Container Apps 환경에는 심사역 콘솔(영문 기본 UI + 한국어 번역, Cosmos 읽기 전용), 결정적 YAML 정책 엔진(usd-v2, fail-closed), 동의 토큰 기반 Mock Data API, 운영·평가 잡 3종이 배치됩니다.
+      가운데 Journey Orchestrator(Durable Functions Flex Consumption)가 상태 그래프와 에이전트 도구 실행을 VNet 안에서 소유하고, 모든 LLM 호출은 내부 모드 APIM AI Gateway(Prompt Shields, 에이전트별 TPM 한도, 토큰 지표)와 Decision-1.1 API를 경유합니다.
+      오른쪽 Microsoft Foundry 영역은 이 아키텍처의 핵심으로, 실제 호출하는 9종 프롬프트 에이전트와 LLM 없는 결정적 USD 자료 수집(data-collection)을 여신 심사·사후 감시·콘솔 보조 3개 레인으로 구분했습니다. 심사 분석가(gpt-5.6-sol)와 독립 검토자(gpt-5.6-luna)는 최대 3라운드 비평 루프를 거치며, 추심 에이전트는 저위험 첫 연체만 자동 발송하고 고위험 건은 심사역 승인을 요구합니다. 2·3단계 상환일 이동 및 50:50 분할 자동 적용은 신청 시 선택 약관(aa-v1)에 사전 동의한 대출에만 실행됩니다.
+    source: |
+      docs/architecture.md
+      docs/agents.md
+      docs/adr/ADR-013-tiered-post-loan-autonomy.md
+      infra/resources.bicep
