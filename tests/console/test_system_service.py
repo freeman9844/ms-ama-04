@@ -1,0 +1,121 @@
+import time
+from datetime import UTC, datetime, timedelta
+
+from console.system_quality import QualityInputs
+from console.system_rules import ALERT_TARGET, Level
+from console.system_service import Links, SystemHealth, load_alerts
+
+
+class FakeSource:
+    def __init__(self, logs=None, resources=None, fail=(), delay=None, quality=None):
+        self.rows, self.res, self.fail, self.delay, self.calls = logs or {}, resources or [], set(fail), delay or {}, []
+        self.quality = quality
+    def resources(self):
+        if "resources" in self.fail: raise RuntimeError("arm down")
+        return self.res
+    def logs(self, name, kql, timespan):
+        self.calls.append(name); time.sleep(self.delay.get(name, 0))
+        if name in self.fail: raise RuntimeError(f"{name} failed")
+        return self.rows.get(name, [])
+    def cosmos_quality(self, since):
+        if "cosmos" in self.fail: raise RuntimeError("cosmos down")
+        return self.quality or QualityInputs()
+
+
+NONE = Links(None, None, None)
+
+
+def test_quiet_hour_is_no_data_not_ok():
+    res = [{"id": "/x/ca-console", "name": "ca-console", "type": "Microsoft.App/containerApps", "availability": "Unknown"}]
+    s = SystemHealth(FakeSource(resources=res, logs={"requests": [{"role": "console", "total": 3, "failed": 0}]}), Links(None, None, None))
+    assert s.summary(1).data["badge"] is Level.GRAY
+
+def test_alert_met_raises_node_to_bad():
+    src = FakeSource(logs={"alert-function-failures": [{"failed": 3}],
+                           "requests": [{"role": "func-ama", "total": 100, "failed": 3}]})
+    s = SystemHealth(src, Links(None, None, None))
+    assert s.flow(1).data["nodes"]["orchestrator"]["level"] is Level.BAD
+    assert s.summary(1).data["alerts_met"] == 1 and s.summary(1).data["badge"] is Level.BAD
+
+def test_slow_section_fails_alone():
+    s = SystemHealth(FakeSource(delay={"gateway": 0.5}), Links(None, None, None), timeout=0.1)
+    assert s.agents(1).ok is False
+    assert s.flow(1).ok is True
+    assert s.summary(1).data["partial"] is True
+
+def test_cache_reuses_within_ttl_and_not_failures():
+    now = [datetime(2026, 12, 3, tzinfo=UTC)]
+    src = FakeSource(fail={"gateway"})
+    s = SystemHealth(src, Links(None, None, None), clock=lambda: now[0])
+    s.flow(1); s.flow(1)
+    assert src.calls.count("requests") == 1
+    before = src.calls.count("gateway")
+    s.agents(1); s.agents(1)
+    assert src.calls.count("gateway") == before + 2
+    now[0] += timedelta(seconds=61); s.flow(1)
+    assert src.calls.count("requests") == 2
+    now[0] += timedelta(seconds=30); s.flow(1)
+    assert src.calls.count("requests") == 2
+    now[0] += timedelta(seconds=31); s.flow(1)
+    assert src.calls.count("requests") == 3
+
+def test_servicebus_missing_is_paused_gray():
+    node = SystemHealth(FakeSource(), Links(None, None, None)).flow(1).data["nodes"]["servicebus"]
+    assert (node["level"], node["note"]) == (Level.GRAY, "paused")
+
+def test_unknown_names_do_not_break_tables():
+    src = FakeSource(logs={"gateway": [{"subscription": "gw-probe", "api": "openai", "total": 50, "failed": 0, "throttled": 0, "blocked": 0, "backend_failed": 0, "p95_ms": 1},
+                                       {"subscription": "", "api": "openai", "total": 5, "failed": 0, "throttled": 0, "blocked": 0, "backend_failed": 0, "p95_ms": 1}]},
+                     resources=[{"id": "/x/foo", "name": "foo", "type": "Microsoft.Web/staticSites", "availability": "Available"}])
+    s = SystemHealth(src, Links(None, None, None))
+    names = [r["name"] for r in s.agents(1).data["rows"]]
+    assert "gateway-probe" not in names and "" not in names
+    assert [o["name"] for o in s.flow(1).data["others"]] == ["foo"]
+
+def test_alert_queries_match_shared_json():
+    assert {a["name"] for a in load_alerts()} == set(ALERT_TARGET)
+
+def test_logs_link_encodes_query():
+    link = Links("/subscriptions/s/resourceGroups/r/providers/microsoft.insights/components/appi-x", None, None).logs("AppRequests | take 1")
+    assert link.startswith("https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/resourceId/%2Fsubscriptions")
+    assert Links(None, None, None).logs("x") is None
+
+
+def test_failed_alert_query_is_gray_not_unmet():
+    s = SystemHealth(FakeSource(fail={"alert-gateway-throttle", "exceptions"}), NONE)
+    data = s.alerts().data
+    assert {a["name"]: a["met"] for a in data["alerts"]}["alert-gateway-throttle"] is None
+    assert data["exceptions"] is None
+    assert "alerts" in s.flow(1).data["failed_parts"]
+    assert s.summary(1).data["partial"] is True
+
+
+def test_failed_sub_query_greys_only_its_parts():
+    res = [{"id": "/x/ca-console", "name": "ca-console", "type": "Microsoft.App/containerApps", "availability": "Available"},
+           {"id": "/x/kv-a", "name": "kv-a", "type": "Microsoft.KeyVault/vaults", "availability": "Available"}]
+    s = SystemHealth(FakeSource(resources=res, fail={"requests"}), NONE)
+    flow = s.flow(1)
+    assert flow.ok and flow.data["failed_parts"] == ["requests"]
+    assert flow.data["nodes"]["console"]["level"] is Level.GRAY
+    assert flow.data["nodes"]["keyvault"]["level"] is Level.OK
+
+
+def test_quality_failure_greys_only_quality_columns():
+    gateway = [{"subscription": "gw-analyst", "api": "agents", "total": 100, "failed": 0, "throttled": 0, "blocked": 0, "backend_failed": 0, "p95_ms": 5},
+               {"subscription": "gw-officer-chat", "api": "agents", "total": 30, "failed": 0, "throttled": 0, "blocked": 0, "backend_failed": 0, "p95_ms": 5}]
+    chat = [{"result": "ok", "n": 20}]
+    s = SystemHealth(FakeSource(logs={"gateway": gateway, "chat": chat}, fail={"cosmos", "tokens"}), NONE)
+    data = s.agents(1).data
+    rows = {r["name"]: r for r in data["rows"]}
+    assert data["quality_failed"] is True
+    assert rows["underwriting-analyst"]["level"] is Level.OK and rows["underwriting-analyst"]["quality"] is None
+    assert rows["underwriting-analyst"]["quality_level"] is Level.GRAY and rows["underwriting-analyst"]["tokens"] is None
+    assert rows["officer-assistant"]["quality"].total == 20 and rows["officer-assistant"]["quality_level"] is Level.OK
+
+
+def test_decision_row_comes_from_decision_api():
+    gateway = [{"subscription": "gw-txn-classifier", "api": "decision", "total": 40, "failed": 4, "throttled": 0, "blocked": 0, "backend_failed": 4, "p95_ms": 9},
+               {"subscription": "gw-txn-classifier", "api": "agents", "total": 25, "failed": 0, "throttled": 0, "blocked": 0, "backend_failed": 0, "p95_ms": 3}]
+    rows = {r["name"]: r for r in SystemHealth(FakeSource(logs={"gateway": gateway}), NONE).agents(1).data["rows"]}
+    assert (rows["txn-classifier (Decision-1.1)"]["total"], rows["txn-classifier (Decision-1.1)"]["level"]) == (40, Level.WARN)
+    assert (rows["txn-classifier"]["total"], rows["txn-classifier"]["level"]) == (25, Level.OK)
