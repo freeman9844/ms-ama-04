@@ -45,6 +45,8 @@
   "Reply": "회신",
   "Notices received": "받은 안내",
   "Date": "일자",
+  "Date (simulated)": "일자(시뮬레이션)",
+  "Previous consent records (%(n)s)": "이전 동의 기록 (%(n)s)",
   "No notices received.": "받은 안내가 없습니다.",
   "Repayment plan": "상환 플랜",
   "Repayment plan offer": "상환 플랜 제안",

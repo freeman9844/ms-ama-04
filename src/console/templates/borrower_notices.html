@@ -7,10 +7,10 @@
 {% set notices = plans|map(attribute="notices")|sum(start=[]) %}
 {% if notices %}
 <table>
-  <thead><tr><th>{{ _("Date") }}</th><th>{{ _("Notice") }}</th><th>{{ _("Status") }}</th></tr></thead>
+  <thead><tr><th>{{ _("Date (simulated)") }}</th><th>{{ _("Notice") }}</th><th>{{ _("Status") }}</th></tr></thead>
   <tbody>{% for n in notices|sort(attribute="on") %}
 <tr><td>{{ n.on }}</td><td>{{ n.text|mt_ref(n.loan_id) if n.text else n.script_id|script_label }}</td>
-<td>{{ n.status|contact_status_label }}{% if n.reason %} · {{ n.reason|contact_reason_label }}{% endif %}</td></tr>
+<td>{{ n.status|contact_status_label }}{% if n.reason %} · {{ n.reason|contact_reason_label }}{% endif %}{% if n.plan_status %} · {{ n.plan_status|borrower_plan_label }} · <a href="/borrower/{{ applicant_id|path }}/plans">{{ _("Repayment plan") }}</a>{% endif %}</td></tr>
 {% endfor %}</tbody>
 </table>
 {% else %}
