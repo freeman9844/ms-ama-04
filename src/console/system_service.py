@@ -37,7 +37,6 @@ from console.system_rules import (
 _LOG = logging.getLogger("console.system")
 
 QUALITY_HOURS = 24
-EXCEPTIONS_HOURS = 24
 
 # 열 이름과 값은 배포 환경 Log Analytics에서 확인했다(spec "위험·확인 필요").
 QUERIES: dict[str, str] = {
@@ -152,6 +151,12 @@ def _sum(rows: list[dict], failed_key: str = "failed") -> tuple[int, int, float 
     return sum(_int(r.get("total")) for r in rows), sum(_int(r.get(failed_key)) for r in rows), max(p95s, default=None)
 
 
+def _throttle_pct(gateway: list[dict]) -> float | None:
+    """APIM 전체(모든 구독·API) 429 비율(%). 호출이 없으면 None."""
+    total = sum(_int(r.get("total")) for r in gateway)
+    return sum(_int(r.get("throttled")) for r in gateway) * 100 / total if total else None
+
+
 def _error_name(exc: BaseException) -> str:
     return "timeout" if isinstance(exc, TimeoutError) else type(exc).__name__
 
@@ -234,15 +239,15 @@ class SystemHealth:
 
     # 경보
 
-    def alerts(self) -> Section:
-        return self._cached(("alerts", None), self._compute_alerts)
+    def alerts(self, hours: int) -> Section:
+        return self._cached(("alerts", hours), partial(self._compute_alerts, hours))
 
-    def _compute_alerts(self) -> Section:
+    def _compute_alerts(self, hours: int) -> Section:
         calls: dict[str, tuple[timedelta | None, Callable[[], Any]]] = {
             a["name"]: (_duration(a["window"]), partial(self.source.logs, a["name"], a["query"], _duration(a["window"])))
             for a in self.alert_rules
         }
-        calls["exceptions"] = self._logs("exceptions", timedelta(hours=EXCEPTIONS_HOURS))
+        calls["exceptions"] = self._logs("exceptions", timedelta(hours=hours))
         results = self._collect(self._submit(calls))
         alerts = []
         for a in self.alert_rules:
@@ -269,7 +274,7 @@ class SystemHealth:
         calls: dict[str, tuple[timedelta | None, Callable[[], Any]]] = {"resources": (None, self.source.resources)}
         calls.update({name: self._logs(name, span) for name in ("requests", "dependencies", "gateway", "appgw")})
         pending = self._submit(calls)
-        alerts = self.alerts()  # 위 조회와 겹쳐 실행되도록 결과를 모으기 전에 부른다
+        alerts = self.alerts(hours)  # 위 조회와 겹쳐 실행되도록 결과를 모으기 전에 부른다
         results = self._collect(pending)
 
         failed = {name for name, (_, err) in results.items() if err}
@@ -290,6 +295,7 @@ class SystemHealth:
             "failed_parts": [name for name in order if name in failed],
             "available": sum(1 for r in resources if r.get("availability") == "Available"),
             "resources": len(resources),
+            "throttle_pct": None if "gateway" in failed else _throttle_pct(rows["gateway"]),
         }
         return Section(True, data, self.clock())
 
@@ -452,25 +458,29 @@ class SystemHealth:
         return self._cached(("summary", hours), partial(self._compute_summary, hours))
 
     def _compute_summary(self, hours: int) -> Section:
-        flow, agents, alerts = self.flow(hours), self.agents(hours), self.alerts()
+        flow, agents, alerts = self.flow(hours), self.agents(hours), self.alerts(hours)
         system: list[Level] = []
         core: list[Level] = []
         partial_result = not (flow.ok and agents.ok and alerts.ok)
-        available = resources = 0
+        available = resources = None
         if flow.ok:
             data = flow.data
             partial_result |= bool(data["failed_parts"])
             system += [n["level"] for n in data["nodes"].values()] + [e["level"] for e in data["edges"]]
             core += [data["nodes"][n.key]["level"] for n in NODES if n.core]
-            available, resources = data["available"], data["resources"]
-        quality_warn = 0
+            if "resources" not in data["failed_parts"]:
+                available, resources = data["available"], data["resources"]
+        quality_warn = None
         if agents.ok:
             system += [r["level"] for r in agents.data["rows"]]
-            quality_warn = sum(1 for r in agents.data["rows"] if r["quality_level"] is Level.WARN)
-        met = 0
+            if not agents.data["quality_failed"]:
+                quality_warn = sum(1 for r in agents.data["rows"] if r["quality_level"] is Level.WARN)
+        met = None
         if alerts.ok:
-            met = sum(1 for a in alerts.data["alerts"] if a["met"])
-            system += [Level.BAD] * met
+            fired = sum(1 for a in alerts.data["alerts"] if a["met"])
+            system += [Level.BAD] * fired
+            if all(a["met"] is not None for a in alerts.data["alerts"]):
+                met = fired
         data = {
             "badge": badge(system, core),
             "partial": partial_result,

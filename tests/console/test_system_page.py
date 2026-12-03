@@ -1,5 +1,6 @@
 import base64
 import json
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -49,7 +50,7 @@ def test_page_frame_has_four_sections_and_period_links(key):
     body = _client(key, _health()).get("/system?hours=24", headers=principal(AUDITOR)).text
     for part in ("summary", "flow", "agents"):
         assert f'hx-get="/system/{part}?hours=24"' in body
-    assert 'hx-get="/system/alerts"' in body and 'id="agents"' in body
+    assert 'hx-get="/system/alerts?hours=24"' in body and 'id="agents"' in body
     assert body.count('hx-trigger="load, every 60s, refresh from:body"') == 4
     assert 'href="/system?hours=1"' in body and 'href="/system?hours=24"' in body
 
@@ -57,6 +58,7 @@ def test_page_frame_has_four_sections_and_period_links(key):
 def test_bad_hours_is_422(key):
     c = _client(key, SystemHealth(FakeSource(), Links(None, None, None)))
     assert c.get("/system/flow?hours=7", headers=principal(AUDITOR)).status_code == 422
+    assert c.get("/system/alerts?hours=7", headers=principal(AUDITOR)).status_code == 422
     assert c.get("/system?hours=7", headers=principal(AUDITOR)).status_code == 422
 
 
@@ -106,9 +108,39 @@ def test_agents_table_shows_quality_header_and_insufficient_sample(key):
 def test_alerts_section_lists_conditions(key):
     body = _client(key, _health(logs={"alert-gateway-throttle": [{"x": 1}],
                                        "exceptions": [{"role": "console", "type": "CosmosHttpResponseError", "count": 2}]})
-                   ).get("/system/alerts", headers=principal(AUDITOR)).text
-    assert "alert-gateway-throttle" in body and "충족" in body
+                   ).get("/system/alerts?hours=24", headers=principal(AUDITOR)).text
+    rows = {name: row for row in body.split("<tr>") for name in ("alert-gateway-throttle", "alert-policy-circuit-open") if name in row}
+    met, unmet = rows["alert-gateway-throttle"], rows["alert-policy-circuit-open"]
+    assert "lv-bad" in met and "■" in met and "미충족" not in met and "충족" in met
+    assert "lv-ok" in unmet and "미충족" in unmet and "■" not in unmet
     assert "CosmosHttpResponseError" in body
+
+
+def test_exceptions_query_uses_selected_window(key):
+    source = FakeSource()
+    c = _client(key, SystemHealth(source, NONE))
+    c.get("/system/alerts?hours=24", headers=principal(AUDITOR))
+    assert source.spans["exceptions"] == [timedelta(hours=24)]
+
+
+def test_flow_does_not_depend_on_agents_section(key):
+    class NoAgents(SystemHealth):
+        def agents(self, hours):
+            raise AssertionError("flow must not compute the agents section")
+
+    gateway = [{"subscription": "gw-probe", "api": "openai", "total": 100, "failed": 0, "throttled": 10,
+                "blocked": 0, "backend_failed": 0, "p95_ms": 900}]
+    r = _client(key, NoAgents(FakeSource(logs={"gateway": gateway}), NONE)).get("/system/flow", headers=principal(AUDITOR))
+    assert r.status_code == 200 and "429 10.0%" in r.text
+
+
+def test_failed_queries_are_gray_and_counts_are_unknown(key):
+    body = _client(key, _health(fail={"gateway"})).get("/system/summary", headers=principal(AUDITOR)).text
+    assert "품질 주의 —개" in body and "품질 주의 0개" not in body
+    gray_notice = 'lv-gray"><span class="sym" aria-hidden="true">◌</span> 일부 조회 실패'
+    assert gray_notice in body
+    flow = _client(key, _health(fail={"requests"})).get("/system/flow", headers=principal(AUDITOR)).text
+    assert gray_notice in flow
 
 
 def test_help_explains_signal_windows(key):

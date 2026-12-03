@@ -67,11 +67,36 @@ def test_logs_link_encodes_query():
 
 def test_failed_alert_query_is_gray_not_unmet():
     s = SystemHealth(FakeSource(fail={"alert-gateway-throttle", "exceptions"}), NONE)
-    data = s.alerts().data
+    data = s.alerts(1).data
     assert {a["name"]: a["met"] for a in data["alerts"]}["alert-gateway-throttle"] is None
     assert data["exceptions"] is None
     assert "alerts" in s.flow(1).data["failed_parts"]
     assert s.summary(1).data["partial"] is True
+
+
+def test_exceptions_follow_selected_window_and_cache_per_window():
+    src = FakeSource()
+    s = SystemHealth(src, NONE)
+    s.alerts(1); s.alerts(24); s.alerts(24)
+    assert src.spans["exceptions"] == [timedelta(hours=1), timedelta(hours=24)]
+
+
+def test_flow_carries_apim_wide_429_ratio_without_agents_queries():
+    gateway = [{"subscription": "gw-analyst", "api": "openai", "total": 60, "failed": 0, "throttled": 6, "blocked": 0, "backend_failed": 0, "p95_ms": 5},
+               {"subscription": "gw-probe", "api": "openai", "total": 40, "failed": 0, "throttled": 4, "blocked": 0, "backend_failed": 0, "p95_ms": 5}]
+    src = FakeSource(logs={"gateway": gateway})
+    data = SystemHealth(src, NONE).flow(1).data
+    assert data["throttle_pct"] == 10.0
+    assert not {"tokens", "chat", "translate", "pretranslate"} & set(src.calls)
+    assert SystemHealth(FakeSource(fail={"gateway"}), NONE).flow(1).data["throttle_pct"] is None
+
+
+def test_summary_counts_from_failed_sections_are_unknown_not_zero():
+    data = SystemHealth(FakeSource(fail={"gateway", "resources", "alert-gateway-throttle"}), NONE).summary(1).data
+    assert data["quality_warn"] is None and data["alerts_met"] is None
+    assert data["available"] is None and data["resources"] is None
+    ok = SystemHealth(FakeSource(), NONE).summary(1).data
+    assert ok["quality_warn"] == 0 and ok["alerts_met"] == 0 and ok["resources"] == 0
 
 
 def test_failed_sub_query_greys_only_its_parts():

@@ -28,14 +28,6 @@ def thresholds() -> dict[str, float]:
             "reviewer": system_rules.quality_target("underwriting-reviewer")}
 
 
-def throttle_pct(agents: Any) -> float | None:
-    """에이전트 표 섹션에서 게이트웨이 전체 429 비율(%)을 구한다. 표본이 없으면 None."""
-    if agents is None or not agents.ok:
-        return None
-    total = sum(r["total"] for r in agents.data["rows"])
-    return sum(r["throttled"] for r in agents.data["rows"]) * 100 / total if total else None
-
-
 def _health_text(health: str | None) -> str | None:
     return {"Available": _("Available"), "Degraded": _("Degraded"), "Unavailable": _("Unavailable")}.get(health or "")
 
@@ -64,7 +56,8 @@ def _center(key: str) -> tuple[float, float]:
     return x + BOX_W / 2, y + BOX_H / 2
 
 
-def flow_view(data: dict[str, Any], throttle: float | None) -> dict[str, Any]:
+def flow_view(data: dict[str, Any]) -> dict[str, Any]:
+    throttle = data["throttle_pct"]
     nodes = []
     for node in NODES:
         n = data["nodes"][node.key]

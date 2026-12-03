@@ -100,7 +100,7 @@ from console.ops import (
 from console.privacy import DEMO_ACTIONS, LABEL_FILTERS, PrivacyStore
 from console.statuses import STATUS_LABELS, TERMINAL
 from console.system_service import SystemHealth
-from console.system_view import flow_view, thresholds, throttle_pct
+from console.system_view import flow_view, thresholds
 from console import translate
 from console.translate import MachineTranslation, PageTexts, mt_filters, page_scope, validate_texts
 from console.views import DECIDABLE, RawStore, case_masker, decision_for_display, detail_view, load_raw, reason_text
@@ -1327,7 +1327,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         user = viewer(request)
         health = system_health()
         section = health.flow(hours)
-        view = flow_view(section.data, throttle_pct(health.agents(hours))) if section.ok else None
+        view = flow_view(section.data) if section.ok else None
         return system_page("_system_flow.html", user, health, hours, s=section, view=view)
 
     @app.get("/system/agents", response_class=HTMLResponse)
@@ -1337,10 +1337,10 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         return system_page("_system_agents.html", user, health, hours, s=health.agents(hours))
 
     @app.get("/system/alerts", response_class=HTMLResponse)
-    def system_alerts(request: Request) -> HTMLResponse:
+    def system_alerts(request: Request, hours: Hours = 1) -> HTMLResponse:
         user = viewer(request)
         health = system_health()
-        return system_page("_system_alerts.html", user, health, 1, s=health.alerts())
+        return system_page("_system_alerts.html", user, health, hours, s=health.alerts(hours))
 
     def grievance_or_404(application_id: str, grievance_id: str) -> dict[str, Any]:
         return usd_or_404(privacy().get_grievance(application_id, grievance_id), "grievance")

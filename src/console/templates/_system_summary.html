@@ -7,19 +7,19 @@
   <div class="card kpi sys-badge lv-{{ d.badge }}">
     <div class="kpi-label">{{ _("Overall") }}</div>
     <div class="kpi-value">{{ sy.lv(d.badge, sy.level_word(d.badge)) }}</div>
-    {% if d.partial %}<div class="kpi-sub">{{ sy.lv("warn", _("Some queries failed")) }}</div>{% endif %}
+    {% if d.partial %}<div class="kpi-sub">{{ sy.lv("gray", _("Some queries failed")) }}</div>{% endif %}
   </div>
   <div class="card kpi">
     <div class="kpi-label">{{ _("Agent quality") }}</div>
-    <div class="kpi-value">{{ _("Quality warnings: %(n)s", n=d.quality_warn) }}</div>
+    <div class="kpi-value">{{ _("Quality warnings: %(n)s", n=d.quality_warn if d.quality_warn is not none else "—") }}</div>
   </div>
   <div class="card kpi">
     <div class="kpi-label">{{ _("Alerts met") }}</div>
-    <div class="kpi-value">{{ d.alerts_met if d.alerts_met is not none else "-" }}/{{ d.alerts_total }}</div>
+    <div class="kpi-value">{{ d.alerts_met if d.alerts_met is not none else "—" }}/{{ d.alerts_total }}</div>
   </div>
   <div class="card kpi">
     <div class="kpi-label">{{ _("Resources available") }}</div>
-    <div class="kpi-value">{{ d.available }}/{{ d.resources }}</div>
+    <div class="kpi-value">{{ (d.available ~ "/" ~ d.resources) if d.resources is not none else "—" }}</div>
   </div>
 </div>
 {{ sy.stamp(s) }}

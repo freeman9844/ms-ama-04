@@ -10,7 +10,7 @@
 {% if not s.ok %}
 {{ sy.failed(s, portal) }}
 {% else %}
-{% if view.failed_parts %}<p class="note">{{ sy.lv("warn", _("Some queries failed")) }} <code>{{ view.failed_parts|join(", ") }}</code></p>{% endif %}
+{% if view.failed_parts %}<p class="note">{{ sy.lv("gray", _("Some queries failed")) }} <code>{{ view.failed_parts|join(", ") }}</code></p>{% endif %}
 <div class="sys-flow">
 <svg class="flow-svg" viewBox="0 0 {{ view.width }} {{ view.height }}" role="img" aria-label="{{ _('System flow diagram') }}" xmlns="http://www.w3.org/2000/svg">
   <defs>

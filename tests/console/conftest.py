@@ -28,6 +28,7 @@ USD_TXNS = TXNS
 class FakeSource:
     def __init__(self, logs=None, resources=None, fail=(), delay=None, quality=None):
         self.rows, self.res, self.fail, self.delay, self.calls = logs or {}, resources or [], set(fail), delay or {}, []
+        self.spans: dict[str, list] = {}
         self.quality = quality
 
     def resources(self):
@@ -37,6 +38,7 @@ class FakeSource:
 
     def logs(self, name, kql, timespan):
         self.calls.append(name)
+        self.spans.setdefault(name, []).append(timespan)
         time.sleep(self.delay.get(name, 0))
         if name in self.fail:
             raise RuntimeError(f"{name} failed")
