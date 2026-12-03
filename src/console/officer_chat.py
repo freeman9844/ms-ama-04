@@ -5,9 +5,11 @@
 """
 
 import json
+import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
+from datetime import date
 from typing import Any
 
 from markupsafe import Markup
@@ -22,6 +24,7 @@ from policy.engine import explain
 from policy.rules import UsdRuleSet, is_usd_rules, rules_for_version
 from shared.contracts import UsdCashFlowFeatures, UsdPolicyDecision
 from shared.product_context import is_usd, require_product, validate_usd_evidence
+from shared.sellers import USD_CHANNEL_NAMES
 
 SNAPSHOT_MAX_CHARS = 24_000
 QUESTION_MAX = 500
@@ -111,6 +114,51 @@ def _settlement(pg: Any) -> dict[str, Any]:
     if not isinstance(pg, Mapping) or not pg.get("available"):
         return {"available": False}
     return {k: pg.get(k) for k in SETTLEMENT_KEYS}
+
+
+def _marketplace(source: Any) -> dict[str, Any]:
+    empty = {"available": False, "as_of": None, "platforms": [], "truncated": False}
+    if source is None:
+        return empty
+    if not isinstance(source, Mapping) or type(source.get("available")) is not bool:
+        raise ValueError("Invalid marketplace availability")
+    if source["available"] is False:
+        return empty
+    require_product(source)
+    rows = source.get("platforms")
+    if not isinstance(rows, (list, tuple)):
+        raise ValueError("Invalid marketplace platforms")
+
+    def day(value: Any) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
+            raise ValueError("Invalid marketplace date")
+        return value
+
+    amounts = ("gross_90d_cents", "pending_settlement_cents", "assigned_pending_cents")
+    counts = ("orders_90d", "review_count")
+    ratios = ("return_rate_90d", "cancel_rate_90d", "late_shipment_rate_90d")
+    platforms = []
+    for row in rows:
+        if not isinstance(row, Mapping) or row.get("platform") not in {*USD_CHANNEL_NAMES, "own_store"}:
+            raise ValueError("Invalid marketplace platform")
+        if type(row.get("gross_90d_cents")) is not int:
+            raise ValueError("Missing marketplace sales")
+        selected = {"platform": row["platform"], "opened_on": day(row.get("opened_on"))}
+        for field in (*amounts, *counts, *ratios, "rating"):
+            value = row.get(field)
+            if value is not None:
+                if field in (*amounts, *counts):
+                    valid = type(value) is int and value >= 0
+                else:
+                    ceiling = 5 if field == "rating" else 1
+                    valid = _num(value) and math.isfinite(value) and 0 <= value <= ceiling
+                if not valid:
+                    raise ValueError("Invalid marketplace value")
+            selected[field] = value
+        platforms.append(selected)
+    return {"available": True, "as_of": day(source.get("as_of")), "platforms": platforms, "truncated": False}
 
 
 def _rules(rules: UsdRuleSet) -> dict[str, Any]:
@@ -245,6 +293,12 @@ def _fit(snapshot: dict[str, Any]) -> dict[str, Any]:
     monthly = snapshot["cashflow"]["monthly"]
     while _size(snapshot) > SNAPSHOT_MAX_CHARS and monthly:
         monthly.pop(0)
+    marketplace = snapshot["marketplace"]
+    while _size(snapshot) > SNAPSHOT_MAX_CHARS and marketplace["platforms"]:
+        marketplace["platforms"].pop()
+        marketplace["truncated"] = True
+    if _size(snapshot) > SNAPSHOT_MAX_CHARS:
+        raise ValueError("Chat snapshot exceeds size limit")
     return snapshot
 
 
@@ -294,6 +348,7 @@ def build_snapshot(view: Mapping[str, Any]) -> dict[str, Any]:
             "capacity": _capacity(monthly, signals.get("new_installment_cents")),
             "settlement": _settlement(uw.get("pg_ledger")),
         },
+        "marketplace": _marketplace(uw.get("marketplace")),
         "policy": checked,
         "agent_opinion": _opinion(view),
         "officer_decision": {"decision": officer.get("decision"), "amount_cents": officer.get("amount_cents")}

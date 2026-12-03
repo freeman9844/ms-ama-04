@@ -1,4 +1,7 @@
 import json
+from copy import deepcopy
+
+import pytest
 
 from agents.features import ANNUAL_RATE
 from console.assessment import assessment_panels
@@ -25,7 +28,7 @@ def _view(make_usd_doc, key, **overrides):
 
 def test_snapshot_keeps_whitelisted_sections(make_usd_doc, key):
     snap = build_snapshot(_view(make_usd_doc, key))
-    assert set(snap) == {"application", "cashflow", "policy", "agent_opinion", "officer_decision", "truncated"}
+    assert set(snap) == {"application", "cashflow", "marketplace", "policy", "agent_opinion", "officer_decision", "truncated"}
     assert snap["application"] == {**USD_V1.model_dump(), "application_id": "app-1", "status": "awaiting_officer",
                                    "requested_amount_cents": 800_000, "requested_tenor_months": 6,
                                    "industry": "cafe"}
@@ -48,6 +51,63 @@ def test_snapshot_keeps_whitelisted_sections(make_usd_doc, key):
     assert "proposed_structure" not in opinion
     assert opinion["claims"][0]["txn_ids"] == make_usd_doc()["assessment"]["claims"][0]["txn_ids"]
     assert snap["officer_decision"] is None and snap["truncated"] is False
+    assert snap["marketplace"] == {"available": False, "as_of": None, "platforms": [], "truncated": False}
+
+
+def _marketplace_source():
+    return {**USD_V1.model_dump(), "available": True, "as_of": "2026-09-30", "platforms": [{
+        "platform": "coupang", "gross_90d_cents": 123_456, "rating": 4.8, "orders_90d": 81,
+        "return_rate_90d": .02, "opened_on": "2021-01-01", "business_name": "Private Store",
+        "seller_grade": "Gold", "notes": "private text",
+    }], "contact": "private@example.test"}
+
+
+def test_snapshot_marketplace_is_typed_allowlist(make_usd_doc, key):
+    view = _view(make_usd_doc, key)
+    source = _marketplace_source()
+    view["doc"]["underwriting"]["marketplace"] = source
+    original = deepcopy(view["doc"])
+    market = build_snapshot(view)["marketplace"]
+    row = market["platforms"][0]
+    assert market["available"] is True and market["as_of"] == "2026-09-30"
+    assert row["gross_90d_cents"] == 123_456 and row["platform"] == "coupang"
+    assert row["orders_90d"] == 81 and row["rating"] == 4.8
+    assert row["review_count"] is None and row["cancel_rate_90d"] is None
+    assert all(value not in str(market) for value in ("Private Store", "private text", "Gold", "private@example"))
+    assert view["doc"] == original
+
+
+def test_snapshot_marketplace_rejects_mismatched_product(make_usd_doc, key):
+    view = _view(make_usd_doc, key)
+    source = _marketplace_source()
+    source["currency"] = "KRW"
+    view["doc"]["underwriting"]["marketplace"] = source
+    with pytest.raises(ValueError):
+        build_snapshot(view)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("gross_90d_cents", True), ("orders_90d", -1), ("return_rate_90d", float("nan")),
+    ("cancel_rate_90d", 1.1), ("rating", 5.1), ("opened_on", "yesterday"), ("platform", "Unknown Store"),
+])
+def test_snapshot_marketplace_rejects_invalid_field_types(make_usd_doc, key, field, value):
+    view = _view(make_usd_doc, key)
+    source = _marketplace_source()
+    source["platforms"][0][field] = value
+    view["doc"]["underwriting"]["marketplace"] = source
+    with pytest.raises(ValueError):
+        build_snapshot(view)
+
+
+def test_trimmed_platforms_cannot_look_complete(make_usd_doc, key):
+    view = _view(make_usd_doc, key)
+    source = _marketplace_source()
+    source["platforms"] = [dict(source["platforms"][0]) for _ in range(150)]
+    view["doc"]["underwriting"]["marketplace"] = source
+    snap = build_snapshot(view)
+    assert snap["marketplace"]["truncated"] is True and snap["truncated"] is True
+    assert len(json.dumps(snap, ensure_ascii=False)) <= 24_000
+    assert len(source["platforms"]) == 150
 
 
 def test_snapshot_capacity_matches_detail_panel(make_usd_doc, key):
