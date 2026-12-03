@@ -267,3 +267,60 @@ def test_admin_fault_flaky_and_reset(client):
 def test_unknown_fault_mode_rejected(clock, store):
     with pytest.raises(ValueError):
         create_app(store, SECRET, clock, fault="weird")
+
+
+def _reissue(client, cid, scopes):
+    return client.post(f"/consents/{cid}/token", json={"scopes": list(scopes)})
+
+
+UNDERWRITING = ("account", "tax", "pg", "marketplace")
+MONITORING = ("account", "pg", "marketplace")
+
+
+def test_reissue_narrows_scope_and_keeps_id_and_expiry(client):
+    c = _consent(client, scopes=UNDERWRITING, ttl_days=365)
+    r = _reissue(client, c["consent_id"], MONITORING)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["consent_id"] == c["consent_id"] and body["expires_at"] == c["expires_at"]
+    assert body["token"] != c["token"] and body["product_version"] == c["product_version"] == "usd-v1"
+    assert client.get("/mydata/profile", headers=_auth(body["token"])).status_code == 200
+
+
+def test_reissued_token_cannot_read_tax(client):
+    c = _consent(client, scopes=UNDERWRITING, ttl_days=365)
+    token = _reissue(client, c["consent_id"], MONITORING).json()["token"]
+    r = client.get("/tax/filings", headers=_auth(token))
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "scope"
+
+
+@pytest.mark.parametrize("scopes", [("account", "marketplace"), ()])
+def test_reissue_wider_or_empty_scope_403(client, scopes):
+    c = _consent(client, scopes=("account", "pg"))
+    r = _reissue(client, c["consent_id"], scopes)
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "scope"
+
+
+def test_reissue_revoked_401(client):
+    c = _consent(client)
+    assert client.post(f"/consents/{c['consent_id']}/revoke").status_code == 204
+    r = _reissue(client, c["consent_id"], ("account",))
+    assert r.status_code == 401 and r.json()["detail"]["code"] == "revoked"
+
+
+def test_reissue_expired_401(client, clock):
+    c = _consent(client, ttl_days=1)
+    clock.now += timedelta(days=1)
+    r = _reissue(client, c["consent_id"], ("account",))
+    assert r.status_code == 401 and r.json()["detail"]["code"] == "expired"
+
+
+@pytest.mark.parametrize("cid", ["0" * 32, "not-a-consent"])
+def test_reissue_unknown_or_malformed_consent_404(client, cid):
+    r = _reissue(client, cid, ("account",))
+    assert r.status_code == 404 and r.json()["detail"]["code"] == "unknown_consent"
+
+
+def test_reissue_unavailable_fault_503(clock, store):
+    client = TestClient(create_app(store, SECRET, clock, fault="unavailable"))
+    assert _reissue(client, "0" * 32, ("account",)).status_code == 503

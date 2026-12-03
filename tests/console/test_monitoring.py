@@ -292,6 +292,18 @@ def held_loan(status, paused_week=2):
     return loan
 
 
+@pytest.mark.parametrize("code, text", [
+    ("consent_reissue_unavailable", "이 신청의 동의로는 재생할 수 없습니다. 새로 신청해 주세요."),
+    ("monitoring_consent_ended", "동의가 끝나 재생을 멈췄습니다."),
+])
+def test_replay_error_code_shows_label(setup, code, text):
+    doc = held_loan("failed" if code == "consent_reissue_unavailable" else "stopped")
+    doc["monitoring"]["error"] = code
+    client, *_ = setup(loan=doc)
+    page = client.get("/loans/app-1", headers=OFFICER).text
+    assert text in page and code not in page
+
+
 def test_paused_replay_blocks_new_replay_and_opens_restructure_form(setup):
     client, queue, *_ = setup(loan=held_loan("paused"))
     page = client.get("/loans/app-1", headers=OFFICER).text

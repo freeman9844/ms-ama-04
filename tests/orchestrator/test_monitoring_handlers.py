@@ -14,7 +14,7 @@ from agents.incident import new_watch
 from agents.monitoring import WEEKS
 from agents.repayment import item_key
 from agents.runtime import AgentRun
-from journey.activities import ENDED_CONSENT, Deps, assemble_data, register_monitoring, request_consent, underwrite
+from journey.activities import ENDED_CONSENT, Deps, assemble_data, raw_container, register_monitoring, request_consent, underwrite
 from journey.adapters import HttpMockApi
 from journey import monitoring as monitoring_module
 from journey.models import KST, REPLAY_GUARD
@@ -549,10 +549,11 @@ def test_invalid_usd_flow_never_exposes_source_values(mock_app, monkeypatch, cap
     from shared.contracts import USD_V1
 
     deps = make_deps(mock_app, events=Outbox())
+    prior = request_consent(deps, {**USD, "application_id": LOAN, "applicant_id": "seller-bakery-20"})["consent_id"]
     deps.store.upsert(LOANS, dict(USD_V1.model_dump(), id=LOAN, application_id=LOAN, applicant_id="seller-bakery-20",
                                   baseline={"avg_weekly_revenue_cents": 120000, "cash_buffer_days": 12},
                                   industry="Food", decision="approve",
-                                  underwriting_consent_id="prior", amount_cents=500000, tenor_months=6))
+                                  underwriting_consent_id=prior, amount_cents=500000, tenor_months=6))
     fetch = deps.mock.fetch
     sentinel = "SYNTHETIC-PRIVATE-PG-VALUE"
     def corrupt(source, token, terms):
@@ -854,9 +855,11 @@ def test_usd_monitoring_consent_includes_marketplace(run_journey):
     deps, _, registration, meta = usd_registration(run_journey, seller="seller-bakery-20")
     register_monitoring(deps, registration)
     assert replay(deps, **meta)["replay_id"]
-    mon = loan(deps)["monitoring"]
+    doc = loan(deps)
+    mon = doc["monitoring"]
+    assert mon["consent_id"] == doc["underwriting_consent_id"]  # 재발급 토큰의 범위는 test_replay_passes_terms_and_pg_scope
     consent = deps.store.read("consents", mon["consent_id"], mon["consent_id"])
-    assert consent["scopes"] == ["account", "pg", "marketplace"]
+    assert "marketplace" in consent["scopes"]
     assert deps.raw.get_json(f"consent-{mon['consent_id']}", "market_flow.json")
     assert mon["market"] == "ok"
 
@@ -1176,18 +1179,18 @@ def missing_first_due(deps):
 
 
 class RecordingMock:
-    """fetch 호출(원천·params)과 동의 범위를 기록한다. fail_on에 든 원천은 SourceError를 낸다."""
+    """fetch 호출(원천·params)과 재발급 토큰 범위를 기록한다. fail_on에 든 원천은 SourceError를 낸다."""
 
     def __init__(self, inner, fail_on=()):
         self.inner, self.fail_on = inner, set(fail_on)
-        self.calls, self.consent_scopes = [], []
+        self.calls, self.token_scopes = [], []
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
 
-    def create_consent(self, applicant_id, scopes, purpose, ttl_days, **kw):
-        self.consent_scopes.append(list(scopes))
-        return self.inner.create_consent(applicant_id, scopes, purpose, ttl_days, **kw)
+    def reissue_token(self, consent_id, scopes):
+        self.token_scopes.append(list(scopes))
+        return self.inner.reissue_token(consent_id, scopes)
 
     def fetch(self, kind, token, params=None):
         self.calls.append((kind, params))
@@ -1471,7 +1474,7 @@ def test_concurrent_claim_lets_only_one_replay_through(mock_app):
     store.read = racing_read
     results = [replay(deps), replay(deps)]
     assert [r is None for r in results] == [False, True]
-    assert len([k for k in store.docs if k[0] == "consents"]) == 2  # 심사 동의 + 모니터링 동의 하나
+    assert len([k for k in store.docs if k[0] == "consents"]) == 1  # 심사 동의뿐(재생은 동의를 만들지 않는다)
     assert len(deps.events.bodies(TOPIC_FLOW)) == 1
 
 
@@ -1623,7 +1626,87 @@ def purpose_ends(deps):
     return [m for q, m in deps.queue.sent if q == "consent-commands" and m["action"] == "purpose_end"]
 
 
-def test_repaid_replay_ends_both_consents_and_marks_loan(mock_app):
+def consent_ids(deps):
+    return sorted(i for c, i in deps.store.docs if c == "consents")
+
+
+POST_LOAN_RAW = ("flow.json", "pg_flow.json", "market_flow.json")
+
+
+def legacy_consent(deps, status="granted"):
+    """변경 전 재생이 만든 사후 감시 동의를 흉내 낸다(제공기관 동의를 만들고 심사 동의 문서·사후 원천을 복사)."""
+    doc = loan(deps)
+    uw = doc["underwriting_consent_id"]
+    cid = deps.mock.create_consent(doc["applicant_id"], ["account", "pg", "marketplace"], "Post-loan monitoring",
+                                   365, product=USD_V1)["consent_id"]
+    deps.store.upsert("consents", {**deps.store.read("consents", uw, uw), "id": cid, "consent_id": cid,
+                                   "raw_container": raw_container(cid), "purpose": "Post-loan monitoring",
+                                   "status": status})
+    for name in POST_LOAN_RAW:
+        if (raw := deps.raw.get_json(raw_container(uw), name)) is not None:
+            deps.raw.put_json(raw_container(cid), name, raw)
+    return cid
+
+
+def as_legacy_loan(deps, *cids):
+    """대출 문서를 예전 모양(재생마다 사후 감시 동의를 따로 둔다)으로 바꾼다. 마지막 ID가 현재 재생의 동의다."""
+    doc = loan(deps)
+    doc["monitoring"]["consent_id"] = cids[-1]
+    doc["monitoring_consent_ids"] = list(cids)
+    deps.store.upsert(LOANS, doc)
+
+
+def test_replay_reuses_underwriting_consent(mock_app):
+    deps = make_deps(mock_app)  # dailylook: 8주차에 멈춘다
+    uw = approved_loan(deps)["consent_id"]
+    before = consent_ids(deps)
+    first = replay(deps)["replay_id"]
+    settle_holds(deps)
+    replay(deps, action="stop", replay_id=first)
+    replay(deps)
+    doc = loan(deps)
+    assert consent_ids(deps) == before
+    assert doc["monitoring"]["consent_id"] == doc["underwriting_consent_id"] == uw
+    assert "monitoring_consent_ids" not in doc
+    assert deps.raw.get_json(raw_container(uw), "flow.json")
+
+
+def test_replay_stops_when_provider_revoked_underwriting_consent(mock_app):
+    deps = make_deps(mock_app)
+    uw = approved_loan(deps, BAKERY)["consent_id"]
+    assert deps.mock.revoke(uw) == "revoked"  # 우리 원장은 아직 granted
+    assert replay(deps) is None
+    mon = loan(deps)["monitoring"]
+    assert (mon["status"], mon["error"], mon["consent_id"]) == ("stopped", "monitoring_consent_ended", uw)
+
+
+def _raise(error):
+    def fail(*args, **kwargs):
+        raise error
+    return fail
+
+
+def test_replay_fails_without_retry_when_consent_cannot_be_reissued(mock_app, monkeypatch):
+    deps = make_deps(mock_app)
+    approved_loan(deps, BAKERY)
+    before = consent_ids(deps)
+    monkeypatch.setattr(deps.mock, "reissue_token", _raise(SourceError(404, "unknown_consent")))
+    assert replay(deps) is None
+    mon = loan(deps)["monitoring"]
+    assert (mon["status"], mon["error"]) == ("failed", "consent_reissue_unavailable")
+    assert consent_ids(deps) == before
+
+
+def test_replay_reissue_outage_is_retried(mock_app, monkeypatch):
+    deps = make_deps(mock_app)
+    approved_loan(deps, BAKERY)
+    monkeypatch.setattr(deps.mock, "reissue_token", _raise(SourceError(503, "unavailable")))
+    with pytest.raises(SourceError):
+        replay(deps)
+    assert loan(deps)["monitoring"]["status"] == "failed"
+
+
+def test_repaid_replay_ends_underwriting_consent_and_marks_loan(mock_app):
     deps = make_deps(mock_app)
     underwriting = approved_loan(deps, BAKERY)
     replay(deps)
@@ -1632,9 +1715,9 @@ def test_repaid_replay_ends_both_consents_and_marks_loan(mock_app):
     assert all(s["status"] == "paid" for s in doc["repayment"]["schedule"])
     sent = purpose_ends(deps)
     assert {m["purpose"] for m in sent} == {"loan_repaid"} and {m["requested_by"] for m in sent} == {"system:monitoring"}
-    assert {m["consent_id"] for m in sent} == {underwriting["consent_id"], doc["monitoring"]["consent_id"]}
-    assert len(sent) == 2 and doc["repaid_at"] == NOW.isoformat()
-    assert doc["monitoring_consent_ids"] == [doc["monitoring"]["consent_id"]]
+    assert {m["consent_id"] for m in sent} == {underwriting["consent_id"]}
+    assert len(sent) == 1 and doc["repaid_at"] == NOW.isoformat()
+    assert "monitoring_consent_ids" not in doc
 
 
 def test_completed_with_missed_installment_keeps_consents(mock_app):
@@ -1657,37 +1740,35 @@ def test_settle_payoff_twice_sends_once(mock_app):
     deps.store.upsert(LOANS, doc)
     deps.queue.sent.clear()
     assert _settle_payoff(deps, LOAN) is True
-    assert len(purpose_ends(deps)) == 2
+    assert len(purpose_ends(deps)) == 1
     assert _settle_payoff(deps, LOAN) is False  # 동의는 아직 granted(큐 미처리)여도 repaid_at이 막는다
-    assert len(purpose_ends(deps)) == 2
+    assert len(purpose_ends(deps)) == 1
 
 
 def test_payoff_without_monitoring_consent_ids_uses_current(mock_app):
+    # 예전 대출: 사후 감시 동의가 따로 있고 목록 키가 생기기 전에 만들어졌다.
     deps = make_deps(mock_app)
     underwriting = approved_loan(deps, BAKERY)
     replay(deps)
+    legacy = legacy_consent(deps)
+    as_legacy_loan(deps, legacy)
     doc = loan(deps)
     for key in ("repaid_at", "monitoring_consent_ids"):
         doc.pop(key)
     deps.store.upsert(LOANS, doc)
     deps.queue.sent.clear()
     assert _settle_payoff(deps, LOAN) is True
-    assert sorted(m["consent_id"] for m in purpose_ends(deps)) == sorted(
-        [underwriting["consent_id"], doc["monitoring"]["consent_id"]])
+    assert sorted(m["consent_id"] for m in purpose_ends(deps)) == sorted([underwriting["consent_id"], legacy])
 
 
 def test_payoff_ends_earlier_replays_consents_and_survives_one_send_failure(mock_app, monkeypatch, caplog):
+    # 예전 대출: 재생마다 사후 감시 동의를 따로 만들었다.
     deps = make_deps(mock_app)
     underwriting = approved_loan(deps, BAKERY)
     replay(deps)
-    first = loan(deps)["monitoring"]["consent_id"]
+    first, second = legacy_consent(deps), legacy_consent(deps)
+    as_legacy_loan(deps, first, second)
     doc = loan(deps)
-    doc.pop("repaid_at")
-    deps.store.upsert(LOANS, doc)
-    replay(deps)  # 상환 완료 기록 전(예: 이 기능 이전)의 대출은 다시 재생할 수 있다
-    doc = loan(deps)
-    second = doc["monitoring"]["consent_id"]
-    assert doc["monitoring_consent_ids"] == [first, second]
     doc.pop("repaid_at")
     deps.store.upsert(LOANS, doc)
     deps.queue.sent.clear()
@@ -1710,15 +1791,15 @@ def test_redelivered_final_week_settles_payoff_once(mock_app):
     approved_loan(deps, BAKERY)
     replay(deps)
     pump(deps, outbox)
-    assert loan(deps)["repaid_at"] and len(purpose_ends(deps)) == 2
+    assert loan(deps)["repaid_at"] and len(purpose_ends(deps)) == 1
     last = outbox.bodies(TOPIC_FLOW)[-1]
     handle_flow_update(deps, last)
-    assert len(purpose_ends(deps)) == 2
+    assert len(purpose_ends(deps)) == 1
     doc = loan(deps)  # 앞선 시도가 명령만 보내고 repaid_at 기록 전에 실패한 경우: 재전달이 다시 처리한다
     doc.pop("repaid_at")
     deps.store.upsert(LOANS, doc)
     handle_flow_update(deps, last)
-    assert loan(deps)["repaid_at"] and len(purpose_ends(deps)) == 4
+    assert loan(deps)["repaid_at"] and len(purpose_ends(deps)) == 2
 
 
 def refuse_repaid_writes(monkeypatch, deps):
@@ -1734,7 +1815,7 @@ def test_inline_payoff_conflict_keeps_replay_completed(mock_app, monkeypatch):
     replay(deps)
     mon = loan(deps)["monitoring"]
     assert (mon["status"], mon["processed_week"], mon["error"]) == ("completed", WEEKS, None)
-    assert not loan(deps).get("repaid_at") and len(purpose_ends(deps)) == 2
+    assert not loan(deps).get("repaid_at") and len(purpose_ends(deps)) == 1
 
 
 def test_resume_to_completion_survives_payoff_conflict(mock_app, monkeypatch):
@@ -1748,7 +1829,7 @@ def test_resume_to_completion_survives_payoff_conflict(mock_app, monkeypatch):
     deps.queue.sent.clear()
     refuse_repaid_writes(monkeypatch, deps)
     assert replay(deps, action="resume", replay_id=rid)["from_week"] == WEEKS + 1
-    assert loan(deps)["monitoring"]["status"] == "completed" and len(purpose_ends(deps)) == 2
+    assert loan(deps)["monitoring"]["status"] == "completed" and len(purpose_ends(deps)) == 1
     monkeypatch.undo()
     assert replay(deps, action="resume", replay_id=rid) is None  # 큐 재시도는 accept에서 걸러진다
 
@@ -1762,7 +1843,7 @@ def test_repaid_loan_rejects_new_replay(mock_app):
     assert before["repaid_at"]
     assert replay(deps) is None
     after = loan(deps)
-    assert after["monitoring"]["replay_id"] == first and after["monitoring_consent_ids"] == before["monitoring_consent_ids"]
+    assert after["monitoring"]["replay_id"] == first and "monitoring_consent_ids" not in after
     assert [i for c, i in deps.store.docs if c == "consents"] == consents
 
 
@@ -1779,7 +1860,7 @@ def test_new_replay_rebuilds_the_ledger(mock_app):
     schedule = doc["repayment"]["schedule"]
     assert len(schedule) == 6 and [s["status"] for s in schedule] == ["paid"] + ["scheduled"] * 5
     assert [c["by"] for c in contacts(deps, second)].count("reminder") == 1  # 이전 재생의 안내 기록을 물려받지 않는다
-    assert len(doc["monitoring_consent_ids"]) == 2 and doc["monitoring_consent_ids"][-1] == doc["monitoring"]["consent_id"]
+    assert doc["monitoring"]["consent_id"] == doc["underwriting_consent_id"]
     assert not doc.get("repaid_at")
 
 
@@ -1821,13 +1902,12 @@ def test_unknown_loan_and_bad_messages(mock_app):
     assert process_week(deps, LOAN, "rp-x", 1) is None
 
 
-def test_replay_schedules_monitoring_consent_lifecycle(mock_app):
+def test_replay_does_not_schedule_another_consent_lifecycle(mock_app):
     deps = make_deps(mock_app)
     underwriting = approved_loan(deps)
     replay(deps)
-    mon_consent = loan(deps)["monitoring"]["consent_id"]
     scheduled = [m["consent_id"] for q, m in deps.queue.sent if q == "consent-lifecycle"]
-    assert scheduled == [underwriting["consent_id"], mon_consent]
+    assert scheduled == [underwriting["consent_id"]]
 
 
 def test_replay_refused_after_underwriting_consent_ended(mock_app):
@@ -1903,13 +1983,10 @@ def test_resume_after_underwriting_consent_ended_stops_with_reason(mock_app, end
 
 @pytest.mark.parametrize("ended", ["expired", "revoked"])
 def test_resume_after_monitoring_consent_ended_stops_with_reason(mock_app, ended):
-    # 사후 동의가 끝나면 flow.json이 지워져 남은 주차를 읽을 수 없다. 재개 전에 이유를 남기고 끝낸다.
+    # 예전 대출: 사후 동의가 끝나면 flow.json이 지워져 남은 주차를 읽을 수 없다. 재개 전에 이유를 남기고 끝낸다.
     deps, replay_id = paused_inline(mock_app)
     settle_holds(deps)
-    cid = loan(deps)["monitoring"]["consent_id"]
-    consent = deps.store.read("consents", cid, cid)
-    consent["status"] = ended
-    deps.store.upsert("consents", consent)
+    as_legacy_loan(deps, legacy_consent(deps, status=ended))
     assert replay(deps, action="resume", replay_id=replay_id) is None
     mon = loan(deps)["monitoring"]
     assert (mon["status"], mon["stopped_at"]) == ("stopped", NOW.isoformat())
@@ -2358,6 +2435,8 @@ def test_next_week_checks_fresh_replay_and_both_grants_after_agentless_work(mock
     deps = replace(make_deps(mock_app, events=outbox), raw=DeletableRaw())
     approved_loan(deps)
     replay(deps)
+    if change == "monitoring":  # 사후 감시 동의가 따로 있던 예전 대출
+        as_legacy_loan(deps, legacy_consent(deps))
     body, = outbox.bodies(TOPIC_FLOW)
     after_week = monitoring_module._after_week
     def interleave(*args):
@@ -2841,7 +2920,7 @@ def test_replay_passes_terms_and_pg_scope(mock_app):
     approved_loan(deps, BAKERY)
     replay(deps)
     expected = AMOUNT_CENTS // TENOR
-    assert deps.mock.consent_scopes[-1] == ["account", "pg", "marketplace"]
+    assert deps.mock.token_scopes[-1] == ["account", "pg", "marketplace"]
     params = deps.mock.params_by_source()
     terms = {"loan_id": LOAN, "amount_cents": AMOUNT_CENTS, "tenor_months": TENOR, "installment_cents": expected}
     assert params["flow"] == params["pg_flow"] == terms
@@ -2865,6 +2944,30 @@ def test_replay_continues_without_pg_flow(mock_app):
     assert all(not w["candidates"] or all(c["cause"] for c in w["candidates"]) for w in mon["weeks"])
     assert deps.raw.get_json(f"consent-{mon['consent_id']}", "pg_flow.json") is None
     assert started["replay_id"] == mon["replay_id"]
+
+
+def test_replay_ignores_optional_flows_left_by_an_earlier_replay(mock_app, monkeypatch):
+    # 재생은 모두 심사 동의 컨테이너에 쓴다. 이번 재생에서 받지 못한 PG·마켓 흐름은 지난 재생 파일로 대신하지 않는다.
+    deps = recording_deps(mock_app)
+    approved_loan(deps, BAKERY)
+    replay(deps)
+    doc = loan(deps)
+    doc.pop("repaid_at")
+    deps.store.upsert(LOANS, doc)
+    deps.mock.fail_on = {"pg_flow", "market_flow"}
+    seen = []
+    observe = monitoring_module.observe_usd
+
+    def spy(loan_doc, visible, pg, week, due, market=None):
+        seen.append((pg, market))
+        return observe(loan_doc, visible, pg, week, due, market=market)
+
+    monkeypatch.setattr(monitoring_module, "observe_usd", spy)
+    replay(deps)
+    mon = loan(deps)["monitoring"]
+    assert (mon["pg"], mon["market"], mon["status"]) == ("missing", "missing", "completed")
+    assert len(seen) == WEEKS and all(s == (None, None) for s in seen)
+    assert all("order_gross_cents" not in w["row"] for w in mon["weeks"])
 
 
 # --- 조기경보 단계 자동 안내와 셀프 상환 플랜(Task 7) ---

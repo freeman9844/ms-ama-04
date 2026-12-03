@@ -88,6 +88,9 @@ class RawStore(Protocol):
 class MockApi(Protocol):
     def create_consent(self, applicant_id: str, scopes: list[str], purpose: str, ttl_days: int,
                        *, product: UsdProduct | None = None) -> dict[str, Any]: ...
+    def reissue_token(self, consent_id: str, scopes: list[str]) -> dict[str, Any]:
+        """같은 동의로 범위를 좁힌 토큰을 다시 받는다. 실패는 SourceError(상태, 본문)."""
+        ...
     def fetch(self, source: str, token: str, params: Mapping[str, str | int] | None = None) -> Any: ...
     def revoke(self, consent_id: str) -> str:
         """Only revoked acknowledges a durable tombstone. Absent/unacknowledged require retry."""

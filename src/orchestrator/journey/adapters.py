@@ -67,6 +67,15 @@ class HttpMockApi:
         r.raise_for_status()
         return r.json()
 
+    def reissue_token(self, consent_id: str, scopes: list[str]) -> dict[str, Any]:
+        try:
+            r = self._client.post(f"/consents/{consent_id}/token", json={"scopes": scopes})
+        except httpx.HTTPError as e:
+            raise SourceError(None, type(e).__name__) from e
+        if r.status_code >= 400:
+            raise SourceError(r.status_code, r.text[:200])
+        return r.json()
+
     def revoke(self, consent_id: str) -> str:
         """The API acknowledges a well-formed revoke only after persisting its tombstone."""
         r = self._client.post(f"/consents/{consent_id}/revoke")
