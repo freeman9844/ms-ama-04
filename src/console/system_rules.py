@@ -1,0 +1,170 @@
+"""시스템 상태(/system) 판정 규칙과 정적 표. 순수 모듈이다(I/O·Azure 의존 없음).
+
+임계값은 이 파일의 상수 한 곳에만 둔다. 비율 비교는 경보 KQL처럼 초과(>) 기준이다.
+"""
+from collections.abc import Iterable
+from dataclasses import dataclass
+from enum import StrEnum
+
+MIN_SYSTEM_SAMPLE = 20
+MIN_QUALITY_SAMPLE = 10
+FAIL_WARN_PCT = 1.0
+FAIL_BAD_PCT = 5.0
+THROTTLE_WARN_PCT = 5.0
+DEFAULT_QUALITY_TARGET_PCT = 95.0
+QUALITY_TARGET_PCT: dict[str, float] = {"underwriting-reviewer": 80.0}
+
+
+class Level(StrEnum):
+    OK = "ok"
+    WARN = "warn"
+    BAD = "bad"
+    GRAY = "gray"
+
+
+_SEVERITY = {Level.GRAY: 0, Level.OK: 1, Level.WARN: 2, Level.BAD: 3}
+
+
+def quality_target(agent: str) -> float:
+    return QUALITY_TARGET_PCT.get(agent, DEFAULT_QUALITY_TARGET_PCT)
+
+
+@dataclass(frozen=True)
+class Node:
+    key: str
+    label: str
+    resource_types: tuple[str, ...]
+    name_prefixes: tuple[str, ...]
+    roles: tuple[str, ...]  # AppRoleName 접두사
+    core: bool = False
+    pausable: bool = False
+
+
+NODES: tuple[Node, ...] = (
+    Node("appgw", "Application Gateway", ("microsoft.network/applicationgateways",), ("appgw",), ()),
+    Node("console", "심사역 콘솔", ("microsoft.app/containerapps",), ("ca-console",), ("console",), core=True),
+    Node("queues", "작업 큐", ("microsoft.storage/storageaccounts",), ("st",), ()),
+    Node("orchestrator", "오케스트레이터", ("microsoft.web/sites",), ("func-",), ("orchestrator", "func-"), core=True),
+    Node("cosmos", "Cosmos DB", ("microsoft.documentdb/databaseaccounts",), ("cosmos",), ()),
+    Node("policy", "Policy 엔진", ("microsoft.app/containerapps",), ("ca-policy",), ("policy",)),
+    Node("mockapi", "Mock API", ("microsoft.app/containerapps",), ("ca-mockapi",), ("mockapi",)),
+    Node("foundry", "Foundry", ("microsoft.cognitiveservices/accounts",), ("aif", "foundry"), (), core=True),
+    Node("apim", "AI 게이트웨이(APIM)", ("microsoft.apimanagement/service",), ("apim-",), ("apim-",), core=True),
+    Node("models", "모델 배포", ("microsoft.cognitiveservices/accounts/deployments",), (), ()),
+    Node("blob", "Blob Storage", ("microsoft.storage/storageaccounts",), ("st",), ()),
+    Node("keyvault", "Key Vault", ("microsoft.keyvault/vaults",), ("kv",), ()),
+    Node("search", "AI Search", ("microsoft.search/searchservices",), ("srch", "search"), ()),
+    Node("servicebus", "Service Bus", ("microsoft.servicebus/namespaces",), ("sb",), (), pausable=True),
+)
+
+
+@dataclass(frozen=True)
+class Edge:
+    src: str
+    dst: str
+    source: str  # "dep" | "requests" | "gateway" | "appgw" | "none"
+    # dep: "<호출 역할 접두사>|<Target 부분 문자열>", requests: 역할 접두사, gateway: agents|decision|backend
+    match: str
+    dashed: bool = False
+
+
+EDGES: tuple[Edge, ...] = (
+    Edge("appgw", "console", "appgw", ""),
+    Edge("console", "cosmos", "dep", "console|documents.azure.com"),
+    Edge("console", "queues", "dep", "console|queue.core.windows.net"),
+    Edge("queues", "orchestrator", "requests", "func-"),
+    Edge("orchestrator", "foundry", "dep", "orchestrator|services.ai.azure.com"),
+    Edge("foundry", "apim", "gateway", "agents"),
+    Edge("orchestrator", "apim", "gateway", "decision", dashed=True),
+    Edge("apim", "models", "gateway", "backend"),
+    Edge("foundry", "search", "none", "", dashed=True),
+    Edge("orchestrator", "policy", "dep", "orchestrator|ca-policy"),
+    Edge("orchestrator", "mockapi", "dep", "orchestrator|ca-mockapi"),
+    Edge("orchestrator", "cosmos", "dep", "orchestrator|documents.azure.com"),
+    Edge("orchestrator", "blob", "dep", "orchestrator|blob.core.windows.net"),
+    Edge("orchestrator", "keyvault", "dep", "orchestrator|vault.azure.net"),
+    Edge("orchestrator", "servicebus", "dep", "orchestrator|servicebus.windows.net", dashed=True),
+)
+
+
+@dataclass(frozen=True)
+class Agent:
+    name: str
+    subscription: str
+    tpm: int
+
+
+# agents.gateway.CONNECTIONS에서 gateway-probe를 뺀 순서. TPM은 infra/resources.bicep의 gateways 값이다.
+AGENTS: tuple[Agent, ...] = (
+    Agent("underwriting-analyst", "gw-analyst", 250000),
+    Agent("early-warning-investigator", "gw-early-warning", 150000),
+    Agent("underwriting-reviewer", "gw-reviewer", 50000),
+    Agent("data-assembly", "gw-data-assembly", 40000),
+    Agent("txn-classifier", "gw-txn-classifier", 20000),
+    Agent("collections-agent", "gw-collections", 10000),
+    Agent("consent-notice-agent", "gw-consent-notice", 5000),
+    Agent("grievance-reply-agent", "gw-grievance", 5000),
+    Agent("officer-assistant", "gw-officer-chat", 200000),
+    Agent("console-translator", "gw-translator", 50000),
+)
+
+DECISION_ROW = "txn-classifier (Decision-1.1)"
+
+ALERT_TARGET: dict[str, str] = {
+    "alert-function-failures": "orchestrator",
+    "alert-agent-step-failure": "orchestrator",
+    "alert-policy-circuit-open": "policy",
+    "alert-gateway-throttle": "apim",
+}
+
+
+def _fail_over(total: int, failed: int, pct: float) -> bool:
+    return failed * 100 > pct * total
+
+
+def node_level(health: str | None, total: int, failed: int) -> Level:
+    if health == "Unavailable":
+        return Level.BAD
+    enough = total >= MIN_SYSTEM_SAMPLE
+    if health == "Degraded" or (enough and _fail_over(total, failed, FAIL_WARN_PCT)):
+        return Level.WARN
+    if health == "Available" or enough:
+        return Level.OK
+    return Level.GRAY
+
+
+def edge_level(total: int, failed: int) -> Level:
+    if total < MIN_SYSTEM_SAMPLE:
+        return Level.GRAY
+    if _fail_over(total, failed, FAIL_BAD_PCT):
+        return Level.BAD
+    if _fail_over(total, failed, FAIL_WARN_PCT):
+        return Level.WARN
+    return Level.OK
+
+
+def agent_system_level(total: int, failed: int, throttled: int) -> Level:
+    if total < MIN_SYSTEM_SAMPLE:
+        return Level.GRAY
+    if _fail_over(total, failed, FAIL_WARN_PCT) or _fail_over(total, throttled, THROTTLE_WARN_PCT):
+        return Level.WARN
+    return Level.OK
+
+
+def quality_level(agent: str, adopted: int, total: int) -> Level:
+    if total < MIN_QUALITY_SAMPLE:
+        return Level.GRAY
+    return Level.WARN if adopted * 100 < quality_target(agent) * total else Level.OK
+
+
+def worst(levels: Iterable[Level]) -> Level:
+    return max(levels, key=_SEVERITY.__getitem__, default=Level.GRAY)
+
+
+def badge(system: Iterable[Level], core: Iterable[Level]) -> Level:
+    """BAD·WARN은 시스템 전체에서, GRAY는 핵심 노드에서만 올린다. 핵심이 비면 회색이다."""
+    system_worst = worst(system)
+    if system_worst in (Level.BAD, Level.WARN):
+        return system_worst
+    core = list(core)
+    return Level.GRAY if not core or Level.GRAY in core else Level.OK
