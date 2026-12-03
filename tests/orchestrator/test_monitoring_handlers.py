@@ -3243,14 +3243,41 @@ def test_auto_move_applies_without_pausing(mock_app):
     assert (esc["stage3"]["status"], esc["stage3"]["reason"]) == ("skipped", "already_moved")
     assert f"{rid}-s3" not in {c["ref"] for c in by_kind(deps, rid, "early_warning")}
     assert doc["monitoring"]["status"] == "completed"
+    # 일정이 실제로 옮겨졌고, 옮긴 날짜의 새 출금으로 판정됐다.
+    sched = {item_key(s): s for s in led["schedule"]}
+    assert [(a["key"], sched[a["key"]]["due_on"], sched[a["key"]].get("from_due_on")) for a in hist["after"]] == [
+        (a["key"], a["due_on"], b["due_on"]) for a, b in zip(hist["after"], hist["before"])]
+    # 심사역 승인 이동과 같은 결과다. 첫 회차는 새 날짜 출금으로 납부되고, 이 셀러는 그 뒤 잔고가 모자라 미납이다.
+    first, *rest = hist["after"]
+    assert [(sched[a["key"]]["status"], sched[a["key"]]["txn_id"]) for a in hist["after"]] == [
+        ("paid", f"ac-{rid}-s2-{first['key']}")] + [("missed", None)] * len(rest)
+    assert not {b["due_on"] for b in hist["before"]} & {s["due_on"] for s in led["schedule"]}
+
+
+def auto_through_week(mock_app, week, contacts=()):
+    """동의한 대출을 Outbox 모드로 week주차까지만 처리한다(그 주차 직후의 일정·판정을 보려고)."""
+    deps = make_deps(mock_app, events=Outbox(), agents=HighAgents())
+    approved_loan(deps, auto_adjust=AA)
+    rid = replay(deps)["replay_id"]
+    if contacts:
+        deps.store.upsert(ALERTS, {"id": f"contacts-{rid}", "loan_id": LOAN, "replay_id": rid, "contacts": list(contacts)})
+    for w in range(1, week + 1):
+        process_week(deps, LOAN, rid, w)
+    return deps, rid
 
 
 def test_auto_move_keeps_published_week_rows(mock_app):
-    plain, _ = high_replay(mock_app)               # 비동의: 2단계에서 멈춤
-    auto, rid = high_replay(mock_app, auto_adjust=AA)
-    week = stage_week(loan(auto)["monitoring"]["escalation"]["stage2"])
-    rows = lambda d: [w["row"] for w in loan(d)["monitoring"]["weeks"][:week]]
-    assert rows(auto) == rows(plain)
+    plain, _ = high_replay(mock_app)               # 비동의: 2단계 주차를 처리하고 멈춤
+    week = stage_week(loan(plain)["monitoring"]["escalation"]["stage2"])
+    auto, rid = auto_through_week(mock_app, week)
+    assert loan(auto)["monitoring"]["escalation"]["stage2"]["change_id"] == f"ac-{rid}-s2"
+    # 2단계 주차까지 주별 행과 납부·미납 판정, 그 주 끝까지의 회차 판정이 비동의 재생과 같다.
+    judged = lambda d: [(w["row"], w["repayment"]) for w in loan(d)["monitoring"]["weeks"]]
+    assert len(judged(auto)) == week and judged(auto) == judged(plain)
+    hi = week_end(week).isoformat()
+    due = lambda d: [(item_key(s), s["due_on"], s["status"], s["txn_id"])
+                     for s in loan(d)["repayment"]["schedule"] if s["due_on"] <= hi]
+    assert due(auto) and due(auto) == due(plain)
 
 
 def test_auto_split_when_move_unavailable(mock_app, monkeypatch):
@@ -3265,20 +3292,23 @@ def test_auto_split_when_move_unavailable(mock_app, monkeypatch):
     (hist,) = led["plan_history"]
     assert (hist["change_id"], hist["option"], hist["decided_by"]) == (f"ac-{rid}-s3", "split", "auto")
     assert [a["key"][-2:] for a in hist["after"]] == ["p1", "p2"]
+    # 원래 회차는 일정에서 빠지고 둘로 나뉜 회차가 이력의 날짜·금액으로 들어갔다.
+    (original,) = hist["before"]
+    sched = {item_key(s): s for s in led["schedule"]}
+    assert original["key"] not in sched
+    assert [(a["key"], sched[a["key"]]["due_on"], sched[a["key"]]["amount_cents"]) for a in hist["after"]] == [
+        (a["key"], a["due_on"], a["amount_cents"]) for a in hist["after"]]
+    assert sum(a["amount_cents"] for a in hist["after"]) == original["amount_cents"]
 
 
 def test_auto_adjust_deferred_notice_changes_nothing(mock_app):
     # test_deferred_stage_two_opens_no_offer와 같은 방식(2단계 날짜에 연락 7건을 미리 넣음)
+    # 2단계 주차까지만 처리해, 그 주차 직후 일정을 같은 주차에서 멈춘 비동의 재생과 비교한다.
     plain, _ = high_replay(mock_app)  # 2단계 주차는 동의 여부와 무관하다
     s2_on = loan(plain)["monitoring"]["escalation"]["stage2"]["on"]
-    outbox = Outbox()
-    deps = make_deps(mock_app, events=outbox, agents=HighAgents())
-    approved_loan(deps, auto_adjust=AA)
-    rid = replay(deps)["replay_id"]
     full = [{"ref": f"x-{i}", "on": s2_on, "at": NOW.isoformat(), "script_id": "missed_payment", "status": "sent",
              "reason": None, "by": "officer"} for i in range(7)]
-    deps.store.upsert(ALERTS, {"id": f"contacts-{rid}", "loan_id": LOAN, "replay_id": rid, "contacts": full})
-    pump(deps, outbox)
+    deps, rid = auto_through_week(mock_app, stage_week({"on": s2_on}), full)
     doc = loan(deps)
     esc, led = doc["monitoring"]["escalation"], doc["repayment"]
     s2 = next(c for c in by_kind(deps, rid, "early_warning") if c["ref"] == f"{rid}-s2")
@@ -3286,6 +3316,7 @@ def test_auto_adjust_deferred_notice_changes_nothing(mock_app):
     assert esc["stage2"]["status"] == "deferred" and esc["stage2"]["change_id"] is None
     assert f"ac-{rid}-s2" not in {h["change_id"] for h in led.get("plan_history") or ()}
     assert led.get("offer") is None
+    assert led["schedule"] == loan(plain)["repayment"]["schedule"]
 
 
 def test_auto_adjust_ambiguous_flow_skips_without_notice(mock_app):
