@@ -72,22 +72,26 @@ def _advance(ctx: Any, retry: Any, doc: dict[str, Any], status: Status) -> Gener
 def _fail(ctx: Any, retry: Any, doc: dict[str, Any], stage: str, error: Exception) -> Steps:
     doc["error"] = {"stage": stage, "message": str(error)[:300]}
     yield from _advance(ctx, retry, doc, Status.FAILED)
-    yield from _end_purpose(ctx, doc, "failed")
+    yield from _end_purpose(ctx, retry, doc, "failed")
     return _result(doc)
 
 
-def _end_purpose(ctx: Any, doc: dict[str, Any], purpose: str) -> Generator[Any, Any, None]:
-    """끝난 신청의 심사 동의 목적을 종료한다(유예 뒤 원천 삭제). 실패해도 저장된 최종 상태는 그대로 둔다."""
+def _end_purpose(ctx: Any, retry: Any, doc: dict[str, Any], purpose: str) -> Generator[Any, Any, None]:
+    """끝난 신청의 심사 동의 목적을 종료한다(유예 뒤 원천 삭제). 실패해도 저장된 최종 상태는 그대로 둔다.
+
+    명령은 먼저 기록된 delete_at을 유지하므로 재시도로 두 번 보내도 안전하다.
+    """
     if doc["consent"] is None:
         return
     consent_id = doc["consent"]["consent_id"]
     try:
-        yield ctx.call_activity(
-            "end_consent_purpose",
+        yield ctx.call_activity_with_retry(
+            "end_consent_purpose", retry,
             {"consent_id": consent_id, "purpose": purpose, "application_id": doc["application_id"]},
         )
     except Exception as e:  # noqa: BLE001 - 목적 종료 실패가 신청 결과를 바꾸지 않는다
-        log.warning("동의 목적 종료 실패: %s (%s)", consent_id, type(e).__name__)
+        if not getattr(ctx, "is_replaying", False):
+            log.warning("동의 목적 종료 실패: %s (%s)", consent_id, type(e).__name__)
 
 
 def _tags(req: UsdStartRequest) -> dict[str, str]:
@@ -316,11 +320,11 @@ def _await_officer(ctx: Any, retry: Any, doc: dict[str, Any], sla_hours: float, 
             if decision.decision != "decline":
                 yield from _register_monitoring(ctx, retry, doc)
             else:
-                yield from _end_purpose(ctx, doc, "declined")
+                yield from _end_purpose(ctx, retry, doc, "declined")
             return _result(doc)
         if doc["sla"]["escalated"]:
             yield from _advance(ctx, retry, doc, Status.CLOSED_NO_DECISION)
-            yield from _end_purpose(ctx, doc, "closed_no_decision")
+            yield from _end_purpose(ctx, retry, doc, "closed_no_decision")
             return _result(doc)
         deadline = close_at
         doc["sla"].update(escalated=True, deadline=deadline.isoformat())
