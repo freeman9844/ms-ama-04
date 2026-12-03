@@ -3320,6 +3320,26 @@ def test_auto_adjust_deferred_notice_changes_nothing(mock_app):
     assert led["schedule"] == loan(plain)["repayment"]["schedule"]
 
 
+def test_auto_adjust_deferred_stage_two_then_stage_three_splits(mock_app):
+    # 2단계 통지가 deferred(적용 안 함·재시도 없음)여도 다음 주 연속 높음이면 3단계가 다음 회차를 자동 분할한다.
+    plain, _ = high_replay(mock_app)
+    s2_on = loan(plain)["monitoring"]["escalation"]["stage2"]["on"]
+    full = [{"ref": f"x-{i}", "on": s2_on, "at": NOW.isoformat(), "script_id": "missed_payment", "status": "sent",
+             "reason": None, "by": "officer"} for i in range(7)]
+    deps, rid = auto_through_week(mock_app, stage_week({"on": s2_on}) + 1, full)
+    doc = loan(deps)
+    esc, led = doc["monitoring"]["escalation"], doc["repayment"]
+    assert (esc["stage2"]["status"], esc["stage2"]["change_id"]) == ("deferred", None)
+    assert (esc["stage3"]["status"], esc["stage3"]["auto"], esc["stage3"]["change_id"]) == ("sent", True, f"ac-{rid}-s3")
+    assert stage_week(esc["stage3"]) == stage_week({"on": s2_on}) + 1
+    (hist,) = led["plan_history"]
+    assert (hist["change_id"], hist["option"], hist["decided_by"]) == (f"ac-{rid}-s3", "split", "auto")
+    assert hist["before"][0]["key"] not in {item_key(s) for s in led["schedule"]}
+    s3 = next(c for c in by_kind(deps, rid, "early_warning") if c["ref"] == f"{rid}-s3")
+    assert (s3["script_id"], s3["status"]) == ("auto_split_notice", "sent")
+    assert led.get("offer") is None
+
+
 def test_auto_adjust_ambiguous_flow_skips_without_notice(mock_app):
     # Outbox 모드: replay 뒤 flow.json의 scheduled_item_key를 지우고 pump
     outbox = Outbox()
@@ -3410,3 +3430,52 @@ def test_withdraw_during_week_is_kept_and_stage_two_offers_plan(mock_app, monkey
     assert doc["auto_adjust"]["withdrawn_at"] == NOW.isoformat()
     assert doc["repayment"]["offer"]["offer_id"] == f"of-{rid}"       # 비동의 흐름
     assert doc["monitoring"]["status"] == "awaiting_customer"
+    assert f"ac-{rid}-s2" not in {h["change_id"] for h in doc["repayment"].get("plan_history") or ()}
+
+
+def test_withdraw_during_stage_two_week_investigation_is_honoured(mock_app, monkeypatch):
+    real, done = monitoring_module._escalate, []
+
+    def escalate(deps, loan_id, replay_id, doc, *rest):
+        if doc["monitoring"]["escalation"]["stage1"] and not done:
+            done.append(withdraw(deps))  # 2단계 주차의 조사가 끝난 뒤·단계 결정 전에 끄기가 저장된다
+        return real(deps, loan_id, replay_id, doc, *rest)
+
+    monkeypatch.setattr(monitoring_module, "_escalate", escalate)
+    deps, rid = high_replay(mock_app, auto_adjust=AA)
+    assert done == [True]
+    doc = loan(deps)
+    esc = doc["monitoring"]["escalation"]
+    assert doc["auto_adjust"]["withdrawn_at"] == NOW.isoformat()
+    assert f"ac-{rid}-s2" not in {h["change_id"] for h in doc["repayment"].get("plan_history") or ()}
+    assert esc["stage2"]["status"] == "sent" and "auto" not in esc["stage2"]
+    s2 = next(c for c in by_kind(deps, rid, "early_warning") if c["ref"] == f"{rid}-s2")
+    assert s2["script_id"] == "self_plan_offer"
+    assert doc["repayment"]["offer"]["offer_id"] == f"of-{rid}"
+    assert doc["monitoring"]["status"] == "awaiting_customer"
+
+
+@pytest.mark.parametrize("outcome", ["ok", "error", "consent_ended"])
+def test_withdraw_during_replay_start_is_kept(mock_app, monkeypatch, outcome):
+    real, done = monitoring_module._fetch_account_flow, []
+
+    def fetch(deps, *a, **k):
+        done.append(withdraw(deps))  # 재생 시작이 대출 문서를 선점한 뒤, 흐름을 가져오는 사이에 끄기가 저장된다
+        if outcome == "error":
+            raise RuntimeError("mock 503")
+        if outcome == "consent_ended":
+            raise monitoring_module.ConsentEnded("cid")
+        return real(deps, *a, **k)
+
+    monkeypatch.setattr(monitoring_module, "_fetch_account_flow", fetch)
+    deps = make_deps(mock_app, events=Outbox())
+    approved_loan(deps, auto_adjust=AA)
+    if outcome == "error":
+        with pytest.raises(RuntimeError):
+            replay(deps)
+    else:
+        replay(deps)
+    assert done == [True]
+    doc = loan(deps)
+    assert doc["auto_adjust"]["withdrawn_at"] == NOW.isoformat()
+    assert doc["monitoring"]["status"] == {"ok": "replaying", "error": "failed", "consent_ended": "stopped"}[outcome]

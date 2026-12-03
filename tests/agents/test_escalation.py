@@ -45,6 +45,7 @@ def test_auto_messages_pass_policy_and_name_dates():
     sid, text = auto_adjust_message("move", before=move_b, after=move_a, link="/borrower/s/plans")
     assert sid == "auto_move_notice" and message_issues(text) == []
     assert "2026-12-02" in text and "2026-12-08" in text and "$1,170.00" in text and "/borrower/s/plans" in text
+    assert "is now due 2026-12-08, and 1 later installment also moved. " in text
     split_b = [{"key": "i3", "due_on": "2027-01-04", "amount_cents": 117_001}]
     split_a = [{"key": "i3p1", "due_on": "2027-01-04", "amount_cents": 58_500},
                {"key": "i3p2", "due_on": "2027-01-19", "amount_cents": 58_501}]

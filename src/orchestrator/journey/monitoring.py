@@ -309,11 +309,13 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
         )
         # 재생마다 원장을 새로 만든다(이전 재생의 납부·미납 판정을 지운다). 상환액은 Mock에 넘긴 값과 같아야 한다.
         loan["repayment"] = usd_schedule(flow_start, loan["amount_cents"], loan["tenor_months"])
+        _keep_stored_auto_adjust(deps, loan_id, loan)
         deps.store.upsert(LOANS, loan)
     except ConsentEnded:
         loan["monitoring"].update(status="stopped", consent_id=consent_id, error="monitoring_consent_ended",
                                   stopped_at=deps.clock().isoformat())
         loan["updated_at"] = loan["monitoring"]["stopped_at"]
+        _keep_stored_auto_adjust(deps, loan_id, loan)
         deps.store.upsert(LOANS, loan)
         return None
     except Exception as e:
@@ -322,6 +324,7 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
         log.exception("재생 시작 실패: %s %s", loan_id, replay_id)
         loan["monitoring"].update(status="failed", error=f"{type(e).__name__}: {e}"[:300])
         loan["updated_at"] = deps.clock().isoformat()
+        _keep_stored_auto_adjust(deps, loan_id, loan)
         deps.store.upsert(LOANS, loan)
         raise
     return {"loan_id": loan_id, "replay_id": replay_id, "mode": loan["monitoring"]["mode"]}
@@ -830,6 +833,9 @@ def _escalate(
     """
     mon, led = loan["monitoring"], loan.get("repayment")
     escalation = mon.setdefault("escalation", {"stage1": None, "stage2": None, "stage3": None})
+    # 주차 처음 읽은 뒤 조사(LLM) 사이에 저장된 끄기를 따른다(스펙: 다음 단계부터). 켜진 대출만 다시 읽는다.
+    if auto_adjust_state(loan) == "on":
+        _keep_stored_auto_adjust(deps, loan_id, loan)
     auto = auto_adjust_state(loan) == "on"
     stage = next_stage(history, escalation, auto_adjust=auto)
     if stage is None or not led:
@@ -1485,7 +1491,7 @@ def _withdraw_auto_adjust(deps: Deps, msg: AutoAdjustWithdraw) -> bool:
 
 
 def _keep_stored_auto_adjust(deps: Deps, loan_id: str, loan: dict[str, Any]) -> None:
-    """주차 처리 도중 들어온 끄기를 주차 저장이 덮어쓰지 않게 저장소의 auto_adjust를 이어받는다."""
+    """처리 도중(주차·재생 시작) 들어온 끄기를 etag 없는 저장이 덮어쓰지 않게 저장소의 auto_adjust를 이어받는다."""
     stored = deps.store.read(LOANS, loan_id, loan_id)
     if stored and stored.get("auto_adjust") is not None:
         loan["auto_adjust"] = stored["auto_adjust"]

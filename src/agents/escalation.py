@@ -66,7 +66,7 @@ def auto_adjust_message(option: str, *, before: Sequence[Mapping[str, Any]], aft
     if option == "move":
         first, moved = before[0], after[0]
         later = len(before) - 1
-        rest = f", and {later} later installment{'s' if later > 1 else ''}" if later else ""
+        rest = f", and {later} later installment{'s' if later > 1 else ''} also moved" if later else ""
         return "auto_move_notice", (f"{_AUTO_BASIS} {format_usd(first['amount_cents'])} due {first['due_on']} "
                                     f"is now due {moved['due_on']}{rest}. {_AUTO_OFF} {link}")
     if option == "split":
