@@ -118,7 +118,23 @@ def test_usage_uses_last_assess_step_by_model(make_doc):
     assert p["usage"]["rows"] == [
         {"model": "gpt-5.6-sol", "role": "분석", "calls": 3, "input": 1500, "output": 300},
         {"model": "gpt-5.4-mini", "role": "검토", "calls": 1, "input": 300, "output": 50}]
-    assert p["kpi"]["tokens"] == "2,150" and p["kpi"]["tokens_sub"] == "에이전트 단계 28.5초"
+
+
+def test_score_kpi_replaces_tokens(make_usd_doc):
+    p = opinion_panel(view(make_usd_doc, recommendation="refer", approval_score=62))
+    assert (p["kpi"]["score"], p["kpi"]["score_sub"]) == ("62 / 100", "판단 보류 구간(40–69)")
+    assert p["kpi"]["score_tone"] == p["recommendation"]["tone"] == "purple"
+    assert "tokens" not in p["kpi"] and "tokens_sub" not in p["kpi"]
+
+
+@pytest.mark.parametrize("raw", [None, "62", True, 101, 80])  # 80은 refer 구간 밖
+def test_score_kpi_dash_for_missing_or_invalid(make_usd_doc, raw):
+    v = view(make_usd_doc, recommendation="refer")
+    v["assessment"].pop("approval_score", None)
+    if raw is not None:
+        v["assessment"]["approval_score"] = raw
+    p = opinion_panel(v)
+    assert (p["kpi"]["score"], p["kpi"]["score_sub"], p["kpi"]["score_tone"]) == ("—", "", "neutral")
 
 
 def test_officer_checks_states(make_usd_doc, key):
@@ -134,3 +150,9 @@ def test_officer_checks_states(make_usd_doc, key):
     assert panel["items"][0]["evidence"][0]["label"] == "정산금 계좌 입금 비율"
     doc["assessment"]["officer_checks"] = []
     assert opinion_panel(detail_view(doc, None, key, restore=False))["officer_checks"]["state"] == "empty"
+
+
+def test_score_survives_published_opinion(make_usd_doc, key):
+    doc = make_usd_doc()
+    doc["assessment"] |= {"recommendation": "approve", "approval_score": 82}
+    assert opinion_panel(detail_view(doc, None, key, restore=False))["kpi"]["score"] == "82 / 100"

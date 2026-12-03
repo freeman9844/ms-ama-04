@@ -290,7 +290,7 @@
   {{ ch.kpi(_("Agent recommendation"), r.label, _("Policy decision: %(p)s", p=r.policy), r.tone) }}
   {{ ch.kpi(_("Evidence-verified claims"), op.kpi.grounded, _("Claims with all evidence values verified"), op.kpi.grounded_tone) }}
   {{ ch.kpi(_("Review agent"), op.kpi.review, op.kpi.review_sub, op.kpi.review_tone) }}
-  {{ ch.kpi(_("Tokens used"), op.kpi.tokens, op.kpi.tokens_sub, "purple") }}
+  {{ ch.kpi(_("Approval likelihood score"), op.kpi.score, op.kpi.score_sub, op.kpi.score_tone) }}
 </div>
 {% if r.meaning %}<p><strong>{{ _("What the recommendation means") }}</strong> — {{ r.meaning }}</p>{% endif %}
 {% if r.aligned %}<p class="ok">{{ r.relation }}</p>{% else %}<p class="warn">{{ r.relation }}</p>{% endif %}

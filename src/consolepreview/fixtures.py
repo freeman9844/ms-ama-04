@@ -89,6 +89,7 @@ OPINION_SUMMARIES = {
                "limit.",
     "conditional": "Historical conditional approval opinion.",
 }
+PREVIEW_SCORES = {"approve": 82, "refer": 55, "decline": 24}
 
 
 def _assessment(app_id: str, rec: str, uw: dict[str, Any], policy: dict[str, Any], amount: int) -> dict[str, Any]:
@@ -99,6 +100,7 @@ def _assessment(app_id: str, rec: str, uw: dict[str, Any], policy: dict[str, Any
     assessment = {
         **USD, "application_id": app_id, "schema_version": "2",
         "recommendation": rec,
+        **({"approval_score": PREVIEW_SCORES[rec]} if rec in PREVIEW_SCORES else {}),
         "summary": OPINION_SUMMARIES[rec],
         "claims": [
             {"text": f"DSCR {f['dscr']:.2f}", "metric_ids": ["M:dscr"], "txn_ids": []},

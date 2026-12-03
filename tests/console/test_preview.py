@@ -36,6 +36,12 @@ def test_offline_english_opinion_explains_evidence_and_next_check(client):
     assert "정산 명세와 계좌 입금을 대조하세요." not in opinion
 
 
+def test_preview_opinion_shows_approval_score(client):
+    html = client.get("/applications/app-20261103-p01?lang=ko").text
+    opinion = html.split('<section id="tab-opinion"', 1)[1].split('id="tab-evidence"', 1)[0]
+    assert "승인 가능성 점수" in opinion and " / 100" in opinion and "사용 토큰" not in opinion
+
+
 def _krw_keys(value, path=""):
     if isinstance(value, dict):
         return [k for key, v in value.items() for k in ([f"{path}.{key}"] if str(key).endswith("_krw") else [])
