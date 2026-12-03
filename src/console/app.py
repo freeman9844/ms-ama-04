@@ -1119,9 +1119,13 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
              "link": doc.get("source") == "customer"}
             for doc in applications
         ]
+        # 동의 관리: 최신 신청의 동의(심사 + 사후 감시, 대출 id = 신청 id)가 현재, 나머지는 이전 기록이다.
+        latest_id = rows[0]["application_id"] if rows else None
+        current = [c for c in consents if latest_id is None or c.get("application_id") == latest_id]
+        past = [c for c in consents if c not in current]
         return render(
             BORROWER_PAGES[page], user, status_code,
-            applicant_id=applicant_id, consents=consents, rows=rows,
+            applicant_id=applicant_id, consents=current, past_consents=past, rows=rows,
             applications=applications, grievances=grievances,
             plans=borrower_plans(loans) if page in {"plans", "notices"} else [], **ctx,
         )

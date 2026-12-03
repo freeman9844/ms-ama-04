@@ -262,18 +262,27 @@ def test_borrower_index_shows_seller_cards_with_initial_avatar(env):
     assert re.search(r'<span class="avatar av-\d" aria-hidden="true">S</span>', page)
 
 
-def test_consents_page_shows_own_consents_notices_proof_and_revoke(env):
+def test_consents_page_splits_current_and_previous(env):
     client, _, _ = env
     page = client.get(f"{HOME}/consents", headers=CUSTOMER).text
     assert '<li class="n-consents active">' in page
-    assert "c-1" in page and "c-0" in page and "c-9" not in page
-    assert "계좌 거래내역" in page and "운전자금 대출 심사" in page
-    assert "유효" in page and "만료" in page
-    assert "동의 만료 예정 안내" in page and "2027년 1월 30일에 만료됩니다." in page
-    assert f'href="{HOME}/consents/c-0/proof"' in page
-    # 철회는 유효한 동의에만 있다.
-    assert f'action="{HOME}/consents/c-1/revoke"' in page
-    assert "/consents/c-0/revoke" not in page
+    current, past = page.split('<details class="past-consents">', 1)
+    assert "c-1" in current and "c-0" not in current and "c-9" not in page
+    assert "계좌 거래내역" in current and "운전자금 대출 심사" in current and "유효" in current
+    assert "동의 만료 예정 안내" in current and "2027년 1월 30일에 만료됩니다." in current
+    # 철회는 현재 유효한 동의에만 있다.
+    assert f'action="{HOME}/consents/c-1/revoke"' in current
+    # 이전 동의는 접힌 기록 안에 있고 삭제 증명 링크가 살아 있다.
+    assert "이전 동의 기록 (1)" in past and "c-0" in past and "만료" in past
+    assert f'href="{HOME}/consents/c-0/proof"' in past and "/consents/c-0/revoke" not in page
+
+
+def test_consents_without_applications_are_all_current(raw, key):
+    deps = ConsoleDeps(store=FakeStore([]), raw=raw, queue=FakeQueue(), pseudonym_key=key,
+                       privacy=FakePrivacy([consent("c-1", "app-1")], [], []))
+    client = TestClient(create_app(deps), cookies={"ama_locale_v2": "ko"})
+    page = client.get(f"{HOME}/consents", headers=CUSTOMER).text
+    assert "c-1" in page and "past-consents" not in page
 
 
 def test_grievances_page_offers_only_own_decided_applications(env):
