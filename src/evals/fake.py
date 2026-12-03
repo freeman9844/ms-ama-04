@@ -140,6 +140,7 @@ class FakeAzure:
                          for c in claims],
             "feedback": "",
             "summary_supported": True,
+            "summary_unsupported_phrase": "",
             "score_supported": True,
             "check_verdicts": [
                 {"check_index": c["check_index"], "supported": True, "reason": "Matches the evidence."} for c in checks
