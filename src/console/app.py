@@ -664,13 +664,16 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         return RedirectResponse(f"/applications/{quote(req.application_id, safe='')}", status_code=303)
 
     def customer(request: Request) -> Principal:
-        """고객 페이지는 콘솔 역할을 묻지 않는다. 로그인(또는 데모 주체)만 있으면 된다."""
+        """고객 페이지는 경로의 셀러로 행동한다. 차주 신원 체계가 없으므로 데모 모드에서만 로그인만으로 열고,
+        Easy Auth 모드에서는 심사역·관리자의 대리 진입만 허용한다(다른 셀러의 신청·동의·플랜 조작 방지)."""
         if login_on and deps.demo_password is not None:
             # WAF IP 규칙을 끈 동안에는 데모 비밀번호가 유일한 진입 통제다.
             require_demo_session(request)
         user = deps.demo_principal or parse_principal(request.headers.get(PRINCIPAL_HEADER))
         if user is None:
             raise HTTPException(401, "login required")
+        if deps.demo_principal is None and not user.can_decide:
+            raise HTTPException(403, "CreditOfficer or CreditManager role required")
         return user
 
     async def customer_form(request: Request) -> Posted:

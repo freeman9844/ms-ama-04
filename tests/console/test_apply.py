@@ -10,7 +10,7 @@ from journey.models import KST
 from tests.console.test_app import NO_ROLE, FakeQueue, FakeStore, principal
 
 NOW = datetime(2026, 11, 4, 10, 0, tzinfo=KST)
-CUSTOMER = NO_ROLE
+CUSTOMER = principal(CREDIT_OFFICER, oid="oid-seller")
 VALID = {
     "applicant_id": "seller-dailylook-01",
     "consent_account": "on",
@@ -43,9 +43,10 @@ def apply(client, headers=CUSTOMER, **fields):
     return client.post("/apply", data={k: v for k, v in form.items() if v is not None}, headers=headers)
 
 
-def test_apply_page_needs_login_but_no_console_role(env):
+def test_apply_page_needs_decider_role_under_easy_auth(env):
     client, _, _ = env
     assert client.get("/apply").status_code == 401
+    assert client.get("/apply?applicant_id=seller-dailylook-01", headers=NO_ROLE).status_code == 403
     page = client.get("/apply?applicant_id=seller-dailylook-01", headers=CUSTOMER)
     assert page.status_code == 200
     html = page.text

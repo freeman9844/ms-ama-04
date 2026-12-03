@@ -178,7 +178,7 @@ def post(client, headers, path, token_path, **form):
 
 # ── 고객 콘솔(내 대출 관리) ──
 
-CUSTOMER = principal(oid="oid-seller", name="김셀러")
+CUSTOMER = principal(CREDIT_OFFICER, oid="oid-seller", name="김셀러")
 HOME = "/borrower/seller-dailylook-01"
 
 
@@ -221,10 +221,20 @@ def test_officer_menu_has_no_legacy_krw_entry(env):
 
 
 @pytest.mark.parametrize("path", ["/borrower", HOME, f"{HOME}/plans", f"{HOME}/consents", f"{HOME}/consents/c-0/proof"])
-def test_customer_pages_need_login_only(env, path):
+def test_customer_pages_need_decider_role_under_easy_auth(env, path):
     client, _, _ = env
     assert client.get(path).status_code == 401
+    assert client.get(path, headers=principal(oid="oid-seller")).status_code == 403
+    assert client.get(path, headers=AUDITOR_H).status_code == 403
     assert client.get(path, headers=CUSTOMER).status_code == 200
+    assert client.get(path, headers=MANAGER).status_code == 200
+
+
+def test_role_less_user_cannot_act_for_a_seller(env):
+    client, queue, privacy = env
+    token = csrf(client, CUSTOMER, f"{HOME}/consents")
+    resp = client.post(f"{HOME}/consents/c-1/revoke", headers=principal(oid="oid-seller"), data={"csrf": token})
+    assert resp.status_code == 403 and not queue.sent and privacy.consents["c-1"]["status"] != "revoked"
 
 
 def test_unknown_customer_menu_is_404(env):
