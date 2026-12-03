@@ -41,17 +41,17 @@ class Node:
 
 
 NODES: tuple[Node, ...] = (
-    Node("appgw", "Application Gateway", ("microsoft.network/applicationgateways",), ("appgw",), ()),
+    Node("appgw", "Application Gateway", ("microsoft.network/applicationgateways",), ("agw",), ()),
     Node("console", "심사역 콘솔", ("microsoft.app/containerapps",), ("ca-console",), ("console",), core=True),
-    Node("queues", "작업 큐", ("microsoft.storage/storageaccounts",), ("st",), ()),
+    Node("queues", "작업 큐", ("microsoft.storage/storageaccounts",), ("stfn",), ()),
     Node("orchestrator", "오케스트레이터", ("microsoft.web/sites",), ("func-",), ("orchestrator", "func-"), core=True),
     Node("cosmos", "Cosmos DB", ("microsoft.documentdb/databaseaccounts",), ("cosmos",), ()),
     Node("policy", "Policy 엔진", ("microsoft.app/containerapps",), ("ca-policy",), ("policy",)),
     Node("mockapi", "Mock API", ("microsoft.app/containerapps",), ("ca-mockapi",), ("mockapi",)),
-    Node("foundry", "Foundry", ("microsoft.cognitiveservices/accounts",), ("aif", "foundry"), (), core=True),
+    Node("foundry", "Foundry", ("microsoft.cognitiveservices/accounts",), ("ais",), (), core=True),
     Node("apim", "AI 게이트웨이(APIM)", ("microsoft.apimanagement/service",), ("apim-",), ("apim-",), core=True),
     Node("models", "모델 배포", ("microsoft.cognitiveservices/accounts/deployments",), (), ()),
-    Node("blob", "Blob Storage", ("microsoft.storage/storageaccounts",), ("st",), ()),
+    Node("blob", "Blob Storage", ("microsoft.storage/storageaccounts",), ("stdat",), ()),
     Node("keyvault", "Key Vault", ("microsoft.keyvault/vaults",), ("kv",), ()),
     Node("search", "AI Search", ("microsoft.search/searchservices",), ("srch", "search"), ()),
     Node("servicebus", "Service Bus", ("microsoft.servicebus/namespaces",), ("sb",), (), pausable=True),

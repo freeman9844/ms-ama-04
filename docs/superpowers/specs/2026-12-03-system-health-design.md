@@ -141,6 +141,19 @@ officer-assistant       ●   15   0%   0    1    3.1s   48K   2%     —       
 3. **Foundry 트레이스·`AppDependencies` 대상 이름:** 화살표 대응 표는 실제 `Target`·`Type` 값을 보고 정한다.
 4. **NSG·ARM 접근:** 콘솔에서 `api.loganalytics.io`·`management.azure.com` 호출이 실제로 되는지 배포 후 확인.
 
+### 실데이터 확인 결과(2026-12-03, `rg-amalend`·`log-amalend`, 읽기 전용 조회)
+
+- **쿼리 실행:** `QUERIES` 9개와 경보 4개 KQL이 오류 없이 열을 돌려준다. `exceptions`의 열 별칭 `count`도 그대로 동작한다(열 `role`·`type`·`count`).
+- **게이트웨이 구독(위험 1):** `ApiManagementGatewayLogs`의 `ApimSubscriptionId`가 `gw-analyst`·`gw-reviewer` 등 `gw-*`로 나오고 `ApiId`는 `openai`·`decision`이다. `decision` 호출은 구독 값이 빈 문자열이다. 에이전트별 429·403·지연을 나눌 수 있다.
+- **토큰 지표:** AppMetrics의 합계 이름은 `Total Tokens`가 맞다. 그러나 `Properties["_MS.MetricNamespace"]`는 비어 있어 네임스페이스 `ama-llm` 필터는 0행이었다. `agent` 차원이 `gw-*`인 것으로 거르도록 `tokens` 쿼리를 고쳤다.
+- **Resource Health 지원(위험 2):** 리소스 그룹 조회는 페이지가 4쪽이고 `nextLink`를 따라가야 전부 나온다. Cosmos·Key Vault·AI Search·Storage·APIM·Application Gateway·Foundry(`ais-`)·Functions(`Unknown`)만 나오고, Container Apps(`ca-*`)는 나오지 않는다. 그래서 `console`·`policy`·`mockapi` 노드는 `AppRequests` 신호로만 판정한다. 모델 배포(`accounts/deployments`)도 나오지 않아 `models` 노드는 APIM→모델 화살표 신호로만 판정한다.
+- **의존성 대상(위험 3):** `AppDependencies.Target`은 호스트명(`*.documents.azure.com`, `*.queue.core.windows.net`, `*.blob.core.windows.net`, `*.vault.azure.net`, `ais-*.services.ai.azure.com`, `ca-policy.*`, `ca-mockapi.*`)이라 `EDGES.match`가 그대로 맞는다. 호출 역할 이름은 `console`·`orchestrator`·`policy`·`mockapi`이고 Functions 요청 역할은 `func-*`다. `Target`에는 SDK 스팬 이름(`ContainerProxy.read_item` 등)도 섞여 있으나 어느 `match`에도 걸리지 않는다. Service Bus 대상은 없다(일시 정지).
+- **노드 이름 접두사:** 실제 이름은 Application Gateway `agw-*`, Foundry `ais-*`, Storage `stfn*`(큐·테이블)·`stdat*`(데이터 Blob)·`stagt*`(Foundry 에이전트 저장소)다. 기존 접두사 `appgw`·`aif`/`foundry`는 맞지 않았고 `queues`·`blob`이 같은 `st` 접두사로 세 계정에 모두 걸렸다. `appgw`→`agw`, `foundry`→`ais`, `queues`→`stfn`, `blob`→`stdat`로 고쳤다. `stagt*`는 "기타 리소스"에 나온다. `models`는 접두사가 비어 있어 어떤 리소스와도 맞지 않는다(의도대로).
+- **채팅·번역 결과 코드:** `chat`의 `result`는 `ok`·`blocked` 같은 코드값이다. `translate`는 `console.translate` 로거가 INFO가 아니어서 0행이었다(`main.py`에서 INFO로 올림, 배포 뒤 확인 필요).
+- **콘솔 실패율:** 24시간 `AppRequests` 기준 `console` 역할은 3,769건 중 960건이 `Success == false`다. 7일 기준 실패의 대부분이 404(1,067건)이고 405·422·409가 뒤따른다. 노드 실패율 기준(> 1%)으로는 주의로 보인다. 4xx를 실패로 셀지는 정해야 한다(Task 9 한계에 적을지 결정).
+- **Cosmos 원천:** 사설망 전용이라 이 단계에서는 실행하지 못했다. 쿼리는 코드(`monitoring.py`) 경로와 단위 테스트로만 확인했다.
+- **아직 못 한 것(위험 4):** 콘솔 컨테이너에서의 `api.loganalytics.io`·`management.azure.com` 도달은 배포 뒤 확인한다.
+
 ## 빌더에게 맡기는 것
 
 부분 HTML 경로 이름, 어댑터·모듈 구조, 캐시 구현, SVG 좌표·스타일(기존 `console.css` 톤), 딥링크 URL 형식, 환경 변수 이름, 경보 기준 JSON 위치, KQL 세부, 테스트 구성(기존 `tests/console/` 패턴).

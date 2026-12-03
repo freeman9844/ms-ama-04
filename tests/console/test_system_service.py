@@ -133,6 +133,22 @@ def test_tokens_are_keyed_by_gateway_subscription():
 def test_tokens_query_counts_total_tokens_only():
     from console.system_service import QUERIES
     assert 'Name == "Total Tokens"' in QUERIES["tokens"]
+    assert "_MS.MetricNamespace" not in QUERIES["tokens"]  # AppMetrics에는 네임스페이스가 남지 않는다
+
+
+def test_deployed_resource_names_match_exactly_one_node():
+    from console.system_rules import NODES
+    deployed = {
+        "microsoft.network/applicationgateways": "agw-amalend",
+        "microsoft.cognitiveservices/accounts": "ais-gaz7yh2zic7zc",
+        "microsoft.keyvault/vaults": "kvgaz7yh2zic7zc",
+    }
+    storage = {"stfngaz7yh2zic7zc": "queues", "stdatgaz7yh2zic7zc": "blob", "stagtgaz7yh2zic7zc": None}
+    for rtype, name in deployed.items():
+        assert sum(1 for n in NODES if rtype in n.resource_types and name.startswith(n.name_prefixes)) == 1, name
+    for name, key in storage.items():
+        hits = [n.key for n in NODES if "microsoft.storage/storageaccounts" in n.resource_types and name.startswith(n.name_prefixes)]
+        assert hits == ([key] if key else []), name
 
 
 def test_in_flight_query_is_reused_while_slow():

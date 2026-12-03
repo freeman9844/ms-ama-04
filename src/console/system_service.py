@@ -39,7 +39,7 @@ _LOG = logging.getLogger("console.system")
 QUALITY_HOURS = 24
 EXCEPTIONS_HOURS = 24
 
-# 열 이름은 Task 5에서 실제 테이블 스키마로 확인한다.
+# 열 이름과 값은 배포 환경 Log Analytics에서 확인했다(spec "위험·확인 필요").
 QUERIES: dict[str, str] = {
     "requests": "AppRequests | summarize total = count(), failed = countif(Success == false) by role = AppRoleName",
     "dependencies": (
@@ -53,9 +53,9 @@ QUERIES: dict[str, str] = {
         "by subscription = ApimSubscriptionId, api = ApiId"
     ),
     # llm-emit-token-metric은 Prompt/Completion/Total Tokens를 따로 보낸다. 합계만 쓰고, agent 차원은 APIM 구독 이름(gw-*)이다.
-    # AppMetrics의 정확한 Name 값은 Task 5 실환경 검증에서 확인한다.
+    # AppMetrics는 지표 네임스페이스(ama-llm)를 열이나 Properties에 남기지 않으므로 agent 차원이 gw-*인 것으로 가른다.
     "tokens": (
-        'AppMetrics | where Name == "Total Tokens" and tostring(Properties["_MS.MetricNamespace"]) == "ama-llm" '
+        'AppMetrics | where Name == "Total Tokens" and tostring(Properties.agent) startswith "gw-" '
         "| summarize tokens = sum(Sum) by agent = tostring(Properties.agent)"
     ),
     "appgw": "AGWAccessLogs | summarize total = count(), failed = countif(HttpStatus >= 500)",
