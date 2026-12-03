@@ -52,8 +52,10 @@ QUERIES: dict[str, str] = {
         "backend_failed = countif(BackendResponseCode >= 500), p95_ms = percentile(TotalTime, 95) "
         "by subscription = ApimSubscriptionId, api = ApiId"
     ),
+    # llm-emit-token-metric은 Prompt/Completion/Total Tokens를 따로 보낸다. 합계만 쓰고, agent 차원은 APIM 구독 이름(gw-*)이다.
+    # AppMetrics의 정확한 Name 값은 Task 5 실환경 검증에서 확인한다.
     "tokens": (
-        'AppMetrics | where tostring(Properties["_MS.MetricNamespace"]) == "ama-llm" '
+        'AppMetrics | where Name == "Total Tokens" and tostring(Properties["_MS.MetricNamespace"]) == "ama-llm" '
         "| summarize tokens = sum(Sum) by agent = tostring(Properties.agent)"
     ),
     "appgw": "AGWAccessLogs | summarize total = count(), failed = countif(HttpStatus >= 500)",
@@ -169,6 +171,8 @@ class SystemHealth:
         self._cache: dict[tuple[str, int | None], Section] = {}
         self._locks: dict[tuple[str, int | None], threading.Lock] = {}
         self._locks_guard = threading.Lock()
+        self._inflight: dict[tuple[str, timedelta | None], Future] = {}
+        self._inflight_guard = threading.Lock()
 
     # 캐시와 원천 호출
 
@@ -186,8 +190,24 @@ class SystemHealth:
                 self._cache.pop(key, None)
             return section
 
-    def _submit(self, calls: dict[str, Callable[[], Any]]) -> tuple[dict[str, Future], float]:
-        return {name: _POOL.submit(fn) for name, fn in calls.items()}, time.monotonic() + self.timeout
+    def _submit(self, calls: dict[str, tuple[timedelta | None, Callable[[], Any]]]) -> tuple[dict[str, Future], float]:
+        return {name: self._start((name, span), fn) for name, (span, fn) in calls.items()}, time.monotonic() + self.timeout
+
+    def _start(self, key: tuple[str, timedelta | None], fn: Callable[[], Any]) -> Future:
+        """같은 (이름, 기간) 조회가 진행 중이면 새로 내지 않고 그 future를 재사용한다. 느린 원천에서 작업자가 쌓이지 않게 한다."""
+        with self._inflight_guard:
+            running = self._inflight.get(key)
+            if running is not None and not running.done():
+                return running
+            future = self._inflight[key] = _POOL.submit(fn)
+
+        def clear(done: Future) -> None:
+            with self._inflight_guard:
+                if self._inflight.get(key) is done:
+                    del self._inflight[key]
+
+        future.add_done_callback(clear)
+        return future
 
     @staticmethod
     def _collect(pending: tuple[dict[str, Future], float]) -> dict[str, tuple[Any, str | None]]:
@@ -197,13 +217,12 @@ class SystemHealth:
             try:
                 results[name] = (future.result(timeout=max(0.0, deadline - time.monotonic())), None)
             except Exception as exc:  # 한 조회의 실패가 섹션 전체로 번지지 않게 이름만 남긴다
-                future.cancel()
                 _LOG.warning("system health query failed name=%s error=%s", name, type(exc).__name__)
                 results[name] = (None, _error_name(exc))
         return results
 
-    def _logs(self, name: str, span: timedelta) -> Callable[[], list[dict[str, Any]]]:
-        return partial(self.source.logs, name, QUERIES[name], span)
+    def _logs(self, name: str, span: timedelta) -> tuple[timedelta, Callable[[], list[dict[str, Any]]]]:
+        return span, partial(self.source.logs, name, QUERIES[name], span)
 
     def _failed(self, error: str) -> Section:
         return Section(False, None, self.clock(), error)
@@ -214,8 +233,9 @@ class SystemHealth:
         return self._cached(("alerts", None), self._compute_alerts)
 
     def _compute_alerts(self) -> Section:
-        calls: dict[str, Callable[[], Any]] = {
-            a["name"]: partial(self.source.logs, a["name"], a["query"], _duration(a["window"])) for a in self.alert_rules
+        calls: dict[str, tuple[timedelta | None, Callable[[], Any]]] = {
+            a["name"]: (_duration(a["window"]), partial(self.source.logs, a["name"], a["query"], _duration(a["window"])))
+            for a in self.alert_rules
         }
         calls["exceptions"] = self._logs("exceptions", timedelta(hours=EXCEPTIONS_HOURS))
         results = self._collect(self._submit(calls))
@@ -241,7 +261,7 @@ class SystemHealth:
 
     def _compute_flow(self, hours: int) -> Section:
         span = timedelta(hours=hours)
-        calls: dict[str, Callable[[], Any]] = {"resources": self.source.resources}
+        calls: dict[str, tuple[timedelta | None, Callable[[], Any]]] = {"resources": (None, self.source.resources)}
         calls.update({name: self._logs(name, span) for name in ("requests", "dependencies", "gateway", "appgw")})
         pending = self._submit(calls)
         alerts = self.alerts()  # 위 조회와 겹쳐 실행되도록 결과를 모으기 전에 부른다
@@ -355,7 +375,7 @@ class SystemHealth:
         results = self._collect(self._submit({
             "gateway": self._logs("gateway", span),
             "tokens": self._logs("tokens", span),
-            "cosmos": partial(self.source.cosmos_quality, since),
+            "cosmos": (day, partial(self.source.cosmos_quality, since)),
             "chat": self._logs("chat", day),
             "translate": self._logs("translate", day),
             "pretranslate": self._logs("pretranslate", day),
@@ -388,7 +408,7 @@ class SystemHealth:
         for agent in AGENTS:
             own = [r for r in gateway if r.get("subscription") == agent.subscription and r.get("api") != "decision"]
             q = None if agent.name in unavailable else quality.get(agent.name)
-            tok = None if tokens is None else tokens.get(agent.name, 0)
+            tok = None if tokens is None else tokens.get(agent.subscription, 0)
             rows.append(self._agent_row(
                 agent.name, own, tok, None if tok is None else tok / (hours * 60) * 100 / agent.tpm, q,
                 f'ApiManagementGatewayLogs | where ApimSubscriptionId == "{agent.subscription}" and ResponseCode >= 400 '

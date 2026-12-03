@@ -119,3 +119,28 @@ def test_decision_row_comes_from_decision_api():
     rows = {r["name"]: r for r in SystemHealth(FakeSource(logs={"gateway": gateway}), NONE).agents(1).data["rows"]}
     assert (rows["txn-classifier (Decision-1.1)"]["total"], rows["txn-classifier (Decision-1.1)"]["level"]) == (40, Level.WARN)
     assert (rows["txn-classifier"]["total"], rows["txn-classifier"]["level"]) == (25, Level.OK)
+
+
+def test_tokens_are_keyed_by_gateway_subscription():
+    gateway = [{"subscription": "gw-analyst", "api": "agents", "total": 100, "failed": 0, "throttled": 0, "blocked": 0, "backend_failed": 0, "p95_ms": 5}]
+    tokens = [{"agent": "gw-analyst", "tokens": 25000}, {"agent": "", "tokens": 999}]
+    rows = {r["name"]: r for r in SystemHealth(FakeSource(logs={"gateway": gateway, "tokens": tokens}), NONE).agents(60).data["rows"]}
+    assert rows["underwriting-analyst"]["tokens"] == 25000
+    assert rows["underwriting-analyst"]["tpm_pct"] == 25000 / (60 * 60) * 100 / 250000
+    assert rows["early-warning-investigator"]["tokens"] == 0
+
+
+def test_tokens_query_counts_total_tokens_only():
+    from console.system_service import QUERIES
+    assert 'Name == "Total Tokens"' in QUERIES["tokens"]
+
+
+def test_in_flight_query_is_reused_while_slow():
+    src = FakeSource(delay={"gateway": 0.4})
+    s = SystemHealth(src, NONE, timeout=0.05)
+    assert s.agents(1).ok is False
+    assert s.agents(1).ok is False
+    assert src.calls.count("gateway") == 1
+    time.sleep(0.6)
+    assert s.agents(1).ok is False
+    assert src.calls.count("gateway") == 2
