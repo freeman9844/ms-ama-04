@@ -162,6 +162,13 @@ def test_specs_are_strict_with_tools_and_code_interpreter():
     assert_strict(REVIEWER_OUTPUT_SCHEMA)
 
 
+def test_analyst_is_told_to_query_and_cite_transactions():
+    # d632262에서 이 지시가 빠져 분석가가 거래를 조회·인용하지 않았고 콘솔 '근거 거래'가 비었다.
+    assert "query_transactions" in ANALYST_INSTRUCTIONS and "txn_ids" in ANALYST_INSTRUCTIONS
+    txn_ids = ANALYST_OUTPUT_SCHEMA["properties"]["claims"]["items"]["properties"]["txn_ids"]
+    assert "query_transactions" in txn_ids["description"]
+
+
 def test_context_requires_usd_features_and_transactions(cases):
     ctx = context(cases)
     with pytest.raises(ValueError, match="USD"):

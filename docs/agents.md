@@ -56,7 +56,7 @@
 ## 심사(분석가·검토자)
 
 - **목적:** 분석가는 “현재 근거로 신청액 전액을 승인할 수 있는가?”에 답하고 검토자는 그 근거를 검증한다. v2 권고는 `approve`(전액 승인 권고), `refer`(판단 보류), `decline`(전액 승인 비권고) 중 하나다. 대체 금액·기간·상환 구조를 제안하지 않는다. **최종 결정은 심사역이 한다.**
-- **분석가 도구 allowlist(`src/agents/underwriting.py`):** `get_metrics`, `get_monthly_series`, `get_settlement_summary`(정산 원장 대사 요약, 집계만), `query_transactions`(가명 거래, 최대 `MAX_TXNS=20`), 그리고 Foundry 내장 `code_interpreter`. 쓰기 도구 없음.
+- **분석가 도구 allowlist(`src/agents/underwriting.py`):** `get_metrics`, `get_monthly_series`, `get_settlement_summary`(정산 원장 대사 요약, 집계만), `query_transactions`(가명 거래, 최대 `MAX_TXNS=20`), 그리고 Foundry 내장 `code_interpreter`. 쓰기 도구 없음. 지시문과 출력 스키마(`txn_ids` 설명)는 핵심 주장의 범주(예: `owner_transfer`·`loan_repayment`·`high_cost_lender`·`revenue`)를 `query_transactions`로 조회해 받은 `txn_id`를 그 주장의 `txn_ids`에 넣게 한다. 2026-11-29 `d632262`에서 이 지시가 빠져 분석가가 거래를 거의 조회하지 않았고(2026-12-03 최근 20건 중 거래 인용 2건) 콘솔 `근거 거래`가 비었다. 2026-12-03에 되살렸다. 검사(`check_grounding`)는 거래 인용을 강제하지 않는다.
 - **검토자:** 도구 없음. 주장별 근거 충족을 예/아니오로 판정한다. 주장이 월별 계절 지수(`S:YYYY-MM:index`)를 하나라도 인용하면 입력에 전체 월별 지수와 기준(`seasonal_index`, 1.0 = 관측 기간 월평균)을 함께 넣어 "최저·낮다" 같은 비교를 판정할 수 있게 한다(2026-11-12, 최근 16건 중 추가 라운드 10건의 9건이 이 비교 주장 반려였다).
 - **반성 패턴:** 결정적 정책·수치 검사(`check_grounding`, 숫자 허용 오차 2%) → 독립 검토 → 지적 사항을 다음 초안에 반영하며 최대 3라운드 진행한다. 통과한 초안만 의견서가 된다.
 - **요약:** `summary`는 6\~8문장 안에서 현금흐름·정산·셀러 신호가 전액 권고를 뒷받침하거나 약화하는 이유를 설명한다. 남은 불확실성과 확인할 자료를 밝힌다. 신청액·정책 한도·입금액은 근거로 인용할 수 있지만 어느 필드에서도 새 대출 금액을 제안하지 않는다.
