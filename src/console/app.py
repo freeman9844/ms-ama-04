@@ -149,7 +149,8 @@ DEMO_APPLICANTS = USD_SCENE_SELLER_IDS
 SCENE_APPLICANTS = tuple(a for a in DEMO_APPLICANTS if a in {
     "seller-snackbox-22", "seller-campgear-23", "seller-teahouse-24", "seller-knitroom-04", "seller-leather-14",
     "seller-tint-17", "seller-phonecase-25", "seller-popup-29", "seller-toyland-26", "seller-vitamin-27",
-    "seller-golfgear-28", "seller-gearstore-06", "seller-linen-10", "seller-dailylook-01", "seller-tangerine-15"})
+    "seller-golfgear-28", "seller-gearstore-06", "seller-linen-10", "seller-dailylook-01", "seller-tangerine-15",
+    "seller-petcare-16"})
 # 큐로 보낸 작업이 반영될 때까지 결과 화면을 짧게 다시 읽는다(최대 WATCH_LIMIT회).
 # 신청 상세(/applications/{id})의 모든 자동 새로 고침 주기.
 DETAIL_REFRESH_SECONDS = 10

@@ -153,7 +153,9 @@ def summarize(paths: list[PathResult]) -> dict:
 
 
 def _plan(sellers: list[str], seeds: int, shifts: tuple[int, ...]) -> list[tuple]:
-    return [(s, sc, us.SEED + i, shift) for s in sellers for sc in postloan.FlowScenario
+    # MISSED_DEBIT는 자금 악화가 아닌 운영 장애(출금 동의 누락)라 선행 일수를 잴 대상이 아니다.
+    scenarios = [sc for sc in postloan.FlowScenario if sc is not postloan.FlowScenario.MISSED_DEBIT]
+    return [(s, sc, us.SEED + i, shift) for s in sellers for sc in scenarios
             for shift in (shifts if sc is not postloan.FlowScenario.STABLE else shifts[:1]) for i in range(seeds)]
 
 

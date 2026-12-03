@@ -2510,6 +2510,19 @@ def test_first_miss_auto_sends_without_hold(mock_app):
     assert [c["by"] for c in officer_contacts(deps, rid)] == ["agent"]
 
 
+def test_petcare_missed_debit_scene_auto_sends_then_retry_clears_the_case(mock_app):
+    # 데모 장면(mock 시나리오 MISSED_DEBIT): 경보 없는 첫 미납 → 자동 발송, 재출금이 잔액을 갚아 재생은 끝까지 간다.
+    deps = make_deps(mock_app, agents=FirstMissAgents())
+    approved_loan(deps, applicant_id="seller-petcare-16")
+    rid = replay(deps)["replay_id"]
+    (case,) = cases(deps)
+    assert case["missed_count"] == 1 and case["recent_alert"] is None
+    assert case["proposal"]["autonomy"] == {"mode": "auto", "reasons": []}
+    assert case["status"] == "contacted" and case["balance_cents"] == 0
+    assert [c["by"] for c in officer_contacts(deps, rid)] == ["agent"]
+    assert loan(deps)["monitoring"]["status"] == "completed"
+
+
 def test_auto_send_redelivery_records_contact_once(mock_app, monkeypatch):
     outbox = Outbox()
     deps = missing_first_due(make_deps(mock_app, events=outbox, agents=FirstMissAgents()))

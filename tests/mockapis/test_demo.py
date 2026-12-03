@@ -154,5 +154,6 @@ def test_postloan_ledger_start_matches_mock_dues_on_weekend_as_of():
         flow = store.usd_flow(applicant_id, "loan", 500_000, 84_000)
         flow_start = min(t.booked_on for t in flow.transactions)
         assert flow_start == flow.start == next_business_day(saturday), applicant_id
-        debits = {t.booked_on for t in flow.transactions if t.amount_cents == -84_000}
+        # 재출금(MISSED_DEBIT)은 회차 표시 없이 상환일 밖에 나간다. 예정 출금만 상환일과 맞아야 한다.
+        debits = {t.booked_on for t in flow.transactions if t.amount_cents == -84_000 and t.scheduled_item_key}
         assert debits <= set(due_dates(flow_start, POSTLOAN_DAYS)), applicant_id
