@@ -33,6 +33,12 @@ class UsdConsentResponse(UsdProduct):
     expires_at: datetime
 
 
+class UsdTokenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scopes: list[ConsentScope]
+
+
 FAULT_MODES = ("none", "unavailable", "flaky")
 
 
@@ -111,6 +117,24 @@ def create_app(
                                USD_V1)
         return UsdConsentResponse(**USD_V1.model_dump(), consent_id=grant.consent_id,
                                   token=issue_token(grant, secret), expires_at=grant.expires_at)
+
+    @app.post("/consents/{consent_id}/token")
+    def reissue_token(consent_id: str, req: UsdTokenRequest) -> UsdConsentResponse:
+        """같은 동의에 대해 범위만 좁힌 토큰을 다시 서명한다(사후 감시가 심사 동의를 재사용)."""
+        if state["fault"] == "unavailable":
+            raise _error(503, "unavailable")
+        grant = registry.get(consent_id)
+        if not isinstance(grant, UsdConsentGrant):
+            raise _error(404, "unknown_consent")
+        if not registry.active(consent_id):
+            raise _error(401, "revoked")
+        if clock() >= grant.expires_at:
+            raise _error(401, "expired")
+        if not req.scopes or not set(req.scopes) <= grant.scopes:
+            raise _error(403, "scope")
+        narrowed = grant.model_copy(update={"scopes": frozenset(req.scopes)})
+        return UsdConsentResponse(**USD_V1.model_dump(), consent_id=consent_id,
+                                  token=issue_token(narrowed, secret), expires_at=grant.expires_at)
 
     @app.post("/consents/{consent_id}/revoke", status_code=204)
     def revoke_consent(consent_id: str) -> Response:
