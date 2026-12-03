@@ -38,11 +38,12 @@ APPLICATION_SCOPE = portfolio_sql(cents="requested_amount_cents")
 LOAN_SCOPE = portfolio_sql(cents="amount_cents")
 
 
+REAL_ONLY = "NOT STARTSWITH(c.id, 'smoke-') AND (NOT IS_STRING(c.source) OR c.source NOT IN ('load', 'fault'))"
 _LIST_QUERY = (
     "SELECT TOP @limit c.id, c.applicant_id, c.status, c.product_version, c.currency, c.language, "
     "c.requested_amount_cents, c.updated_at, c.source, "
     f"{_OPINION} FROM c "
-    "WHERE {scope} AND NOT STARTSWITH(c.id, 'smoke-') AND (NOT IS_STRING(c.source) OR c.source NOT IN ('load', 'fault')) "
+    f"WHERE {{scope}} AND {REAL_ONLY} "
     "ORDER BY c.updated_at DESC"
 )
 # 홈 통계는 모든 신청(테스트 포함)을 집계한다. 상태·권고만 읽는다.
@@ -351,6 +352,8 @@ def demo_principal(env: Mapping[str, str]) -> Principal | None:
 
 
 def build_deps(env: Mapping[str, str] = os.environ) -> ConsoleDeps:
+    from console.system_azure import build_system  # system_azure가 이 모듈의 상수를 import하므로 지연 import한다
+
     cfg = {name: env[name] for name in REQUIRED_ENV}
     demo = demo_principal(env)
     credential = ManagedIdentityCredential(client_id=cfg["AZURE_CLIENT_ID"])
@@ -370,4 +373,5 @@ def build_deps(env: Mapping[str, str] = os.environ) -> ConsoleDeps:
         translations=CosmosTranslations(db.get_container_client(TRANSLATIONS)),
         chat=build_chat(env, credential),
         translator=build_translator(env, credential),
+        system=build_system(env, credential, db),
     )

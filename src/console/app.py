@@ -99,6 +99,7 @@ from console.ops import (
 )
 from console.privacy import DEMO_ACTIONS, LABEL_FILTERS, PrivacyStore
 from console.statuses import STATUS_LABELS, TERMINAL
+from console.system_service import SystemHealth
 from console import translate
 from console.translate import MachineTranslation, PageTexts, mt_filters, page_scope, validate_texts
 from console.views import DECIDABLE, RawStore, case_masker, decision_for_display, detail_view, load_raw, reason_text
@@ -248,6 +249,8 @@ class ConsoleDeps:
     # 오케스트레이터가 미리 번역해 둔 문구(translations 컨테이너). 없으면 렌더 때 저장 번역을 쓰지 않는다.
     translations: TranslationReader | None = None
     usd_origination_enabled: bool = False
+    # /system 화면의 조회 서비스(console.system_azure.build_system). MONITOR_WORKSPACE_ID·MONITOR_SCOPE가 없으면 None이다.
+    system: SystemHealth | None = None
 
 
 def state_tag(*docs: Any) -> str:

@@ -57,7 +57,7 @@ def test_dockerfile_copies_everything_the_console_imports(tmp_path):
     code = (
         "import sys, pathlib; "
         f"sys.path[:] = [p for p in sys.path if p == {str(app)!r} or not (pathlib.Path(p) / 'shared').is_dir()]; "
-        "import console.app, console.adapters, console.views, console.ops; "
+        "import console.app, console.adapters, console.views, console.ops, console.system_service, console.system_azure; "
         "assert not [m for m in sys.modules if m.startswith('azure')], 'azure imported eagerly'"
     )
     env = {**os.environ, "PYTHONPATH": str(app)}
@@ -67,6 +67,7 @@ def test_dockerfile_copies_everything_the_console_imports(tmp_path):
     assert (app / "console" / "static" / "console.css").exists()
     assert not (app / "journey" / "activities.py").exists()
     assert (app / "evals" / "prices.json").exists()
+    assert (app / "shared" / "ops_alerts.json").exists()
     assert (app / "opsmetrics" / "summary.py").exists()
     assert not (app / "evals" / "runner.py").exists()
     assert (app / "policy" / "engine.py").exists() and (app / "policy" / "rulesets" / "usd-v1.yaml").exists()
