@@ -106,6 +106,7 @@ from journey.models import (
     CONSENT_PURPOSE,
     CONSENT_TTL_DAYS,
     KST,
+    AutoAdjustWithdraw,
     CollectionsDecision,
     ConsentCommand,
     UsdGrievanceDecision,
@@ -121,6 +122,7 @@ from journey.models import (
     replay_in_progress,
 )
 from journey.validation import REREVIEW_ERRORS, usd_rereview_error, validate_officer_decision
+from shared.auto_adjust import AUTO_ADJUST_TERMS_VERSION, auto_adjust_state
 from shared.opinions import archived_reply, opinion_state, published_opinion
 from shared.pseudonymize import Pseudonymizer
 from shared.product_context import has_foreign_money, is_usd, product_tags, require_product
@@ -639,8 +641,10 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         req = UsdStartRequest(**USD_V1.model_dump(), application_id=deps.new_application_id(),
                               applicant_id=form["applicant_id"].strip(), source=source,
                               requested_amount_cents=parse_requested_usd_cents(form["requested_amount_usd"]),
-                              requested_tenor_months=_int(form["requested_tenor_months"]), submitted_at=deps.clock())
-        deps.queue.send(START_QUEUE, req.model_dump(mode="json", exclude_none=True))
+                              requested_tenor_months=_int(form["requested_tenor_months"]), submitted_at=deps.clock(),
+                              auto_adjust_consent=source == "customer" and form.get("auto_adjust") == "on")
+        deps.queue.send(START_QUEUE, req.model_dump(
+            mode="json", exclude_none=True, exclude=None if req.auto_adjust_consent else {"auto_adjust_consent"}))
         return req
 
     @app.post("/applications")
@@ -669,7 +673,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
 
     def apply_form(user: Principal, status_code: int = 200, **ctx: Any) -> HTMLResponse:
         return render("apply.html", user, status_code, consent_items=CONSENT_ITEMS, purpose=CONSENT_PURPOSE,
-                      ttl_days=CONSENT_TTL_DAYS, **ctx)
+                      ttl_days=CONSENT_TTL_DAYS, auto_adjust_terms=AUTO_ADJUST_TERMS_VERSION, **ctx)
 
     @app.get("/apply", response_class=HTMLResponse)
     def apply_page(request: Request, applicant_id: str | None = None):
@@ -1241,6 +1245,21 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         text = (_("Plan (%(label)s) selected. Repayment continues on the current schedule.", label=label) if message.option == "keep"
                 else _("Plan (%(label)s) selected. The result appears in the Repayment plan menu once an officer confirms.", label=label))
         return customer_sent(user, applicant_id, "plans", text)
+
+    @app.post("/borrower/{applicant_id}/auto-adjust/withdraw", response_class=HTMLResponse)
+    def borrower_auto_adjust_withdraw(applicant_id: str, posted: Posted = Depends(customer_form)) -> HTMLResponse:
+        """상환 일정 자동 조정 끄기. 켜진 동의만 끌 수 있고(409) 다시 켜기는 없다."""
+        user, form = posted.user, posted.form
+        loan = monitoring_store().get_loan(form.get("loan_id", ""))
+        if loan is None or loan.get("applicant_id") != applicant_id:
+            raise HTTPException(404, "loan not found")
+        if auto_adjust_state(loan) != "on":
+            return borrower_page(user, applicant_id, "plans", 409, error=_("Automatic schedule adjustment is not on for this loan."))
+        message = AutoAdjustWithdraw(kind="auto_adjust_withdraw", loan_id=loan["id"],
+                                     requested_by=f"borrower:{applicant_id}"[:64])
+        queue_servicing(RESTRUCTURE_QUEUE, loan, message)
+        return customer_sent(user, applicant_id, "plans", _(
+            "Requested to turn off automatic schedule adjustment for loan %(id)s. It applies from the next step.", id=loan["id"]))
 
     @app.post("/applications/{application_id}/consents/{consent_id}/{action}", response_class=HTMLResponse)
     def consent_demo(application_id: str, consent_id: str, action: str, posted: Posted = Depends(decider_form)) -> HTMLResponse:

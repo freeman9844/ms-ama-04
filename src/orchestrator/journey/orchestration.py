@@ -16,6 +16,7 @@ from agents.underwriting import FLAG_ASSESSMENT_UNAVAILABLE
 from journey.metering import METER_KEY, TAGS_KEY, failed_record, step_records
 from journey.models import KST, WITHDRAWN_EVENT, Status, UsdStartRequest
 from journey.validation import parse_start_request, validate_officer_decision
+from shared.auto_adjust import consent_record
 from shared.segments import segment_of
 from shared.product_context import require_product
 
@@ -138,6 +139,7 @@ def _new_document(req: UsdStartRequest, received: datetime) -> dict[str, Any]:
         "officer_decision": None,
         "monitoring": None,
         "withdrawal": None,
+        "auto_adjust": consent_record(received.isoformat()) if req.auto_adjust_consent else None,
         "error": None,
     }
 

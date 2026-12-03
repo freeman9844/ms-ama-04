@@ -14,6 +14,7 @@ from agents.repayment import item_amount, item_key
 from console import i18n
 from console.i18n import _
 from console.views import RawData, RawStore, _map_strings, _text_functions
+from shared.auto_adjust import auto_adjust_state
 from shared.product_context import is_usd
 
 SEVERITY_LABELS = {"low": "Low", "medium": "Medium", "high": "High"}
@@ -136,6 +137,8 @@ SCRIPT_LABELS = {
     "balance_warning": "Low-balance warning",
     "early_reminder": "5-day early reminder",
     "self_plan_offer": "Repayment plan offer",
+    "auto_move_notice": "Automatic due-date move notice",
+    "auto_split_notice": "Automatic installment split notice",
 }
 # 추심 제안서가 심사역 승인으로 간 사유(agents.collections.autonomy_for·run_collections의 autonomy.reasons).
 # 사유 코드는 "hardship_signal:sales_slump"처럼 콜론 뒤 세부를 달 수 있다.
@@ -149,7 +152,13 @@ AUTONOMY_REASON_LABELS = {
     "send_time_check": "Blocked by the send-time check",
 }
 CONTACT_STATUS_LABELS = {"sent": "Sent", "deferred": "Deferred", "skipped": "Skipped"}
-CONTACT_REASON_LABELS = {"contact_hours": "Outside contact hours", "weekly_limit": "Over 7 contacts in 7 days", "no_options": "No options to choose"}
+CONTACT_REASON_LABELS = {
+    "contact_hours": "Outside contact hours",
+    "weekly_limit": "Over 7 contacts in 7 days",
+    "no_options": "No options to choose",
+    "already_moved": "Installment already moved",
+    "ambiguous_scheduled_debit": "Scheduled debit could not be identified",
+}
 PROPOSAL_LABELS = {
     "paid": "Closed: paid in full",
     "superseded": "Closed: balance changed",
@@ -329,6 +338,7 @@ def loan_view(
         **({"signal_hits": signal_metrics(weeks)} if usd else {}),
         **_plan_view(loan.get("repayment") or {}),
         "holds": sorted(mon.get("holds") or (), key=lambda h: list(HOLD_LABELS).index(h) if h in HOLD_LABELS else 99),
+        "auto_adjust": auto_adjust_state(loan),
     }
 
 
@@ -491,14 +501,19 @@ def _key_label(key: str) -> str:
 def _auto_contacts(
     mon: Mapping[str, Any], alert_id: str | None, contacts: Mapping[str, Any] | None
 ) -> list[dict[str, Any]]:
-    """이 경보로 나간 단계 자동 안내(조기경보 1·2단계). 문구는 연락 기록 문서에서 ref로 찾는다."""
+    """이 경보로 나간 단계 자동 안내(조기경보 1·2·3단계). 문구는 연락 기록 문서에서 ref로 찾는다.
+
+    사전 동의 대출의 2·3단계(auto)는 일정을 바로 바꾸고 알린 기록이다. 옛 문서에는 stage3 키가 없다."""
     escalation = mon.get("escalation") or {}
     by_ref = {c.get("ref"): c for c in (contacts or {}).get("contacts") or () if c.get("by") == "early_warning"}
     out = []
-    for stage in (1, 2):
+    for stage in (1, 2, 3):
         rec = escalation.get(f"stage{stage}")
         if not rec or not alert_id or rec.get("alert_id") != alert_id:
             continue
+        auto = bool(rec.get("auto"))
+        default_script = {1: "balance_warning", 2: "auto_move_notice" if auto else "self_plan_offer",
+                          3: "auto_split_notice"}[stage]
         sent = by_ref.get(f"{mon.get('replay_id')}-s{stage}") if rec.get("status") != "skipped" else None
         out.append(
             {
@@ -506,7 +521,9 @@ def _auto_contacts(
                 "on": rec.get("on"),
                 "status": rec.get("status"),
                 "reason": rec.get("reason"),
-                "script_id": (sent or {}).get("script_id") or ("balance_warning" if stage == 1 else "self_plan_offer"),
+                "auto": auto,
+                "change_id": rec.get("change_id"),
+                "script_id": (sent or {}).get("script_id") or default_script,
                 "text": (sent or {}).get("text"),
             }
         )
@@ -529,14 +546,7 @@ def _plan_view(led: Mapping[str, Any]) -> dict[str, Any]:
         after = [{"label": installment_label(i), "due_on": i.get("due_on"), amount: i.get(amount)}
                  for i in change.get("items") or ()]
         change = {**change, "before": before, "after": after}
-    history = [
-        {
-            **h,
-            "before": [{**b, "label": _key_label(b["key"])} for b in h.get("before") or ()],
-            "after": [{**a, "label": _key_label(a["key"])} for a in h.get("after") or ()],
-        }
-        for h in led.get("plan_history") or ()
-    ]
+    history = [_labelled(h) for h in led.get("plan_history") or ()]
     return {
         "offer": led.get("offer"),
         "plan_change": change,
@@ -571,7 +581,29 @@ def borrower_plan(loan: Mapping[str, Any], contacts: Mapping[str, Any] | None) -
         notices.append({"loan_id": loan["id"], "on": offer["sent_on"], "script_id": "self_plan_offer", "text": None,
                         "status": "sent", "reason": None, "plan_status": status})
     return {"loan_id": loan["id"], "offer": offer, "plan_change": change,
-            "notices": sorted(notices, key=lambda n: n["on"]), "status": status}
+            "notices": sorted(notices, key=lambda n: n["on"]), "status": status,
+            "auto_adjust": _auto_adjust_view(loan), "auto_changes": _auto_changes(led)}
+
+
+def _labelled(h: Mapping[str, Any]) -> dict[str, Any]:
+    """플랜 변경 이력 항목의 바뀌기 전·후 회차에 회차 라벨을 붙인다."""
+    return {
+        **h,
+        "before": [{**b, "label": _key_label(b["key"])} for b in h.get("before") or ()],
+        "after": [{**a, "label": _key_label(a["key"])} for a in h.get("after") or ()],
+    }
+
+
+def _auto_adjust_view(loan: Mapping[str, Any]) -> dict[str, Any]:
+    """사전 동의 상태(켜짐·꺼짐·없음)와 동의·끈 시각. 옛 대출은 none."""
+    record = loan.get("auto_adjust") if isinstance(loan.get("auto_adjust"), Mapping) else {}
+    return {"state": auto_adjust_state(loan), "terms_version": record.get("terms_version"),
+            "consented_at": record.get("consented_at"), "withdrawn_at": record.get("withdrawn_at")}
+
+
+def _auto_changes(led: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """사전 동의로 자동 적용된 일정 변경(읽기 전용)."""
+    return [_labelled(h) for h in led.get("plan_history") or () if h.get("decided_by") == "auto"]
 
 
 def _borrower_plan_status(offer: Mapping[str, Any] | None, change: Mapping[str, Any] | None) -> str | None:

@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from agents.collections import message_issues
-from agents.escalation import auto_contact, next_stage, plan_link, sim_now, stage_message
+from agents.escalation import auto_adjust_message, auto_contact, next_stage, plan_link, sim_now, stage_message
 
 
 @pytest.mark.parametrize("sev, esc, expected", [
@@ -18,6 +18,56 @@ from agents.escalation import auto_contact, next_stage, plan_link, sim_now, stag
 ])
 def test_next_stage(sev, esc, expected):
     assert next_stage(sev, esc) == expected
+
+
+H3 = ["high", "high", "high"]
+USED = {"stage1": {"status": "sent"}, "stage2": {"status": "sent"}}
+
+
+@pytest.mark.parametrize("sev, esc, on, expected", [
+    (H3, USED, True, 3),
+    (H3, USED, False, None),
+    (["high", "medium", "high"], USED, True, None),
+    (H3, {"stage1": {}, "stage2": {"status": "skipped", "reason": "no_options"}}, True, 3),
+    (H3, {**USED, "stage3": {"status": "sent"}}, True, None),
+    (H3, {"stage1": {}, "stage2": {}}, True, 3),          # 옛 문서: stage3 키 없음
+    (["high", "high"], {"stage1": {}}, True, 2),          # 2단계는 동의와 무관하게 같은 조건
+])
+def test_next_stage_auto_adjust(sev, esc, on, expected):
+    assert next_stage(sev, esc, auto_adjust=on) == expected
+
+
+def test_auto_messages_pass_policy_and_name_dates():
+    move_b = [{"key": "i2", "due_on": "2026-12-02", "amount_cents": 117_000},
+              {"key": "i3", "due_on": "2027-01-02", "amount_cents": 117_000}]
+    move_a = [{"key": "i2", "due_on": "2026-12-08", "amount_cents": 117_000},
+              {"key": "i3", "due_on": "2027-01-08", "amount_cents": 117_000}]
+    sid, text = auto_adjust_message("move", before=move_b, after=move_a, link="/borrower/s/plans")
+    assert sid == "auto_move_notice" and message_issues(text) == []
+    assert "2026-12-02" in text and "2026-12-08" in text and "$1,170.00" in text and "/borrower/s/plans" in text
+    assert "is now due 2026-12-08, and 1 later installment also moved. " in text
+    split_b = [{"key": "i3", "due_on": "2027-01-04", "amount_cents": 117_001}]
+    split_a = [{"key": "i3p1", "due_on": "2027-01-04", "amount_cents": 58_500},
+               {"key": "i3p2", "due_on": "2027-01-19", "amount_cents": 58_501}]
+    sid, text = auto_adjust_message("split", before=split_b, after=split_a, link="/borrower/s/plans")
+    assert sid == "auto_split_notice" and message_issues(text) == []
+    for s in ("2027-01-04", "2027-01-19", "$585.00", "$585.01", "/borrower/s/plans"):
+        assert s in text
+    with pytest.raises(ValueError):
+        auto_adjust_message("keep", before=[], after=[], link="x")
+
+
+# 신청인 ID 최대 64자(journey.models)와 넉넉한 최악 금액·회차 수에서도 문구 길이 정책을 지킨다.
+_BIG = {"due_on": "2027-12-31", "amount_cents": 99_999_999}
+
+
+@pytest.mark.parametrize("option, before, after", [
+    ("move", [{"key": f"i{n}", **_BIG} for n in range(100)], [{"key": "i0", **_BIG}]),
+    ("split", [{"key": "i3", **_BIG}], [{"key": "i3p1", **_BIG}, {"key": "i3p2", **_BIG}]),
+])
+def test_auto_messages_fit_with_longest_link(option, before, after):
+    _, text = auto_adjust_message(option, before=before, after=after, link=f"/borrower/{'x' * 64}/plans")
+    assert message_issues(text) == []
 
 
 def test_stage_messages_pass_message_policy():

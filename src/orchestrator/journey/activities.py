@@ -555,6 +555,7 @@ def register_monitoring(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
             "tenor_months": payload["tenor_months"],
             "approved_at": payload["decided_at"],
             "monitoring": None,
+            "auto_adjust": application.get("auto_adjust"),
             "updated_at": deps.clock().isoformat(),
         },
     )

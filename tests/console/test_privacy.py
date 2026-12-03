@@ -906,6 +906,57 @@ def test_plans_page_without_own_loan_has_no_offer(plan_env):
     assert "실행된 대출이 없습니다." in section and "<form" not in section
 
 
+# ── 상환 일정 자동 조정(사전 동의) 끄기(2026-12-03) ──
+
+WITHDRAW = f"{BORROWER}/auto-adjust/withdraw"
+
+
+def auto_section(page):
+    start = page.index('id="auto-adjust"')
+    return page[start:page.index("</section>", start)]
+
+
+def idle_loan(aa):
+    return plan_loan(offer_status="expired", change_status=None, holds=(), status="awaiting_resume") | {"auto_adjust": aa}
+
+
+ON = {"consented": True, "terms_version": "aa-v1", "consented_at": "2026-09-01T00:00:00+00:00", "withdrawn_at": None}
+
+
+def test_borrower_sees_auto_adjust_and_auto_changes(plan_env):
+    loan = idle_loan(ON)
+    loan["repayment"]["plan_history"] = [{"change_id": "ac-rp-1-s2", "option": "move", "applied_from": "2026-11-26",
+        "before": [{"key": "i3", "due_on": "2026-11-30", "amount_cents": 177900}],
+        "after": [{"key": "i3", "due_on": "2026-12-04", "amount_cents": 177900}],
+        "officer_id": None, "decided_at": "x", "decided_by": "auto", "consent_terms_version": "aa-v1"}]
+    client, _ = plan_env(loan)
+    section = auto_section(client.get(PLANS, headers=CUSTOMER).text)
+    for s in ("aa-v1", "3회차", "2026-11-30", "2026-12-04", f'action="{WITHDRAW}"'):
+        assert s in section, s
+
+
+def test_borrower_withdraw_queues_message(plan_env):
+    client, queue = plan_env(idle_loan(ON))
+    resp = post(client, CUSTOMER, WITHDRAW, f"{BORROWER}/consents", loan_id="app-1")
+    assert resp.status_code == 202
+    assert queue.sent == [("restructure-decisions", {"kind": "auto_adjust_withdraw", "loan_id": "app-1",
+                                                     "requested_by": "borrower:seller-dailylook-01", **USD})]
+
+
+@pytest.mark.parametrize("aa", [None, ON | {"withdrawn_at": "2026-09-20T00:00:00+00:00"}])
+def test_borrower_withdraw_when_not_on_is_409(plan_env, aa):
+    client, queue = plan_env(idle_loan(aa))
+    assert f'action="{WITHDRAW}"' not in client.get(PLANS, headers=CUSTOMER).text
+    assert post(client, CUSTOMER, WITHDRAW, f"{BORROWER}/consents", loan_id="app-1").status_code == 409
+    assert queue.sent == []
+
+
+def test_borrower_cannot_withdraw_other_borrowers_loan(plan_env):
+    client, queue = plan_env(idle_loan(ON) | {"applicant_id": "seller-knitroom-04"})
+    assert post(client, CUSTOMER, WITHDRAW, f"{BORROWER}/consents", loan_id="app-1").status_code == 404
+    assert queue.sent == []
+
+
 def two_loans(make_usd_doc):
     docs = [make_usd_doc(submitted_at="2026-09-01T09:00:00+09:00"),
             make_usd_doc(id="app-3", application_id="app-3", submitted_at="2026-11-01T09:00:00+09:00")]

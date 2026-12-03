@@ -120,6 +120,7 @@ class UsdStartRequest(_StartRequest, UsdProduct):
     requested_amount_cents: RequestedUsdCents
     # 재생 중인 오케스트레이션 입력도 이 모델로 읽으므로 이전 상품 하한을 받는다. 신규 기간은 entry.py가 강제한다.
     requested_tenor_months: int = Field(strict=True, ge=READ_MIN_TENOR_MONTHS, le=MAX_TENOR_MONTHS)
+    auto_adjust_consent: bool = False
 
 
 class _Decision(BaseModel):
@@ -271,6 +272,16 @@ class OfferExpire(BaseModel):
     officer_id: str = Field(min_length=1, max_length=64)
 
 
+class AutoAdjustWithdraw(BaseModel):
+    """고객의 상환 일정 자동 조정 끄기. 다음 단계부터 적용되고 다시 켜지 않는다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["auto_adjust_withdraw"]
+    loan_id: str = Field(pattern=LOAN_ID_PATTERN)
+    requested_by: str = Field(min_length=1, max_length=64)
+
+
 def _message_kind(value: Any) -> str:
     if isinstance(value, Mapping):
         return value.get("kind", "restructure")
@@ -279,14 +290,15 @@ def _message_kind(value: Any) -> str:
 
 # restructure-decisions 큐 메시지(kind로 가른다. kind가 없으면 옛 재조정 결정).
 OFFICER_MESSAGE: TypeAdapter[
-    RestructureDecision | CollectionsDecision | PlanChoice | PlanDecision | OfferExpire
+    RestructureDecision | CollectionsDecision | PlanChoice | PlanDecision | OfferExpire | AutoAdjustWithdraw
 ] = TypeAdapter(
     Annotated[
         Annotated[RestructureDecision, Tag("restructure")]
         | Annotated[CollectionsDecision, Tag("collections")]
         | Annotated[PlanChoice, Tag("plan_choice")]
         | Annotated[PlanDecision, Tag("plan_change")]
-        | Annotated[OfferExpire, Tag("offer_expire")],
+        | Annotated[OfferExpire, Tag("offer_expire")]
+        | Annotated[AutoAdjustWithdraw, Tag("auto_adjust_withdraw")],
         Discriminator(_message_kind),
     ]
 )

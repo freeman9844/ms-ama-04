@@ -218,6 +218,7 @@
   <dt>{{ _("Baseline") }}</dt><dd>{{ _("Avg weekly revenue %(revenue)s · cash buffer %(days)s days", revenue=l.baseline.avg_weekly_revenue_cents|usd_cents, days=l.baseline.cash_buffer_days) }}</dd>
   {% if m.replay_id %}<dt>{{ _("Replay") }}</dt><dd>{{ m.replay_id }} · {{ m.mode }} · {{ _("%(done)s/%(total)s weeks", done=m.processed_week, total=replay_weeks) }} · {{ _("Started %(at)s", at=m.started_at) }}{% if m.resumed_at %} · {{ _("Resumed %(n)s times", n=m.resumed_at|length) }}{% endif %}{% if m.stopped_at %} · {{ _("Stopped %(at)s", at=m.stopped_at) }}{% endif %}</dd>{% endif %}
   {% if m.error %}<dt>{{ _("Error") }}</dt><dd class="error">{{ m.error|replay_error_label }}</dd>{% endif %}
+  <dt>{{ _("Automatic schedule adjustment") }}</dt><dd>{{ _("Turned on") if v.auto_adjust == "on" else _("Turned off") if v.auto_adjust == "off" else _("Not consented") }}</dd>
 </dl>
 </section>
 {% if v.pii == "restored" %}<p class="pii restored">{{ _("Showing restored real names (CreditOfficer/CreditManager role).") }}</p>
@@ -352,7 +353,7 @@
 <tr><td>{{ h.option|plan_option_label }}</td>
 <td>{% for b in h.before %}{{ b.label }} {{ b.due_on }} · {{ b.amount_cents|usd_cents }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
 <td>{% for a in h.after %}{{ a.label }} {{ a.due_on }} · {{ a.amount_cents|usd_cents }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
-<td>{{ h.applied_from }}</td><td>{{ h.officer_id }} · {{ h.decided_at }}</td></tr>
+<td>{{ h.applied_from }}</td><td>{% if h.decided_by == "auto" %}{{ _("Applied automatically (pre-consented, %(v)s)", v=h.consent_terms_version) }}{% else %}{{ h.officer_id }}{% endif %} · {{ h.decided_at }}</td></tr>
 {% endfor %}</tbody>
 </table>
 </section>
@@ -414,7 +415,7 @@
 {% if a.auto_contacts %}<h3>{{ _("Notices sent automatically for this alert") }}</h3>
 <table>
   <thead><tr><th>{{ _("Stage") }}</th><th>{{ _("Script") }}</th><th>{{ _("Date") }}</th><th>{{ _("Status") }}</th><th>{{ _("Message") }}</th></tr></thead>
-  <tbody>{% for x in a.auto_contacts %}<tr><td>{{ _("Stage %(n)s", n=x.stage) }}</td><td>{{ x.script_id|script_label }}</td><td>{{ x.on }}</td><td>{{ x.status|contact_status_label }}{% if x.reason %} ({{ x.reason|contact_reason_label }}){% endif %}</td><td>{{ x.text|mt_ref if x.text else "-" }}</td></tr>{% endfor %}</tbody>
+  <tbody>{% for x in a.auto_contacts %}<tr><td>{{ _("Stage %(n)s", n=x.stage) }}</td><td>{{ x.script_id|script_label }}</td><td>{{ x.on }}</td><td>{{ x.status|contact_status_label }}{% if x.reason %} ({{ x.reason|contact_reason_label }}){% endif %}{% if x.auto and x.change_id %} · {{ _("Applied automatically (pre-consented, %(v)s)", v=(l.auto_adjust or {}).terms_version) }}{% endif %}</td><td>{{ x.text|mt_ref if x.text else "-" }}</td></tr>{% endfor %}</tbody>
 </table>{% endif %}
 {% if a.collections %}{{ collections_block(a.collections) }}
 {% elif not a.restructure %}{% set links = ui.alert_followups.get(a.alert_id) or [] %}
@@ -426,7 +427,7 @@
   {% if f.restructure %} · {{ _("Restructuring consultation request") }} {{ f.restructure }}{% endif %}</li>
 {% endfor %}</ul>
 {% elif not a.auto_contacts %}<p class="note">{{ _("For officer review · no borrower contact made for this alert") }}</p>{% endif %}
-<p class="note"><small>{{ _("The first high alert automatically sends a low-balance warning (stage 1), and two high alerts in a row send a repayment plan offer (stage 2), each stage once per replay. If a payment is missed, the collections agent proposes a message based on this alert; a first missed installment without hardship signals may be auto-sent with a pre-approved script, otherwise it waits for officer approval. Restructuring decisions are made on the collections card.") }}</small></p>
+<p class="note"><small>{{ _("The first high alert automatically sends a low-balance warning (stage 1), and two high alerts in a row send a repayment plan offer (stage 2), each stage once per replay. For pre-consented loans, stage 2 instead moves the remaining due dates and a third high alert in a row splits the next installment unless it was already moved (stage 3), applied automatically with a notice and without officer approval. If a payment is missed, the collections agent proposes a message based on this alert; a first missed installment without hardship signals may be auto-sent with a pre-approved script, otherwise it waits for officer approval. Restructuring decisions are made on the collections card.") }}</small></p>
 {% endif %}
 {% if a.restructure %}{{ restructure_block(a.id, a.restructure, a.decidable) }}{% endif %}
 </section>

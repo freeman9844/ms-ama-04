@@ -34,6 +34,7 @@ from journey.monitoring import (
 )
 from mockapis.app import create_app as create_mock_app
 from mockapis.demo import FlowStore
+from shared.auto_adjust import consent_record
 from shared.contracts import USD_V1
 from shared.repayment import USD_DEBIT, due_dates
 from shared.usd_source import UsdMarketFlow
@@ -191,7 +192,7 @@ def make_deps(mock_app, events=None, agents=None):
     )
 
 
-def approved_loan(deps, applicant_id="seller-dailylook-01"):
+def approved_loan(deps, applicant_id="seller-dailylook-01", auto_adjust=None):
     consent = request_consent(deps, {**USD, "application_id": LOAN, "applicant_id": applicant_id})
     assemble_data(
         deps,
@@ -214,7 +215,7 @@ def approved_loan(deps, applicant_id="seller-dailylook-01"):
     deps.store.upsert("applications", {
         **USD, "id": LOAN, "application_id": LOAN, "applicant_id": applicant_id, "status": "approved",
         "requested_tenor_months": TENOR, "consent": {"consent_id": consent["consent_id"]},
-        "officer_decision": decision, "policy": None,
+        "officer_decision": decision, "policy": None, "auto_adjust": auto_adjust,
     })
     payload = {
             **USD,
@@ -975,7 +976,7 @@ def test_usd_gearstore_resolves_without_escalation(run_journey):
     assert [s for s, _ in ladder(mon)] == ["watch", "medium", "resolved"]
     assert alerts(deps) and any(w["watch"]["kind"] == "resolved_quiet" for w in mon["weeks"])
     assert not [c for c in contacts(deps, rid) if c["ref"] in (f"{rid}-s1", f"{rid}-s2")]
-    assert mon["escalation"] == {"stage1": None, "stage2": None}
+    assert mon["escalation"] == {"stage1": None, "stage2": None, "stage3": None}
     assert agents.calls <= 8
 
 
@@ -1212,6 +1213,18 @@ def test_register_monitoring_builds_baseline_and_keeps_replay_state(mock_app):
     assert before_retry["monitoring"]["status"] == "completed" and before_retry["repayment"]["schedule"]
     assert register_monitoring(deps, payload) == {"loan_id": LOAN}
     assert loan(deps) == before_retry
+
+
+def test_register_monitoring_copies_auto_adjust(mock_app):
+    deps = make_deps(mock_app)
+    approved_loan(deps, auto_adjust=consent_record("2026-11-01T00:00:00+00:00"))
+    assert loan(deps)["auto_adjust"] == consent_record("2026-11-01T00:00:00+00:00")
+
+
+def test_register_monitoring_without_consent_has_none(mock_app):
+    deps = make_deps(mock_app)
+    approved_loan(deps)
+    assert loan(deps)["auto_adjust"] is None
 
 
 def test_inline_replay_paces_each_week_so_the_console_sees_it_advance(mock_app):
@@ -2881,6 +2894,7 @@ def test_collections_decision_for_case_without_proposal_is_dropped(mock_app):
         {"kind": "plan_choice", "loan_id": LOAN, "offer_id": "of-1", "option": "move"},
         {"kind": "plan_change", "loan_id": LOAN, "change_id": "pc-1", "decision": "approve", "officer_id": "o-1"},
         {"kind": "offer_expire", "loan_id": LOAN, "offer_id": "of-1", "officer_id": "o-1"},
+        {"kind": "auto_adjust_withdraw", "loan_id": LOAN, "requested_by": "b"},
         {"kind": "bogus", "loan_id": LOAN},
     ],
 )
@@ -2973,11 +2987,11 @@ def test_replay_ignores_optional_flows_left_by_an_earlier_replay(mock_app, monke
 # --- 조기경보 단계 자동 안내와 셀프 상환 플랜(Task 7) ---
 
 
-def high_replay(mock_app, severities=(), applicant_id="seller-dailylook-01", **fields):
+def high_replay(mock_app, severities=(), applicant_id="seller-dailylook-01", auto_adjust=None, **fields):
     deps = make_deps(mock_app, agents=HighAgents())
     if fields:
         deps = replace(deps, **fields)
-    approved_loan(deps, applicant_id)
+    approved_loan(deps, applicant_id, auto_adjust=auto_adjust)
     return deps, replay(deps)["replay_id"]
 
 
@@ -3307,3 +3321,264 @@ def test_stage_two_without_plan_options_is_skipped(mock_app, monkeypatch):
                                            "status": "skipped", "reason": "no_options"}
     assert mon["escalation"]["stage1"]["on"] == week_end(10).isoformat()
     assert [c["ref"] for c in by_kind(deps, replay_id, "early_warning")] == [f"{replay_id}-s1"]
+
+
+# --- 사전 동의 대출의 2·3단계 자동 적용 ---
+
+AA = consent_record("2026-11-01T00:00:00+00:00")
+
+
+def stage_week(rec):
+    return (date.fromisoformat(rec["on"]) - AS_OF).days // 7 + 1
+
+
+def test_auto_move_applies_without_pausing(mock_app):
+    deps, rid = high_replay(mock_app, auto_adjust=AA)
+    resume_until_done(deps, rid)  # 미납 추심 등 다른 이유의 멈춤만 푼다
+    doc = loan(deps)
+    esc, led = doc["monitoring"]["escalation"], doc["repayment"]
+    s2 = next(c for c in by_kind(deps, rid, "early_warning") if c["ref"] == f"{rid}-s2")
+    assert (s2["script_id"], s2["status"]) == ("auto_move_notice", "sent")
+    assert (esc["stage2"]["status"], esc["stage2"]["auto"], esc["stage2"]["change_id"]) == ("sent", True, f"ac-{rid}-s2")
+    (hist,) = [h for h in led["plan_history"] if h["change_id"] == f"ac-{rid}-s2"]
+    assert (hist["option"], hist["decided_by"], hist["officer_id"], hist["consent_terms_version"]) == ("move", "auto", None, "aa-v1")
+    assert hist["applied_from"] == (date.fromisoformat(s2["on"]) + timedelta(days=1)).isoformat()
+    assert led.get("offer") is None and "customer_response" not in doc["monitoring"]["holds"]
+    assert (esc["stage3"]["status"], esc["stage3"]["reason"]) == ("skipped", "already_moved")
+    assert f"{rid}-s3" not in {c["ref"] for c in by_kind(deps, rid, "early_warning")}
+    assert doc["monitoring"]["status"] == "completed"
+    # 일정이 실제로 옮겨졌고, 옮긴 날짜의 새 출금으로 판정됐다.
+    sched = {item_key(s): s for s in led["schedule"]}
+    assert [(a["key"], sched[a["key"]]["due_on"], sched[a["key"]].get("from_due_on")) for a in hist["after"]] == [
+        (a["key"], a["due_on"], b["due_on"]) for a, b in zip(hist["after"], hist["before"])]
+    # 심사역 승인 이동과 같은 결과다. 첫 회차는 새 날짜 출금으로 납부되고, 이 셀러는 그 뒤 잔고가 모자라 미납이다.
+    first, *rest = hist["after"]
+    assert [(sched[a["key"]]["status"], sched[a["key"]]["txn_id"]) for a in hist["after"]] == [
+        ("paid", f"ac-{rid}-s2-{first['key']}")] + [("missed", None)] * len(rest)
+    assert not {b["due_on"] for b in hist["before"]} & {s["due_on"] for s in led["schedule"]}
+
+
+def auto_through_week(mock_app, week, contacts=()):
+    """동의한 대출을 Outbox 모드로 week주차까지만 처리한다(그 주차 직후의 일정·판정을 보려고)."""
+    deps = make_deps(mock_app, events=Outbox(), agents=HighAgents())
+    approved_loan(deps, auto_adjust=AA)
+    rid = replay(deps)["replay_id"]
+    if contacts:
+        deps.store.upsert(ALERTS, {"id": f"contacts-{rid}", "loan_id": LOAN, "replay_id": rid, "contacts": list(contacts)})
+    for w in range(1, week + 1):
+        process_week(deps, LOAN, rid, w)
+    return deps, rid
+
+
+def test_auto_move_keeps_published_week_rows(mock_app):
+    plain, _ = high_replay(mock_app)               # 비동의: 2단계 주차를 처리하고 멈춤
+    week = stage_week(loan(plain)["monitoring"]["escalation"]["stage2"])
+    auto, rid = auto_through_week(mock_app, week)
+    assert loan(auto)["monitoring"]["escalation"]["stage2"]["change_id"] == f"ac-{rid}-s2"
+    # 2단계 주차까지 주별 행과 납부·미납 판정, 그 주 끝까지의 회차 판정이 비동의 재생과 같다.
+    judged = lambda d: [(w["row"], w["repayment"]) for w in loan(d)["monitoring"]["weeks"]]
+    assert len(judged(auto)) == week and judged(auto) == judged(plain)
+    hi = week_end(week).isoformat()
+    due = lambda d: [(item_key(s), s["due_on"], s["status"], s["txn_id"])
+                     for s in loan(d)["repayment"]["schedule"] if s["due_on"] <= hi]
+    assert due(auto) and due(auto) == due(plain)
+
+
+def test_auto_split_when_move_unavailable(mock_app, monkeypatch):
+    real = monitoring_module._plan_options
+    monkeypatch.setattr(monitoring_module, "_plan_options",
+                        lambda *a: [o for o in real(*a) if o["option"] != "move"])
+    deps, rid = high_replay(mock_app, auto_adjust=AA)
+    esc, led = loan(deps)["monitoring"]["escalation"], loan(deps)["repayment"]
+    assert (esc["stage2"]["status"], esc["stage2"]["reason"]) == ("skipped", "no_options")
+    s3 = next(c for c in by_kind(deps, rid, "early_warning") if c["ref"] == f"{rid}-s3")
+    assert (s3["script_id"], s3["status"]) == ("auto_split_notice", "sent")
+    (hist,) = led["plan_history"]
+    assert (hist["change_id"], hist["option"], hist["decided_by"]) == (f"ac-{rid}-s3", "split", "auto")
+    assert [a["key"][-2:] for a in hist["after"]] == ["p1", "p2"]
+    # 원래 회차는 일정에서 빠지고 둘로 나뉜 회차가 이력의 날짜·금액으로 들어갔다.
+    (original,) = hist["before"]
+    sched = {item_key(s): s for s in led["schedule"]}
+    assert original["key"] not in sched
+    assert [(a["key"], sched[a["key"]]["due_on"], sched[a["key"]]["amount_cents"]) for a in hist["after"]] == [
+        (a["key"], a["due_on"], a["amount_cents"]) for a in hist["after"]]
+    assert sum(a["amount_cents"] for a in hist["after"]) == original["amount_cents"]
+
+
+def test_auto_adjust_deferred_notice_changes_nothing(mock_app):
+    # test_deferred_stage_two_opens_no_offer와 같은 방식(2단계 날짜에 연락 7건을 미리 넣음)
+    # 2단계 주차까지만 처리해, 그 주차 직후 일정을 같은 주차에서 멈춘 비동의 재생과 비교한다.
+    plain, _ = high_replay(mock_app)  # 2단계 주차는 동의 여부와 무관하다
+    s2_on = loan(plain)["monitoring"]["escalation"]["stage2"]["on"]
+    full = [{"ref": f"x-{i}", "on": s2_on, "at": NOW.isoformat(), "script_id": "missed_payment", "status": "sent",
+             "reason": None, "by": "officer"} for i in range(7)]
+    deps, rid = auto_through_week(mock_app, stage_week({"on": s2_on}), full)
+    doc = loan(deps)
+    esc, led = doc["monitoring"]["escalation"], doc["repayment"]
+    s2 = next(c for c in by_kind(deps, rid, "early_warning") if c["ref"] == f"{rid}-s2")
+    assert (s2["on"], s2["script_id"], s2["status"]) == (s2_on, "auto_move_notice", "deferred")
+    assert esc["stage2"]["status"] == "deferred" and esc["stage2"]["change_id"] is None
+    assert f"ac-{rid}-s2" not in {h["change_id"] for h in led.get("plan_history") or ()}
+    assert led.get("offer") is None
+    assert led["schedule"] == loan(plain)["repayment"]["schedule"]
+
+
+def test_auto_adjust_deferred_stage_two_then_stage_three_splits(mock_app):
+    # 2단계 통지가 deferred(적용 안 함·재시도 없음)여도 다음 주 연속 높음이면 3단계가 다음 회차를 자동 분할한다.
+    plain, _ = high_replay(mock_app)
+    s2_on = loan(plain)["monitoring"]["escalation"]["stage2"]["on"]
+    full = [{"ref": f"x-{i}", "on": s2_on, "at": NOW.isoformat(), "script_id": "missed_payment", "status": "sent",
+             "reason": None, "by": "officer"} for i in range(7)]
+    deps, rid = auto_through_week(mock_app, stage_week({"on": s2_on}) + 1, full)
+    doc = loan(deps)
+    esc, led = doc["monitoring"]["escalation"], doc["repayment"]
+    assert (esc["stage2"]["status"], esc["stage2"]["change_id"]) == ("deferred", None)
+    assert (esc["stage3"]["status"], esc["stage3"]["auto"], esc["stage3"]["change_id"]) == ("sent", True, f"ac-{rid}-s3")
+    assert stage_week(esc["stage3"]) == stage_week({"on": s2_on}) + 1
+    (hist,) = led["plan_history"]
+    assert (hist["change_id"], hist["option"], hist["decided_by"]) == (f"ac-{rid}-s3", "split", "auto")
+    assert hist["before"][0]["key"] not in {item_key(s) for s in led["schedule"]}
+    s3 = next(c for c in by_kind(deps, rid, "early_warning") if c["ref"] == f"{rid}-s3")
+    assert (s3["script_id"], s3["status"]) == ("auto_split_notice", "sent")
+    assert led.get("offer") is None
+
+
+def test_auto_adjust_ambiguous_flow_skips_without_notice(mock_app):
+    # Outbox 모드: replay 뒤 flow.json의 scheduled_item_key를 지우고 pump
+    outbox = Outbox()
+    deps = make_deps(mock_app, events=outbox, agents=HighAgents())
+    approved_loan(deps, auto_adjust=AA)
+    rid = replay(deps)["replay_id"]
+    container = f"consent-{loan(deps)['monitoring']['consent_id']}"
+    flow = deps.raw.get_json(container, "flow.json")
+    for t in flow:
+        t.pop("scheduled_item_key", None)
+    deps.raw.put_json(container, "flow.json", flow)
+    pump(deps, outbox)
+    doc = loan(deps)
+    esc, led = doc["monitoring"]["escalation"], doc["repayment"]
+    assert (esc["stage2"]["status"], esc["stage2"]["reason"]) == ("skipped", "ambiguous_scheduled_debit")
+    assert (esc["stage2"]["auto"], esc["stage2"]["change_id"]) == (True, None)
+    assert f"{rid}-s2" not in {c["ref"] for c in by_kind(deps, rid, "early_warning")}
+    assert not led.get("plan_history") and led.get("offer") is None
+
+
+def test_auto_adjust_week_retry_applies_once(mock_app, monkeypatch):
+    # test_usd_high_week_retry_does_not_duplicate_alert_or_outreach처럼 2단계 주차 저장을 한 번 실패시킨 뒤 재전달
+    deps = make_deps(mock_app, events=Outbox(), agents=HighAgents())
+    approved_loan(deps, auto_adjust=AA)
+    rid = replay(deps)["replay_id"]
+    real, failed = deps.store.upsert, []
+
+    def flaky(container, document):
+        mon = document.get("monitoring") or {}
+        sent = (mon.get("escalation") or {}).get("stage2")
+        if container == LOANS and sent and mon["weeks"][-1]["watch"]["stage"] == "high" and not failed:
+            failed.append(mon["weeks"][-1]["week"])  # 통지를 쓴 뒤 대출 문서를 쓰다 실패한다
+            raise RuntimeError("Cosmos 503")
+        return real(container, document)
+
+    monkeypatch.setattr(deps.store, "upsert", flaky)
+    for week in range(1, WEEKS + 1):
+        try:
+            process_week(deps, LOAN, rid, week)
+        except RuntimeError:
+            break
+    (week,) = failed
+    assert f"{rid}-s2" in {c["ref"] for c in contacts(deps, rid)}
+    assert not loan(deps)["repayment"].get("plan_history")
+    process_week(deps, LOAN, rid, week)
+    doc = loan(deps)
+    led, esc = doc["repayment"], doc["monitoring"]["escalation"]
+    assert doc["monitoring"]["processed_week"] == week
+    assert (esc["stage2"]["status"], esc["stage2"]["change_id"]) == ("sent", f"ac-{rid}-s2")
+    assert [h["change_id"] for h in led["plan_history"]].count(f"ac-{rid}-s2") == 1
+    assert [c["ref"] for c in by_kind(deps, rid, "early_warning")].count(f"{rid}-s2") == 1
+
+
+# --- 고객의 자동 조정 끄기 ---
+
+
+def withdraw(deps):
+    return plan_message(deps, "auto_adjust_withdraw", requested_by="borrower:seller-dailylook-01")
+
+
+def test_withdraw_auto_adjust(mock_app):
+    deps = make_deps(mock_app)
+    approved_loan(deps, auto_adjust=AA)
+    assert withdraw(deps) is True
+    aa = loan(deps)["auto_adjust"]
+    assert (aa["withdrawn_at"], aa["withdrawn_by"]) == (NOW.isoformat(), "borrower:seller-dailylook-01")
+    assert withdraw(deps) is False   # 재전달
+
+
+def test_withdraw_without_consent_is_dropped(mock_app):
+    deps = make_deps(mock_app)
+    approved_loan(deps)
+    assert withdraw(deps) is False and loan(deps)["auto_adjust"] is None
+
+
+def test_withdraw_during_week_is_kept_and_stage_two_offers_plan(mock_app, monkeypatch):
+    real, done = monitoring_module._repayment_week, []
+
+    def wrapped(deps, *a, **k):
+        if not done:
+            done.append(withdraw(deps))  # 1주차 처리 도중(읽은 뒤·저장 전)에 끄기가 들어온다
+        return real(deps, *a, **k)
+
+    monkeypatch.setattr(monitoring_module, "_repayment_week", wrapped)
+    deps, rid = high_replay(mock_app, auto_adjust=AA)
+    assert done == [True]
+    doc = loan(deps)
+    assert doc["auto_adjust"]["withdrawn_at"] == NOW.isoformat()
+    assert doc["repayment"]["offer"]["offer_id"] == f"of-{rid}"       # 비동의 흐름
+    assert doc["monitoring"]["status"] == "awaiting_customer"
+    assert f"ac-{rid}-s2" not in {h["change_id"] for h in doc["repayment"].get("plan_history") or ()}
+
+
+def test_withdraw_during_stage_two_week_investigation_is_honoured(mock_app, monkeypatch):
+    real, done = monitoring_module._escalate, []
+
+    def escalate(deps, loan_id, replay_id, doc, *rest):
+        if doc["monitoring"]["escalation"]["stage1"] and not done:
+            done.append(withdraw(deps))  # 2단계 주차의 조사가 끝난 뒤·단계 결정 전에 끄기가 저장된다
+        return real(deps, loan_id, replay_id, doc, *rest)
+
+    monkeypatch.setattr(monitoring_module, "_escalate", escalate)
+    deps, rid = high_replay(mock_app, auto_adjust=AA)
+    assert done == [True]
+    doc = loan(deps)
+    esc = doc["monitoring"]["escalation"]
+    assert doc["auto_adjust"]["withdrawn_at"] == NOW.isoformat()
+    assert f"ac-{rid}-s2" not in {h["change_id"] for h in doc["repayment"].get("plan_history") or ()}
+    assert esc["stage2"]["status"] == "sent" and "auto" not in esc["stage2"]
+    s2 = next(c for c in by_kind(deps, rid, "early_warning") if c["ref"] == f"{rid}-s2")
+    assert s2["script_id"] == "self_plan_offer"
+    assert doc["repayment"]["offer"]["offer_id"] == f"of-{rid}"
+    assert doc["monitoring"]["status"] == "awaiting_customer"
+
+
+@pytest.mark.parametrize("outcome", ["ok", "error", "consent_ended"])
+def test_withdraw_during_replay_start_is_kept(mock_app, monkeypatch, outcome):
+    real, done = monitoring_module._fetch_account_flow, []
+
+    def fetch(deps, *a, **k):
+        done.append(withdraw(deps))  # 재생 시작이 대출 문서를 선점한 뒤, 흐름을 가져오는 사이에 끄기가 저장된다
+        if outcome == "error":
+            raise RuntimeError("mock 503")
+        if outcome == "consent_ended":
+            raise monitoring_module.ConsentEnded("cid")
+        return real(deps, *a, **k)
+
+    monkeypatch.setattr(monitoring_module, "_fetch_account_flow", fetch)
+    deps = make_deps(mock_app, events=Outbox())
+    approved_loan(deps, auto_adjust=AA)
+    if outcome == "error":
+        with pytest.raises(RuntimeError):
+            replay(deps)
+    else:
+        replay(deps)
+    assert done == [True]
+    doc = loan(deps)
+    assert doc["auto_adjust"]["withdrawn_at"] == NOW.isoformat()
+    assert doc["monitoring"]["status"] == {"ok": "replaying", "error": "failed", "consent_ended": "stopped"}[outcome]
