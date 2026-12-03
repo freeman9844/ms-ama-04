@@ -1293,3 +1293,21 @@ python -m ops smoke
   - dailylook 대출 `app-20261124-803ef5` 재생 `rp-c5abd5f50c` 13주차 첫 추심 건이 승인 대기로 오고 "Why officer approval: … Hardship signal: sales_slump …"가 보였습니다. 이때 AI 게이트웨이 토큰 한도 초과로 초안은 대체 초안이었습니다. 제안은 대기 상태로 두었습니다.
 - **끝 상태:** 창 닫힘, WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. 인프라 변경 없음.
 - **되돌릴 때:** PR #48 이미지로 `ops deploy all`을 다시 하면 이전 동작으로 돌아갑니다. 새 코드가 만든 `purpose_ended` 동의와 `autonomy`가 있는 제안서는 이전 코드가 상태를 모르므로 되돌리기 전에 정리해야 합니다. 수명주기 입력에는 `delete_at`이 없을 때 키를 넣지 않아 이전 코드도 읽습니다.
+
+## 2026-12-03 자동 발송 장면(PR #51)과 추심 제안 거절 사유 반환(PR #52), 사전 건 재생성
+
+- **범위:** PR #51은 `seller-petcare-16`의 `missed_debit` 장면(자동이체 동의 만료로 1회차 출금이 빠지고 5영업일 뒤 재출금)과 데모 문서 S3b를 더했습니다. PR #52는 수금 에이전트의 `propose`가 사유를 거절할 때 `issues`·`hint`를 돌려주고, 허용 숫자에 회차 번호를 넣고, 지침에 "날짜·금액 인용 금지, 오류 시 다시 호출"을 더했습니다.
+- **원인(PR #52):** PR #51 배포 뒤 A1 `app-20261203-775f89` 재생이 5주차에 `Fallback draft (agent unavailable)`로 멈췄습니다. Foundry 대화와 APIM 호출은 모두 200이었고, 에이전트가 사유에 기한일·달러 금액을 넣어 `propose`가 거절됐는데 거절 사유가 없어 다시 시도하지 못하고 `draft_fallback: no_proposal`로 끝난 것으로 판단했습니다. 2026-12-01 L1 폴백도 같은 원인으로 봅니다.
+- **배포 순서:**
+  - PR #51: `window open --acr` → `ops deploy mockapi`(`20261203021905`)·`console`(`20261203022154`)·`eval`(`20261203022328`) → `ops smoke` `job-smoke-zltrvq0` 성공 → `window close`.
+  - PR #52: `window open --acr` → `ops deploy console`(`20261203035008`)·`eval`(`20261203035358`) → `ops deploy orchestrator`가 SCM 403으로 두 번 실패 → 임시 접근 규칙 `tmp-egress2`(52.163.222.8/32) 추가 뒤 성공, 규칙 삭제 → `ops smoke` `job-smoke-yw9qmrv` 성공 → `window close`.
+- **SCM 403:** 회사망 출구 IP가 요청마다 167.220.232.89와 52.163.222.8로 바뀌어, `ops deploy`의 사전 확인(`scm_forbidden_ip`)은 통과하고 `az` zip 배포만 403을 받았습니다. 이럴 때는 403 응답의 `x-ms-forbidden-ip` 값을 Function 접근 규칙에 잠시 더하고 배포 뒤 지웁니다.
+- **라이브 확인(사전 건 재생성):**
+  - A1 `app-20261203-3af8e2`: 재생 `rp-b60f704f22` 26주 완료, 추심 카드 `Sent by agent (auto, pre-approved script)`·`Delivery result: Sent`, 사유는 에이전트 문장("Installment 1 remains unpaid after one missed payment.").
+  - L1 `app-20261203-6f5566`: 9주차 셀프 상환 플랜에서 고객이 `Keep current schedule`을 고른 뒤 재개, 13주차에 에이전트 제안(재조정 상담 `revenue_shock`)이 `Awaiting officer approval`로 멈춤. 결정하지 않았습니다.
+  - P `app-20261203-1ff177`: 동의 `4180fe4c…` 만료 약 13초 뒤 삭제 증명 `Complete`.
+  - O3 `app-20261203-27598c`·R1 `app-20261203-fb87d3`·R2 `app-20261203-b91f8b`·R3 `app-20261203-ec79d8`: 모두 `Awaiting officer`, 규칙 코드는 이전 건과 같습니다. 이전 O3·R1·R2·R3(2026-11-25\~26)는 7일 대기 뒤 `Closed undecided`가 됐습니다.
+  - 이전 A1 `app-20261203-775f89`의 폴백 제안은 결정하지 않고 둡니다.
+- **끝 상태:** 창 닫힘, WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. 인프라 변경 없음.
+- **되돌릴 때:** PR #50 이미지로 `ops deploy all`을 다시 하면 petcare 장면과 거절 사유 반환이 빠집니다. 저장된 신청·대출 문서는 바뀌지 않습니다.
+

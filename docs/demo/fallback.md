@@ -2,7 +2,7 @@
 
 [2분 데모 대본](demo-script.md)이 라이브에서 막힐 때 쓰는 사전 준비 건, 장애 유형별 감지·대응, 전체 장애 시 절차입니다. 지금 콘솔(USD 전용·영어 기본, [ADR-012](../adr/ADR-012-usd-only-english-i18n.md)) 기준이며 화면 이름은 영어 원문(괄호 안은 `?lang=ko` 번역)입니다. 시작 전 점검 순서는 대본의 [사전 준비](demo-script.md#사전-준비), 시간 측정은 [rehearsal-checklist](rehearsal-checklist.md)에 있습니다.
 
-> **상태 기준.** 아래 "기록상 상태"는 `docs/runbook/deploy-history.md`의 2026-11-25\~27 USD 실행 기록입니다. 원화 정리(2026-11-29) 뒤 USD 신청 50건·대출 26건이 남았고([limitations](../limitations.md)), 아래 건은 그 USD 기록에 있던 ID입니다. 발표 전날 콘솔에서 각 건을 열어 지금 상태를 다시 확인합니다. 결정이 끝난 건은 한 번 더 결정할 수 없습니다.
+> **상태 기준.** 아래 "기록상 상태"는 `docs/runbook/deploy-history.md`의 2026-11-25\~27 USD 실행 기록입니다. 원화 정리(2026-11-29) 뒤 USD 신청 50건·대출 26건이 남았고([limitations](../limitations.md)), 아래 건은 그 USD 기록에 있던 ID입니다. 발표 전날 콘솔에서 각 건을 열어 지금 상태를 다시 확인합니다. 결정이 끝난 건은 한 번 더 결정할 수 없습니다. O3·R1·R2·R3·L1·A1·P는 2026-12-03에 다시 만든 ID입니다. `Awaiting officer`로 결정 없이 7일(`close_hours` 168시간, `src/orchestrator/journey/orchestration.py`의 `_await_officer`)이 지나면 `Closed undecided`(미결 종료)가 되어 결정할 수 없으므로, 결정에 쓰는 건(O3·R1·R2·R3)은 발표일 7일 안에 만들어야 합니다.
 
 ## 사전 준비 건 (USD)
 
@@ -12,26 +12,26 @@
 |---|---|---|---|---|---|---|
 | O1 | `app-20261125-5ea829` | `seller-snackbox-22` Mapo Snack Box | Refer to officer(R103) → Eligible(S003) | Approved $5,000 | S2 기회 장면 | 보기만, 반복 사용 |
 | O2 | `app-20261125-a64c65` | `seller-campgear-23` Gapyeong Camp Gear | Refer to officer(R102) → Eligible(S004) | Approved $5,000 | O1 대체 | 보기만 |
-| O3 | `app-20261125-2db997` | `seller-teahouse-24` Boseong Tea House | Ineligible(R004) → Refer to officer(S005, 한도 $5,000) | Awaiting officer | S2 결정 대체 | **결정 1회** |
+| O3 | `app-20261203-27598c` | `seller-teahouse-24` Boseong Tea House | Ineligible(R004) → Refer to officer(S005, 한도 $5,000) | Awaiting officer | S2 결정 대체 | **결정 1회** |
 | O5 | `app-20261125-cd78d3` | `seller-phonecase-25` Sinchon Phone Case | Ineligible(R001·R104) → 변화 없음 | Awaiting officer | 쓰지 않음(승인은 override 필요) | — |
 | O6 | `app-20261125-18b2a8` | `seller-popup-29` | 한도 $6,100 → $7,900 | Approved $7,900 | 부록 한도 상향 | 보기만 |
-| R1 | `app-20261126-64989a` | `seller-toyland-26` Bucheon Toy Land | Eligible → Refer to officer(R111) | Awaiting officer | S2 위험 장면 대체 | 보기만(결정하면 소모) |
-| R2 | `app-20261126-c66727` | `seller-vitamin-27` Ilsan Vitamin House | Eligible → Refer to officer(R108·R112) | Awaiting officer | S2 위험 장면 | 보기만(결정하면 소모) |
-| R3 | `app-20261126-57e820` | `seller-golfgear-28` Yongin Golf Gear | Eligible → Refer to officer(R113) | Awaiting officer | O3 소모 뒤 결정 대체(`Decline` + `Reason`) | **결정 1회** |
-| L1 | 새로 만듦 | `seller-dailylook-01` Seongsu Daily Look | — | 추심 제안 `Awaiting officer approval` | S3 | **결정 1회** |
-| A1 | 새로 만듦 | `seller-petcare-16` Bundang Pet Care Shop | — | 추심 제안 `Sent by agent (auto, pre-approved script)`, 재생 완료 | S3b | 보기만(결정 폼 없음) |
+| R1 | `app-20261203-fb87d3` | `seller-toyland-26` Bucheon Toy Land | Eligible → Refer to officer(R111) | Awaiting officer | S2 위험 장면 대체 | 보기만(결정하면 소모) |
+| R2 | `app-20261203-b91f8b` | `seller-vitamin-27` Ilsan Vitamin House | Eligible → Refer to officer(R108·R112) | Awaiting officer | S2 위험 장면 | 보기만(결정하면 소모) |
+| R3 | `app-20261203-ec79d8` | `seller-golfgear-28` Yongin Golf Gear | Eligible → Refer to officer(R113) | Awaiting officer | O3 소모 뒤 결정 대체(`Decline` + `Reason`) | **결정 1회** |
+| L1 | `app-20261203-6f5566` | `seller-dailylook-01` Seongsu Daily Look | — | 추심 제안 `Awaiting officer approval` | S3 | **결정 1회** |
+| A1 | `app-20261203-3af8e2` | `seller-petcare-16` Bundang Pet Care Shop | — | 추심 제안 `Sent by agent (auto, pre-approved script)`, 재생 완료 | S3b | 보기만(결정 폼 없음) |
 | 참고 대출 | `app-20261126-373b6b` | `seller-dailylook-01` | — | 13주차 미납 기록(13주 재생 시절) | S3 대체(보기만) | 보기만 |
 | 참고 대출 | `app-20261124-803ef5` | `seller-dailylook-01` | — | 3회차 미납, 추심 제안 승인됨 | S3 대체(보기만) | 보기만 |
 | 참고 대출 | `app-20261127-d4751d` | Seongsu Leather Studio | — | Service Bus 재생 `rp-3881211bf0`, 13주 약 62초 | 재생 속도 근거 | 보기만 |
-| P | 새로 만듦 | `seller-bakery-20` Daejeon Bakery | — | `Deletion proof` `Complete` | S4 | 보기만 |
+| P | `app-20261203-1ff177` | `seller-bakery-20` Daejeon Bakery | — | `Deletion proof` `Complete`(`/consents/4180fe4c2cb54a95817681ec38072a2d/proof`) | S4 | 보기만 |
 
 ### 새로 만드는 방법
 
 모든 신청은 로그인 뒤 고객 콘솔 `/apply?applicant_id=<셀러 ID>`에서 체크박스 3개를 켜고 `5000`·`6`으로 `Apply`합니다. 신규 접수가 열려 있어야 합니다([대본의 T-1일 2번](demo-script.md#t-1일-전날)). `/borrower` 업체 목록에는 장면 셀러 16곳만 보이지만, 목록에 없는 셀러(`seller-bakery-20` 등)도 직접 주소로 신청할 수 있습니다(`src/console/app.py`의 `SCENE_APPLICANTS`).
 
-- **L1(사전 대출):** `seller-dailylook-01`로 신청 → `/applications/<ID>`가 `Awaiting officer`가 되면 `Officer decision` 탭에서 `Approve`(정책 한도 이하 금액, `Refer to officer`면 `Reason` 필수) → 상태가 `Approved`가 되고 `Post-loan monitoring` 버튼이 생기면 `/loans/<ID>`에서 `Replay 26 post-loan weeks`(사후 26주 재생). 재생이 멈추거나 끝난 뒤 `Collections proposal` 카드가 `Awaiting officer approval`이면 준비 끝입니다. 결정하지 말고 ID만 적습니다. 미납이 생기지 않았거나 제안이 없으면 `Repayment ledger`의 `Collections case` 열을 보고 한 번 더 만듭니다(26주 재생에서 이 셀러는 3회차부터 남은 회차가 미납입니다). 미납 원인이 상환 곤란(매출 부진 등)이라 추심은 자동 발송되지 않고 카드에 `Why officer approval: Hardship signal: …` 줄과 함께 승인 대기로 옵니다. 모든 회차를 낸 대출은 재생이 끝날 때 상환 완료(`Loan repaid`)가 되어 다시 재생할 수 없으므로(409 "This loan is repaid. A new replay cannot start."), L1은 미납이 생기는 이 셀러로만 만듭니다.
+- **L1(사전 대출):** `seller-dailylook-01`로 신청 → `/applications/<ID>`가 `Awaiting officer`가 되면 `Officer decision` 탭에서 `Approve`(정책 한도 이하 금액, `Refer to officer`면 `Reason` 필수) → 상태가 `Approved`가 되고 `Post-loan monitoring` 버튼이 생기면 `/loans/<ID>`에서 `Replay 26 post-loan weeks`(사후 26주 재생). 9주차쯤 단계 2 고객 안내(셀프 상환 플랜)로 재생이 `Awaiting customer response`에서 멈추면, 고객 콘솔 `/borrower/seller-dailylook-01/plans`에서 `Keep current schedule`을 골라 보내고 `/loans/<ID>`의 `Continue replay`를 누릅니다. 이어서 재생이 멈추거나 끝난 뒤(2026-12-03 실측: 13주차에 멈춤) `Collections proposal` 카드가 `Awaiting officer approval`이면 준비 끝입니다. 결정하지 말고 ID만 적습니다. 미납이 생기지 않았거나 제안이 없으면 `Repayment ledger`의 `Collections case` 열을 보고 한 번 더 만듭니다(26주 재생에서 이 셀러는 3회차부터 남은 회차가 미납입니다). 미납 원인이 상환 곤란(매출 부진 등)이라 추심은 자동 발송되지 않고 카드에 `Why officer approval: Hardship signal: …` 줄과 함께 승인 대기로 옵니다. 모든 회차를 낸 대출은 재생이 끝날 때 상환 완료(`Loan repaid`)가 되어 다시 재생할 수 없으므로(409 "This loan is repaid. A new replay cannot start."), L1은 미납이 생기는 이 셀러로만 만듭니다.
 - **A1(자동 발송 대출):** `seller-petcare-16`으로 신청 → L1과 같은 방법으로 승인 → `/loans/<ID>`에서 `Replay 26 post-loan weeks`를 **08:00\~21:00(KST)에** 누릅니다. 시나리오 `missed_debit`(`src/mockapis/postloan.py`)은 자동이체 동의 만료로 1회차 출금이 빠지고 5영업일 뒤 재출금되며 잔고는 건전해 경보가 없습니다. 5주차쯤 첫 연체로 추심 건이 열리고 에이전트가 직접 보내므로 재생은 멈추지 않고 26주를 끝까지 돕니다(모든 회차가 결국 납부돼 `Loan repaid`, 다시 재생할 수 없음). `Collections proposal` 카드에 `Sent by agent (auto, pre-approved script)`와 `Delivery result: Sent`가 보이면 준비 끝입니다. 카드가 `Awaiting officer approval`이고 `Why officer approval`에 `Fallback draft (agent unavailable)`(모델 한도·지연) 또는 `Blocked by the send-time check`(연락 시간 밖 등)가 보이면 결정하지 말고 시간·부하를 피해 새로 만듭니다.
-- **P(사전 삭제 증명):** `seller-bakery-20`으로 신청 → 상세 `Consent & data` 탭의 `Active` 동의에서 `Expire now (demo)` → `Deletion proof` 링크가 생기고 증명이 `Complete`가 되면 `/consents/<ID>/proof` 주소를 적습니다. 만료에서 증명 완료까지 걸리는 시간은 USD 화면에서 아직 재지 않았습니다. 리허설 때 적어 둡니다.
+- **P(사전 삭제 증명):** `seller-bakery-20`으로 신청 → 상세 `Consent & data` 탭의 `Active` 동의에서 `Expire now (demo)` → `Deletion proof` 링크가 생기고 증명이 `Complete`가 되면 `/consents/<ID>/proof` 주소를 적습니다. 만료에서 증명 완료까지 약 13초 걸렸습니다(2026-12-03 실측).
 - **O3·R 계열을 다시 만들 때:** 같은 셀러(`seller-teahouse-24`, `seller-vitamin-27`, `seller-toyland-26`, `seller-golfgear-28`)로 새로 신청하면 같은 합성 데이터에 같은 `usd-v2` 규칙이 적용되므로 같은 판정이 **기대**됩니다. 실제로 같은지 새 건의 `Policy decision` 탭에서 확인하고 ID를 표에 적습니다.
 
 ## 장애 유형별 감지와 대응
