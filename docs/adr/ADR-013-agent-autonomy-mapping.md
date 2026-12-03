@@ -1,7 +1,7 @@
 # ADR-013: 다섯 에이전트의 자율 수준 대응
 
 ## 상태
-채택(2026-12-02) · as-built
+채택(2026-12-02) · as-built · 개정(2026-12-03, Early-Warning 사전 동의 자동 조정)
 
 ## 맥락
 Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3), Underwriting(L2), Early-Warning(L4), Collections(L3), Consent Lifecycle(L4)이다. 루브릭 A7은 "에이전트처럼 보이게 만든 스크립트 흐름"을 감점한다. 구현은 `src/agents/`의 Foundry 프롬프트 에이전트 9개와 Durable 오케스트레이션의 결정론 코드로 나뉘어 있어서, 요구된 5개와 1:1로 대응되지 않는다([에이전트](../agents.md)).
@@ -21,7 +21,7 @@ Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3)
 |---|---|---|---|---|---|
 | Data Assembly | 동의 범위 안 원천 수집, 완결성 판단 | L3 | `assemble`(`src/agents/data_assembly.py`): 동의 범위 확인 뒤 수집, `unavailable`은 `MAX_ATTEMPTS=3`회 재시도, `missing_sources`로 완결성 판단, 형식 오류는 fail-closed | `txn-classifier`: 규칙 `classify-v1`이 못 푼 적요만 Decision-1.1 + `gpt-5.6-luna` 폴백([ADR-005](ADR-005-classification-model.md)) | 필수 원천이 없으면 `incomplete`로 심사 없이 심사역에게 넘김 |
 | Underwriting | 신용 평가 의견 | L2 | 정책 엔진이 자격·한도·금리 판정([ADR-003](ADR-003-deterministic-policy.md)), 근거 검증 도구 | `underwriting-analyst`(`gpt-5.6-sol`)와 `underwriting-reviewer`(`gpt-5.6-luna`)가 의견과 독립 검토 | 최종 결정은 늘 심사역 |
-| Early-Warning | 사후 감시 경보, 단계 안내 | L4 | 탐지기, 단계별 자동 안내(`src/agents/escalation.py`, 사전 승인 템플릿) | `early-warning-investigator`가 경보 조사·심각도 조정(`raise_alert`) | 일정 변경(셀프 플랜)만 심사역 승인 |
+| Early-Warning | 사후 감시 경보, 단계 안내, 사전 동의 대출의 일정 자동 조정 | L4 | 탐지기, 단계별 자동 안내(`src/agents/escalation.py`, 사전 승인 템플릿), 사전 동의 대출의 2단계 이동·3단계 분할 자동 적용(`_auto_adjust`, `src/orchestrator/journey/monitoring.py`) | `early-warning-investigator`가 경보 조사·심각도 조정(`raise_alert`) | 사전 동의 대출은 자동(통지만), 그 밖의 일정 변경(셀프 플랜)은 고객 선택 + 심사역 승인 |
 | Collections | 미납 회차 연락 | L3(단계 자율) | `autonomy_for`(`src/agents/collections.py`)가 자동 발송 여부를 판정, `build_proposal`의 정책 확인(5개, 재조정 상담 시 6개)과 발송 시점 재검사(`fair_check`) | `collections-agent`가 승인 스크립트 enum 안에서 `propose` | 첫 연체·저위험이 아니면 심사역 승인. 재조정 결정은 사람만 |
 | Consent Lifecycle | 만료·철회·목적 종료 뒤 삭제와 증명 | L4 | Durable `consent_lifecycle`(`src/orchestrator/journey/consent.py`)이 타이머·삭제·검증·재시도 | `consent-notice-agent`가 갱신·삭제 안내문 작성(검사 실패 시 템플릿) | 없음(갱신은 안내만, 재동의 기능 없음) |
 
@@ -50,6 +50,14 @@ Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3)
 
 하나라도 어긋나면 지금처럼 심사역 승인 대기로 가고, 제안서에 `autonomy: {mode, reasons}`와 `decided_by`를 남긴다. 사유 코드는 `auto_send_disabled`, `not_first_miss`, `script_needs_officer`, `hardship_signal:<원인>`, `fallback_draft`, `check_failed:<검사 ID>`, `send_time_check:<코드>`다. 판정은 결정론 코드가 하고 LLM은 참여하지 않는다. 이 결정은 2026-11-11 설계의 반목표 "추심 메시지가 심사역 승인 없이 나간다"를 대체한다.
 
+## 2026-12-03 개정: 사전 동의 대출의 일정 자동 조정
+
+높음 경보가 이어질 때 상환일 이동·분할을 묻지 않고 진행해 달라는 요구에 따라, Early-Warning이 **신청 때 미리 동의한 대출**의 일정을 심사역 승인 없이 바꾼다(설계 `docs/superpowers/specs/2026-12-03-auto-plan-adjust-consent-design.md`). 경보 때 동의 없이 상환일·출금일을 바꾸면 계약 조건과 자동이체 출금 승인 범위를 일방적으로 바꾸는 셈이라, 동의는 신청서의 선택 체크박스(문구 버전 `aa-v1`, 필수 아님)로 받는다. 고객이 미리 정한 범위 안이라 심사역 승인은 두지 않고(사용자 결정), 심사역은 기록을 본다.
+
+- 2단계(높음 2주 연속)는 남은 예정 회차의 상환일 이동(원래 상환일 + 10일 상한), 3단계(높음 3주 연속, 동의한 대출만)는 다음 예정 회차 50:50 분할(둘째 분할분은 15일 뒤 다음 영업일)이다. 이미 옮긴 회차는 나누지 않으므로(`already_moved`) 2단계 이동이 적용된 대출은 3단계를 늘 건너뛴다.
+- 미리 검증(`apply_plan`) → 통지(`auto_contact`, 시뮬레이션 10:00 KST, 7일 7회) → 통지가 `sent`일 때만 적용한다. 통지가 `deferred`면 적용하지 않고 다시 시도하지 않는다. 변경 기록에는 `decided_by: "auto"`, `officer_id: None`, `consent_terms_version`이 남는다.
+- 고객은 고객 콘솔 `상환 플랜` 메뉴에서 언제든 끌 수 있고 다음 단계부터 적용된다. 다시 켜기와 자동 변경 되돌리기는 없다. 동의하지 않은 대출과 옛 대출은 지금처럼 셀프 플랜 제안 → 고객 선택 → 심사역 승인이다.
+- 판정·적용은 결정론 코드가 하고 LLM은 참여하지 않는다. 회수·한도 축소·부도 확정·금리 변경은 여전히 하지 않는다.
 ## 검토한 대안
 | 대안 | 장점 | 기각 이유 |
 |---|---|---|
@@ -74,3 +82,4 @@ Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3)
 - 구현: `src/agents/collections.py`(`autonomy_for`, `AUTO_SEND_SCRIPTS`, `HARDSHIP_CAUSES`), `src/orchestrator/journey/consent.py`(`purpose_end`), `src/orchestrator/journey/models.py`(`PurposeEnd`, `PURPOSE_END_GRACE_DAYS`, `CONSENT_TTL_DAYS`), `src/orchestrator/journey/monitoring.py`(`_settle_payoff`), `src/agents/data_assembly.py`.
 - 데이터 수집 에이전트 제거: [에이전트](../agents.md#데이터-수집결정적-l3), [운영 실행 기록](../runbook/deploy-history.md) 2026-11-07 분석, 커밋 `d632262`.
 - 대체한 결정: `docs/superpowers/specs/2026-11-11-postloan-escalation-approval-design.md` 반목표.
+- 2026-12-03 개정: 설계 `docs/superpowers/specs/2026-12-03-auto-plan-adjust-consent-design.md`, 구현 `src/agents/escalation.py`(`next_stage`, `auto_adjust_message`), `src/orchestrator/journey/monitoring.py`(`_auto_adjust`, `_withdraw_auto_adjust`), `src/shared/auto_adjust.py`(`AUTO_ADJUST_TERMS_VERSION`).

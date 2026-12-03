@@ -1,7 +1,7 @@
 # 상환 일정 자동 조정(사전 동의) 설계
 
 - 날짜: 2026-12-03
-- 상태: 초안(사용자 승인 대기)
+- 상태: 승인됨
 - 관련: [2026-11-11 사후 감시 승인 설계](2026-11-11-postloan-escalation-approval-design.md) §5·§6, [ADR-013](../../adr/ADR-013-agent-autonomy-mapping.md) Early-Warning 행, `docs/agents.md` [조기경보 단계별 자동 대응], `docs/limitations.md` [조기경보 단계 대응·추심 승인]
 
 ## 1. 의도와 이유
