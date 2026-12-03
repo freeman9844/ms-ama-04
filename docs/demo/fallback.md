@@ -19,6 +19,7 @@
 | R2 | `app-20261126-c66727` | `seller-vitamin-27` Ilsan Vitamin House | Eligible → Refer to officer(R108·R112) | Awaiting officer | S2 위험 장면 | 보기만(결정하면 소모) |
 | R3 | `app-20261126-57e820` | `seller-golfgear-28` Yongin Golf Gear | Eligible → Refer to officer(R113) | Awaiting officer | O3 소모 뒤 결정 대체(`Decline` + `Reason`) | **결정 1회** |
 | L1 | 새로 만듦 | `seller-dailylook-01` Seongsu Daily Look | — | 추심 제안 `Awaiting officer approval` | S3 | **결정 1회** |
+| A1 | 새로 만듦 | `seller-petcare-16` Bundang Pet Care Shop | — | 추심 제안 `Sent by agent (auto, pre-approved script)`, 재생 완료 | S3b | 보기만(결정 폼 없음) |
 | 참고 대출 | `app-20261126-373b6b` | `seller-dailylook-01` | — | 13주차 미납 기록(13주 재생 시절) | S3 대체(보기만) | 보기만 |
 | 참고 대출 | `app-20261124-803ef5` | `seller-dailylook-01` | — | 3회차 미납, 추심 제안 승인됨 | S3 대체(보기만) | 보기만 |
 | 참고 대출 | `app-20261127-d4751d` | Seongsu Leather Studio | — | Service Bus 재생 `rp-3881211bf0`, 13주 약 62초 | 재생 속도 근거 | 보기만 |
@@ -26,9 +27,10 @@
 
 ### 새로 만드는 방법
 
-모든 신청은 로그인 뒤 고객 콘솔 `/apply?applicant_id=<셀러 ID>`에서 체크박스 3개를 켜고 `5000`·`6`으로 `Apply`합니다. 신규 접수가 열려 있어야 합니다([대본의 T-1일 2번](demo-script.md#t-1일-전날)). `/borrower` 업체 목록에는 장면 셀러 15곳만 보이지만, 목록에 없는 셀러(`seller-bakery-20` 등)도 직접 주소로 신청할 수 있습니다(`src/console/app.py`의 `SCENE_APPLICANTS`).
+모든 신청은 로그인 뒤 고객 콘솔 `/apply?applicant_id=<셀러 ID>`에서 체크박스 3개를 켜고 `5000`·`6`으로 `Apply`합니다. 신규 접수가 열려 있어야 합니다([대본의 T-1일 2번](demo-script.md#t-1일-전날)). `/borrower` 업체 목록에는 장면 셀러 16곳만 보이지만, 목록에 없는 셀러(`seller-bakery-20` 등)도 직접 주소로 신청할 수 있습니다(`src/console/app.py`의 `SCENE_APPLICANTS`).
 
 - **L1(사전 대출):** `seller-dailylook-01`로 신청 → `/applications/<ID>`가 `Awaiting officer`가 되면 `Officer decision` 탭에서 `Approve`(정책 한도 이하 금액, `Refer to officer`면 `Reason` 필수) → 상태가 `Approved`가 되고 `Post-loan monitoring` 버튼이 생기면 `/loans/<ID>`에서 `Replay 26 post-loan weeks`(사후 26주 재생). 재생이 멈추거나 끝난 뒤 `Collections proposal` 카드가 `Awaiting officer approval`이면 준비 끝입니다. 결정하지 말고 ID만 적습니다. 미납이 생기지 않았거나 제안이 없으면 `Repayment ledger`의 `Collections case` 열을 보고 한 번 더 만듭니다(26주 재생에서 이 셀러는 3회차부터 남은 회차가 미납입니다). 미납 원인이 상환 곤란(매출 부진 등)이라 추심은 자동 발송되지 않고 카드에 `Why officer approval: Hardship signal: …` 줄과 함께 승인 대기로 옵니다. 모든 회차를 낸 대출은 재생이 끝날 때 상환 완료(`Loan repaid`)가 되어 다시 재생할 수 없으므로(409 "This loan is repaid. A new replay cannot start."), L1은 미납이 생기는 이 셀러로만 만듭니다.
+- **A1(자동 발송 대출):** `seller-petcare-16`으로 신청 → L1과 같은 방법으로 승인 → `/loans/<ID>`에서 `Replay 26 post-loan weeks`를 **08:00\~21:00(KST)에** 누릅니다. 시나리오 `missed_debit`(`src/mockapis/postloan.py`)은 자동이체 동의 만료로 1회차 출금이 빠지고 5영업일 뒤 재출금되며 잔고는 건전해 경보가 없습니다. 5주차쯤 첫 연체로 추심 건이 열리고 에이전트가 직접 보내므로 재생은 멈추지 않고 26주를 끝까지 돕니다(모든 회차가 결국 납부돼 `Loan repaid`, 다시 재생할 수 없음). `Collections proposal` 카드에 `Sent by agent (auto, pre-approved script)`와 `Delivery result: Sent`가 보이면 준비 끝입니다. 카드가 `Awaiting officer approval`이고 `Why officer approval`에 `Fallback draft (agent unavailable)`(모델 한도·지연) 또는 `Blocked by the send-time check`(연락 시간 밖 등)가 보이면 결정하지 말고 시간·부하를 피해 새로 만듭니다.
 - **P(사전 삭제 증명):** `seller-bakery-20`으로 신청 → 상세 `Consent & data` 탭의 `Active` 동의에서 `Expire now (demo)` → `Deletion proof` 링크가 생기고 증명이 `Complete`가 되면 `/consents/<ID>/proof` 주소를 적습니다. 만료에서 증명 완료까지 걸리는 시간은 USD 화면에서 아직 재지 않았습니다. 리허설 때 적어 둡니다.
 - **O3·R 계열을 다시 만들 때:** 같은 셀러(`seller-teahouse-24`, `seller-vitamin-27`, `seller-toyland-26`, `seller-golfgear-28`)로 새로 신청하면 같은 합성 데이터에 같은 `usd-v2` 규칙이 적용되므로 같은 판정이 **기대**됩니다. 실제로 같은지 새 건의 `Policy decision` 탭에서 확인하고 ID를 표에 적습니다.
 
@@ -47,11 +49,11 @@
 | 이미 결정된 건 | 409 "application is not awaiting an officer decision" 또는 결정 폼이 없음 | — | 다음 1회용 건으로: O3 → R3(`Decline` + `Reason`) | "이 건은 이미 결정이 기록돼 있습니다. 결정은 한 번만 받습니다." |
 | 추심 발송 보류 | `Delivery result`가 `Deferred`(`Outside contact hours`) | — | 오류 아님. 그대로 진행 | "연락 가능 시간(08\~21시) 밖이라 승인한 문구도 보내지 않고 보류로 남깁니다. 결정은 기록됐습니다." |
 | 추심 제안이 기본 규칙 | 제안 이유가 "(기본 규칙)" 계열, 추심 에이전트 폴백 | — | 같은 방법으로 승인. 폴백 제안은 자동 발송하지 않고 늘 사람 승인으로 온다는 점을 말함(`Why officer approval`에 `Fallback draft`) | "추심 에이전트가 응답하지 않아 기본 규칙 제안이 올라왔습니다. 이것도 심사역이 승인해야 나갑니다." |
-| 삭제 증명 늦음 | `Expire now (demo)` 뒤 `Deletion proof` 링크가 없거나 `Incomplete` | — | 탭 7(사전 증명 P) | "삭제는 항목마다 검증하고, 검증이 안 되면 재시도합니다. 이미 완료된 증명을 보겠습니다." |
+| 삭제 증명 늦음 | `Expire now (demo)` 뒤 `Deletion proof` 링크가 없거나 `Incomplete` | — | 탭 8(사전 증명 P) | "삭제는 항목마다 검증하고, 검증이 안 되면 재시도합니다. 이미 완료된 증명을 보겠습니다." |
 
 공통 규칙:
 
-- 사전 대출 L1과 참고 대출에서는 `Expire now (demo)`를 누르지 않습니다(사후 재생 불가).
+- 사전 대출 L1·A1과 참고 대출에서는 `Expire now (demo)`를 누르지 않습니다(사후 재생 불가).
 - 화면에 `Loan repaid`가 보이는 대출은 재생 버튼이 꺼져 있고 새 재생을 시작할 수 없습니다(동의 목적 종료, 30일 유예 뒤 원천 삭제). S3 대체로 쓰지 않습니다.
 - 메모한 라이브 신청과 표의 "결정 1회" 건 말고는 `Awaiting officer` 건을 결정하지 않습니다.
 - 고객 콘솔 `Consent management`의 철회는 쓰지 않습니다(신청이 `Closed (revoked)`로 끝남).
