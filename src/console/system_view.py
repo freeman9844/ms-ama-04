@@ -1,6 +1,7 @@
 """시스템 상태(/system) 흐름도 표시 모델. 고정 좌표 SVG에 올릴 노드·화살표를 만든다(I/O 없음)."""
 from typing import Any
 
+from console import i18n
 from console.i18n import _
 from console import system_rules
 from console.system_rules import NODES, Level
@@ -17,7 +18,7 @@ POSITIONS: dict[str, tuple[int, int]] = {
     "cosmos": (250, 330), "search": (250, 420),
     "foundry": (480, 420), "apim": (710, 420), "models": (940, 420),
 }
-LABELS = {n.key: n.label for n in NODES}
+NODE_LABELS = {n.key: n.label for n in NODES}
 
 
 def thresholds() -> dict[str, float]:
@@ -63,7 +64,7 @@ def flow_view(data: dict[str, Any]) -> dict[str, Any]:
         n = data["nodes"][node.key]
         x, y = POSITIONS[node.key]
         nodes.append({
-            "key": node.key, "label": node.label, "x": x, "y": y, "level": n["level"], "symbol": SYMBOLS[n["level"]],
+            "key": node.key, "label": i18n.label(NODE_LABELS, node.key), "x": x, "y": y, "level": n["level"], "symbol": SYMBOLS[n["level"]],
             "metric": _metric(node.key, n, throttle), "link": APIM_LINK if node.key == "apim" else n["link"],
         })
     edges = []

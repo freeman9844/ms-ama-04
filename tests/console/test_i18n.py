@@ -31,8 +31,9 @@ PLACEHOLDER = re.compile(r"%\(\w+\)s|%%")
 UNTRANSLATED_TEMPLATES = {"_lang.html"}
 # 번역하지 않는 브랜드·통화·기술 용어. ok/degraded/failed는 에이전트 단계 결과 코드다.
 ALLOWED_WORDS = {"A", "AMA", "Lending", "USD", "KST", "SLA", "SLO", "sha", "M", "ok", "degraded", "failed"}
-# 라벨 중 두 언어가 같은 약어.
-UNTRANSLATED_TEXTS = {"DSCR"}
+# 라벨 중 두 언어가 같은 약어·제품명.
+UNTRANSLATED_TEXTS = {"DSCR", "Application Gateway", "Cosmos DB", "Mock API", "Foundry", "Blob Storage", "Key Vault",
+                      "AI Search", "Service Bus"}
 # 라벨 튜플 안의 단위 코드("pct"·"usd")처럼 소문자 한 단어인 값.
 CODE = re.compile(r"[a-z_]+")
 KO = i18n.CATALOGS["ko"]
@@ -201,6 +202,12 @@ def test_every_label_has_korean():
     assert sorted(v for v in _label_values() if v not in KO and v not in UNTRANSLATED_TEXTS) == []
 
 
+def test_every_alert_title_has_korean():
+    alerts = json.loads((ROOT / "src" / "shared" / "ops_alerts.json").read_text(encoding="utf-8"))
+    assert sorted(a["title"] for a in alerts if a["title"] not in KO) == []
+    assert [a["name"] for a in alerts if HANGUL.search(a["title"])] == []
+
+
 def _english_words(text: str) -> list[str]:
     return [w for w in ENGLISH_WORD.findall(text) if w not in ALLOWED_WORDS]
 
@@ -241,7 +248,7 @@ EN_PAGES = [
     "/", "/applications/new", "/applications/app-20261103-p01", "/applications/app-20261103-p06",
     "/loans", "/loans/app-20261103-p03", "/loans/app-20261103-p04", "/loans/app-20261103-p11",
     "/ops", "/grievances", "/borrower", "/apply?applicant_id=seller-dailylook-01",
-    "/system", "/system/summary?hours=1", "/system/agents?hours=1",
+    "/system", "/system/summary?hours=1", "/system/flow?hours=1", "/system/agents?hours=1", "/system/alerts?hours=1",
 ]
 # 고객 콘솔 '내 대출 관리' 메뉴(신청 현황·상환 플랜·받은 안내·동의 관리·이의제기). 동의·이의 원문은 기계 번역 대기다.
 CUSTOMER_PAGES = [f"/borrower/seller-dailylook-01{sub}" for sub in ("", "/plans", "/notices", "/consents", "/grievances")]

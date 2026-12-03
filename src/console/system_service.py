@@ -255,6 +255,7 @@ class SystemHealth:
             alerts.append({
                 "name": a["name"],
                 "description": a["description"],
+                "title": a.get("title", a["description"]),
                 "met": None if err else len(rows) > 0,
                 "link": self.links.logs(a["query"]),
             })

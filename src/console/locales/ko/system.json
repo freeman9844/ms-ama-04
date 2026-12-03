@@ -57,5 +57,15 @@
   "±1 adjusted": "±1단계 조정",
   "auto send": "자동 발송",
   "verification failed": "검증 실패",
-  "pretranslate failures": "사전 번역 실패"
+  "pretranslate failures": "사전 번역 실패",
+  "Underwriter console": "심사역 콘솔",
+  "Work queues": "작업 큐",
+  "Orchestrator": "오케스트레이터",
+  "Policy engine": "Policy 엔진",
+  "AI gateway (APIM)": "AI 게이트웨이(APIM)",
+  "Model deployments": "모델 배포",
+  "Agent stage failure rate above 1% (1 hour, sample ≥ 10)": "에이전트 단계 실패율 1% 초과(1시간, 표본 10건 이상)",
+  "Policy circuit opened (15 minutes)": "Policy 서킷 열림(15분)",
+  "AI gateway (APIM) 429 rate above 5% (1 hour, sample ≥ 20)": "AI 게이트웨이(APIM) 429 비율 5% 초과(1시간, 표본 20건 이상)",
+  "Orchestrator function failures ≥ 3 (1 hour)": "오케스트레이터 함수 실행 실패 3건 이상(1시간)"
 }

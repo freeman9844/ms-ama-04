@@ -9,7 +9,7 @@
   {% for a in s.data.alerts %}
   <tr>
     <td><code>{{ a.name }}</code></td>
-    <td>{{ a.description }}</td>
+    <td>{{ a.title|dt }}</td>
     <td>{% if a.met is none %}{{ sy.lv("gray", _("Query failed")) }}{% elif a.met %}{{ sy.lv("bad", _("met")) }}{% else %}{{ sy.lv("ok", _("not met")) }}{% endif %}</td>
     <td>{% if a.link %}<a href="{{ a.link }}" target="_blank" rel="noopener">{{ _("Logs") }} ↗</a>{% endif %}</td>
   </tr>
