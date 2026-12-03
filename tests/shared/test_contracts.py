@@ -22,6 +22,7 @@ from shared.contracts import (
     UsdCashFlowFeatures,
     UsdPolicyDecision,
     UsdTransaction,
+    score_in_band,
 )
 from shared.usd_source import UsdMarketplace, UsdOrderDay, UsdPgFlow, UsdProfile, UsdSettlement, UsdStorePlatform
 
@@ -281,6 +282,24 @@ def test_credit_assessment_officer_checks_default_and_limit():
     assert _assessment(officer_checks=(check,) * 3).officer_checks[2].supported is None
     with pytest.raises(ValidationError):
         _assessment(officer_checks=(check,) * 4)
+
+
+@pytest.mark.parametrize("rec,score,ok", [
+    ("approve", 70, True), ("approve", 69, False), ("approve", 100, True),
+    ("refer", 40, True), ("refer", 69, True), ("refer", 39, False), ("refer", 70, False),
+    ("decline", 0, True), ("decline", 39, True), ("decline", 40, False),
+    ("approve", True, False), ("refer", 50.0, False), ("unknown", 50, False),
+])
+def test_score_in_band(rec, score, ok):
+    assert score_in_band(rec, score) is ok
+
+
+def test_assessment_score_optional_and_band_checked():
+    assert _assessment(recommendation="refer").approval_score is None
+    assert _assessment(recommendation="refer", approval_score=55).approval_score == 55
+    for bad in (101, -1, 75, True):
+        with pytest.raises(ValidationError):
+            _assessment(recommendation="refer", approval_score=bad)
 
 
 def _signal(**kw):
