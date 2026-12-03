@@ -43,7 +43,9 @@ def test_console_runs_in_internal_environment_with_own_identity(closed):
     assert env == {"AZURE_CLIENT_ID", "COSMOS_ENDPOINT", "COSMOS_DATABASE", "DATA_BLOB_ENDPOINT",
                    "QUEUE_ENDPOINT", "KEYVAULT_URI",  # 가명 키는 Key Vault에서만 읽습니다.
                    "AI_PROJECT_ENDPOINT", "AI_GATEWAY", "AI_GATEWAY_URL", "CHAT_MODEL", "USD_ORIGINATION_ENABLED",
-                   "APPLICATIONINSIGHTS_CONNECTION_STRING", "OTEL_SERVICE_NAME", "OTEL_PYTHON_FASTAPI_EXCLUDED_URLS"}
+                   "APPLICATIONINSIGHTS_CONNECTION_STRING", "OTEL_SERVICE_NAME", "OTEL_PYTHON_FASTAPI_EXCLUDED_URLS",
+                   "MONITOR_WORKSPACE_ID", "MONITOR_SCOPE", "MONITOR_APPI_ID", "MONITOR_WORKBOOK_ID",
+                   "MONITOR_APIM_ID"}
     values = {e["name"]: e.get("value") for e in app["properties"]["template"]["containers"][0]["env"]}
     assert values["USD_ORIGINATION_ENABLED"] == "false"
     assert values["CHAT_MODEL"] == "gpt-6-luna" and values["AI_GATEWAY"] == "apim"
@@ -124,6 +126,7 @@ EXPECTED_CONSOLE_GRANTS = {
     "acr": {"acrPull"},
     "cosmos": {COSMOS_READER},
     "monitoring": {"metricsPublisher"},  # OTel 내보내기(App Insights 로컬 인증 끔)
+    "console-rg-roles": {"monitoringReader"},  # 시스템 상태 화면: 로그 쿼리·Resource Health 읽기
 }
 
 
@@ -140,6 +143,19 @@ def test_console_identity_grants_are_least_privilege(closed):
     assert any(a["properties"]["roleDefinitionId"].endswith(COSMOS_READER)
                and a["properties"]["scope"].endswith("/dbs/lending")
                for a in closed.of_type("Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments"))
+
+
+MONITORING_READER = "43d0d8ad-25c7-4714-9337-8ba259a9fe05"
+
+
+def test_console_reads_monitoring_at_resource_group_scope(closed):
+    ras = [r for r in closed.of_type("Microsoft.Authorization/roleAssignments")
+           if r["properties"]["roleDefinitionId"].endswith(MONITORING_READER)]
+    assert len(ras) == 1
+    # 펼친 템플릿에서 역할 부여의 범위는 최상위 scope 키에 있습니다(properties 아님).
+    assert re.fullmatch(r"/subscriptions/[^/]+/resourceGroups/[^/]+", ras[0]["scope"])
+    env = {e["name"]: e.get("value") for e in closed.one(CA, "ca-console")["properties"]["template"]["containers"][0]["env"]}
+    assert re.fullmatch(r"/subscriptions/[^/]+/resourceGroups/[^/]+", env["MONITOR_SCOPE"])
 
 
 @pytest.mark.parametrize("output", ["CONSOLE_URL", "CONSOLE_CLIENT_ID", "CONSOLE_APP_NAME"])

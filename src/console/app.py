@@ -19,14 +19,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Annotated, Any, Literal, Protocol
 from urllib.parse import parse_qs, quote, urlencode
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
-from pydantic import ValidationError
+from pydantic import BeforeValidator, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from agents.collections import RepaymentCase, proposal_text_issues
@@ -99,6 +99,8 @@ from console.ops import (
 )
 from console.privacy import DEMO_ACTIONS, LABEL_FILTERS, PrivacyStore
 from console.statuses import STATUS_LABELS, TERMINAL
+from console.system_service import SystemHealth
+from console.system_view import flow_view, thresholds
 from console import translate
 from console.translate import MachineTranslation, PageTexts, mt_filters, page_scope, validate_texts
 from console.views import DECIDABLE, RawStore, case_masker, decision_for_display, detail_view, load_raw, reason_text
@@ -131,6 +133,8 @@ from shared.sellers import USD_CHANNEL_NAMES, USD_SCENE_SELLER_IDS, USD_SELLERS
 from shared.contracts import USD_V1
 
 HERE = Path(__file__).parent
+# 쿼리 문자열 "24"는 Literal[1, 24]에 그대로 맞지 않아 int로 바꾼 뒤 1·24만 허용한다.
+Hours = Annotated[Literal[1, 24], BeforeValidator(int)]
 START_QUEUE = "applications-start"
 DECISION_QUEUE = "officer-decisions"
 REPLAY_QUEUE = "monitoring-replay"
@@ -250,6 +254,8 @@ class ConsoleDeps:
     # 오케스트레이터가 미리 번역해 둔 문구(translations 컨테이너). 없으면 렌더 때 저장 번역을 쓰지 않는다.
     translations: TranslationReader | None = None
     usd_origination_enabled: bool = False
+    # /system 화면의 조회 서비스(console.system_azure.build_system). MONITOR_WORKSPACE_ID·MONITOR_SCOPE가 없으면 None이다.
+    system: SystemHealth | None = None
 
 
 def state_tag(*docs: Any) -> str:
@@ -1312,6 +1318,48 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
                       ui=ops_summary(summary, STEP_LABELS) if summary else None,
                       AXIS_LABELS={k: i18n.label(AXIS_LABELS, k) for k in AXIS_LABELS},
                       STEP_LABELS={k: i18n.label(STEP_LABELS, k) for k in STEP_LABELS})
+
+    def system_health() -> SystemHealth:
+        if deps.system is None:
+            raise HTTPException(404, "system health not configured")
+        return deps.system
+
+    def system_page(name: str, user: Principal, health: SystemHealth, hours: int, **ctx: Any) -> HTMLResponse:
+        links = health.links
+        portal = {"appi": links.resource(links.appi_id) if links.appi_id else None,
+                  "workbook": links.resource(links.workbook_id) if links.workbook_id else None}
+        return render(name, user, hours=hours, portal=portal, **ctx)
+
+    @app.get("/system", response_class=HTMLResponse)
+    def system_frame(request: Request, hours: Hours = 1) -> HTMLResponse:
+        user = viewer(request)
+        return system_page("system.html", user, system_health(), hours, rules=thresholds())
+
+    @app.get("/system/summary", response_class=HTMLResponse)
+    def system_summary(request: Request, hours: Hours = 1) -> HTMLResponse:
+        user = viewer(request)
+        health = system_health()
+        return system_page("_system_summary.html", user, health, hours, s=health.summary(hours))
+
+    @app.get("/system/flow", response_class=HTMLResponse)
+    def system_flow(request: Request, hours: Hours = 1) -> HTMLResponse:
+        user = viewer(request)
+        health = system_health()
+        section = health.flow(hours)
+        view = flow_view(section.data) if section.ok else None
+        return system_page("_system_flow.html", user, health, hours, s=section, view=view)
+
+    @app.get("/system/agents", response_class=HTMLResponse)
+    def system_agents(request: Request, hours: Hours = 1) -> HTMLResponse:
+        user = viewer(request)
+        health = system_health()
+        return system_page("_system_agents.html", user, health, hours, s=health.agents(hours))
+
+    @app.get("/system/alerts", response_class=HTMLResponse)
+    def system_alerts(request: Request, hours: Hours = 1) -> HTMLResponse:
+        user = viewer(request)
+        health = system_health()
+        return system_page("_system_alerts.html", user, health, hours, s=health.alerts(hours))
 
     def grievance_or_404(application_id: str, grievance_id: str) -> dict[str, Any]:
         return usd_or_404(privacy().get_grievance(application_id, grievance_id), "grievance")

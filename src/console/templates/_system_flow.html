@@ -1,0 +1,39 @@
+{% import "_system.html" as sy %}
+{% macro node_body(n) -%}
+<g class="node lv-{{ n.level }}">
+  <rect class="box" x="{{ n.x }}" y="{{ n.y }}" width="{{ view.box_w }}" height="{{ view.box_h }}" rx="8"/>
+  <text class="node-label" x="{{ n.x + 10 }}" y="{{ n.y + 20 }}">{{ n.label }}</text>
+  <text class="node-metric" x="{{ n.x + 10 }}" y="{{ n.y + 39 }}">{{ n.symbol }} {{ n.metric }}</text>
+</g>
+{%- endmacro %}
+<h2>{{ _("Flow") }}</h2>
+{% if not s.ok %}
+{{ sy.failed(s, portal) }}
+{% else %}
+{% if view.failed_parts %}<p class="note">{{ sy.lv("gray", _("Some queries failed")) }} <code>{{ view.failed_parts|join(", ") }}</code></p>{% endif %}
+<div class="sys-flow">
+<svg class="flow-svg" viewBox="0 0 {{ view.width }} {{ view.height }}" role="img" aria-label="{{ _('System flow diagram') }}" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    {% for level in ("ok", "warn", "bad", "gray") %}
+    <marker id="arrow-{{ level }}" class="arrow lv-{{ level }}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z"/></marker>
+    {% endfor %}
+  </defs>
+  {% for e in view.edges %}
+  <line class="edge lv-{{ e.level }}{% if e.dashed %} dashed{% endif %}" x1="{{ e.x1 }}" y1="{{ e.y1 }}" x2="{{ e.x2 }}" y2="{{ e.y2 }}" marker-end="url(#arrow-{{ e.level }})"/>
+  {% if e.text %}<text class="edge-text lv-{{ e.level }}" x="{{ e.tx }}" y="{{ e.ty }}" text-anchor="middle">{{ e.text }}</text>{% endif %}
+  {% endfor %}
+  {% for n in view.nodes %}
+  {% if n.link %}<a href="{{ n.link }}"{% if n.link.startswith("http") %} target="_blank" rel="noopener"{% endif %}>{{ node_body(n) }}</a>{% else %}{{ node_body(n) }}{% endif %}
+  {% endfor %}
+</svg>
+</div>
+{% if view.others %}
+<h3>{{ _("Other resources") }}</h3>
+<ul class="sys-others">
+  {% for o in view.others %}
+  <li>{{ sy.lv(o.level, "") }} {% if o.link %}<a href="{{ o.link }}" target="_blank" rel="noopener">{{ o.name }}</a>{% else %}{{ o.name }}{% endif %} <small>{{ o.type }}</small></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{{ sy.stamp(s) }}
+{% endif %}

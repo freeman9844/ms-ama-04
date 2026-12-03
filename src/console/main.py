@@ -15,6 +15,10 @@ from console.app import create_app  # noqa: E402
 _chat_log = logging.getLogger("console.chat")
 _chat_log.setLevel(logging.INFO)
 _chat_log.addHandler(logging.StreamHandler(sys.stdout))
+# 영문 화면 기계 번역 결과 메타데이터(console.translate)도 같은 방식으로 남긴다. /system 번역 품질 신호의 원천이다.
+_translate_log = logging.getLogger("console.translate")
+_translate_log.setLevel(logging.INFO)
+_translate_log.addHandler(logging.StreamHandler(sys.stdout))
 
 app = create_app(build_deps())
 

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% set nav = "system" %}
+{% block title %}{{ _("System health") }} · AMA Lending {{ _("Underwriting Console") }}{% endblock %}
+{% block main %}
+<div class="page-head">
+  <div>
+    <p class="crumb">{{ _("Home › System health") }}</p>
+    <h1>{{ _("System health") }}</h1>
+  </div>
+  <div class="actions">
+    <nav class="sys-period" aria-label="{{ _('Period') }}">
+      <a href="/system?hours=1"{% if hours == 1 %} class="current" aria-current="page"{% endif %}>{{ _("Last hour") }}</a>
+      <a href="/system?hours=24"{% if hours == 24 %} class="current" aria-current="page"{% endif %}>{{ _("Last 24 hours") }}</a>
+    </nav>
+    <button type="button" data-system-refresh>{{ _("Refresh") }}</button>
+  </div>
+</div>
+
+<section class="sys-section" id="system-summary" hx-get="/system/summary?hours={{ hours }}" hx-trigger="load, every 60s, refresh from:body" hx-swap="innerHTML" data-failed-text="{{ _('Query failed') }}">
+  <p class="note">{{ _("Loading…") }}</p>
+</section>
+
+<section class="card sys-section" id="system-flow" hx-get="/system/flow?hours={{ hours }}" hx-trigger="load, every 60s, refresh from:body" hx-swap="innerHTML" data-failed-text="{{ _('Query failed') }}">
+  <p class="note">{{ _("Loading…") }}</p>
+</section>
+
+<section class="card sys-section" id="agents" hx-get="/system/agents?hours={{ hours }}" hx-trigger="load, every 60s, refresh from:body" hx-swap="innerHTML" data-failed-text="{{ _('Query failed') }}">
+  <p class="note">{{ _("Loading…") }}</p>
+</section>
+
+<section class="card sys-section" id="system-alerts" hx-get="/system/alerts?hours={{ hours }}" hx-trigger="load, every 60s, refresh from:body" hx-swap="innerHTML" data-failed-text="{{ _('Query failed') }}">
+  <p class="note">{{ _("Loading…") }}</p>
+</section>
+
+<details class="sys-help">
+  <summary>{{ _("How to read this page") }}</summary>
+  <ul>
+    <li>{{ _("System signals include load and fault tests; quality signals exclude them.") }}</li>
+    <li>{{ _("System signals cover the selected period. Quality signals always cover the last 24 hours.") }}</li>
+    <li>{{ _("Nodes: caution when Resource Health is Degraded or the failure rate is above %(warn)s%%. Fewer than %(n)s calls in the period count as no data.", warn=rules.fail_warn|num(0), n=rules.system_sample|num(0)) }}</li>
+    <li>{{ _("Arrows: caution when the failure rate is above %(warn)s%%, critical when it is above %(bad)s%% (at least %(n)s calls). Failure rate alone never makes a node or agent critical.", warn=rules.fail_warn|num(0), bad=rules.fail_bad|num(0), n=rules.system_sample|num(0)) }}</li>
+    <li>{{ _("Agents: caution when the failure rate is above %(warn)s%% or throttling (429) is above %(throttle)s%% (at least %(n)s calls).", warn=rules.fail_warn|num(0), throttle=rules.throttle|num(0), n=rules.system_sample|num(0)) }}</li>
+    <li>{{ _("Quality: caution when the adoption rate is below %(pct)s%% (%(reviewer)s%% for underwriting-reviewer). Fewer than %(n)s samples show an insufficient-sample notice.", pct=rules.quality|num(0), reviewer=rules.reviewer|num(0), n=rules.quality_sample|num(0)) }}</li>
+    <li>{{ _("Symbols: ● normal, ▲ caution, ■ critical, ◌ no data or query failed.") }}</li>
+  </ul>
+</details>
+<script src="/static/system.js" defer></script>
+{% endblock %}

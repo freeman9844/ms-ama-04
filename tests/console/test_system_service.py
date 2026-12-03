@@ -1,0 +1,206 @@
+import time
+from datetime import UTC, datetime, timedelta
+
+from console.system_rules import ALERT_TARGET, Level
+from console.system_service import Links, SystemHealth, load_alerts
+from tests.console.conftest import FakeSource
+
+
+NONE = Links(None, None, None)
+
+
+def test_quiet_hour_is_no_data_not_ok():
+    res = [{"id": "/x/ca-console", "name": "ca-console", "type": "Microsoft.App/containerApps", "availability": "Unknown"}]
+    s = SystemHealth(FakeSource(resources=res, logs={"requests": [{"role": "console", "total": 3, "failed": 0}]}), Links(None, None, None))
+    assert s.summary(1).data["badge"] is Level.GRAY
+
+def test_alert_met_raises_node_to_bad():
+    src = FakeSource(logs={"alert-function-failures": [{"failed": 3}],
+                           "requests": [{"role": "func-ama", "total": 100, "failed": 3}]})
+    s = SystemHealth(src, Links(None, None, None))
+    assert s.flow(1).data["nodes"]["orchestrator"]["level"] is Level.BAD
+    assert s.summary(1).data["alerts_met"] == 1 and s.summary(1).data["badge"] is Level.BAD
+
+def test_slow_section_fails_alone():
+    s = SystemHealth(FakeSource(delay={"gateway": 0.5}), Links(None, None, None), timeout=0.1)
+    assert s.agents(1).ok is False
+    assert s.flow(1).ok is True
+    assert s.summary(1).data["partial"] is True
+
+def test_cache_reuses_within_ttl_and_not_failures():
+    now = [datetime(2026, 12, 3, tzinfo=UTC)]
+    src = FakeSource(fail={"gateway"})
+    s = SystemHealth(src, Links(None, None, None), clock=lambda: now[0])
+    s.flow(1); s.flow(1)
+    assert src.calls.count("requests") == 1
+    before = src.calls.count("gateway")
+    s.agents(1); s.agents(1)
+    assert src.calls.count("gateway") == before + 2
+    now[0] += timedelta(seconds=61); s.flow(1)
+    assert src.calls.count("requests") == 2
+    now[0] += timedelta(seconds=30); s.flow(1)
+    assert src.calls.count("requests") == 2
+    now[0] += timedelta(seconds=31); s.flow(1)
+    assert src.calls.count("requests") == 3
+
+def test_servicebus_missing_is_paused_gray():
+    node = SystemHealth(FakeSource(), Links(None, None, None)).flow(1).data["nodes"]["servicebus"]
+    assert (node["level"], node["note"]) == (Level.GRAY, "paused")
+
+def test_unknown_names_do_not_break_tables():
+    src = FakeSource(logs={"gateway": [{"subscription": "gw-probe", "api": "openai", "total": 50, "failed": 0, "throttled": 0, "blocked": 0, "backend_failed": 0, "p95_ms": 1},
+                                       {"subscription": "", "api": "openai", "total": 5, "failed": 0, "throttled": 0, "blocked": 0, "backend_failed": 0, "p95_ms": 1}]},
+                     resources=[{"id": "/x/foo", "name": "foo", "type": "Microsoft.Web/staticSites", "availability": "Available"}])
+    s = SystemHealth(src, Links(None, None, None))
+    names = [r["name"] for r in s.agents(1).data["rows"]]
+    assert "gateway-probe" not in names and "" not in names
+    assert [o["name"] for o in s.flow(1).data["others"]] == ["foo"]
+
+def test_alert_queries_match_shared_json():
+    assert {a["name"] for a in load_alerts()} == set(ALERT_TARGET)
+
+def test_logs_link_encodes_query():
+    link = Links("/subscriptions/s/resourceGroups/r/providers/microsoft.insights/components/appi-x", None, None).logs("AppRequests | take 1")
+    assert link.startswith("https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/resourceId/%2Fsubscriptions")
+    assert Links(None, None, None).logs("x") is None
+
+
+def test_failed_alert_query_is_gray_not_unmet():
+    s = SystemHealth(FakeSource(fail={"alert-gateway-throttle", "exceptions"}), NONE)
+    data = s.alerts(1).data
+    assert {a["name"]: a["met"] for a in data["alerts"]}["alert-gateway-throttle"] is None
+    assert data["exceptions"] is None
+    assert "alerts" in s.flow(1).data["failed_parts"]
+    assert s.summary(1).data["partial"] is True
+
+
+def test_exceptions_follow_selected_window_and_cache_per_window():
+    src = FakeSource()
+    s = SystemHealth(src, NONE)
+    s.alerts(1); s.alerts(24); s.alerts(24)
+    assert src.spans["exceptions"] == [timedelta(hours=1), timedelta(hours=24)]
+
+
+def test_flow_carries_apim_wide_429_ratio_without_agents_queries():
+    gateway = [{"subscription": "gw-analyst", "api": "openai", "total": 60, "failed": 0, "throttled": 6, "blocked": 0, "backend_failed": 0, "p95_ms": 5},
+               {"subscription": "gw-probe", "api": "openai", "total": 40, "failed": 0, "throttled": 4, "blocked": 0, "backend_failed": 0, "p95_ms": 5}]
+    src = FakeSource(logs={"gateway": gateway})
+    data = SystemHealth(src, NONE).flow(1).data
+    assert data["throttle_pct"] == 10.0
+    assert not {"tokens", "chat", "translate", "pretranslate"} & set(src.calls)
+    assert SystemHealth(FakeSource(fail={"gateway"}), NONE).flow(1).data["throttle_pct"] is None
+
+
+def test_summary_counts_from_failed_sections_are_unknown_not_zero():
+    data = SystemHealth(FakeSource(fail={"gateway", "resources", "alert-gateway-throttle"}), NONE).summary(1).data
+    assert data["quality_warn"] is None and data["alerts_met"] is None
+    assert data["available"] is None and data["resources"] is None
+    ok = SystemHealth(FakeSource(), NONE).summary(1).data
+    assert ok["quality_warn"] == 0 and ok["alerts_met"] == 0 and ok["resources"] == 0
+
+
+def test_failed_sub_query_greys_only_its_parts():
+    res = [{"id": "/x/ca-console", "name": "ca-console", "type": "Microsoft.App/containerApps", "availability": "Available"},
+           {"id": "/x/kv-a", "name": "kv-a", "type": "Microsoft.KeyVault/vaults", "availability": "Available"}]
+    s = SystemHealth(FakeSource(resources=res, fail={"requests"}), NONE)
+    flow = s.flow(1)
+    assert flow.ok and flow.data["failed_parts"] == ["requests"]
+    assert flow.data["nodes"]["console"]["level"] is Level.GRAY
+    assert flow.data["nodes"]["keyvault"]["level"] is Level.OK
+
+
+def test_quality_failure_greys_only_quality_columns():
+    gateway = [{"subscription": "gw-analyst", "api": "agents", "total": 100, "failed": 0, "throttled": 0, "blocked": 0, "backend_failed": 0, "p95_ms": 5},
+               {"subscription": "gw-officer-chat", "api": "agents", "total": 30, "failed": 0, "throttled": 0, "blocked": 0, "backend_failed": 0, "p95_ms": 5}]
+    chat = [{"result": "ok", "n": 20}]
+    s = SystemHealth(FakeSource(logs={"gateway": gateway, "chat": chat}, fail={"cosmos", "tokens"}), NONE)
+    data = s.agents(1).data
+    rows = {r["name"]: r for r in data["rows"]}
+    assert data["quality_failed"] is True
+    assert rows["underwriting-analyst"]["level"] is Level.OK and rows["underwriting-analyst"]["quality"] is None
+    assert rows["underwriting-analyst"]["quality_level"] is Level.GRAY and rows["underwriting-analyst"]["tokens"] is None
+    assert rows["officer-assistant"]["quality"].total == 20 and rows["officer-assistant"]["quality_level"] is Level.OK
+
+
+def test_decision_row_comes_from_decision_api():
+    gateway = [{"subscription": "gw-txn-classifier", "api": "decision", "total": 40, "failed": 4, "throttled": 0, "blocked": 0, "backend_failed": 4, "p95_ms": 9},
+               {"subscription": "gw-txn-classifier", "api": "agents", "total": 25, "failed": 0, "throttled": 0, "blocked": 0, "backend_failed": 0, "p95_ms": 3}]
+    rows = {r["name"]: r for r in SystemHealth(FakeSource(logs={"gateway": gateway}), NONE).agents(1).data["rows"]}
+    assert (rows["txn-classifier (Decision-1.1)"]["total"], rows["txn-classifier (Decision-1.1)"]["level"]) == (40, Level.WARN)
+    assert (rows["txn-classifier"]["total"], rows["txn-classifier"]["level"]) == (25, Level.OK)
+
+
+def test_tokens_are_keyed_by_gateway_subscription():
+    gateway = [{"subscription": "gw-analyst", "api": "agents", "total": 100, "failed": 0, "throttled": 0, "blocked": 0, "backend_failed": 0, "p95_ms": 5}]
+    tokens = [{"agent": "gw-analyst", "tokens": 25000}, {"agent": "", "tokens": 999}]
+    rows = {r["name"]: r for r in SystemHealth(FakeSource(logs={"gateway": gateway, "tokens": tokens}), NONE).agents(60).data["rows"]}
+    assert rows["underwriting-analyst"]["tokens"] == 25000
+    assert rows["underwriting-analyst"]["tpm_pct"] == 25000 / (60 * 60) * 100 / 250000
+    assert rows["early-warning-investigator"]["tokens"] == 0
+
+
+def test_tokens_query_counts_total_tokens_only():
+    from console.system_service import QUERIES
+    assert 'Name == "Total Tokens"' in QUERIES["tokens"]
+    assert "_MS.MetricNamespace" not in QUERIES["tokens"]  # AppMetrics에는 네임스페이스가 남지 않는다
+
+
+def test_requests_query_excludes_4xx_but_keeps_429():
+    from console.system_service import QUERIES
+    q = QUERIES["requests"]
+    assert "Success == false" in q and '"^4[0-9][0-9]$"' in q and 'ResultCode != "429"' in q
+
+
+def test_dependencies_query_applies_same_4xx_rule_as_requests():
+    from console.system_service import QUERIES
+    rule = 'countif(Success == false and not(ResultCode matches regex "^4[0-9][0-9]$" and ResultCode != "429"))'
+    assert rule in QUERIES["requests"] and rule in QUERIES["dependencies"]
+
+
+def test_dependency_edge_stays_ok_when_failures_are_filtered_client_errors():
+    # 400만 있던 Cosmos 의존성은 KQL이 failed=0으로 돌려주므로 화살표가 OK다.
+    dep = [{"role": "console", "target": "cosmos-x.documents.azure.com", "total": 500, "failed": 0, "p95_ms": 5}]
+    flow = SystemHealth(FakeSource(logs={"dependencies": dep}), NONE).flow(1).data
+    edge = next(e for e in flow["edges"] if (e["src"], e["dst"]) == ("console", "cosmos"))
+    assert edge["level"] is Level.OK
+
+
+def test_compute_exception_becomes_failed_section_not_error(caplog):
+    from console.system_quality import QualityInputs
+    bad = QualityInputs(apps=[{"classification": {"metrics": 5}}])
+    now = [datetime(2026, 12, 3, tzinfo=UTC)]
+    src = FakeSource(quality=bad)
+    s = SystemHealth(src, NONE, clock=lambda: now[0])
+    with caplog.at_level("WARNING", logger="console.system"):
+        section = s.agents(1)
+    assert section.ok is False and section.error == "AttributeError"
+    assert "AttributeError" in caplog.text and "object has no attribute" not in caplog.text
+    before = src.calls.count("gateway")
+    s.agents(1)
+    assert src.calls.count("gateway") == before + 1
+    assert s.summary(1).data["partial"] is True
+
+def test_deployed_resource_names_match_exactly_one_node():
+    from console.system_rules import NODES
+    deployed = {
+        "microsoft.network/applicationgateways": "agw-amalend",
+        "microsoft.cognitiveservices/accounts": "ais-gaz7yh2zic7zc",
+        "microsoft.keyvault/vaults": "kvgaz7yh2zic7zc",
+    }
+    storage = {"stfngaz7yh2zic7zc": "queues", "stdatgaz7yh2zic7zc": "blob", "stagtgaz7yh2zic7zc": None}
+    for rtype, name in deployed.items():
+        assert sum(1 for n in NODES if rtype in n.resource_types and name.startswith(n.name_prefixes)) == 1, name
+    for name, key in storage.items():
+        hits = [n.key for n in NODES if "microsoft.storage/storageaccounts" in n.resource_types and name.startswith(n.name_prefixes)]
+        assert hits == ([key] if key else []), name
+
+
+def test_in_flight_query_is_reused_while_slow():
+    src = FakeSource(delay={"gateway": 0.4})
+    s = SystemHealth(src, NONE, timeout=0.05)
+    assert s.agents(1).ok is False
+    assert s.agents(1).ok is False
+    assert src.calls.count("gateway") == 1
+    time.sleep(0.6)
+    assert s.agents(1).ok is False
+    assert src.calls.count("gateway") == 2

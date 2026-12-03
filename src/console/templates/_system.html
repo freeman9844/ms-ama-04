@@ -1,0 +1,27 @@
+{# 시스템 상태 화면 공용 매크로. 상태는 lv-* 클래스와 기호를 함께 쓴다(색만으로 구분하지 않는다).
+   CSP(style-src 'self') 때문에 style 속성은 쓰지 않는다. #}
+{% set SYM = {"ok": "●", "warn": "▲", "bad": "■", "gray": "◌"} %}
+
+{% macro lv(level, text) -%}
+<span class="lv lv-{{ level }}"><span class="sym" aria-hidden="true">{{ SYM[level] }}</span> {{ text }}</span>
+{%- endmacro %}
+
+{% macro level_word(level) -%}
+{{ _("Normal") if level == "ok" else _("Caution") if level == "warn" else _("Critical") if level == "bad" else _("No data") }}
+{%- endmacro %}
+
+{% macro links(portal) -%}
+{% if portal.appi %}<a href="{{ portal.appi }}" target="_blank" rel="noopener">{{ _("Open App Insights") }} ↗</a>{% endif %}
+{% if portal.workbook %}<a href="{{ portal.workbook }}" target="_blank" rel="noopener">{{ _("Open workbook") }} ↗</a>{% endif %}
+{%- endmacro %}
+
+{% macro failed(s, portal) -%}
+<div class="sys-failed">
+  <p>{{ lv("gray", _("Query failed")) }}{% if s.error %} <code>{{ s.error }}</code>{% endif %}</p>
+  <p class="sys-links">{{ links(portal) }}</p>
+</div>
+{%- endmacro %}
+
+{% macro stamp(s) -%}
+<p class="note sys-stamp">{{ _("Updated at") }} {{ s.at.isoformat()|kst }} · {{ _("Refreshes every 60 seconds") }}</p>
+{%- endmacro %}

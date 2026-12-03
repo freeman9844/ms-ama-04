@@ -18,6 +18,8 @@ from agents.usd_monitoring import observe_usd
 from shared.portfolio import in_portfolio
 from console.app import ConsoleDeps
 from console.auth import CREDIT_OFFICER, Principal
+from console.system_quality import QualityInputs
+from console.system_service import Links, SystemHealth
 from evals.usd_scenes import prepare
 from mockapis.demo import build_usd_cases
 from mockapis.synth import UsdCase
@@ -458,6 +460,110 @@ class InMemoryTranslations:
         return dict(self.items.get(owner, {}))
 
 
+class PreviewSystemSource:
+    """/system 화면용 고정 합성 행. 정상·주의(APIM 429 약 6%)·회색(Service Bus 일시 정지)이 함께 보이게 짠다."""
+
+    ROWS = {
+        "requests": [
+            {"role": "console", "total": 500, "failed": 2},
+            {"role": "orchestrator", "total": 150, "failed": 0},
+            {"role": "func-preview", "total": 300, "failed": 1},
+            {"role": "policy", "total": 200, "failed": 0},
+            {"role": "mockapi", "total": 100, "failed": 2},
+            {"role": "apim-preview", "total": 623, "failed": 37},
+        ],
+        "dependencies": [
+            {"role": "console", "target": "cosmos-preview.documents.azure.com", "total": 400, "failed": 1, "p95_ms": 12},
+            {"role": "console", "target": "stfnpreview.queue.core.windows.net", "total": 120, "failed": 0, "p95_ms": 8},
+            {"role": "orchestrator", "target": "aispreview.services.ai.azure.com", "total": 90, "failed": 0, "p95_ms": 1800},
+            {"role": "orchestrator", "target": "ca-policy-preview.example.invalid", "total": 200, "failed": 0, "p95_ms": 35},
+            {"role": "orchestrator", "target": "ca-mockapi-preview.example.invalid", "total": 100, "failed": 2, "p95_ms": 60},
+            {"role": "orchestrator", "target": "cosmos-preview.documents.azure.com", "total": 300, "failed": 0, "p95_ms": 14},
+            {"role": "orchestrator", "target": "stdatpreview.blob.core.windows.net", "total": 150, "failed": 0, "p95_ms": 20},
+            {"role": "orchestrator", "target": "kv-preview.vault.azure.net", "total": 40, "failed": 0, "p95_ms": 9},
+        ],
+    }
+    # (구독, API, 호출, 429). 429 합계 37/623이 약 5.9%라 경보 alert-gateway-throttle이 켜진다.
+    GATEWAY = [
+        ("gw-analyst", "agents", 150, 30, 6200), ("gw-early-warning", "agents", 80, 7, 4100),
+        ("gw-reviewer", "agents", 60, 0, 3300), ("gw-data-assembly", "agents", 40, 0, 900),
+        ("gw-txn-classifier", "agents", 120, 0, 700), ("gw-collections", "agents", 25, 0, 1500),
+        ("gw-consent-notice", "agents", 10, 0, 800), ("gw-grievance", "agents", 8, 0, 900),
+        ("gw-officer-chat", "agents", 60, 0, 2100), ("gw-translator", "agents", 30, 0, 600),
+        ("gw-txn-classifier", "decision", 40, 0, 450),
+    ]
+    TOKENS_PER_HOUR = {"gw-analyst": 6_000_000, "gw-early-warning": 1_200_000, "gw-reviewer": 500_000,
+                       "gw-data-assembly": 90_000, "gw-txn-classifier": 300_000, "gw-collections": 20_000,
+                       "gw-officer-chat": 700_000, "gw-translator": 80_000}
+
+    def resources(self) -> list[dict[str, str]]:
+        def res(kind: str, name: str, availability: str = "Available") -> dict[str, str]:
+            return {"id": f"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-preview/providers/{kind}/{name}",
+                    "name": name, "type": kind.lower(), "availability": availability}
+
+        return [
+            res("Microsoft.Network/applicationGateways", "agw-preview"),
+            res("Microsoft.App/containerApps", "ca-console-preview"),
+            res("Microsoft.App/containerApps", "ca-policy-preview"),
+            res("Microsoft.App/containerApps", "ca-mockapi-preview"),
+            res("Microsoft.Storage/storageAccounts", "stfnpreview"),
+            res("Microsoft.Storage/storageAccounts", "stdatpreview"),
+            res("Microsoft.Web/sites", "func-preview"),
+            res("Microsoft.DocumentDB/databaseAccounts", "cosmos-preview"),
+            res("Microsoft.CognitiveServices/accounts", "aispreview"),
+            res("Microsoft.ApiManagement/service", "apim-preview"),
+            res("Microsoft.KeyVault/vaults", "kv-preview"),
+            res("Microsoft.Search/searchServices", "srch-preview"),
+            res("Microsoft.OperationalInsights/workspaces", "log-preview"),
+        ]
+
+    def logs(self, name: str, kql: str, timespan: timedelta) -> list[dict[str, Any]]:
+        hours = timespan.total_seconds() / 3600
+        match name:
+            case "requests" | "dependencies":
+                return [dict(r) for r in self.ROWS[name]]
+            case "gateway":
+                return [{"subscription": sub, "api": api, "total": total, "failed": 0, "throttled": throttled,
+                         "blocked": 0, "backend_failed": 0, "p95_ms": p95}
+                        for sub, api, total, throttled, p95 in self.GATEWAY]
+            case "tokens":
+                return [{"agent": sub, "tokens": int(per_hour * hours)} for sub, per_hour in self.TOKENS_PER_HOUR.items()]
+            case "appgw":
+                return [{"total": 800, "failed": 0}]
+            case "exceptions":
+                return [{"role": "func-preview", "type": "HttpRequestException", "count": 1},
+                        {"role": "mockapi", "type": "TimeoutException", "count": 2}]
+            case "chat":
+                return [{"result": "ok", "n": 6}, {"result": "verification_failed", "n": 1}]
+            case "translate":
+                return [{"result": "ok", "n": 48}, {"result": "failed", "n": 2}]
+            case "pretranslate":
+                return [{"n": 0}]
+            case "alert-gateway-throttle":
+                return [{"total": 623, "throttled": 37}]
+            case _:
+                return []
+
+    def cosmos_quality(self, since: datetime) -> QualityInputs:
+        apps: list[dict[str, Any]] = []
+        for i in range(50):
+            assessed = i < 47
+            app: dict[str, Any] = {
+                "has_run": True, "has_assessment": assessed, "flags": [] if assessed else ["assessment_unavailable"],
+                "classification": {"metrics": {"fallback_items": 1 if i < 2 else 0, "unique_descriptions": 10, "cache_hits": 4}},
+            }
+            if assessed:
+                app["review"] = {"passed": True, "rounds": 1 if i < 42 else 2}
+            apps.append(app)
+        # 진행 중인 신청은 assessment_run이 null이라 has_run이 false다. 품질 분모에 들어가면 안 된다.
+        apps += [{"has_run": False, "has_assessment": False, "flags": []} for _ in range(3)]
+        ew_lines = [{"agent": "fallback" if i == 0 else "agent", "kind": "call", "stage": "watch",
+                     "base_stage": "watch" if i % 8 else "normal"} for i in range(40)]
+        proposals = [{"by": "fallback" if i == 0 else "agent", "mode": "auto" if i % 3 == 0 else "review"} for i in range(24)]
+        return QualityInputs(apps=apps, ew_lines=ew_lines, proposals=proposals,
+                             notice_sources=["agent"] * 8, reply_sources=["agent"] * 12)
+
+
 def build_deps() -> ConsoleDeps:
     loan_docs, alerts = loans()
     product = USD_V1.model_dump()
@@ -477,4 +583,5 @@ def build_deps() -> ConsoleDeps:
         pseudonym_key=b"preview-pseudonym-key-not-secret-0000", demo_principal=PRINCIPAL,
         monitoring=MemoryMonitoring(loan_docs, alerts), clock=lambda: NOW, privacy=EmptyPrivacy(),
         ops=MemoryOps({RUN_ID: ops_docs(), "preview-usd": [project(bakery)]}),
+        system=SystemHealth(PreviewSystemSource(), Links(None, None, None)),
     )

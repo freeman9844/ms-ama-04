@@ -1,0 +1,44 @@
+{% import "_system.html" as sy %}
+{% set pct_extra = ["luna fallback", "±1 adjusted", "auto send", "verification failed"] %}
+<h2>{{ _("Agents") }}</h2>
+{% if not s.ok %}
+{{ sy.failed(s, portal) }}
+{% else %}
+{% if s.data.quality_failed %}<p class="note">{{ sy.lv("gray", _("Quality query failed")) }}</p>{% endif %}
+<table class="wide sys-agents">
+  <thead>
+    <tr>
+      <th>{{ _("Agent") }}</th><th>{{ _("Calls") }}</th><th>{{ _("Failed") }} %</th><th>429</th><th>{{ _("Blocked") }}</th>
+      <th>{{ _("p95 (s)") }}</th><th>{{ _("Tokens") }}</th><th>{{ _("TPM usage") }} (%)</th>
+      <th>{{ _("Quality (last 24 hours)") }}</th><th>{{ _("Detail") }}</th><th>{{ _("Samples") }}</th><th></th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for r in s.data.rows %}
+  {% set q = r.quality %}
+  <tr>
+    <td>{{ sy.lv(r.level, r.name) }}</td>
+    <td class="num">{{ r.total }}</td>
+    <td class="num">{{ r.failed_pct|num if r.failed_pct is not none else "-" }}</td>
+    <td class="num">{{ r.throttled }}</td>
+    <td class="num">{{ r.blocked }}</td>
+    <td class="num">{{ (r.p95_ms / 1000)|num if r.p95_ms is not none else "-" }}</td>
+    <td class="num">{{ "{:,}".format(r.tokens) if r.tokens is not none else "-" }}</td>
+    <td class="num">{{ r.tpm_pct|num if r.tpm_pct is not none else "-" }}</td>
+    {% if q is none %}
+    <td>-</td><td>-</td><td class="num">-</td>
+    {% elif r.quality_level == "gray" %}
+    <td>{{ sy.lv("gray", _("Insufficient sample")) }}</td><td>-</td><td class="num">{{ q.total }}</td>
+    {% else %}
+    <td>{{ sy.lv(r.quality_level, q.rate|num ~ "%") }}</td>
+    <td>{% if q.extra_label %}{{ _(q.extra_label) }}{% if q.extra is not none %} {{ (q.extra|num ~ "%") if q.extra_label in pct_extra else q.extra|num if q.extra_label == "avg rounds" else q.extra|int }}{% endif %}{% else %}-{% endif %}</td>
+    <td class="num">{{ q.total }}</td>
+    {% endif %}
+    <td><a href="{{ r.logs_link }}" target="_blank" rel="noopener">{{ _("Logs") }} ↗</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="sys-links">{{ sy.links(portal) }}</p>
+{{ sy.stamp(s) }}
+{% endif %}

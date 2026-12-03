@@ -1,0 +1,31 @@
+{% import "_system.html" as sy %}
+<h2>{{ _("Alerts") }}</h2>
+{% if not s.ok %}
+{{ sy.failed(s, portal) }}
+{% else %}
+<table class="sys-alerts">
+  <thead><tr><th>{{ _("Alert rule") }}</th><th>{{ _("Description") }}</th><th>{{ _("Status") }}</th><th></th></tr></thead>
+  <tbody>
+  {% for a in s.data.alerts %}
+  <tr>
+    <td><code>{{ a.name }}</code></td>
+    <td>{{ a.title|dt }}</td>
+    <td>{% if a.met is none %}{{ sy.lv("gray", _("Query failed")) }}{% elif a.met %}{{ sy.lv("bad", _("met")) }}{% else %}{{ sy.lv("ok", _("not met")) }}{% endif %}</td>
+    <td>{% if a.link %}<a href="{{ a.link }}" target="_blank" rel="noopener">{{ _("Logs") }} ↗</a>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if s.data.exceptions is none %}
+<p class="note">{{ sy.lv("gray", _("Recent exceptions query failed")) }}</p>
+{% elif s.data.exceptions %}
+<h3>{{ _("Recent exceptions") }}</h3>
+<table class="sys-exceptions">
+  <thead><tr><th>{{ _("Role") }}</th><th>{{ _("Type") }}</th><th>{{ _("Count") }}</th></tr></thead>
+  <tbody>
+  {% for x in s.data.exceptions %}<tr><td>{{ x.role }}</td><td><code>{{ x.type }}</code></td><td class="num">{{ x.count }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{{ sy.stamp(s) }}
+{% endif %}
