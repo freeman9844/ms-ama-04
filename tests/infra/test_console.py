@@ -151,7 +151,9 @@ MONITORING_READER = "43d0d8ad-25c7-4714-9337-8ba259a9fe05"
 def test_console_reads_monitoring_at_resource_group_scope(closed):
     ras = [r for r in closed.of_type("Microsoft.Authorization/roleAssignments")
            if r["properties"]["roleDefinitionId"].endswith(MONITORING_READER)]
-    assert len(ras) == 1 and "/providers/" not in ras[0]["properties"].get("scope", "/subscriptions/x/resourceGroups/y")
+    assert len(ras) == 1
+    # 펼친 템플릿에서 역할 부여의 범위는 최상위 scope 키에 있습니다(properties 아님).
+    assert re.fullmatch(r"/subscriptions/[^/]+/resourceGroups/[^/]+", ras[0]["scope"])
     env = {e["name"]: e.get("value") for e in closed.one(CA, "ca-console")["properties"]["template"]["containers"][0]["env"]}
     assert re.fullmatch(r"/subscriptions/[^/]+/resourceGroups/[^/]+", env["MONITOR_SCOPE"])
 
