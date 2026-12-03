@@ -837,15 +837,54 @@ def test_borrower_sees_received_notices(plan_env):
     start = page.index('id="notices"')
     section = page[start:page.index("</section>", start)]
     assert '<li class="n-notices active">' in page
+    assert "일자(시뮬레이션)" in section
     for s in ("2026-09-10", "잔고 부족 예상 안내 문구입니다.", "2026-10-01", "심사역이 승인한 안내 문구입니다.", "발송",
               "2026-09-20", "자동 발송된 미납 안내 문구입니다."):
         assert s in section, s
-    for hidden in ("2026-10-02", "2026-09-29", "2026-09-30"):
+    # 시뮬레이션 날짜는 오늘보다 뒤여도 보이고, 건너뜀·보류는 숨는다.
+    assert "2026-10-02" in section
+    for hidden in ("2026-09-29", "2026-09-30"):
         assert hidden not in section
     # 3일 전 기본 안내는 문구가 기록되지 않아 스크립트 라벨로 보인다.
     assert "2026-09-28" in section and "상환일 안내" in section
-    assert section.index("2026-09-10") < section.index("2026-09-28") < section.index("2026-10-01")
+    assert (section.index("2026-09-10") < section.index("2026-09-28") < section.index("2026-10-01")
+            < section.index("2026-10-02"))
     assert "oid-officer" not in section
+
+
+OFFER_TEXT = "Review available options for your $1779 payment on 2026-11-30."
+
+
+def notices_section(client):
+    page = client.get(f"{BORROWER}/notices", headers=CUSTOMER).text
+    start = page.index('id="notices"')
+    return page[start:page.index("</section>", start)]
+
+
+def offer_contact(status="sent", **extra):
+    return {("app-1", "rp-1"): {"contacts": [
+        {"on": "2026-09-10", "status": status, "by": "early_warning", "script_id": "self_plan_offer",
+         "text": OFFER_TEXT, **extra}]}}
+
+
+def test_notices_offer_row_shows_plan_status_and_link(plan_env):
+    client, _ = plan_env(plan_loan(offer_status="open", change_status=None), offer_contact())
+    section = notices_section(client)
+    assert OFFER_TEXT in section and "플랜을 골라 주세요" in section and f'href="{PLANS}"' in section
+
+
+def test_notices_synthesizes_offer_row_without_contact(plan_env):
+    client, _ = plan_env(plan_loan(offer_status="chosen", change_status="approved"))
+    section = notices_section(client)
+    assert "2026-09-10" in section and "상환 플랜 제안" in section
+    assert section.count(f'href="{PLANS}"') == 1
+
+
+def test_deferred_offer_contact_is_not_synthesized(plan_env):
+    client, _ = plan_env(plan_loan(offer_status="open", change_status=None),
+                         offer_contact(status="deferred", reason="weekly_limit"))
+    section = notices_section(client)
+    assert "2026-09-10" not in section and f'href="{PLANS}"' not in section
 
 
 def test_plans_page_without_own_loan_has_no_offer(plan_env):

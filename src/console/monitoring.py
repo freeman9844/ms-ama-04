@@ -544,21 +544,28 @@ def _pending(request: Mapping[str, Any] | None) -> bool:
     return bool(request) and request.get("status") == "pending_officer"
 
 
-def borrower_plan(loan: Mapping[str, Any], contacts: Mapping[str, Any] | None, today: str) -> dict[str, Any]:
-    """차주 화면의 대출별 셀프 플랜 제안·플랜 변경 결과·받은 안내(2026-11-11)."""
+def borrower_plan(loan: Mapping[str, Any], contacts: Mapping[str, Any] | None) -> dict[str, Any]:
+    """차주 화면의 대출별 셀프 플랜 제안·플랜 변경 결과·받은 안내(2026-11-11).
+
+    받은 안내는 오늘 날짜로 거르지 않고 재생의 시뮬레이션 날짜 그대로 모두 싣는다(2026-12-03, 데모용).
+    """
     led = loan.get("repayment") or {}
     offer, change = led.get("offer"), led.get("plan_change")
-    notices = sorted(
-        (
-            {"loan_id": loan["id"], "on": c.get("on") or "", "script_id": c.get("script_id"), "text": c.get("text"),
-             "status": c.get("status"), "reason": c.get("reason")}
-            for c in (contacts or {}).get("contacts") or ()
-            if c.get("by") in BORROWER_NOTICE_BY and c.get("status") == "sent" and c.get("on") and c["on"] <= today
-        ),
-        key=lambda n: n["on"],
-    )
-    return {"loan_id": loan["id"], "offer": offer, "plan_change": change, "notices": notices,
-            "status": _borrower_plan_status(offer, change)}
+    status = _borrower_plan_status(offer, change)
+    records = (contacts or {}).get("contacts") or ()
+    notices = [
+        {"loan_id": loan["id"], "on": c.get("on") or "", "script_id": c.get("script_id"), "text": c.get("text"),
+         "status": c.get("status"), "reason": c.get("reason"),
+         "plan_status": status if c.get("script_id") == "self_plan_offer" else None}
+        for c in records
+        if c.get("by") in BORROWER_NOTICE_BY and c.get("status") == "sent" and c.get("on")
+    ]
+    # 제안 연락 기록이 아예 없을 때만 제안 발송일로 행을 만든다(보류된 제안 연락은 살리지 않는다).
+    if offer and offer.get("sent_on") and not any(c.get("script_id") == "self_plan_offer" for c in records):
+        notices.append({"loan_id": loan["id"], "on": offer["sent_on"], "script_id": "self_plan_offer", "text": None,
+                        "status": "sent", "reason": None, "plan_status": status})
+    return {"loan_id": loan["id"], "offer": offer, "plan_change": change,
+            "notices": sorted(notices, key=lambda n: n["on"]), "status": status}
 
 
 def _borrower_plan_status(offer: Mapping[str, Any] | None, change: Mapping[str, Any] | None) -> str | None:
