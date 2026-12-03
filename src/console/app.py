@@ -640,7 +640,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
                               applicant_id=form["applicant_id"].strip(), source=source,
                               requested_amount_cents=parse_requested_usd_cents(form["requested_amount_usd"]),
                               requested_tenor_months=_int(form["requested_tenor_months"]), submitted_at=deps.clock())
-        deps.queue.send(START_QUEUE, req.model_dump(mode="json", exclude_none=True))
+        deps.queue.send(START_QUEUE, req.model_dump(
+            mode="json", exclude_none=True, exclude=None if req.auto_adjust_consent else {"auto_adjust_consent"}))
         return req
 
     @app.post("/applications")

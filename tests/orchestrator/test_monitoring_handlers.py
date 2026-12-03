@@ -34,6 +34,7 @@ from journey.monitoring import (
 )
 from mockapis.app import create_app as create_mock_app
 from mockapis.demo import FlowStore
+from shared.auto_adjust import consent_record
 from shared.contracts import USD_V1
 from shared.repayment import USD_DEBIT, due_dates
 from shared.usd_source import UsdMarketFlow
@@ -191,7 +192,7 @@ def make_deps(mock_app, events=None, agents=None):
     )
 
 
-def approved_loan(deps, applicant_id="seller-dailylook-01"):
+def approved_loan(deps, applicant_id="seller-dailylook-01", auto_adjust=None):
     consent = request_consent(deps, {**USD, "application_id": LOAN, "applicant_id": applicant_id})
     assemble_data(
         deps,
@@ -214,7 +215,7 @@ def approved_loan(deps, applicant_id="seller-dailylook-01"):
     deps.store.upsert("applications", {
         **USD, "id": LOAN, "application_id": LOAN, "applicant_id": applicant_id, "status": "approved",
         "requested_tenor_months": TENOR, "consent": {"consent_id": consent["consent_id"]},
-        "officer_decision": decision, "policy": None,
+        "officer_decision": decision, "policy": None, "auto_adjust": auto_adjust,
     })
     payload = {
             **USD,
@@ -1209,6 +1210,18 @@ def test_register_monitoring_builds_baseline_and_keeps_replay_state(mock_app):
     assert before_retry["monitoring"]["status"] == "completed" and before_retry["repayment"]["schedule"]
     assert register_monitoring(deps, payload) == {"loan_id": LOAN}
     assert loan(deps) == before_retry
+
+
+def test_register_monitoring_copies_auto_adjust(mock_app):
+    deps = make_deps(mock_app)
+    approved_loan(deps, auto_adjust=consent_record("2026-11-01T00:00:00+00:00"))
+    assert loan(deps)["auto_adjust"] == consent_record("2026-11-01T00:00:00+00:00")
+
+
+def test_register_monitoring_without_consent_has_none(mock_app):
+    deps = make_deps(mock_app)
+    approved_loan(deps)
+    assert loan(deps)["auto_adjust"] is None
 
 
 def test_inline_replay_paces_each_week_so_the_console_sees_it_advance(mock_app):

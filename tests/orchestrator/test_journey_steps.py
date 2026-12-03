@@ -137,6 +137,15 @@ def test_meta_and_tags_are_passed_only_when_present(run_journey):
     assert (doc["source"], doc["run_id"], doc["submitted_at"]) == ("load", "load-1", "2026-11-01T14:59:00+00:00")
 
 
+def test_auto_adjust_consent_is_recorded_on_application(run_journey):
+    _, plain = run_journey(START, acts(), [("event", APPROVE)])
+    assert plain.saved[-1]["auto_adjust"] is None
+    _, opted = run_journey({**START, "auto_adjust_consent": True}, acts(), [("event", APPROVE)])
+    aa = opted.saved[-1]["auto_adjust"]
+    assert (aa["consented"], aa["terms_version"], aa["withdrawn_at"]) == (True, "aa-v1", None)
+    assert aa["consented_at"] == opted.saved[-1]["received_at"]
+
+
 class _Store:
     def __init__(self, *docs):
         self.docs = {d["id"]: d for d in docs}

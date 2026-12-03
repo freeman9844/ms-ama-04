@@ -120,6 +120,7 @@ class UsdStartRequest(_StartRequest, UsdProduct):
     requested_amount_cents: RequestedUsdCents
     # 재생 중인 오케스트레이션 입력도 이 모델로 읽으므로 이전 상품 하한을 받는다. 신규 기간은 entry.py가 강제한다.
     requested_tenor_months: int = Field(strict=True, ge=READ_MIN_TENOR_MONTHS, le=MAX_TENOR_MONTHS)
+    auto_adjust_consent: bool = False
 
 
 class _Decision(BaseModel):
