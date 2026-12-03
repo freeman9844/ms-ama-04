@@ -107,7 +107,7 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 - 화면은 네 부분입니다: 요약 배지(`/system/summary`), 아키텍처 흐름도(`/system/flow`), 에이전트별 표(`/system/agents`), 경보 조건과 최근 예외(`/system/alerts`). 부분마다 따로 불러오므로 한 부분이 느리거나 실패해도 다른 부분은 그려집니다. 60초마다 자동 갱신하고 `새로 고침` 버튼도 있습니다. 기간은 최근 1시간(기본)·24시간 중에서 고릅니다.
 - 콘솔 환경 변수 `MONITOR_WORKSPACE_ID`(Log Analytics 작업 영역)와 `MONITOR_SCOPE`(조회할 리소스 그룹 범위)가 둘 다 있어야 켜집니다. 하나라도 없으면 `/system`은 404 `system health not configured`를 돌려주고 사이드바 메뉴는 그대로 보입니다. 포털 링크용 `MONITOR_APPI_ID`(App Insights)·`MONITOR_WORKBOOK_ID`(Workbook)·`MONITOR_APIM_ID`(APIM)는 없으면 해당 링크만 빠집니다.
 - 콘솔 관리 ID `id-console`에 리소스 그룹 범위 Monitoring Reader가 있어야 조회됩니다(`infra/`, [architecture](../architecture.md)의 콘솔 행). 모든 조회는 읽기 전용입니다.
-- 조회 결과는 (부분, 기간) 단위로 60초 동안 프로세스 메모리에 캐시하고, 같은 조회가 진행 중이면 새로 내지 않고 그 결과를 같이 씁니다. 조회마다 제한 시간은 10초입니다. 레플리카가 여럿이면 각자 캐시하므로 레플리카마다 값이 조금 다를 수 있습니다([한계](../limitations.md#운영관측)).
+- 조회 결과는 (부분, 기간) 단위로 60초 동안 프로세스 메모리에 캐시하고, 같은 조회가 진행 중이면 새로 내지 않고 그 결과를 같이 씁니다. 제한 시간 10초는 조회 하나가 아니라 부분(섹션) 전체의 마감입니다. 그 안에 끝나지 않은 조회는 실패로 보고 그 조회에 기대는 부분만 회색으로 그립니다. 레플리카가 여럿이면 각자 캐시하므로 레플리카마다 값이 조금 다를 수 있습니다([한계](../limitations.md#운영관측)).
 
 ### 배지 의미
 
@@ -119,7 +119,7 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 | ◌ 데이터 부족(회색) | 표본이 모자라거나 데이터가 없음. 핵심 노드(Console·Orchestrator·APIM·Foundry) 중 하나라도 회색이면 전체 배지는 "정상" 대신 "데이터 부족"입니다. 이상·주의가 있으면 그것이 우선합니다 |
 | ◌ 일부 조회 실패(회색) | 그 부분의 조회가 실패함. 실패한 부분의 요약 숫자는 "—"로 보이고 초록으로 그리지 않습니다 |
 
-- 데이터 없음·조회 실패·표본 부족·Service Bus 일시 정지는 언제나 회색이며 이상·주의로 세지 않습니다.
+- 데이터 없음·조회 실패·표본 부족·Service Bus 일시 정지는 회색이며 이상·주의로 세지 않습니다(Resource Health가 `Available`인 노드는 표본이 적어도 초록입니다).
 - 전체 배지는 시스템 신호(노드·화살표·에이전트 시스템 열·충족된 경보)만으로 정합니다. 에이전트 품질 주의는 배지와 분리해 옆에 "품질 주의 N개"로 따로 보입니다. 그 밖에 충족된 경보 조건 수, Resource Health `Available` 리소스 수/전체, 마지막 갱신 시각이 있습니다.
 - Service Bus는 평상시 일시 정지(네임스페이스 삭제, [일시 정지·재개](#일시-정지재개))라서 회색 "일시 정지"로 보입니다.
 - Container Apps(`console`·`policy`·`mockapi`)와 모델 배포는 Azure Resource Health가 상태를 알려 주지 않습니다. 이 노드들은 App Insights 신호만으로 판정하고 Resource Health 포털 링크가 없습니다. 모델 노드는 APIM → 모델 화살표 신호로만 판정합니다.
@@ -130,15 +130,16 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 
 | 대상 | 주의(▲) | 이상(■) | 회색 |
 |---|---|---|---|
-| 노드 | Resource Health `Degraded`, 또는 요청 실패율 > 1%(표본 ≥ 20) | Resource Health `Unavailable`, 또는 대응 경보 조건 충족 | `Unknown`·데이터 없음(표본 < 20) |
-| 화살표 | 실패율 > 1%(표본 ≥ 20) | 실패율 > 5%(표본 ≥ 20) | 호출 0이면 회색 점선, 표본 < 20 |
+| 노드 | Resource Health `Degraded`, 또는 실패율 > 1%(표본 ≥ 20) | Resource Health `Unavailable`, 또는 대응 경보 조건 충족 | Resource Health 상태가 없거나 `Unknown`이면서 표본 < 20. `Available`이면 표본이 적어도 정상(초록)입니다 |
+| 화살표 | 실패율 > 1%(표본 ≥ 20) | 실패율 > 5%(표본 ≥ 20) | 표본 < 20(호출 0 포함). 신호가 없는 Foundry → AI Search는 늘 회색입니다 |
 | 에이전트(시스템) | 429 비율 > 5% 또는 실패율 > 1%(표본 ≥ 20) | — | 표본 < 20 |
 | 에이전트(품질) | 채택률 < 95%. `underwriting-reviewer`는 첫 라운드 통과율 < 80% | — | 표본 < 10이면 색 없이 "표본 부족" |
 
 - 노드와 에이전트는 실패율만으로는 이상이 되지 않습니다. 노드가 이상이 되는 길은 Resource Health `Unavailable`과 충족된 경보 조건입니다.
-- 노드·화살표·에이전트의 실패율에서 4xx 클라이언트 오류는 429를 빼고 실패로 세지 않습니다. 앱 쪽 4xx(검증 실패·없는 리소스)는 시스템 불안정이 아니기 때문입니다. 429는 실패이자 제한(throttle)으로 셉니다.
+- **무엇을 실패로 세는지는 원천마다 다릅니다.** 요청 기반 노드(Console·Orchestrator·Policy·Mock API·APIM의 `AppRequests`)와 Work queues → Orchestrator 화살표는 4xx 클라이언트 오류를 429만 빼고 실패로 세지 않습니다. 앱 쪽 4xx(검증 실패·없는 리소스)는 시스템 불안정이 아니기 때문입니다. 이 쪽에서 429는 실패입니다. 에이전트 행과 Foundry → APIM·Orchestrator → APIM(Decision)·APIM → 모델 화살표(게이트웨이 로그)는 응답 코드 5xx만 실패로 세고, 429(`429`)·차단(401·403)은 실패와 따로 보입니다(429는 429 비율, 401·403은 "차단"). 의존성 화살표(Cosmos·Policy·Mock API·Blob·Key Vault 등)는 호출 `Success == false`를 실패로 세며 4xx를 따로 빼지 않습니다. Application Gateway 화살표는 HTTP 5xx입니다. 그 밖의 노드(Cosmos·Blob 등 요청 역할이 없는 것)는 들어오는 화살표의 호출·실패를 합쳐 판정합니다.
+- 화살표의 점선은 호출이 0이라는 뜻이 아니라, 처음부터 선택적인 연결(Orchestrator → APIM Decision, Foundry → AI Search, Orchestrator → Service Bus)을 나타내는 고정 모양입니다. 호출이 없는 화살표는 점선 여부와 상관없이 회색입니다.
 - 경보 4개는 에이전트 단계 실패율(1시간), Policy 서킷 open(15분), APIM 429 비율(1시간), 함수 실패(1시간)입니다. 충족 여부는 각 경보의 창(`window`)으로 따로 계산합니다. 충족된 경보는 대응 노드(`func-*` → Orchestrator, `apim-*` → APIM, Policy 서킷 → Policy)를 이상으로 올립니다. 노드 표본 기준(≥ 20)이 경보 기준(예: 함수 실패 ≥ 3건)과 달라 경보가 울리는데 노드가 초록인 일을 막으려는 것입니다.
-- 에이전트 표의 TPM 사용률은 선택 기간의 토큰 합 ÷ (기간 분 × 에이전트 TPM 한도)입니다. 에이전트별 호출·429·차단·p95는 APIM 구독 이름(`gw-*`)으로 나눕니다.
+- 에이전트 표의 TPM 사용률은 선택 기간의 토큰 합 ÷ (기간 분 × 에이전트 TPM 한도)입니다. 에이전트별 호출·429·차단·p95는 APIM 구독 이름(`gw-*`)으로 나눕니다. 표는 `src/console/system_rules.py`의 `AGENTS` 전체를 보이므로 USD 경로가 부르지 않는 `data-assembly`(`gw-data-assembly`) 행도 있고, 호출이 없으면 회색으로 남습니다(품질 신호는 없음). `txn-classifier`는 Decision-1.1 호출을 센 행이 하나 더 붙습니다.
 - 최근 예외는 선택한 기간(1시간·24시간)을 따르는 상위 10개(역할·예외 종류별 건수)입니다.
 
 ### 품질 신호: 24시간 고정과 합성 트래픽
