@@ -1,6 +1,6 @@
 """대출 사후 모니터링 처리(스펙 §3.3). 큐·Service Bus 트리거가 부르며 외부 I/O는 Deps 포트로만 한다.
 
-흐름: monitoring-replay 큐 → handle_replay(모니터링 동의·흐름 수집, 상환 원장, 1주차 메시지 발행)
+흐름: monitoring-replay 큐 → handle_replay(심사 동의 토큰 재발급·흐름 수집, 상환 원장, 1주차 메시지 발행)
       → flow.updated(세션=loan_id) → process_week(탐지기 → 새 트리거면 EW 에이전트 → 경보 저장·alert.raised
         → 높음 경보 단계(1: 잔고 부족 예상 알림, 2: 셀프 상환 플랜 안내·제안) 자동 발송,
         상환 원장 → 안내 발송·납부/미납 판정 → 미납이면 추심 건 저장·repayment.updated)
@@ -39,7 +39,7 @@ from agents.collections import (
     remind,
     settle_proposal,
 )
-from agents.data_assembly import build_pseudonymizer
+from agents.data_assembly import SourceError, build_pseudonymizer
 from agents.early_warning import EwContext, EwResult
 from agents.incident import incident_id, new_watch, watch_week
 from agents.pretranslate import load_case_raw
@@ -62,13 +62,11 @@ from journey.activities import (
     put_consent_raw,
     run_consent_agent,
     raw_container,
-    schedule_lifecycle,
     send_purpose_end,
     update_doc,
 )
 from journey.holds import HOLD_ORDER, held_status, pending_holds
 from journey.models import (
-    CONSENT_TTL_DAYS,
     USD_MONITORING_SCOPES,
     OFFICER_MESSAGE,
     AlertRaised,
@@ -201,6 +199,19 @@ def _market(deps: Deps, mon: dict[str, Any]) -> UsdMarketFlow | None:
     return market
 
 
+def _reissue_monitoring_token(deps: Deps, consent_id: str) -> dict[str, Any] | None:
+    """심사 동의로 사후 감시 범위 토큰을 다시 받는다. 철회·만료(401)는 ConsentEnded,
+    제공기관이 동의를 모르면(404, 재시도해도 같다) None. 그 밖의 오류는 그대로 던져 큐가 재시도한다."""
+    try:
+        return deps.mock.reissue_token(consent_id, list(USD_MONITORING_SCOPES))
+    except SourceError as e:
+        if e.status == 401:
+            raise ConsentEnded(consent_id) from e
+        if e.status == 404:
+            return None
+        raise
+
+
 def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
     loan = deps.store.read(LOANS, loan_id, loan_id)
     if loan is None:
@@ -215,7 +226,8 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
     if not is_usd(loan):
         log.warning("USD 상품이 아닌 대출이라 재생 요청 무시: %s", loan_id)
         return None
-    product = require_product(loan)
+    require_product(loan)
+    consent_id = loan["underwriting_consent_id"]  # 사후 감시도 심사 동의를 쓴다(범위를 좁힌 토큰만 다시 받는다).
     ended = _underwriting_consent_ended(deps, loan)
     if ended:
         log.warning("심사 동의가 끝나 재생할 수 없음: %s (%s)", loan_id, ended)
@@ -223,8 +235,8 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
     if loan.get("repaid_at"):
         log.warning("상환 완료된 대출이라 재생할 수 없음: %s", loan_id)
         return None
-    # 동의·흐름 조회보다 먼저 대출 문서를 etag로 선점한다. 더블 클릭으로 큐 메시지가 두 번 오면 둘 다 위 확인을 통과하므로
-    # (아직 아무도 문서에 쓰지 않았다) 선점에 진 쪽은 동의를 만들지 않고 물러난다.
+    # 토큰·흐름 조회보다 먼저 대출 문서를 etag로 선점한다. 더블 클릭으로 큐 메시지가 두 번 오면 둘 다 위 확인을 통과하므로
+    # (아직 아무도 문서에 쓰지 않았다) 선점에 진 쪽은 토큰을 받지 않고 물러난다.
     now, replay_id = deps.clock().isoformat(), f"rp-{uuid4().hex[:10]}"
     loan["monitoring"] = {
         "replay_id": replay_id,
@@ -257,31 +269,15 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
         log.warning("동시 재생 요청 무시: %s", loan_id)
         return None
     try:
-        scopes = list(USD_MONITORING_SCOPES)
-        purpose = "Post-loan monitoring"
-        grant = deps.mock.create_consent(loan["applicant_id"], scopes, purpose, CONSENT_TTL_DAYS, product=product)
+        grant = _reissue_monitoring_token(deps, consent_id)
+        if grant is None:
+            log.warning("심사 동의로 토큰을 재발급할 수 없어 재생하지 않음(새 신청 필요): %s", loan_id)
+            loan["monitoring"].update(status="failed", error="consent_reissue_unavailable")
+            loan["updated_at"] = deps.clock().isoformat()
+            deps.store.upsert(LOANS, loan)
+            return None
         if not is_usd(grant):
-            raise ValueError("Monitoring consent product mismatch")
-        consent_id = grant["consent_id"]
-        # 상환 완료 때 지난 재생의 사후 동의까지 목적 종료한다(_settle_payoff).
-        loan["monitoring_consent_ids"] = [*(loan.get("monitoring_consent_ids") or []), consent_id]
-        schedule_lifecycle(
-            deps,
-            {
-                "id": consent_id,
-                **_meta(loan),
-                "consent_id": consent_id,
-                "application_id": loan_id,
-                "applicant_id": loan["applicant_id"],
-                "scopes": scopes,
-                "purpose": purpose,
-                "granted_at": now,
-                "expires_at": grant["expires_at"],
-                "status": "granted",
-                "raw_container": raw_container(consent_id),
-                "foundry_conversations": [],
-            },
-        )
+            raise ValueError("Reissued consent product mismatch")
         terms = {"loan_id": loan_id, "amount_cents": loan["amount_cents"], "tenor_months": loan["tenor_months"],
                  "installment_cents": loan["amount_cents"] // loan["tenor_months"]}
         flow = _fetch_account_flow(deps, grant["token"], terms)
