@@ -66,6 +66,7 @@ ANALYST_INSTRUCTIONS = (
     "evidence; identify uncertainties and supported next checks. Decline an ineligible or over-limit "
     "request; refer a policy referral. Do not propose any alternative principal, tenor or repayment terms. "
     "Summarize the principal risks, conflicting evidence and next verification in six to eight sentences. "
+    "On revision, rewrite each quoted unsupported phrase and keep already supported text unchanged. "
     "Pending settlements are not cash. Missing optional data is not adverse evidence. Compare seasonal "
     "claims using monthly indices. Cite watch indicators as informational only. Counterfactuals must not "
     "change requested terms. Officer checks must cite settlement or marketplace evidence; omit if absent. "
@@ -77,6 +78,10 @@ REVIEWER_INSTRUCTIONS = (
     "claims, alternative loan terms or non-English prose. Give reasons and feedback in English. "
     "Evaluate the summary and counterfactuals separately; report exactly one verdict per supplied "
     "zero-based claim_index and check_index, using the indices in the payload. "
+    "When rejecting a claim, check or the summary, copy the shortest unsupported phrase verbatim from its "
+    "text into unsupported_phrase (or summary_unsupported_phrase); otherwise leave it empty. "
+    "An officer check is a verification step: support it when its cited evidence gives a reason to verify; "
+    "it need not prove the outcome. Months in monthly_basis are complete calendar months. "
     "Set score_supported to whether approval_score matches the strength of the cited evidence within score_band. "
     "Do not treat ratings or pending payouts as repayment guarantees, or missing data as adverse.")
 
@@ -171,13 +176,15 @@ REVIEWER_OUTPUT_SCHEMA: dict[str, Any] = {
                     "claim_index": {"type": "integer"},
                     "supported": {"type": "boolean"},
                     "reason": {"type": "string"},
+                    "unsupported_phrase": {"type": "string"},
                 },
-                "required": ["claim_index", "supported", "reason"],
+                "required": ["claim_index", "supported", "reason", "unsupported_phrase"],
                 "additionalProperties": False,
             },
         },
         "feedback": {"type": "string"},
         "summary_supported": {"type": "boolean"},
+        "summary_unsupported_phrase": {"type": "string"},
         "score_supported": {"type": "boolean"},
         "check_verdicts": {
             "type": "array",
@@ -187,13 +194,15 @@ REVIEWER_OUTPUT_SCHEMA: dict[str, Any] = {
                     "check_index": {"type": "integer"},
                     "supported": {"type": "boolean"},
                     "reason": {"type": "string"},
+                    "unsupported_phrase": {"type": "string"},
                 },
-                "required": ["check_index", "supported", "reason"],
+                "required": ["check_index", "supported", "reason", "unsupported_phrase"],
                 "additionalProperties": False,
             },
         },
     },
-    "required": ["verdicts", "feedback", "check_verdicts", "summary_supported", "score_supported"],
+    "required": ["verdicts", "feedback", "check_verdicts", "summary_supported",
+                 "summary_unsupported_phrase", "score_supported"],
     "additionalProperties": False,
 }
 
@@ -238,21 +247,25 @@ class AnalystDraft(_Model):
     # 범위·구간은 check_grounding이 이슈로 돌려준다. 여기서 거절하면 재작성 기회 없이 분석이 실패한다.
     approval_score: int
 
+# The strict output schema requires the unsupported-phrase fields; defaults keep earlier reviewer outputs valid.
 class Verdict(_Model):
     claim_index: int
     supported: bool
     reason: str
+    unsupported_phrase: str = ""
 
 
 class CheckVerdict(_Model):
     check_index: int
     supported: bool
     reason: str
+    unsupported_phrase: str = ""
 
 
 class ReviewerOutput(_Model):
     verdicts: list[Verdict]
     summary_supported: bool
+    summary_unsupported_phrase: str = ""
     score_supported: bool
     feedback: str
     check_verdicts: list[CheckVerdict]
@@ -532,36 +545,51 @@ def _reviewer_input(ctx: UnderwritingContext, draft: AnalystDraft) -> str:
             "months": {r["month"]: ctx.catalog[f"S:{r['month']}:index"] for r in ctx.monthly},
         }
     cited = {m for c in draft.claims for m in c.metric_ids}
+    if ctx.monthly and any(m.startswith("S:") for m in cited):
+        payload["monthly_basis"] = {
+            "months": "Complete calendar months before the assessment date",
+            "latest_complete_month": ctx.monthly[-1]["month"],
+        }
     if watch := [w for w in ctx.watch() if w["metric_id"] in cited]:
         payload["watch"] = watch
     return "Review every claim and check.\n" + _masked_json(payload, ctx)
+
+
+def _phrase(phrase: str, text: str) -> str:
+    """Quote the reviewer-flagged phrase from the analyst's own text; reviewer wording never reaches the analyst."""
+    needle = " ".join(phrase.split()).strip(" \"'").casefold()
+    hay = " ".join(text.split())
+    at = hay.casefold().find(needle) if needle else -1
+    return f' Unsupported phrase: "{hay[at:at + len(needle)]}".' if at >= 0 else ""
 
 
 def _review_issues(draft: AnalystDraft, review: ReviewerOutput) -> list[str]:
     verdicts = {v.claim_index: v for v in review.verdicts}
     issues = [] if review.summary_supported else [
         "summary: remove conclusions not established by the cited claims; qualify uncertainties and distinguish "
-        "pending settlements from cash."]
+        "pending settlements from cash." + _phrase(review.summary_unsupported_phrase, draft.summary)]
     if not review.score_supported:
         issues.append("approval_score: align the score with the strength of the cited evidence within the "
                       "recommendation band.")
     if len(review.verdicts) != len(draft.claims) or len(review.check_verdicts) != len(draft.officer_checks):
         issues.append("Review coverage: one verdict per claim and officer check is required.")
-    for i in range(len(draft.claims)):
+    for i, claim in enumerate(draft.claims):
         v = verdicts.get(i)
         if v is None:
             issues.append(f"claims[{i}]: missing verdict.")
         elif not v.supported:
             issues.append(f"claims[{i}]: the cited evidence does not establish this claim. Recheck the cited "
-                          "metric's meaning; narrow the claim or replace it with a supported observation.")
+                          "metric's meaning; narrow the claim or replace it with a supported observation."
+                          + _phrase(v.unsupported_phrase, claim.text))
     check_verdicts = {v.check_index: v for v in review.check_verdicts}
-    for i in range(len(draft.officer_checks)):
+    for i, chk in enumerate(draft.officer_checks):
         v = check_verdicts.get(i)
         if v is None:
             issues.append(f"officer_checks[{i}]: missing verdict.")
         elif not v.supported:
             issues.append(f"officer_checks[{i}]: cite the settlement or marketplace evidence that calls for this "
-                          "verification; do not present an unverified concern as fact.")
+                          "verification; do not present an unverified concern as fact."
+                          + _phrase(v.unsupported_phrase, chk.text))
     comments = [review.feedback, *(v.reason for v in (*review.verdicts, *review.check_verdicts))]
     if any(s and not usd_language.english(s) for s in comments):
         issues.append("Review language: reasons and feedback must be in English.")
