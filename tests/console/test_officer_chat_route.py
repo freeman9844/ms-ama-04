@@ -16,7 +16,7 @@ from console import i18n
 from console.app import ConsoleDeps, create_app
 from console.auth import csrf_token
 from console.officer_chat import CHAT_TOPICS, answer_markup
-from tests.agents.test_officer_chat import FakeRunner, _run
+from tests.agents.test_officer_chat import FakeRunner, _draft, _run
 from tests.console.test_app import AUDITOR_H, NO_ROLE, OFFICER, FakeQueue, FakeStore
 
 
@@ -185,7 +185,7 @@ def test_chat_pricing_uses_verified_application_request(usd_chat_case, key):
     # The inflow cap still binds, but the stored pricing inputs belong to a different request.
     doc["requested_amount_cents"] = 499949
     response = _post(client, key, body, path=path)
-    assert response.status_code == 502 and len(runner.calls) == 1
+    assert response.status_code == 502 and len(runner.calls) == 2
 
 
 @pytest.mark.parametrize("partial", ["policy", "cash_only", "features", "monthly", "empty_monthly"])
@@ -309,7 +309,7 @@ def test_korean_chat_answer_shows_korean_labels_and_keeps_english_answer(make_us
     body = r.json()
     assert "Policy decision: Eligible" in body["answer"] and "정책" not in body["answer"]
     assert "정책 판정: " in body["html"] and "Policy decision" not in body["html"]
-    assert "검토를 통과한 의견은" in body["html"] or "현재 검토 의견이 없습니다" in body["html"]
+    assert "검토를 통과한 의견은" not in body["html"] and "현재 검토 의견이 없습니다" not in body["html"]
 
 
 def test_korean_chat_quotes_evidence_through_stored_translation(make_usd_doc, usd_raw, key):
@@ -356,6 +356,86 @@ def test_chat_answer_markup_sends_only_quoted_detail_to_translation():
     assert sent == ["Revenue stayed steady across months", "B", "<b>odd</b>"]
     assert "다음 확인: cashflow.features.dscr: 1.4" in html and "금리 구간: <i>B</i>" in html
     assert "<b>odd</b>" not in html and "&lt;b&gt;odd&lt;/b&gt;" in html
+
+
+@pytest.mark.parametrize("label", ["Answer", "Explanation", "Next check", "Verified evidence"])
+def test_answer_prose_translates_without_changing_citations(label):
+    sent = []
+
+    def mark(text):
+        sent.append(text)
+        return Markup("<i>{}</i>").format(text)
+
+    refs = "cashflow.monthly.0.revenue_cents: -$8.02; cashflow.settlement.pg_reconciliation_ratio: 80.2%"
+    text = f"{label}: Match the recorded amounts ({refs})"
+    with i18n.use("ko"):
+        html = str(answer_markup(text, mark))
+    assert sent == ["Match the recorded amounts"]
+    assert f"({refs})" in html
+    assert "cashflow.monthly.0.revenue_cents" not in sent
+
+
+def test_answer_prose_translates_nested_reviewed_citations():
+    sent = []
+    answer_markup("Answer: Compare the reviewed evidence (agent_opinion.claims.0: Seasonal (M:dscr: 1.4))",
+                  lambda text: sent.append(text) or text)
+    assert sent == ["Compare the reviewed evidence"]
+
+
+def test_answer_translation_cannot_change_bound_values():
+    sent = []
+
+    def lossy_mark(text):
+        sent.append(text)
+        return text.replace("-$8.02", "$8.02").replace("80.2%", "82%").replace("Coupang", "Other")
+
+    refs = ("cashflow.monthly.0.revenue_cents: -$8.02; "
+            "cashflow.settlement.pg_reconciliation_ratio: 80.2%; "
+            "marketplace.platforms.0.platform: Coupang")
+    answer = f"Answer: Compare -$8.02 with 80.2% on Coupang ({refs})"
+    rendered = str(answer_markup(answer, lossy_mark))
+    assert "Compare -$8.02 with 80.2% on Coupang" in rendered
+    assert all(value not in text for text in sent for value in ("-$8.02", "80.2%", "Coupang"))
+    assert f"({refs})" in rendered
+
+
+def test_model_html_remains_escaped():
+    html = str(answer_markup(
+        'Answer: <script>alert("x")</script> (policy.decision: <b>refer</b>)', lambda text: text))
+    assert "<script>" not in html and "<b>" not in html
+    assert "&lt;script&gt;" in html and "&lt;b&gt;" in html
+
+
+def test_quality_failure_is_distinct_and_contains_no_draft(make_usd_doc, usd_raw, key, caplog):
+    caplog.set_level(logging.INFO, logger="console.chat")
+    rejected = "The unverified limit is $99,999."
+    runner = FakeRunner(sequence=[_draft(rejected, ["policy.max_amount_cents"]),
+                                  _draft(rejected, ["policy.max_amount_cents"], "draft-2")])
+    question = "Please explain this private request."
+    response = _post(_client(make_usd_doc, usd_raw, key, OfficerChat(runner, "offline")),
+                     key, {"question": question})
+    assert response.status_code == 200
+    assert "The explanation could not be verified." in response.json()["answer"]
+    assert "Verified evidence:" in response.json()["answer"]
+    assert rejected not in response.text and rejected not in caplog.text and question not in caplog.text
+    assert "result=verification_failed" in caplog.text
+    assert "input_tokens=40 output_tokens=20" in caplog.text
+    assert "설명을 검증하지 못했습니다." in response.json()["html"]
+
+
+@pytest.mark.parametrize("error,status", [
+    (GatewayThrottled("rate", "review-error"), 429),
+    (GatewayBlocked("blocked", "review-error"), 422),
+    (AgentError("failed", "review-error"), 502),
+])
+def test_review_failure_preserves_http_error_and_completed_usage(make_usd_doc, usd_raw, key, caplog, error, status):
+    caplog.set_level(logging.INFO, logger="console.chat")
+    runner = FakeRunner(sequence=[_run(), error])
+    response = _post(_client(make_usd_doc, usd_raw, key, OfficerChat(runner, "offline")), key,
+                     {"question": "Explain the policy."})
+    assert response.status_code == status and "answer" not in response.json()
+    assert runner.deleted == ["draft-1", "review-error"]
+    assert "input_tokens=20 output_tokens=10" in caplog.text
 
 
 def test_unknown_topic_is_rejected(make_usd_doc, usd_raw, key):

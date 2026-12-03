@@ -823,21 +823,23 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             return await chat_reply(answer_topic(snapshot, topic, "en"))
         started = time.monotonic()
         result, answer = "ok", None
+        failed_usage = (0, 0)
         try:
             answer = await run_in_threadpool(partial(deps.chat.ask, mask=masker.mask), snapshot,
                                              clean_history(body.get("history")), question, "en")
-        except GatewayThrottled:
-            result = "throttled"
-        except GatewayBlocked:
-            result = "blocked"
-        except AgentError:
-            result = "failed"
+            if answer.verification_failed:
+                result = "verification_failed"
+        except AgentError as error:
+            result = ("throttled" if isinstance(error, GatewayThrottled)
+                      else "blocked" if isinstance(error, GatewayBlocked) else "failed")
+            failed_usage = (error.input_tokens, error.output_tokens)
         except Exception:  # noqa: BLE001 - 토큰 발급 실패 등. 본문 없이 결과 코드만 남긴다
             result = "failed"
         chat_log.info(
-            "officer_chat application_id=%s result=%s latency_ms=%d input_tokens=%d output_tokens=%d",
+            "officer_chat application_id=%s result=%s latency_ms=%d input_tokens=%d output_tokens=%d issues=%s",
             application_id, result, int((time.monotonic() - started) * 1000),
-            answer.input_tokens if answer else 0, answer.output_tokens if answer else 0,
+            answer.input_tokens if answer else failed_usage[0], answer.output_tokens if answer else failed_usage[1],
+            ",".join(answer.issue_codes) if answer else "",
         )
         if answer is None:
             return _chat_error(result, usd)
