@@ -133,8 +133,8 @@ from shared.sellers import USD_CHANNEL_NAMES, USD_SCENE_SELLER_IDS, USD_SELLERS
 from shared.contracts import USD_V1
 
 HERE = Path(__file__).parent
-# 쿼리 문자열 "24"는 Literal[1, 24]에 그대로 맞지 않아 int로 바꾼 뒤 1·24만 허용한다.
-Hours = Annotated[Literal[1, 24], BeforeValidator(int)]
+# 쿼리 문자열 "24"는 Literal[1, 24, 168]에 그대로 맞지 않아 int로 바꾼 뒤 1·24·168(7일)만 허용한다.
+Hours = Annotated[Literal[1, 24, 168], BeforeValidator(int)]
 START_QUEUE = "applications-start"
 DECISION_QUEUE = "officer-decisions"
 REPLAY_QUEUE = "monitoring-replay"

@@ -11,6 +11,7 @@
     <nav class="sys-period" aria-label="{{ _('Period') }}">
       <a href="/system?hours=1"{% if hours == 1 %} class="current" aria-current="page"{% endif %}>{{ _("Last hour") }}</a>
       <a href="/system?hours=24"{% if hours == 24 %} class="current" aria-current="page"{% endif %}>{{ _("Last 24 hours") }}</a>
+      <a href="/system?hours=168"{% if hours == 168 %} class="current" aria-current="page"{% endif %}>{{ _("Last 7 days") }}</a>
     </nav>
     <button type="button" data-system-refresh>{{ _("Refresh") }}</button>
   </div>
