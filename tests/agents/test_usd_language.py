@@ -36,7 +36,7 @@ def context():
 def draft(text):
     return uw.AnalystDraft.model_validate(dict(recommendation="approve", summary="Review the deposits.",
         claims=[dict(text=text, metric_ids=["M:mkt_pending_settlement_cents"], txn_ids=[])],
-        counterfactuals=[], officer_checks=[]))
+        counterfactuals=[], officer_checks=[], approval_score=85))
 
 
 @pytest.mark.parametrize("text,valid", [
@@ -79,7 +79,7 @@ def test_review_language_is_a_publication_gate():
             english(text)
             assert "English" in spec.instructions
             output = draft("Verify the $700.01 deposit.") if handlers else uw.ReviewerOutput.model_validate(
-                dict(summary_supported=True, verdicts=[dict(claim_index=0, supported=True, reason="확인")],
+                dict(summary_supported=True, score_supported=True, verdicts=[dict(claim_index=0, supported=True, reason="확인")],
                      check_verdicts=[], feedback=""))
             return AgentRun(spec.name, "1", "conversation", output, [], 10, 1, ())
 
@@ -105,7 +105,7 @@ def test_independent_review_retry_points_to_rejected_claim_without_copying_revie
             else:
                 self.reviews += 1
                 supported = "Verify the pending settlement." in text
-                output = uw.ReviewerOutput.model_validate(dict(summary_supported=True, check_verdicts=[],
+                output = uw.ReviewerOutput.model_validate(dict(summary_supported=True, score_supported=True, check_verdicts=[],
                     feedback="", verdicts=[dict(claim_index=0, supported=supported, reason="private-review-text")]))
             return AgentRun(spec.name, "1", "conversation", output, [], 10, 1, ())
 
@@ -283,7 +283,7 @@ def test_reviewed_activity_uses_native_tools_and_masks_source_names():
                 output.claims[0].txn_ids = [txn.txn_id]
                 output.claims[0].metric_ids = []
             else:
-                output = uw.ReviewerOutput.model_validate(dict(summary_supported=True, check_verdicts=[], feedback="",
+                output = uw.ReviewerOutput.model_validate(dict(summary_supported=True, score_supported=True, check_verdicts=[], feedback="",
                     verdicts=[dict(claim_index=0, supported=True, reason="The deposit matches the transaction.")]))
             return AgentRun(spec.name, "1", "", output, [], 10, 1, ())
 

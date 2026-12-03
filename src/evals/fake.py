@@ -128,6 +128,7 @@ class FakeAzure:
             "claims": claims,
             "counterfactuals": [],
             "officer_checks": officer_checks,
+            "approval_score": {"approve": 85, "refer": 55, "decline": 20}[rec],
         }
 
     def _review(self, state: dict[str, Any], text: str, results: list[Any]) -> Any:
@@ -139,6 +140,7 @@ class FakeAzure:
                          for c in claims],
             "feedback": "",
             "summary_supported": True,
+            "score_supported": True,
             "check_verdicts": [
                 {"check_index": c["check_index"], "supported": True, "reason": "Matches the evidence."} for c in checks
             ],

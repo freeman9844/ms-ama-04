@@ -420,8 +420,9 @@ ANALYST_DRAFT = {
     "claims": [{"text": "Debt service coverage is strong.", "metric_ids": ["M:dscr"], "txn_ids": []}],
     "counterfactuals": [],
     "officer_checks": [],
+    "approval_score": 85,
 }
-REVIEW = {"verdicts": [{"claim_index": 0, "supported": True, "reason": "Consistent with the evidence."}], "feedback": "", "check_verdicts": [], "summary_supported": True}
+REVIEW = {"verdicts": [{"claim_index": 0, "supported": True, "reason": "Consistent with the evidence."}], "feedback": "", "check_verdicts": [], "summary_supported": True, "score_supported": True}
 
 
 class UnderwritingRunner:

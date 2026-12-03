@@ -25,6 +25,7 @@ from shared.product_context import is_usd, require_product
 from shared.money import format_usd
 from shared.amount_advice import has_proposal
 from shared.contracts import (
+    APPROVAL_SCORE_BANDS,
     EVIDENCE_ID_PATTERN,
     Claim,
     Counterfactual,
@@ -34,6 +35,7 @@ from shared.contracts import (
     UsdProduct,
     UsdTransaction,
     UsdCreditAssessment,
+    score_in_band,
 )
 
 ANALYST_AGENT = "underwriting-analyst"
@@ -63,13 +65,16 @@ ANALYST_INSTRUCTIONS = (
     "Summarize the principal risks, conflicting evidence and next verification in six to eight sentences. "
     "Pending settlements are not cash. Missing optional data is not adverse evidence. Compare seasonal "
     "claims using monthly indices. Cite watch indicators as informational only. Counterfactuals must not "
-    "change requested terms. Officer checks must cite settlement or marketplace evidence; omit if absent.")
+    "change requested terms. Officer checks must cite settlement or marketplace evidence; omit if absent. "
+    "Give approval_score, an integer from 0 to 100 for how strongly the current evidence supports approving "
+    "the full request, inside the recommendation band: approve 70-100, refer 40-69, decline 0-39.")
 REVIEWER_INSTRUCTIONS = (
     "Independently review the entire English full-request opinion. Check each claim and officer check "
     "against its cited evidence, interpretation, exact USD cents and the policy bound. Reject unsupported "
     "claims, alternative loan terms or non-English prose. Give reasons and feedback in English. "
     "Evaluate the summary and counterfactuals separately; report exactly one verdict per supplied "
     "zero-based claim_index and check_index, using the indices in the payload. "
+    "Set score_supported to whether approval_score matches the strength of the cited evidence within score_band. "
     "Do not treat ratings or pending payouts as repayment guarantees, or missing data as adverse.")
 
 
@@ -146,8 +151,9 @@ ANALYST_OUTPUT_SCHEMA: dict[str, Any] = {
                 "additionalProperties": False,
             },
         },
+        "approval_score": {"type": "integer"},
     },
-    "required": ["recommendation", "summary", "claims", "counterfactuals", "officer_checks"],
+    "required": ["recommendation", "summary", "claims", "counterfactuals", "officer_checks", "approval_score"],
     "additionalProperties": False,
 }
 REVIEWER_OUTPUT_SCHEMA: dict[str, Any] = {
@@ -168,6 +174,7 @@ REVIEWER_OUTPUT_SCHEMA: dict[str, Any] = {
         },
         "feedback": {"type": "string"},
         "summary_supported": {"type": "boolean"},
+        "score_supported": {"type": "boolean"},
         "check_verdicts": {
             "type": "array",
             "items": {
@@ -182,7 +189,7 @@ REVIEWER_OUTPUT_SCHEMA: dict[str, Any] = {
             },
         },
     },
-    "required": ["verdicts", "feedback", "check_verdicts", "summary_supported"],
+    "required": ["verdicts", "feedback", "check_verdicts", "summary_supported", "score_supported"],
     "additionalProperties": False,
 }
 
@@ -224,7 +231,8 @@ class AnalystDraft(_Model):
     claims: list[DraftClaim]
     counterfactuals: list[DraftCounterfactual]
     officer_checks: list[DraftCheck]
-
+    # 범위·구간은 check_grounding이 이슈로 돌려준다. 여기서 거절하면 재작성 기회 없이 분석이 실패한다.
+    approval_score: int
 
 class Verdict(_Model):
     claim_index: int
@@ -241,6 +249,7 @@ class CheckVerdict(_Model):
 class ReviewerOutput(_Model):
     verdicts: list[Verdict]
     summary_supported: bool
+    score_supported: bool
     feedback: str
     check_verdicts: list[CheckVerdict]
 
@@ -411,6 +420,9 @@ def check_grounding(draft: AnalystDraft, ctx: UnderwritingContext) -> list[str]:
             issues.append(f"{location}: Use qualitative English prose about the full request, without monetary figures or alternative terms.")
     if ctx.policy_bound is not None and draft.recommendation != ctx.policy_bound:
         issues.append(f"recommendation: use {ctx.policy_bound.value} for the full request.")
+    if not score_in_band(draft.recommendation, draft.approval_score):
+        lo, hi = APPROVAL_SCORE_BANDS[draft.recommendation]
+        issues.append(f"approval_score: use an integer within the {draft.recommendation.value} band {lo}-{hi}.")
     if not draft.claims:
         issues.append("claims: provide at least one evidence-backed claim.")
     for i, c in enumerate(draft.claims):
@@ -492,6 +504,8 @@ def _reviewer_input(ctx: UnderwritingContext, draft: AnalystDraft) -> str:
         "policy": {k: ctx.policy.get(k) for k in ("decision", "max_amount_cents", "rate_band", "reason_codes")},
         "requested_amount_cents": ctx.features["requested_amount_cents"],
         "recommendation": draft.recommendation.value,
+        "approval_score": draft.approval_score,
+        "score_band": {draft.recommendation.value: list(APPROVAL_SCORE_BANDS[draft.recommendation])},
         "summary": draft.summary,
         "market_evidence": {k: v for k, v in ctx.catalog.items() if k.startswith("M:mkt_")},
         "cash_evidence": {k: ctx.catalog[k] for k in (
@@ -524,6 +538,9 @@ def _review_issues(draft: AnalystDraft, review: ReviewerOutput) -> list[str]:
     issues = [] if review.summary_supported else [
         "summary: remove conclusions not established by the cited claims; qualify uncertainties and distinguish "
         "pending settlements from cash."]
+    if not review.score_supported:
+        issues.append("approval_score: align the score with the strength of the cited evidence within the "
+                      "recommendation band.")
     if len(review.verdicts) != len(draft.claims) or len(review.check_verdicts) != len(draft.officer_checks):
         issues.append("Review coverage: one verdict per claim and officer check is required.")
     for i in range(len(draft.claims)):
@@ -558,6 +575,7 @@ def _to_assessment(
         schema_version="2",
         application_id=ctx.application_id,
         recommendation=draft.recommendation,
+        approval_score=draft.approval_score,
         summary=draft.summary,
         claims=tuple(Claim(**c.model_dump()) for c in draft.claims),
         counterfactuals=tuple(Counterfactual(**cf.model_dump()) for cf in draft.counterfactuals),

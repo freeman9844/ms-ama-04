@@ -34,12 +34,14 @@ class ScriptedReview:
             key = "M:pg_reconciliation_ratio"
             value = evidence["metrics"][key]
             outcome = evidence["policy"]["decision"]
-            output = dict(recommendation={"eligible": "approve", "ineligible": "decline", "refer": "refer"}[outcome],
+            rec = {"eligible": "approve", "ineligible": "decline", "refer": "refer"}[outcome]
+            output = dict(recommendation=rec, approval_score={"approve": 85, "refer": 55, "decline": 20}[rec],
                           summary="Review the settlement record.", counterfactuals=[], officer_checks=[],
                           claims=[dict(text=f"Settlement reconciliation ratio: {value}.", metric_ids=[key], txn_ids=[])])
         else:
             assert spec.name == REVIEWER_AGENT
-            output = dict(summary_supported=True, verdicts=[dict(claim_index=0, supported=True, reason="Verified.")],
+            output = dict(summary_supported=True, score_supported=True,
+                          verdicts=[dict(claim_index=0, supported=True, reason="Verified.")],
                           check_verdicts=[], feedback="")
         return AgentRun(spec.name, "1", "offline-" + spec.name, spec.output_model.model_validate(output), [], 1, 1)
 
