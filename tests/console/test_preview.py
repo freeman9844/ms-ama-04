@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from console.app import create_app
+from console.system_rules import Level
 from consolepreview.fixtures import build_deps
 from shared.product_context import is_usd
 
@@ -21,11 +22,36 @@ def client():
     "/loans/app-20261103-p04",
     "/loans/app-20261103-p11",
     "/ops",
+    "/system",
+    "/system/summary",
+    "/system/flow",
+    "/system/agents",
+    "/system/alerts",
     "/grievances",
     "/borrower",
 ])
 def test_preview_pages_open(client, path):
     assert client.get(path).status_code == 200
+
+
+def test_preview_system_shows_mixed_states(client):
+    deps = build_deps()
+    health = deps.system
+    flow = health.flow(1).data
+    levels = {k: n["level"] for k, n in flow["nodes"].items()}
+    assert {Level.OK, Level.WARN, Level.GRAY} <= set(levels.values())
+    assert levels["apim"] is not Level.OK
+    assert levels["servicebus"] is Level.GRAY and flow["nodes"]["servicebus"]["note"] == "paused"
+    assert flow["failed_parts"] == []
+    assert 5 < flow["throttle_pct"] < 7
+
+    rows = {r["name"]: r for r in health.agents(1).data["rows"]}
+    assert rows["underwriting-analyst"]["quality"].rate == 94
+    assert rows["underwriting-analyst"]["quality_level"] is Level.WARN
+    assert rows["officer-assistant"]["quality_level"] is Level.GRAY
+
+    met = [a["name"] for a in health.alerts(1).data["alerts"] if a["met"]]
+    assert met == ["alert-gateway-throttle"]
 
 
 def test_offline_english_opinion_explains_evidence_and_next_check(client):

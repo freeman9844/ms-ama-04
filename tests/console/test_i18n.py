@@ -241,6 +241,7 @@ EN_PAGES = [
     "/", "/applications/new", "/applications/app-20261103-p01", "/applications/app-20261103-p06",
     "/loans", "/loans/app-20261103-p03", "/loans/app-20261103-p04", "/loans/app-20261103-p11",
     "/ops", "/grievances", "/borrower", "/apply?applicant_id=seller-dailylook-01",
+    "/system", "/system/summary?hours=1", "/system/agents?hours=1",
 ]
 # 고객 콘솔 '내 대출 관리' 메뉴(신청 현황·상환 플랜·받은 안내·동의 관리·이의제기). 동의·이의 원문은 기계 번역 대기다.
 CUSTOMER_PAGES = [f"/borrower/seller-dailylook-01{sub}" for sub in ("", "/plans", "/notices", "/consents", "/grievances")]
@@ -274,7 +275,7 @@ def test_korean_page_has_no_untranslated_ui_text(preview, page):
     data.update(USD_CHANNEL_NAMES.values())  # USD 셀러 채널명은 데이터다
     keys = {k.split("|", 1)[-1] for k in KO} - KO_DATA.keys() - data
     html = client.get(f"{page}{'&' if '?' in page else '?'}lang=ko").text
-    assert '<html lang="ko">' in html
+    assert page.startswith("/system/") or '<html lang="ko">' in html  # /system/* 부분 화면에는 <html>이 없다
     html = MT_AREA.sub(" ", re.sub(r"<script.*?</script>|<style.*?</style>", " ", html, flags=re.S))
     texts = {unescape(t).strip() for t in re.split(r"<[^>]+>", html)}
     assert sorted(texts & keys) == []
