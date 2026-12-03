@@ -48,4 +48,37 @@
 <p>{{ _("No disbursed loans.") }}</p>
 {% endfor %}
 </section>
+{% set aa_plans = plans|selectattr("auto_adjust.state", "ne", "none")|list %}
+{% if aa_plans %}
+<section id="auto-adjust">
+<h2>{{ _("Automatic schedule adjustment") }}</h2>
+<p class="note">{{ _("You agreed when applying that we may move or split installments automatically while high-risk alerts continue. We notify you each time. Turning it off applies from the next step and cannot be undone.") }}</p>
+{% for p in aa_plans %}{% set a = p.auto_adjust %}
+<article class="plan">
+<h3>{{ p.loan_id }} <span class="status">{{ _("Turned on") if a.state == "on" else _("Turned off") }}</span></h3>
+<p>{{ _("Terms %(version)s · agreed on %(date)s", version=a.terms_version, date=(a.consented_at or "")[:10]) }}{% if a.withdrawn_at %} · {{ _("Turned off on %(date)s", date=a.withdrawn_at[:10]) }}{% endif %}</p>
+{% if p.auto_changes %}
+<table>
+  <thead><tr><th>{{ pgettext("plan", "Change") }}</th><th>{{ _("Previous schedule") }}</th><th>{{ pgettext("plan", "New schedule") }}</th><th>{{ _("Effective from") }}</th></tr></thead>
+  <tbody>{% for h in p.auto_changes %}
+<tr><td>{{ h.option|plan_option_label }}</td>
+<td>{% for b in h.before %}{{ b.label }} {{ b.due_on }} · {{ b.amount_cents|usd_cents }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+<td>{% for x in h.after %}{{ x.label }} {{ x.due_on }} · {{ x.amount_cents|usd_cents }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+<td>{{ h.applied_from }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% else %}
+<p>{{ _("No automatic schedule changes yet.") }}</p>
+{% endif %}
+{% if a.state == "on" %}
+<form method="post" action="/borrower/{{ applicant_id|path }}/auto-adjust/withdraw" class="decision">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="loan_id" value="{{ p.loan_id }}">
+  <button type="submit">{{ _("Turn off automatic adjustment") }}</button>
+</form>
+{% endif %}
+</article>
+{% endfor %}
+</section>
+{% endif %}
 {% endblock %}

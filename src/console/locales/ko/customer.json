@@ -173,5 +173,18 @@
   "Loan repaid": "상환 완료",
   "Scheduled deletion: %(date)s (purpose ended: %(purpose)s)": "삭제 예정: %(date)s (목적 종료: %(purpose)s)",
   "Working-capital loan underwriting": "운전자금 대출 심사",
-  "Enter a loan term of 6 to 12 months.": "대출 기간은 6~12개월로 입력해야 합니다."
+  "Enter a loan term of 6 to 12 months.": "대출 기간은 6~12개월로 입력해야 합니다.",
+  "Optional: let us adjust my repayment schedule automatically (terms %(version)s)": "선택: 상환 일정 자동 조정에 동의합니다(약관 %(version)s)",
+  "If high-risk alerts continue for 2 weeks in a row, we move your remaining due dates later by up to 10 days. If they continue for 3 weeks in a row, we split your next scheduled installment into two halves, 15 days apart. An installment that was already moved is not split again.": "높음 경보가 2주 연속 이어지면 남은 상환일을 최대 10일 뒤로 옮깁니다. 3주 연속 이어지면 다음 예정 회차를 15일 간격으로 반씩 나눕니다. 이미 옮긴 회차는 다시 나누지 않습니다.",
+  "We notify you each time we change your schedule. You can turn this off anytime in the Repayment plan menu; it applies from the next step. This is optional and does not affect your application.": "일정을 바꿀 때마다 알려 드립니다. 상환 플랜 메뉴에서 언제든 끌 수 있으며 다음 단계부터 적용됩니다. 선택 사항이라 신청에는 영향이 없습니다.",
+  "Automatic schedule adjustment": "상환 일정 자동 조정",
+  "You agreed when applying that we may move or split installments automatically while high-risk alerts continue. We notify you each time. Turning it off applies from the next step and cannot be undone.": "신청할 때 높음 경보가 이어지면 회차를 자동으로 옮기거나 나누는 데 동의하셨습니다. 바꿀 때마다 알려 드립니다. 끄면 다음 단계부터 적용되며 다시 켤 수 없습니다.",
+  "Turned on": "켜짐",
+  "Turned off": "꺼짐",
+  "Terms %(version)s · agreed on %(date)s": "약관 %(version)s · %(date)s 동의",
+  "Turned off on %(date)s": "%(date)s 끔",
+  "No automatic schedule changes yet.": "아직 자동으로 바뀐 일정이 없습니다.",
+  "Turn off automatic adjustment": "자동 조정 끄기",
+  "Automatic schedule adjustment is not on for this loan.": "이 대출은 상환 일정 자동 조정이 켜져 있지 않습니다.",
+  "Requested to turn off automatic schedule adjustment for loan %(id)s. It applies from the next step.": "대출 %(id)s의 상환 일정 자동 조정 끄기를 요청했습니다. 다음 단계부터 적용됩니다."
 }

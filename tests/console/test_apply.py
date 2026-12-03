@@ -292,3 +292,18 @@ def test_console_list_marks_customer_applications(env):
     client, _, _ = env
     rows = client.get("/applications/rows", headers=principal(CREDIT_OFFICER)).text
     assert rows.count("고객 신청") == 1
+
+
+def test_apply_page_has_optional_auto_adjust_checkbox(env):
+    client, _, _ = env
+    html = client.get("/apply?applicant_id=seller-dailylook-01", headers=CUSTOMER).text
+    box = re.search(r'<input[^>]*name="auto_adjust"[^>]*>', html).group(0)
+    assert 'type="checkbox"' in box and "required" not in box and "aa-v1" in html
+
+
+def test_auto_adjust_is_sent_only_when_checked(env):
+    client, _, queue = env
+    apply(client)
+    apply(client, auto_adjust="on")
+    (_, plain), (_, opted) = queue.sent
+    assert "auto_adjust_consent" not in plain and opted["auto_adjust_consent"] is True

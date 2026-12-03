@@ -14,6 +14,7 @@ from agents.repayment import item_amount, item_key
 from console import i18n
 from console.i18n import _
 from console.views import RawData, RawStore, _map_strings, _text_functions
+from shared.auto_adjust import auto_adjust_state
 from shared.product_context import is_usd
 
 SEVERITY_LABELS = {"low": "Low", "medium": "Medium", "high": "High"}
@@ -523,14 +524,7 @@ def _plan_view(led: Mapping[str, Any]) -> dict[str, Any]:
         after = [{"label": installment_label(i), "due_on": i.get("due_on"), amount: i.get(amount)}
                  for i in change.get("items") or ()]
         change = {**change, "before": before, "after": after}
-    history = [
-        {
-            **h,
-            "before": [{**b, "label": _key_label(b["key"])} for b in h.get("before") or ()],
-            "after": [{**a, "label": _key_label(a["key"])} for a in h.get("after") or ()],
-        }
-        for h in led.get("plan_history") or ()
-    ]
+    history = [_labelled(h) for h in led.get("plan_history") or ()]
     return {
         "offer": led.get("offer"),
         "plan_change": change,
@@ -558,7 +552,29 @@ def borrower_plan(loan: Mapping[str, Any], contacts: Mapping[str, Any] | None, t
         key=lambda n: n["on"],
     )
     return {"loan_id": loan["id"], "offer": offer, "plan_change": change, "notices": notices,
-            "status": _borrower_plan_status(offer, change)}
+            "status": _borrower_plan_status(offer, change),
+            "auto_adjust": _auto_adjust_view(loan), "auto_changes": _auto_changes(led)}
+
+
+def _labelled(h: Mapping[str, Any]) -> dict[str, Any]:
+    """플랜 변경 이력 항목의 바뀌기 전·후 회차에 회차 라벨을 붙인다."""
+    return {
+        **h,
+        "before": [{**b, "label": _key_label(b["key"])} for b in h.get("before") or ()],
+        "after": [{**a, "label": _key_label(a["key"])} for a in h.get("after") or ()],
+    }
+
+
+def _auto_adjust_view(loan: Mapping[str, Any]) -> dict[str, Any]:
+    """사전 동의 상태(켜짐·꺼짐·없음)와 동의·끈 시각. 옛 대출은 none."""
+    record = loan.get("auto_adjust") if isinstance(loan.get("auto_adjust"), Mapping) else {}
+    return {"state": auto_adjust_state(loan), "terms_version": record.get("terms_version"),
+            "consented_at": record.get("consented_at"), "withdrawn_at": record.get("withdrawn_at")}
+
+
+def _auto_changes(led: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """사전 동의로 자동 적용된 일정 변경(읽기 전용)."""
+    return [_labelled(h) for h in led.get("plan_history") or () if h.get("decided_by") == "auto"]
 
 
 def _borrower_plan_status(offer: Mapping[str, Any] | None, change: Mapping[str, Any] | None) -> str | None:
