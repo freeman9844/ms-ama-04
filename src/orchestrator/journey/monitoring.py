@@ -2,7 +2,8 @@
 
 흐름: monitoring-replay 큐 → handle_replay(모니터링 동의·흐름 수집, 상환 원장, 1주차 메시지 발행)
       → flow.updated(세션=loan_id) → process_week(탐지기 → 새 트리거면 EW 에이전트 → 경보 저장·alert.raised
-        → 높음 경보 단계(1: 잔고 부족 예상 알림, 2: 셀프 상환 플랜 안내·제안) 자동 발송,
+        → 높음 경보 단계(1: 잔고 부족 예상 알림, 2: 셀프 상환 플랜 안내·제안. 자동 조정에 동의한 대출은 2: 상환일 이동,
+          3: 다음 회차 분할을 바로 적용하고 통지) 자동 발송,
         상환 원장 → 안내 발송·납부/미납 판정 → 미납이면 추심 건 저장·repayment.updated)
       → repayment.updated(세션=loan_id) → run_collections(추심 에이전트 제안 → 제안서. 저위험 첫 연체(autonomy_for)면
         사전 승인 문구를 바로 보내고, 아니면 심사역 승인을 기다린다)
@@ -21,7 +22,7 @@ import hashlib
 import json
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date, timedelta
 from typing import Any
 from uuid import uuid4
@@ -45,11 +46,14 @@ from agents.incident import incident_id, new_watch, watch_week
 from agents.pretranslate import load_case_raw
 from agents.usd_early_warning import investigate_usd
 from agents.usd_monitoring import UsdObservation, observe_usd
+from shared.auto_adjust import AUTO_ADJUST_TERMS_VERSION, auto_adjust_state
 from shared.contracts import UsdProduct, UsdTransaction
 from shared.money import format_usd
 from shared.usd_source import UsdMarketFlow, UsdPgFlow, UsdProfile
 from shared.product_context import is_usd, product_tags, require_product
-from agents.escalation import auto_contact, next_stage, plan_link, sim_now, stage_message
+from agents.escalation import (
+    AUTO_OPTION, auto_adjust_message, auto_contact, next_stage, plan_link, sim_now, stage_message,
+)
 from agents.monitoring import WEEKS, week_window
 from agents.repayment import current_quoted_installment, early_reminder_on, item_amount, item_key, reminder_on, usd_schedule, week_events
 from agents.repayment_plan import AmbiguousScheduledDebit, apply_change, apply_plan, plan_options
@@ -248,7 +252,7 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
         "pg": "missing",
         "ledger_baseline": None,
         "alert_severities": [],
-        "escalation": {"stage1": None, "stage2": None},
+        "escalation": {"stage1": None, "stage2": None, "stage3": None},
         # 사건·단계 감시 상태(incident.py). 재생마다 새로 시작한다.
         "watch": new_watch(),
     }
@@ -816,14 +820,16 @@ def _escalate(
     pg: UsdPgFlow | None,
 ) -> None:
     """단계 이력으로 조기경보 단계(스펙 §5)를 정해 자동 안내를 보낸다. 2단계가 나가면 셀프 상환 플랜 제안을 연다.
+    자동 조정에 동의한(auto_adjust on) 대출의 2·3단계는 제안 대신 _auto_adjust가 이동·분할을 적용하고 통지한다.
 
     history는 사건 일지의 주별 단계다(이번 것 포함, 순서대로).
     다음 예정 회차가 없으면 보내지 않고 단계도 쓰지 않는다. 2단계에 유지 말고 고를 옵션이 없으면 보내지 않고
     skipped(no_options)로 남긴다. 같은 주차가 다시 오면(재시도) 같은 ref 연락을 다시 쓰지 않는다.
     """
     mon, led = loan["monitoring"], loan.get("repayment")
-    escalation = mon.setdefault("escalation", {"stage1": None, "stage2": None})
-    stage = next_stage(history, escalation)
+    escalation = mon.setdefault("escalation", {"stage1": None, "stage2": None, "stage3": None})
+    auto = auto_adjust_state(loan) == "on"
+    stage = next_stage(history, escalation, auto_adjust=auto)
     if stage is None or not led:
         return
     upcoming = sorted(
@@ -831,6 +837,9 @@ def _escalate(
         key=lambda s: s["due_on"],
     )
     if not upcoming:
+        return
+    if auto and stage in AUTO_OPTION:
+        _auto_adjust(deps, loan_id, replay_id, loan, alert_id, stage, upcoming, hi, week, pg)
         return
     options: list[dict[str, Any]] = []
     if stage == 2:
@@ -849,14 +858,7 @@ def _escalate(
         stage, due_on=date.fromisoformat(item["due_on"]), amount=amount, balance=balance,
         link=plan_link(loan["applicant_id"]),
     )
-    ref = f"{replay_id}-s{stage}"
-    contacts = _contacts_doc(deps, loan_id, replay_id)
-    sent = next((c for c in contacts["contacts"] if c.get("ref") == ref and c.get("by") == "early_warning"), None)
-    if sent is None:
-        sent = auto_contact(ref, script_id, text, contacts["contacts"], hi)
-        _reserve_contact(deps, loan_id, sent)
-        contacts["contacts"].append(sent)
-        _save_contacts(deps, contacts)
+    sent = _stage_contact(deps, loan_id, replay_id, stage, script_id, text, hi)
     escalation[f"stage{stage}"] = {
         "alert_id": alert_id, "on": hi.isoformat(), "status": sent["status"], "reason": sent["reason"],
     }
@@ -870,6 +872,100 @@ def _escalate(
             "choice": None,
             "responded_at": None,
         }
+
+
+def _stage_contact(
+    deps: Deps, loan_id: str, replay_id: str, stage: int, script_id: str, text: str, hi: date
+) -> dict[str, Any]:
+    """단계 안내 연락. 같은 ref 연락이 이미 있으면(재시도) 그것을 돌려주고, 없으면 자동 발송해 예약·저장한다."""
+    ref = f"{replay_id}-s{stage}"
+    contacts = _contacts_doc(deps, loan_id, replay_id)
+    sent = next((c for c in contacts["contacts"] if c.get("ref") == ref and c.get("by") == "early_warning"), None)
+    if sent is None:
+        sent = auto_contact(ref, script_id, text, contacts["contacts"], hi)
+        _reserve_contact(deps, loan_id, sent)
+        contacts["contacts"].append(sent)
+        _save_contacts(deps, contacts)
+    return sent
+
+
+def _auto_adjust(
+    deps: Deps,
+    loan_id: str,
+    replay_id: str,
+    loan: dict[str, Any],
+    alert_id: str,
+    stage: int,
+    upcoming: list[dict[str, Any]],
+    hi: date,
+    week: int,
+    pg: UsdPgFlow | None,
+) -> None:
+    """사전 동의 대출의 2단계(이동)·3단계(분할) 자동 적용(스펙 §5.3). 옵션 계산 → 흐름 미리 검증 → 통지 → 통지가
+    sent일 때만 일정·변경 이력에 반영한다. 셀프 플랜 제안은 열지 않고 재생도 멈추지 않는다.
+
+    같은 주차가 다시 오면 같은 ref 연락을 다시 쓰지 않고, change_id가 이미 이력에 있으면 다시 적용하지 않는다.
+    """
+    mon, led = loan["monitoring"], loan["repayment"]
+    change_id = f"ac-{replay_id}-s{stage}"
+    history = list(led.get("plan_history") or ())
+
+    def record(status: str, reason: str | None, applied: bool = False) -> None:
+        mon["escalation"][f"stage{stage}"] = {
+            "alert_id": alert_id, "on": hi.isoformat(), "status": status, "reason": reason, "auto": True,
+            "change_id": change_id if applied else None,
+        }
+
+    if any(h.get("change_id") == change_id for h in history):
+        record("sent", None, applied=True)
+        return
+    # 이동은 남은 회차를 모두 옮기므로, 이미 옮긴 회차는 다시 나누지 않는다(스펙 §5.2).
+    moved = {a["key"] for h in history if h.get("option") == "move" for a in h.get("after") or ()}
+    if stage == 3 and item_key(upcoming[0]) in moved:
+        record("skipped", "already_moved")
+        return
+    option = next((o for o in _plan_options(loan, hi, pg) if o["option"] == AUTO_OPTION[stage]), None)
+    if option is None:
+        record("skipped", "no_options")
+        return
+    change = {"change_id": change_id, **option}
+    applied_from = date.fromisoformat(mon["flow_start"]) + timedelta(days=7 * week)
+    entry = _history_entry(led, change, applied_from, officer_id=None, decided_at=deps.clock().isoformat(),
+                           decided_by="auto", consent_terms_version=AUTO_ADJUST_TERMS_VERSION)
+    history.append(entry)
+    try:
+        apply_plan(_stored_flow(deps, mon["consent_id"]), history, loan_id=loan_id)
+    except AmbiguousScheduledDebit:
+        record("skipped", "ambiguous_scheduled_debit")
+        return
+    script_id, text = auto_adjust_message(change["option"], before=entry["before"], after=entry["after"],
+                                          link=plan_link(loan["applicant_id"]))
+    sent = _stage_contact(deps, loan_id, replay_id, stage, script_id, text, hi)
+    applied = sent["status"] == "sent"
+    if applied:
+        led["schedule"] = apply_change(led["schedule"], change)
+        led["plan_history"] = history
+    record(sent["status"], sent["reason"], applied=applied)
+
+
+def _history_entry(
+    led: dict[str, Any], change: Mapping[str, Any], applied_from: date, *, officer_id: str | None, decided_at: str,
+    **extra: Any,
+) -> dict[str, Any]:
+    """plan_history 항목. before는 바뀌는 회차의 지금 날짜·금액, after는 새 회차다. extra는 뒤에 덧붙인다."""
+    by_key = {item_key(s): s for s in led["schedule"]}
+    key = "amount_cents"
+    return {
+        "change_id": change["change_id"],
+        "option": change["option"],
+        "applied_from": applied_from.isoformat(),
+        "before": [{"key": k, "due_on": by_key[k]["due_on"], key: item_amount(by_key[k], _installment(led))}
+                   for k in change["replaces"]],
+        "after": [{"key": item_key(i), "due_on": i["due_on"], key: i[key]} for i in change["items"]],
+        "officer_id": officer_id,
+        "decided_at": decided_at,
+        **extra,
+    }
 
 
 def _plan_options(loan: dict[str, Any], hi: date, pg: UsdPgFlow | None) -> list[dict[str, Any]]:
@@ -1444,18 +1540,7 @@ def _decide_plan(deps: Deps, msg: PlanDecision) -> bool:
                    for s in gone) or any(date.fromisoformat(i["due_on"]) < applied_from for i in change["items"]):
                 log.warning("공개됐거나 판정된 회차라 플랜 변경을 반영할 수 없음: %s", msg.change_id)
                 return False
-            key = "amount_cents"
-            entry = {
-                "change_id": change["change_id"],
-                "option": change["option"],
-                "applied_from": applied_from.isoformat(),
-                "before": [{"key": item_key(s), "due_on": s["due_on"], key: item_amount(s, _installment(led))}
-                           for s in gone],  # type: ignore[union-attr]
-                "after": [{"key": item_key(i), "due_on": i["due_on"], key: i[key]}
-                          for i in change["items"]],
-                "officer_id": msg.officer_id,
-                "decided_at": now,
-            }
+            entry = _history_entry(led, change, applied_from, officer_id=msg.officer_id, decided_at=now)
             history = [*(led.get("plan_history") or ()), entry]
             try:
                 apply_plan(_stored_flow(deps, mon["consent_id"]), history, loan_id=msg.loan_id)
