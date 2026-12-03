@@ -133,7 +133,14 @@ def _capacity(s: Mapping[str, Any], f: _Fmt, menu: Mapping[str, str]) -> list[st
 def _opinion_items(group: str) -> Callable[[Mapping[str, Any], _Fmt, Mapping[str, str]], list[str]]:
     def lines(_s: Mapping[str, Any], _f: _Fmt, menu: Mapping[str, str]) -> list[str]:
         prefix = f"agent_opinion.{group}."
-        return [text for key, text in menu.items() if key.startswith(prefix)]
+        items = [text for key, text in menu.items() if key.startswith(prefix)]
+        if items and group == "claims":
+            recommendation = (_s.get("agent_opinion") or {}).get("recommendation")
+            label = {"approve": "Approve the full request", "refer": "Refer",
+                     "decline": "Do not approve the full request"}.get(recommendation)
+            if label:
+                items.insert(0, f"Reviewed recommendation: {label}")
+        return items
     return lines
 
 

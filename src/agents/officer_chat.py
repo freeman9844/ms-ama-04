@@ -105,9 +105,9 @@ def selected_paths(text: str, menu: Mapping[str, str]) -> list[str]:
 def answer_topic(snapshot: Mapping[str, Any], topic: str, language: str = "en") -> str:
     """제안 칩 답변. 모델을 부르지 않고 서버가 정해진 근거를 고른다. language는 콘솔 호출 규약용이며 답은 항상 영어다."""
     snapshot = scoped(snapshot)
-    lines = [_full_request_answer(snapshot), *topic_lines(snapshot, topic)]
-    if len(lines) == 1:
-        lines.append("No additional verified evidence selected.")
+    lines = topic_lines(snapshot, topic)
+    if not lines:
+        lines.append("No verified evidence is available for this topic.")
     if snapshot.get("truncated"):
         lines.append("Some records were omitted.")
     return "\n".join(lines)

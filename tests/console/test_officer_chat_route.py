@@ -309,7 +309,7 @@ def test_korean_chat_answer_shows_korean_labels_and_keeps_english_answer(make_us
     body = r.json()
     assert "Policy decision: Eligible" in body["answer"] and "정책" not in body["answer"]
     assert "정책 판정: " in body["html"] and "Policy decision" not in body["html"]
-    assert "검토를 통과한 의견은" in body["html"] or "현재 검토 의견이 없습니다" in body["html"]
+    assert "검토를 통과한 의견은" not in body["html"] and "현재 검토 의견이 없습니다" not in body["html"]
 
 
 def test_korean_chat_quotes_evidence_through_stored_translation(make_usd_doc, usd_raw, key):

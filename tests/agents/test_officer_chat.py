@@ -10,6 +10,7 @@ from agents.officer_chat import (
     OFFICER_AGENT,
     Answer,
     OfficerChat,
+    answer_topic,
     officer_spec,
     selected_paths,
 )
@@ -304,3 +305,45 @@ def test_broad_paths_are_not_expanded():
     menu = {f"policy.rules.refers.{i}.code": f"R{i}" for i in range(9)} | {"policy.decision": "refer"}
     assert selected_paths("policy.rules\npolicy.decision", menu) == ["policy.decision"]
     assert selected_paths("\n".join(["policy.decision"] * 7), menu) == ["policy.decision"]
+
+
+@pytest.mark.parametrize("topic,expected", [
+    ("policy", "Policy decision: Refer"),
+    ("limit", "Policy limit: $3,000.00"),
+    ("capacity", "2026-09: Revenue less operating outflows"),
+    ("opinion", "Reviewed evidence: Sales are seasonal"),
+    ("checks", "Next check: Verify settlements"),
+    ("market", "Marketplace rating: 4.8"),
+    ("cash_only", "Bank and tax data only: Ineligible"),
+])
+def test_topic_answers_only_requested_subject(topic, expected):
+    snapshot = {
+        "application": _app(),
+        "policy": {"decision": "refer", "max_amount_cents": 300_000,
+                   "cash_only": {"decision": "ineligible", "excludes": "alt_data", "max_amount_cents": 0}},
+        "cashflow": {"features": {"mkt_rating": 4.8},
+                     "monthly": [{"month": "2026-09", "revenue_cents": 70, "operating_out_cents": 60}],
+                     "capacity": {"short_months": ["2026-09"]}},
+        "agent_opinion": _reviewed(
+            recommendation="refer",
+            claims=[{"text": "Sales are seasonal", "evidence": {"M:dscr": 1.4}}],
+            officer_checks=[{"text": "Verify settlements", "evidence": {"M:pg_reconciliation_ratio": .81}}],
+        ),
+    }
+    answer = answer_topic(snapshot, topic)
+    assert expected in answer
+    assert "Defer judgment on the full request" not in answer
+    if topic != "opinion":
+        assert "Reviewed recommendation:" not in answer
+
+
+def test_opinion_topic_explains_reviewed_recommendation_only():
+    opinion = _reviewed(recommendation="refer", claims=[
+        {"text": "Sales are seasonal", "evidence": {"M:dscr": 1.4}}])
+    assert "Reviewed recommendation: Refer" in answer_topic({"agent_opinion": opinion}, "opinion")
+    for unreviewed in ({"state": "legacy"}, {"recommendation": "approve", "review_passed": False}):
+        assert "Reviewed recommendation:" not in answer_topic({"agent_opinion": unreviewed}, "opinion")
+
+
+def test_missing_topic_evidence_does_not_fall_back_to_full_request():
+    assert answer_topic({}, "market") == "No verified evidence is available for this topic."
