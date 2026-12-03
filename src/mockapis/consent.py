@@ -104,6 +104,9 @@ class GrantAuthority(ABC):
     def active(self, consent_id: str) -> bool: ...
 
     @abstractmethod
+    def get(self, consent_id: str) -> ConsentGrant | None: ...
+
+    @abstractmethod
     def revoke(self, consent_id: str) -> bool: ...
 
 
@@ -141,7 +144,7 @@ class AuthorityUnavailable(RuntimeError):
 
 
 class BlobConsentRegistry(GrantAuthority):
-    """Only opaque grant IDs and state bytes are stored. Reads use the primary, without a cache."""
+    """Stores state bytes per grant ID and the grant itself (never a token) for reissue. Reads use the primary, without a cache."""
 
     def __init__(self, container):
         self.container = container
@@ -152,17 +155,27 @@ class BlobConsentRegistry(GrantAuthority):
         except Exception:
             raise AuthorityUnavailable() from None
 
+    def _read(self, name: str) -> bytes | None:
+        from azure.core.exceptions import ResourceNotFoundError
+        try:
+            return self.container.download_blob(name).readall()
+        except ResourceNotFoundError:
+            return None
+        except Exception:
+            raise AuthorityUnavailable() from None
+
     def record(self, grant: ConsentGrant) -> None:
+        self._write(f"{grant.consent_id}.grant", grant.model_dump_json().encode(), overwrite=False)
         self._write(grant.consent_id, b"active", overwrite=False)
 
     def active(self, consent_id: str) -> bool:
-        from azure.core.exceptions import ResourceNotFoundError
-        try:
-            return self.container.download_blob(consent_id).readall() == b"active"
-        except ResourceNotFoundError:
-            return False
-        except Exception:
-            raise AuthorityUnavailable() from None
+        return self._read(consent_id) == b"active"
+
+    def get(self, consent_id: str) -> ConsentGrant | None:
+        if not _CONSENT_ID.fullmatch(consent_id):
+            return None
+        raw = self._read(f"{consent_id}.grant")
+        return None if raw is None else _GRANT.validate_json(raw)
 
     def revoke(self, consent_id: str) -> bool:
         if not _CONSENT_ID.fullmatch(consent_id):
