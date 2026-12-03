@@ -34,7 +34,7 @@
 
 ---
 
-### 작업 1: 받은 안내 — 날짜 필터 제거와 플랜 제안 행
+### Task 1: 받은 안내 — 날짜 필터 제거와 플랜 제안 행
 
 **파일:**
 - 수정: `src/console/monitoring.py:547-561` (`borrower_plan`)
@@ -132,7 +132,7 @@ git commit -m "feat(console): show all sent notices with plan-offer status"
 
 ---
 
-### 작업 2: 신청 현황·상환 플랜 — 최신 신청과 최신 대출만
+### Task 2: 신청 현황·상환 플랜 — 최신 신청과 최신 대출만
 
 **파일:**
 - 수정: `src/console/app.py:1105-1142` (`borrower_page`, `borrower_loans`)
@@ -219,7 +219,7 @@ git commit -m "feat(console): show only latest application and loan to borrower"
 
 ---
 
-### 작업 3: 동의 관리 — 현재 동의와 접힌 이전 동의 기록
+### Task 3: 동의 관리 — 현재 동의와 접힌 이전 동의 기록
 
 **파일:**
 - 수정: `src/console/app.py` (`borrower_page`)
