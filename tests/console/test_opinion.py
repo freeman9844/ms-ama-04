@@ -150,3 +150,9 @@ def test_officer_checks_states(make_usd_doc, key):
     assert panel["items"][0]["evidence"][0]["label"] == "정산금 계좌 입금 비율"
     doc["assessment"]["officer_checks"] = []
     assert opinion_panel(detail_view(doc, None, key, restore=False))["officer_checks"]["state"] == "empty"
+
+
+def test_score_survives_published_opinion(make_usd_doc, key):
+    doc = make_usd_doc()
+    doc["assessment"] |= {"recommendation": "approve", "approval_score": 82}
+    assert opinion_panel(detail_view(doc, None, key, restore=False))["kpi"]["score"] == "82 / 100"
