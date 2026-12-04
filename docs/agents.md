@@ -4,7 +4,7 @@
 
 > **합성 데이터 기준.** 현행 평가 수치는 USD 보고서(분류 `eval/reports/job-eval-xv9ktac/report.md`(2026-11-30, 규칙 기준선은 이전 `eval/reports/job-eval-g4nnrya/report.md`), 심사·안전성 `eval/reports/job-eval-vt80bia/report.md`, 조기경보 `eval/reports/job-eval-5qk0rop/report.md`(둘 다 2026-12-02))에서 인용한다. KRW 시절 수치(`job-eval-9imbutm` 등)는 모델 선택의 이력 근거이고 "KRW 기준(이력)"으로 표시한다. KRW 상품과 그 데이터는 [삭제됨(2026-11-29)](runbook/krw-purge.md)이다. 같은 시드에서도 LLM 응답 변동이 있다.
 
-> 상위 Spec 대비: 설계 Spec §3은 에이전트를 5종으로 묶었으나, 구현은 `src/agents/`에 9개 `AgentSpec`으로 분리했다(분류·검토를 별도 에이전트로, 동의 안내와 이의 회신을 각각, 콘솔 심사역 채팅과 다국어 데이터 번역을 추가). 데이터 수집 에이전트(`data-assembly`)는 KRW 시절에 있었고 USD 경로에서는 쓰지 않는다. 코드가 기준이다.
+> 상위 Spec 대비: 설계 Spec §3은 에이전트를 5종으로 묶었으나, 구현은 `src/agents/`에 9개 `AgentSpec`으로 분리했다(분류·검토를 별도 에이전트로, 동의 안내와 이의 회신을 각각, 콘솔 심사역 채팅과 다국어 데이터 번역을 추가). 데이터 수집 에이전트(`data-assembly`)와 이의 회신 에이전트(`grievance-reply-agent`)는 KRW 시절에 있었고 USD 경로에서는 쓰지 않는다(이의 회신은 결정적 템플릿). 코드가 기준이다.
 
 | 에이전트 | 단계 | 자율성 | 모델(기본) | 도구(handler) | 쓰기 권한 | 실패 시 동작 | 코드 |
 |---|---|---|---|---|---|---|---|
@@ -14,7 +14,7 @@
 | `early-warning-investigator` | 사후 조기경보 | L4 | `gpt-5.6-luna` | `get_weekly_series`, `get_baseline`, `get_peer_cohort`, `get_settlement_ledger`, `query_transactions`, `raise_alert` | 경보(`raise_alert`). 높음 경보의 단계별 자동 안내는 LLM 밖 결정적 정책(`src/agents/escalation.py`) | 탐지기 단독 medium 경보(fail-safe) | `src/agents/early_warning.py` |
 | `collections-agent` | 사후 추심 | L3(단계 자율: 저위험 첫 연체는 자동 발송, 그 밖은 심사역 승인) | `gpt-5.6-luna` | `get_case`, `get_contact_history`, `list_scripts`, `propose` | 초안(`propose`). 자동 발송 여부는 LLM 밖 `autonomy_for`가 정한다. 재조정 요청은 심사역 승인 뒤 | 최근 경보 high면 `hardship_offer`, 아니면 `missed_payment` 폴백 제안(재조정 상담 없음). 폴백 제안은 늘 심사역 승인 | `src/agents/collections.py` |
 | `consent-notice-agent` | 동의 안내(동의 수명주기 L4의 안내문) | L4 | `gpt-5.6-luna` | 없음 | 없음 | 템플릿 문안 대체 | `src/agents/notices.py` |
-| `grievance-reply-agent` | 이의 회신 | L3 | `gpt-5.6-luna` | 없음 | 없음 | 템플릿 문안 대체 | `src/agents/notices.py` |
+| `grievance-reply-agent` | 이의 회신(USD 경로 미사용) | — | 없음(`GRIEVANCE_MODEL`은 설정만 남음) | 없음 | 없음 | 모델을 부르지 않고 기록된 결과로 템플릿 회신 | `src/agents/notices.py` |
 | `officer-assistant` | 심사역 결정 채팅(콘솔) | L1 | `gpt-6-luna` | 없음(가명 스냅샷만) | 없음 | 안내 문구 반환(429·차단·실패 구분), 결정에는 영향 없음 | `src/agents/officer_chat.py`, `src/console/officer_chat.py` |
 | `console-translator` | 다국어 데이터 번역(콘솔 즉시 번역, Functions 사전 번역) | L1 | `gpt-6-luna` | 없음(가명 문구만) | 없음(번역 저장은 변경 피드 트리거가 `translations`에) | 원문 그대로 표시 | `src/agents/translator.py`, `src/console/translate.py`, `src/orchestrator/journey/pretranslate.py` |
 
@@ -201,11 +201,13 @@
 
 ## 이의 회신
 
-- **목적:** 판단 기록(정책 사유·반사실)과 심사역 결정만으로 이의제기 회신 초안을 쓴다(L3).
+> **USD 경로(2026-11-29~):** 회신은 모델을 부르지 않는다. `write_grievance_reply`가 기록된 결과(원결정·이의 결과·금액)와 정책 사유 문구만으로 템플릿 회신을 만들고 `source="template"`로 저장한다. 심사역 결정 사유와 차주가 쓴 이의 내용은 회신에 넣지 않는다. 아래는 KRW 시절 LLM 회신 설계이며 이력으로 남긴다. 게이트웨이 연결 `gw-grievance`와 `GRIEVANCE_MODEL` 설정은 인프라 정리 전까지 남아 있다.
+
+- **목적(KRW 이력):** 판단 기록(정책 사유·반사실)과 심사역 결정만으로 이의제기 회신 초안을 쓴다(L3).
 - **도구:** 없음. `grievance_facts`로 만든 사실만 입력하며 차주가 쓴 이의 내용은 넣지 않는다.
-- **가명 원칙:** 심사역 결정 사유(자유 입력)는 그 신청의 가명처리기(`load_case_raw` + `build_pseudonymizer`)로 마스킹해 넣는다. 원천이 없으면(`None`) 패턴 마스킹만 쓰고, 원천을 읽다 예외가 나면 사유를 모델에 보내지 않는다(템플릿 회신에는 원문 사유를 쓴다). 가명 토큰(`[[BIZNAME_…]]` 등)이 든 반사실 설명은 템플릿에 넣지 않는다.
-- **가드레일:** 입력에 없는 숫자·금리·약속 금지, 초안에 가명 토큰이 있으면 실패. 검사 미통과 시 템플릿 대체. 대화 즉시 삭제.
-- **모델 근거:** `gpt-5.6-luna`(`GRIEVANCE_MODEL`).
+- **가명 원칙(KRW 이력):** 심사역 결정 사유(자유 입력)는 그 신청의 가명처리기(`load_case_raw` + `build_pseudonymizer`)로 마스킹해 넣는다. 원천이 없으면(`None`) 패턴 마스킹만 쓰고, 원천을 읽다 예외가 나면 사유를 모델에 보내지 않는다(템플릿 회신에는 원문 사유를 쓴다). 가명 토큰(`[[BIZNAME_…]]` 등)이 든 반사실 설명은 템플릿에 넣지 않는다.
+- **가드레일(KRW 이력):** 입력에 없는 숫자·금리·약속 금지, 초안에 가명 토큰이 있으면 실패. 검사 미통과 시 템플릿 대체. 대화 즉시 삭제.
+- **모델 근거(KRW 이력):** `gpt-5.6-luna`(`GRIEVANCE_MODEL`).
 
 ## 심사역 결정 채팅
 
