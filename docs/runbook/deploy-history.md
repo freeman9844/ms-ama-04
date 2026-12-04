@@ -1403,3 +1403,28 @@ python -m ops smoke
 - **되돌릴 때:**
   - 코드는 PR #67 머지 커밋 `efecfc6`으로 `ops deploy console`·`ops deploy orchestrator`를 다시 합니다.
   - 권한은 `efecfc6`의 Bicep으로 프로비저닝하면 볼트 범위 할당이 다시 생깁니다(같은 이름의 GUID라 충돌하지 않습니다).
+
+## 2026-12-04 Decision 용량·호출 한도 상향과 재시도 429 구분 표시(PR #70)
+
+- **범위(`3a44eb0`):**
+  - Decision 배포 `decision-1-1` 용량을 50에서 150으로 올렸습니다(부하 피크 분당 118회). APIM `decision` API의 `rate-limit-by-key`는 120에서 300으로 올렸습니다.
+  - 시스템 상태 화면의 의존성 화살표는 같은 작업이 35초 안에 재시도한 429를 실패에서 빼고 "재시도 N"으로 따로 보여 줍니다.
+- **배경:** 7일 지표의 Foundry 실패 2.1%(97건)는 모두 APIM TPM 429였고, 그중 77건은 런타임 재시도로 회복됐습니다. 최종 실패는 20건(`GatewayThrottled`)이었습니다.
+- **배포 순서:** `window open --acr`(빠른 경로 0.6분) → `ops deploy console --provision`(`20261204041414`, 리비전 `ca-console--0000097`, 6.7분) → `window close` → `ops smoke` `job-smoke-r2nqdf2` 성공(3.2분).
+- **확인:**
+  - `decision-1-1`은 용량 150, rateLimits 분당 150회·분당 150,000토큰입니다.
+  - APIM `decision` 정책은 `rate-limit-by-key calls="300"`입니다.
+  - `/system/flow?hours=168`의 Foundry 화살표는 "0.4% · retried 77", 툴팁은 "4,509 calls · 0.4% failed · 77 429s recovered by retry"였고, 조회 실패는 0건이었습니다.
+  - 모델이 비공개라 `x-ratelimit-limit-requests` 헤더는 확인하지 못했습니다.
+- **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. App Gateway 실행 중.
+
+## 2026-12-04 흐름도에서 Foundry 에이전트 펼쳐 보기(PR #71)
+
+- **범위(`cdb0dcc`):**
+  - 흐름도의 Foundry를 그룹 상자로 펼쳐 에이전트 타일 10개를 네 줄(신청 심사·사후 모니터링·콘솔·미사용)로 보여 줍니다. 타일을 누르면 에이전트 표의 해당 행으로 갑니다.
+  - `Console → Foundry` 화살표를 더했습니다. 흐름도와 에이전트 표는 기간별 gateway(APIM) 스냅숏 하나를 함께 씁니다.
+  - 브랜치가 #70 전에 갈라져 `system_view.py`와 `consolepreview/fixtures.py`에서 충돌했습니다. 두 변경을 모두 살려 병합 커밋 `637f34a`로 해결했습니다(테스트 1211개 통과).
+- **배포 순서:** 인프라 변경이 없어 프로비저닝 없이 `window open --acr` → `ops deploy console`(`20261204073331`, 리비전 `ca-console--0000098`, 트래픽 100%, Healthy) → `window close` → `ops smoke` `job-smoke-sfvd9c0` 성공.
+- **확인:** 데모 로그인 뒤 `/system?hours=24` 200, `/system/flow?hours=24` 200. 화살표 14개가 호출 수와 함께 나왔고, Foundry 에이전트 요소가 보였으며, 조회 실패는 0건이었습니다.
+- **끝 상태:** 창 닫힘. WAF 설정 유지. App Gateway 실행 중.
+- **되돌릴 때:** PR #70 머지 커밋 `3a44eb0`으로 `ops deploy console`을 다시 합니다.
