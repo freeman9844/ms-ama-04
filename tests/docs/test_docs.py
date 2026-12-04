@@ -145,6 +145,63 @@ def test_recording_index_links_every_clip():
     assert {p.resolve() for p in index.parent.glob("clip-*.md")} <= linked
 
 
+RECORDING_CLIPS = (
+    "clip-01-live-apply-opportunity.md",
+    "clip-02-hidden-risk.md",
+    "clip-02b-dramatic-opportunity.md",
+    "clip-03-postloan-collections-approval.md",
+    "clip-04-agent-auto-send.md",
+    "clip-05-consent-expiry-deletion.md",
+)
+RECORDING_CLIP_SECTIONS = (
+    "## 1. 클립 개요",
+    "## 2. 사전 조건 체크리스트",
+    "## 3. 녹화 시작 상태",
+    "## 4. 단계별 녹화 절차",
+    "## 5. 화면 검증 체크포인트",
+    "## 6. 녹화 후 정리 및 주의사항",
+    "## 7. 막힐 때 대체 경로",
+)
+
+
+def test_recording_required_clips_exist():
+    rec_dir = ROOT / "docs" / "demo" / "recording"
+    missing = [name for name in RECORDING_CLIPS if not (rec_dir / name).is_file()]
+    assert missing == []
+
+
+@pytest.mark.parametrize("name", RECORDING_CLIPS)
+def test_recording_clip_has_required_sections(name):
+    text = (ROOT / "docs" / "demo" / "recording" / name).read_text(encoding="utf-8")
+    assert [sec for sec in RECORDING_CLIP_SECTIONS if sec not in text] == []
+
+
+def test_recording_safety_warnings_present():
+    rec_dir = ROOT / "docs" / "demo" / "recording"
+    for name in (
+        "README.md",
+        "clip-01-live-apply-opportunity.md",
+        "clip-02b-dramatic-opportunity.md",
+        "clip-03-postloan-collections-approval.md",
+    ):
+        assert "auto_adjust" in (rec_dir / name).read_text(encoding="utf-8"), name
+    clip05 = (rec_dir / "clip-05-consent-expiry-deletion.md").read_text(encoding="utf-8")
+    assert "L1" in clip05 and "A1" in clip05
+    assert "Consent management" in clip05
+
+
+@pytest.mark.parametrize("doc", sorted((ROOT / "docs" / "demo" / "recording").glob("*.md")), ids=_id)
+def test_recording_docs_escape_range_tildes(doc):
+    # 코드 블록·인라인 코드 밖의 같은 문단에 비이스케이프 ~ 가 2개 이상이면 GFM 취소선으로 깨진다.
+    text = re.sub(r"`[^`]+`", "", _text(doc))
+    bad = [
+        para.splitlines()[0][:60]
+        for para in re.split(r"\n\s*\n", text)
+        if len(re.findall(r"(?<!\\)~", para)) >= 2
+    ]
+    assert bad == []
+
+
 def test_readme_links_every_hub_doc():
     readme = ROOT / "README.md"
     linked = {(ROOT / t).resolve() for t in links(readme)}
