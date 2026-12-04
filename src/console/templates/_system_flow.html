@@ -43,9 +43,9 @@
     <g class="tile lv-{{ t.level }}">
       <rect class="box" x="{{ t.x }}" y="{{ t.y }}" width="{{ t.w }}" height="{{ t.h }}" rx="6"/>
       <title>{{ t.title }}</title>
-      <text class="tile-label" x="{{ t.x + 8 }}" y="{{ t.y + 14 }}">{{ t.symbol }} {{ t.name[:17] ~ "…" if t.name|length > 18 else t.name }}</text>
+      <text class="tile-label" x="{{ t.x + 8 }}" y="{{ t.y + 14 }}">{{ t.symbol }} {{ t.label }}</text>
       <text class="tile-metric" x="{{ t.x + 8 }}" y="{{ t.y + 29 }}">{{ t.metric }}</text>
-      {% if t.quality_warn %}<text class="q-mark" x="{{ t.x + t.w - 14 }}" y="{{ t.y + 13 }}">{{ _("Quality ▲") }}</text>{% endif %}
+      {% if t.quality_warn %}<text class="q-mark" x="{{ t.x + t.w - 6 }}" y="{{ t.y + 13 }}" text-anchor="end">{{ _("Quality ▲") }}</text>{% endif %}
     </g>
   </a>
   {% endfor %}

@@ -13,9 +13,12 @@ APIM_LINK = "#agents"
 
 # 노드 왼쪽 위 모서리. docs/architecture.md "컨테이너" 다이어그램의 흐름을 왼쪽에서 오른쪽, 위에서 아래로 편다.
 # foundry는 POSITIONS 대신 GROUP(에이전트 타일 상자)으로 그린다.
+# policy~servicebus 세로 칸은 간격 14px로 눌러, Orchestrator→APIM 점선(Decision-1.1)의 라벨(x=980 고정, 박스 폭이
+# 같은 두 상자를 잇는 선의 중점은 항상 두 중심의 중점이다, y≈345, 두 줄 텍스트라 ty±12 바깥으로도 더 여유를 둔다)이
+# 지나는 자리 위로 servicebus 상자(바닥 306)를 충분히 비켜 둔다.
 POSITIONS: dict[str, tuple[int, int]] = {
     "appgw": (20, 190), "console": (250, 190), "queues": (480, 190), "orchestrator": (710, 190),
-    "policy": (980, 10), "mockapi": (980, 88), "blob": (980, 166), "keyvault": (980, 244), "servicebus": (980, 322),
+    "policy": (980, 10), "mockapi": (980, 72), "blob": (980, 134), "keyvault": (980, 196), "servicebus": (980, 258),
     "cosmos": (250, 330), "search": (250, 420),
     "apim": (1080, 460), "models": (1080, 580),
 }
@@ -132,6 +135,15 @@ def _tile_metric(bucket: str, total: int, failed_pct: float | None, throttled: i
     return text
 
 
+_NAME_MAX = 18  # 평소: 18자까지 그대로, 넘으면 17자+말줄임
+_NAME_MAX_WARN = 11  # 품질 ▲ 표식이 붙는 타일: 표식과 겹치지 않게 더 짧게 줄인다(10자+말줄임)
+
+
+def _tile_label(name: str, quality_warn: bool) -> str:
+    limit = _NAME_MAX_WARN if quality_warn else _NAME_MAX
+    return name if len(name) <= limit else f"{name[:limit - 1]}…"
+
+
 def _tile_title(name: str, bucket: str, total: int, failed_pct: float | None, throttled: int) -> str:
     if bucket == "failed":
         return f"{name} · {_('Query failed')}"
@@ -193,6 +205,7 @@ def flow_view(data: dict[str, Any]) -> dict[str, Any]:
             tiles.append({
                 "name": name, "x": tiles_x + tile_idx * (TILE_W + _TILE_GAP), "y": row_y, "w": TILE_W, "h": TILE_H,
                 "level": t["level"], "symbol": SYMBOLS[t["level"]],
+                "label": _tile_label(name, t["quality_warn"]),
                 "metric": _tile_metric(t["bucket"], t["total"], t["failed_pct"], t["throttled"]),
                 "title": _tile_title(name, t["bucket"], t["total"], t["failed_pct"], t["throttled"]),
                 "quality_warn": t["quality_warn"], "href": f"#agent-{name}",
