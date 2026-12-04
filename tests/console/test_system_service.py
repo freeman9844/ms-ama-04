@@ -1,3 +1,4 @@
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -118,6 +119,38 @@ def test_newer_gateway_snapshot_invalidates_older_section():
     now[0] += timedelta(seconds=1)                         # 에이전트 섹션은 TTL 안이지만 스냅숏이 바뀌었다
     row = next(r for r in s.agents(1).data["rows"] if r["name"] == "underwriting-analyst")
     assert row["throttled"] == 40 and src.calls.count("gateway") == 2
+
+
+def test_slow_section_does_not_clobber_a_fresher_gateway_snapshot_stored_meanwhile():
+    # flow는 gateway 조회 자체는 빨리 끝내지만 느린 requests 때문에 _gateway_keep을 늦게 부른다.
+    # 그 사이 agents가 스냅숏 없이 시작해 바뀐 데이터로 먼저 저장을 마친다.
+    # flow가 뒤늦게 자신의 (더 오래된) rows로 _gateway_keep을 불러도 agents가 만든 신선한 스냅숏을 덮으면 안 된다.
+    src = FakeSource(logs={"gateway": [_gw("gw-analyst", 100)]}, delay={"requests": 0.3})
+    s = SystemHealth(src, NONE, timeout=5)
+
+    flow_section = {}
+
+    def run_flow():
+        flow_section["section"] = s.flow(1)
+
+    t = threading.Thread(target=run_flow)
+    t.start()
+    time.sleep(0.1)  # flow의 gateway 조회는 끝났지만(진행 중 목록에서 빠짐) requests 때문에 아직 저장 전이다
+    src.rows["gateway"] = [_gw("gw-analyst", 100, throttled=40)]
+    gateway_calls_before = src.calls.count("gateway")
+    agents_section = s.agents(1)  # 스냅숏이 아직 없으므로 직접 조회해 throttled=40을 먼저 저장한다
+    assert src.calls.count("gateway") == gateway_calls_before + 1
+    row = next(r for r in agents_section.data["rows"] if r["name"] == "underwriting-analyst")
+    assert row["throttled"] == 40
+    version_after_agents = s._gateway_version(1)
+
+    t.join()  # flow가 깨어나 자신의 오래된(throttled=0) rows로 _gateway_keep을 부른다
+    assert s._gateway_version(1) == version_after_agents  # 버전이 늘지 않았다 = 새로 덮어쓰지 않았다
+    assert flow_section["section"].data["throttle_pct"] != 0.0  # flow도 agents가 저장한 신선한 값을 그대로 받는다
+
+    tokens_calls_before = src.calls.count("tokens")
+    s.agents(1)  # 버전이 그대로이므로 TTL 안에서 다시 계산하지 않는다
+    assert src.calls.count("tokens") == tokens_calls_before
 
 
 def test_summary_counts_from_failed_sections_are_unknown_not_zero():

@@ -266,11 +266,12 @@ class SystemHealth:
         return None
 
     def _gateway_keep(self, hours: int, rows: list[dict[str, Any]]) -> GatewaySnapshot:
-        """잠금 안에서 저장한다. 같은 진행 중 조회를 함께 기다린 두 섹션은 동일한 rows 객체를 받으므로
-        먼저 도착한 쪽이 만든 스냅숏을 뒤따르는 쪽도 그대로 돌려받고, 새 버전을 더 만들지 않는다."""
+        """잠금 안에서 저장한다. 신선한 스냅숏이 이미 있으면(다른 섹션이 먼저 저장했거나, 같은 진행 중
+        조회를 함께 기다려 만든 것이면) 그것을 그대로 돌려주고, 느리게 도착한 쪽의(어쩌면 더 오래된) rows로
+        덮어쓰지 않는다. 신선한 스냅숏이 없을 때만 version을 1 올려 저장한다."""
         with self._gateway_guard:
             existing = self._gateway_snapshots.get(hours)
-            if existing is not None and existing.rows is rows:
+            if existing is not None and self.clock() - existing.at < self.ttl:
                 return existing
             version = (existing.version if existing is not None else 0) + 1
             snapshot = GatewaySnapshot(version, rows, self.clock())
