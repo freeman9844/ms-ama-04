@@ -16,7 +16,7 @@
   <tbody>
   {% for r in s.data.rows %}
   {% set q = r.quality %}
-  <tr>
+  <tr{% if " " not in r.name %} id="agent-{{ r.name }}"{% endif %}>
     <td>{{ sy.lv(r.level, r.name) }}</td>
     <td class="num">{{ r.total }}</td>
     <td class="num">{{ r.failed_pct|num if r.failed_pct is not none else "-" }}</td>

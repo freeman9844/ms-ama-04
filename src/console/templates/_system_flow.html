@@ -6,6 +6,15 @@
   <text class="node-metric" x="{{ n.x + 10 }}" y="{{ n.y + 39 }}">{{ n.symbol }} {{ n.metric }}</text>
 </g>
 {%- endmacro %}
+{% macro group_body(g) -%}
+<g class="node group lv-{{ g.level }}">
+  <rect class="box" x="{{ g.x }}" y="{{ g.y }}" width="{{ g.w }}" height="{{ g.h }}" rx="8"/>
+  <text class="node-label" x="{{ g.x + 15 }}" y="{{ g.y + 22 }}">{{ g.label }}</text>
+  <text class="node-metric" x="{{ g.x + 15 }}" y="{{ g.y + 40 }}">{{ g.symbol }} {{ g.metric }}</text>
+  <text class="group-counts" x="{{ g.x + 15 }}" y="{{ g.y + 58 }}">{{ g.counts }}</text>
+  {% if g.quality %}<text class="group-quality{% if g.quality_level == "gray" %} q-unknown{% endif %}" x="{{ g.x + 15 }}" y="{{ g.y + 74 }}">{{ g.quality }}</text>{% endif %}
+</g>
+{%- endmacro %}
 <h2>{{ _("Flow") }}</h2>
 {% if not s.ok %}
 {{ sy.failed(s, portal) }}
@@ -25,6 +34,21 @@
   {% for n in view.nodes %}
   {% if n.link %}<a href="{{ n.link }}"{% if n.link.startswith("http") %} target="_blank" rel="noopener"{% endif %}>{{ node_body(n) }}</a>{% else %}{{ node_body(n) }}{% endif %}
   {% endfor %}
+  {% if view.group.link %}<a href="{{ view.group.link }}"{% if view.group.link.startswith("http") %} target="_blank" rel="noopener"{% endif %}>{{ group_body(view.group) }}</a>{% else %}{{ group_body(view.group) }}{% endif %}
+  {% for l in view.lanes %}
+  <text class="lane-label" x="{{ l.x }}" y="{{ l.y }}">{{ l.label }}</text>
+  {% endfor %}
+  {% for t in view.tiles %}
+  <a href="{{ t.href }}">
+    <g class="tile lv-{{ t.level }}">
+      <rect class="box" x="{{ t.x }}" y="{{ t.y }}" width="{{ t.w }}" height="{{ t.h }}" rx="6"/>
+      <title>{{ t.title }}</title>
+      <text class="tile-label" x="{{ t.x + 8 }}" y="{{ t.y + 14 }}">{{ t.symbol }} {{ t.label }}</text>
+      <text class="tile-metric" x="{{ t.x + 8 }}" y="{{ t.y + 29 }}">{{ t.metric }}</text>
+      {% if t.quality_warn %}<text class="q-mark" x="{{ t.x + t.w - 6 }}" y="{{ t.y + 13 }}" text-anchor="end">{{ _("Quality ▲") }}</text>{% endif %}
+    </g>
+  </a>
+  {% endfor %}
 </svg>
 </div>
 {% if view.others %}
@@ -37,3 +61,4 @@
 {% endif %}
 {{ sy.stamp(s) }}
 {% endif %}
+

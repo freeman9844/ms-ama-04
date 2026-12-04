@@ -54,6 +54,17 @@ def test_preview_system_shows_mixed_states(client):
     assert met == ["alert-gateway-throttle"]
 
 
+def test_preview_unused_agent_has_no_leftover_tokens(client):
+    # Minor B: data-assembly는 GATEWAY 호출이 없는 "미사용" 줄이다. TOKENS_PER_HOUR에 남은 값이 있으면
+    # 표에는 0건인데 토큰·TPM%만 보여 타일(미사용)과 어긋난다.
+    deps = build_deps()
+    rows = {r["name"]: r for r in deps.system.agents(1).data["rows"]}
+    assert rows["data-assembly"]["tokens"] == 0 and rows["data-assembly"]["tpm_pct"] == 0
+
+    tiles = {t["name"]: t for t in deps.system.flow(1).data["agents"]}
+    assert tiles["data-assembly"]["bucket"] == "unused"
+
+
 def test_offline_english_opinion_explains_evidence_and_next_check(client):
     html = client.get("/applications/app-20261103-p01?lang=en").text
     opinion = html.split('<section id="tab-opinion"', 1)[1].split('id="tab-evidence"', 1)[0]

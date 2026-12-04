@@ -1,8 +1,9 @@
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 
 from console.system_rules import ALERT_TARGET, Level
-from console.system_service import Links, SystemHealth, load_alerts
+from console.system_service import Links, SystemHealth, _agent_tiles, load_alerts
 from tests.console.conftest import FakeSource
 
 
@@ -91,12 +92,176 @@ def test_flow_carries_apim_wide_429_ratio_without_agents_queries():
     assert SystemHealth(FakeSource(fail={"gateway"}), NONE).flow(1).data["throttle_pct"] is None
 
 
+def _gw(sub, total, throttled=0):
+    return {"subscription": sub, "api": "agents", "total": total, "failed": 0, "throttled": throttled,
+            "blocked": 0, "backend_failed": 0, "p95_ms": 5}
+
+
+def test_flow_and_agents_share_one_gateway_query_per_window():
+    src = FakeSource(logs={"gateway": [_gw("gw-analyst", 100)]})
+    s = SystemHealth(src, NONE)
+    s.flow(1); s.agents(1)
+    assert src.calls.count("gateway") == 1
+    s.agents(24)
+    assert src.calls.count("gateway") == 2                 # 기간이 다르면 따로 조회한다
+
+
+def test_newer_gateway_snapshot_invalidates_older_section():
+    now = [datetime(2026, 12, 4, tzinfo=UTC)]
+    src = FakeSource(logs={"gateway": [_gw("gw-analyst", 100)]})
+    s = SystemHealth(src, NONE, clock=lambda: now[0])
+    s.flow(1)
+    now[0] += timedelta(seconds=30); s.agents(1)          # 같은 스냅숏을 읽는다
+    assert src.calls.count("gateway") == 1
+    src.rows["gateway"] = [_gw("gw-analyst", 100, throttled=40)]
+    now[0] += timedelta(seconds=31); s.flow(1)            # 흐름도 TTL 만료 → 새 스냅숏
+    assert src.calls.count("gateway") == 2
+    now[0] += timedelta(seconds=1)                         # 에이전트 섹션은 TTL 안이지만 스냅숏이 바뀌었다
+    row = next(r for r in s.agents(1).data["rows"] if r["name"] == "underwriting-analyst")
+    assert row["throttled"] == 40 and src.calls.count("gateway") == 2
+
+
+def test_slow_section_does_not_clobber_a_fresher_gateway_snapshot_stored_meanwhile():
+    # flow는 gateway 조회 자체는 빨리 끝내지만 느린 requests 때문에 _gateway_keep을 늦게 부른다.
+    # 그 사이 agents가 스냅숏 없이 시작해 바뀐 데이터로 먼저 저장을 마친다.
+    # flow가 뒤늦게 자신의 (더 오래된) rows로 _gateway_keep을 불러도 agents가 만든 신선한 스냅숏을 덮으면 안 된다.
+    src = FakeSource(logs={"gateway": [_gw("gw-analyst", 100)]}, delay={"requests": 0.3})
+    s = SystemHealth(src, NONE, timeout=5)
+
+    flow_section = {}
+
+    def run_flow():
+        flow_section["section"] = s.flow(1)
+
+    t = threading.Thread(target=run_flow)
+    t.start()
+    time.sleep(0.1)  # flow의 gateway 조회는 끝났지만(진행 중 목록에서 빠짐) requests 때문에 아직 저장 전이다
+    src.rows["gateway"] = [_gw("gw-analyst", 100, throttled=40)]
+    gateway_calls_before = src.calls.count("gateway")
+    agents_section = s.agents(1)  # 스냅숏이 아직 없으므로 직접 조회해 throttled=40을 먼저 저장한다
+    assert src.calls.count("gateway") == gateway_calls_before + 1
+    row = next(r for r in agents_section.data["rows"] if r["name"] == "underwriting-analyst")
+    assert row["throttled"] == 40
+    version_after_agents = s._gateway_version(1)
+
+    t.join()  # flow가 깨어나 자신의 오래된(throttled=0) rows로 _gateway_keep을 부른다
+    assert s._gateway_version(1) == version_after_agents  # 버전이 늘지 않았다 = 새로 덮어쓰지 않았다
+    assert flow_section["section"].data["throttle_pct"] != 0.0  # flow도 agents가 저장한 신선한 값을 그대로 받는다
+
+    tokens_calls_before = src.calls.count("tokens")
+    s.agents(1)  # 버전이 그대로이므로 TTL 안에서 다시 계산하지 않는다
+    assert src.calls.count("tokens") == tokens_calls_before
+
+
 def test_summary_counts_from_failed_sections_are_unknown_not_zero():
     data = SystemHealth(FakeSource(fail={"gateway", "resources", "alert-gateway-throttle"}), NONE).summary(1).data
     assert data["quality_warn"] is None and data["alerts_met"] is None
     assert data["available"] is None and data["resources"] is None
     ok = SystemHealth(FakeSource(), NONE).summary(1).data
     assert ok["quality_warn"] == 0 and ok["alerts_met"] == 0 and ok["resources"] == 0
+
+
+def test_flow_tiles_match_agent_rows_and_lanes():
+    gateway = [_gw("gw-analyst", 100, throttled=10), _gw("gw-officer-chat", 5), _gw("gw-probe", 500), _gw("", 50),
+               {**_gw("gw-txn-classifier", 40), "api": "decision"}]
+    s = SystemHealth(FakeSource(logs={"gateway": gateway}), NONE)
+    flow, rows = s.flow(1).data, {r["name"]: r for r in s.agents(1).data["rows"]}
+    tiles = {t["name"]: t for t in flow["agents"]}
+    assert [t["name"] for t in flow["agents"]][:3] == ["txn-classifier", "underwriting-analyst", "underwriting-reviewer"]
+    for name, t in tiles.items():
+        assert (t["level"], t["total"], t["throttled"]) == (rows[name]["level"], rows[name]["total"], rows[name]["throttled"])
+    assert tiles["underwriting-analyst"]["bucket"] == "warn"
+    assert tiles["txn-classifier"]["total"] == 0           # decision API는 타일에 들어가지 않는다
+    assert tiles["officer-assistant"]["bucket"] == "low"
+    assert tiles["data-assembly"]["bucket"] == "unused"
+    assert flow["agent_counts"] == {"ok": 0, "warn": 1, "bad": 0, "low": 7, "unused": 2}
+
+
+def test_unused_lane_with_traffic_is_judged_normally():
+    tiles = {t["name"]: t for t in SystemHealth(FakeSource(logs={"gateway": [_gw("gw-grievance", 30)]}), NONE).flow(1).data["agents"]}
+    assert (tiles["grievance-reply-agent"]["bucket"], tiles["grievance-reply-agent"]["level"]) == ("ok", Level.OK)
+
+
+def test_gateway_failure_greys_tiles_and_unknown_counts():
+    flow = SystemHealth(FakeSource(fail={"gateway"}), NONE).flow(1).data
+    assert {t["bucket"] for t in flow["agents"]} == {"failed"}
+    assert {t["level"] for t in flow["agents"]} == {Level.GRAY}
+    assert flow["agent_counts"] is None
+
+
+def test_gateway_failure_forces_quality_warn_off_even_with_cached_quality():
+    # 게이트웨이 조회가 실패하면 타일이 모두 회색 "실패"다. 지난 품질 주의(캐시된 "agents" 섹션)가
+    # 타일의 quality_warn으로 새어 나오면 안 된다. 그룹 머리 품질 합계도 0(모두 정상)이 아니라
+    # None(품질 —)이어야 한다 — 캐시된 주의가 있는데 "모두 괜찮다"로 보이면 안 된다.
+    tiles, counts, warn = _agent_tiles(None, {"underwriting-analyst": Level.WARN})
+    assert counts is None
+    assert not any(t["quality_warn"] for t in tiles)
+    assert warn is None
+    analyst = next(t for t in tiles if t["name"] == "underwriting-analyst")
+    assert analyst["bucket"] == "failed" and analyst["quality_warn"] is False
+
+
+def test_flow_gateway_failure_shows_quality_unknown_not_fine_with_cached_warn():
+    # agents() 캐시에 품질 주의가 남아 있어도, 뒤이은 gateway 조회 실패는 그룹 머리 품질 합계를
+    # 0(모두 정상)이 아니라 None("품질 —")으로 둬야 한다.
+    from console.system_quality import QualityInputs
+    gateway = [_gw("gw-analyst", 100)]
+    apps = [{"has_run": True, "has_assessment": i < 40, "flags": []} for i in range(50)]   # 80% < 95% → WARN
+    src = FakeSource(logs={"gateway": gateway}, quality=QualityInputs(apps=apps))
+    s = SystemHealth(src, NONE)
+    s.agents(1)
+    assert s._cache[("agents", 1)].data["rows"][0]["quality_level"] is Level.WARN or any(
+        r["quality_level"] is Level.WARN for r in s._cache[("agents", 1)].data["rows"])
+    src.fail.add("gateway")
+    s._gateway_snapshots.clear()  # 공유 gateway 스냅숏을 비워 다음 흐름도 조회가 실제로 다시 묻게 한다
+    flow = s.flow(1).data
+    assert flow["quality_warn"] is None
+    assert not any(t["quality_warn"] for t in flow["agents"])
+
+
+def test_quality_marks_come_from_agents_cache_only():
+    from console.system_quality import QualityInputs
+    gateway = [_gw("gw-analyst", 100)]
+    apps = [{"has_run": True, "has_assessment": i < 40, "flags": []} for i in range(50)]   # 80% < 95%
+    src = FakeSource(logs={"gateway": gateway}, quality=QualityInputs(apps=apps))
+    s = SystemHealth(src, NONE)
+    first = s.flow(1).data
+    assert first["quality_warn"] is None and not any(t["quality_warn"] for t in first["agents"])
+    assert ("agents", 1) not in s._cache and "tokens" not in src.calls
+    s.agents(1)
+    s._cache.pop(("flow", 1))
+    again = {t["name"]: t for t in s.flow(1).data["agents"]}
+    assert again["underwriting-analyst"]["quality_warn"] is True
+    assert s.flow(1).data["quality_warn"] == 1
+
+
+def test_quality_marks_stop_once_agents_cache_passes_ttl():
+    # Minor A: agents 캐시는 "TTL 안에서만" 품질 표식의 근거로 쓴다. TTL이 지난 캐시는 모름(None)으로 본다.
+    from console.system_quality import QualityInputs
+    now = [datetime(2026, 12, 3, tzinfo=UTC)]
+    gateway = [_gw("gw-analyst", 100)]
+    apps = [{"has_run": True, "has_assessment": i < 40, "flags": []} for i in range(50)]   # 80% < 95% → WARN
+    src = FakeSource(logs={"gateway": gateway}, quality=QualityInputs(apps=apps))
+    s = SystemHealth(src, NONE, clock=lambda: now[0])
+    s.flow(1)
+    s.agents(1)
+    s._cache.pop(("flow", 1))
+    fresh = {t["name"]: t for t in s.flow(1).data["agents"]}
+    assert fresh["underwriting-analyst"]["quality_warn"] is True       # TTL 안: 캐시를 그대로 쓴다
+
+    now[0] += timedelta(seconds=61)                                    # agents 캐시 TTL(60s) 만료
+    s._cache.pop(("flow", 1))
+    stale = {t["name"]: t for t in s.flow(1).data["agents"]}
+    assert stale["underwriting-analyst"]["quality_warn"] is False      # TTL 밖: 모름으로 취급, "경고 없음"처럼 보이면 안 된다
+    assert s.flow(1).data["quality_warn"] is None
+
+
+
+def test_unused_lane_never_gets_quality_mark_and_none_quality_is_not_unknown():
+    tiles, _, warn = _agent_tiles([], {"grievance-reply-agent": Level.WARN, "underwriting-analyst": Level.GRAY})
+    assert warn == 0 and not any(t["quality_warn"] for t in tiles)
+    tiles, _, warn = _agent_tiles([], {})                  # 품질 None(원천 없음)만 있어도 "모름"이 아니다
+    assert warn == 0
 
 
 def test_failed_sub_query_greys_only_its_parts():
@@ -192,9 +357,9 @@ def test_compute_exception_becomes_failed_section_not_error(caplog):
         section = s.agents(1)
     assert section.ok is False and section.error == "AttributeError"
     assert "AttributeError" in caplog.text and "object has no attribute" not in caplog.text
-    before = src.calls.count("gateway")
+    before = src.calls.count("tokens")
     s.agents(1)
-    assert src.calls.count("gateway") == before + 1
+    assert src.calls.count("tokens") == before + 1
     assert s.summary(1).data["partial"] is True
 
 def test_deployed_resource_names_match_exactly_one_node():
