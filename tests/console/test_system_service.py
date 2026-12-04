@@ -189,6 +189,17 @@ def test_gateway_failure_greys_tiles_and_unknown_counts():
     assert flow["agent_counts"] is None
 
 
+def test_gateway_failure_forces_quality_warn_off_even_with_cached_quality():
+    # 게이트웨이 조회가 실패하면 타일이 모두 회색 "실패"다. 지난 품질 주의(캐시된 "agents" 섹션)가
+    # 타일의 quality_warn이나 그룹 머리 품질 주의 수로 새어 나오면 안 된다.
+    tiles, counts, warn = _agent_tiles(None, {"underwriting-analyst": Level.WARN})
+    assert counts is None
+    assert not any(t["quality_warn"] for t in tiles)
+    assert warn == 0
+    analyst = next(t for t in tiles if t["name"] == "underwriting-analyst")
+    assert analyst["bucket"] == "failed" and analyst["quality_warn"] is False
+
+
 def test_quality_marks_come_from_agents_cache_only():
     from console.system_quality import QualityInputs
     gateway = [_gw("gw-analyst", 100)]

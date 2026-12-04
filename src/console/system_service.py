@@ -176,11 +176,12 @@ def _own_rows(gateway: list[dict], subscription: str) -> list[dict]:
 
 def _agent_system(own: list[dict]) -> dict[str, Any]:
     total, bad, p95 = _sum(own)
+    throttled = sum(_int(r.get("throttled")) for r in own)
     return {
-        "level": agent_system_level(total, bad, sum(_int(r.get("throttled")) for r in own)),
+        "level": agent_system_level(total, bad, throttled),
         "total": total,
         "failed_pct": bad * 100 / total if total else None,
-        "throttled": sum(_int(r.get("throttled")) for r in own),
+        "throttled": throttled,
         "blocked": sum(_int(r.get("blocked")) for r in own),
         "p95_ms": p95,
     }
@@ -192,18 +193,20 @@ _AGENT_BY_NAME = {a.name: a for a in AGENTS}
 def _agent_tiles(
     gateway: list[dict] | None, quality: dict[str, Level] | None
 ) -> tuple[list[dict], dict[str, int] | None, int | None]:
-    """흐름도의 에이전트 타일을 AGENT_LANES 순서로 만든다. gateway가 None이면(조회 실패) 모두 회색 "실패" 타일이다."""
+    """흐름도의 에이전트 타일을 AGENT_LANES 순서로 만든다. gateway가 None이면(조회 실패) 모두 회색 "실패" 타일이고
+    품질 주의 표식도 전부 끈다(조회 실패 타일에 지난 품질 표식이 남지 않게 한다)."""
     tiles: list[dict] = []
     for lane, names in AGENT_LANES:
         for name in names:
             if gateway is None:
                 level, total, failed_pct, throttled, bucket = Level.GRAY, 0, None, 0, "failed"
+                quality_warn = False
             else:
                 own = _own_rows(gateway, _AGENT_BY_NAME[name].subscription)
                 system = _agent_system(own)
                 level, total, failed_pct, throttled = system["level"], system["total"], system["failed_pct"], system["throttled"]
                 bucket = agent_bucket(name, level, total)
-            quality_warn = quality is not None and lane != "unused" and quality.get(name) is Level.WARN
+                quality_warn = quality is not None and lane != "unused" and quality.get(name) is Level.WARN
             tiles.append({
                 "name": name, "lane": lane, "level": level, "total": total,
                 "failed_pct": failed_pct, "throttled": throttled, "bucket": bucket, "quality_warn": quality_warn,
