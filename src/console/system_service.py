@@ -134,6 +134,14 @@ class Section:
     data: Any
     at: datetime
     error: str | None = None
+    gateway_version: int | None = None
+
+
+@dataclass(frozen=True)
+class GatewaySnapshot:
+    version: int
+    rows: list[dict[str, Any]]
+    at: datetime
 
 
 def _int(value: Any) -> int:
@@ -185,6 +193,8 @@ class SystemHealth:
         self._locks_guard = threading.Lock()
         self._inflight: dict[tuple[str, timedelta | None], Future] = {}
         self._inflight_guard = threading.Lock()
+        self._gateway_snapshots: dict[int, GatewaySnapshot] = {}
+        self._gateway_guard = threading.Lock()
 
     # 캐시와 원천 호출
 
@@ -193,7 +203,11 @@ class SystemHealth:
             lock = self._locks.setdefault(key, threading.Lock())
         with lock:
             hit = self._cache.get(key)
-            if hit is not None and self.clock() - hit.at < self.ttl:
+            if (
+                hit is not None
+                and self.clock() - hit.at < self.ttl
+                and (hit.gateway_version is None or hit.gateway_version == self._gateway_version(key[1]))
+            ):
                 return hit
             try:
                 section = compute()
@@ -243,6 +257,30 @@ class SystemHealth:
     def _failed(self, error: str) -> Section:
         return Section(False, None, self.clock(), error)
 
+    # gateway 스냅숏: 흐름도·에이전트 섹션이 기간(hours)별로 같은 조회 결과를 나눠 쓴다.
+
+    def _gateway_fresh(self, hours: int) -> GatewaySnapshot | None:
+        snapshot = self._gateway_snapshots.get(hours)
+        if snapshot is not None and self.clock() - snapshot.at < self.ttl:
+            return snapshot
+        return None
+
+    def _gateway_keep(self, hours: int, rows: list[dict[str, Any]]) -> GatewaySnapshot:
+        """잠금 안에서 저장한다. 같은 진행 중 조회를 함께 기다린 두 섹션은 동일한 rows 객체를 받으므로
+        먼저 도착한 쪽이 만든 스냅숏을 뒤따르는 쪽도 그대로 돌려받고, 새 버전을 더 만들지 않는다."""
+        with self._gateway_guard:
+            existing = self._gateway_snapshots.get(hours)
+            if existing is not None and existing.rows is rows:
+                return existing
+            version = (existing.version if existing is not None else 0) + 1
+            snapshot = GatewaySnapshot(version, rows, self.clock())
+            self._gateway_snapshots[hours] = snapshot
+            return snapshot
+
+    def _gateway_version(self, hours: int) -> int | None:
+        snapshot = self._gateway_snapshots.get(hours)
+        return snapshot.version if snapshot is not None else None
+
     # 경보
 
     def alerts(self, hours: int) -> Section:
@@ -278,14 +316,24 @@ class SystemHealth:
 
     def _compute_flow(self, hours: int) -> Section:
         span = timedelta(hours=hours)
+        fresh = self._gateway_fresh(hours)
         calls: dict[str, tuple[timedelta | None, Callable[[], Any]]] = {"resources": (None, self.source.resources)}
-        calls.update({name: self._logs(name, span) for name in ("requests", "dependencies", "gateway", "appgw")})
+        calls.update({name: self._logs(name, span) for name in ("requests", "dependencies", "appgw")})
+        if fresh is None:
+            calls["gateway"] = self._logs("gateway", span)
         pending = self._submit(calls)
         alerts = self.alerts(hours)  # 위 조회와 겹쳐 실행되도록 결과를 모으기 전에 부른다
         results = self._collect(pending)
 
         failed = {name for name, (_, err) in results.items() if err}
         rows = {name: [] if name in failed else value for name, (value, _) in results.items()}
+        gateway_version = fresh.version if fresh is not None else None
+        if fresh is not None:
+            rows["gateway"] = fresh.rows
+        elif "gateway" not in failed:
+            snapshot = self._gateway_keep(hours, rows["gateway"])
+            rows["gateway"] = snapshot.rows
+            gateway_version = snapshot.version
         alert_list = alerts.data["alerts"] if alerts.ok else []
         if not alerts.ok or any(a["met"] is None for a in alert_list):
             failed.add("alerts")
@@ -304,7 +352,7 @@ class SystemHealth:
             "resources": len(resources),
             "throttle_pct": None if "gateway" in failed else _throttle_pct(rows["gateway"]),
         }
-        return Section(True, data, self.clock())
+        return Section(True, data, self.clock(), gateway_version=gateway_version)
 
     @staticmethod
     def _edge(edge, rows: dict[str, list], failed: set[str]) -> dict[str, Any]:
@@ -390,17 +438,26 @@ class SystemHealth:
     def _compute_agents(self, hours: int) -> Section:
         span, day = timedelta(hours=hours), timedelta(hours=QUALITY_HOURS)
         since = self.clock() - day
-        results = self._collect(self._submit({
-            "gateway": self._logs("gateway", span),
+        fresh = self._gateway_fresh(hours)
+        calls: dict[str, tuple[timedelta | None, Callable[[], Any]]] = {
             "tokens": self._logs("tokens", span),
             "cosmos": (day, partial(self.source.cosmos_quality, since)),
             "chat": self._logs("chat", day),
             "translate": self._logs("translate", day),
             "pretranslate": self._logs("pretranslate", day),
-        }))
-        gateway, err = results["gateway"]
-        if err:
-            return self._failed(err)
+        }
+        if fresh is None:
+            calls["gateway"] = self._logs("gateway", span)
+        results = self._collect(self._submit(calls))
+
+        if fresh is not None:
+            gateway, gateway_version = fresh.rows, fresh.version
+        else:
+            gateway, err = results["gateway"]
+            if err:
+                return self._failed(err)
+            snapshot = self._gateway_keep(hours, gateway)
+            gateway, gateway_version = snapshot.rows, snapshot.version
         bad_sources = {name for name, (_, e) in results.items() if e}
 
         tokens = None if "tokens" in bad_sources else {_text(r.get("agent")): _int(r.get("tokens")) for r in results["tokens"][0]}
@@ -438,7 +495,7 @@ class SystemHealth:
                     'ApiManagementGatewayLogs | where ApiId == "decision" and ResponseCode >= 400 '
                     "| order by TimeGenerated desc | take 50",
                 ))
-        return Section(True, {"rows": rows, "quality_failed": bool(bad_sources)}, self.clock())
+        return Section(True, {"rows": rows, "quality_failed": bool(bad_sources)}, self.clock(), gateway_version=gateway_version)
 
     def _agent_row(self, name: str, own: list[dict], tokens: int | None, tpm_pct: float | None,
                    quality: Quality | None, kql: str) -> dict[str, Any]:

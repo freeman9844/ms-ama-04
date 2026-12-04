@@ -91,6 +91,35 @@ def test_flow_carries_apim_wide_429_ratio_without_agents_queries():
     assert SystemHealth(FakeSource(fail={"gateway"}), NONE).flow(1).data["throttle_pct"] is None
 
 
+def _gw(sub, total, throttled=0):
+    return {"subscription": sub, "api": "agents", "total": total, "failed": 0, "throttled": throttled,
+            "blocked": 0, "backend_failed": 0, "p95_ms": 5}
+
+
+def test_flow_and_agents_share_one_gateway_query_per_window():
+    src = FakeSource(logs={"gateway": [_gw("gw-analyst", 100)]})
+    s = SystemHealth(src, NONE)
+    s.flow(1); s.agents(1)
+    assert src.calls.count("gateway") == 1
+    s.agents(24)
+    assert src.calls.count("gateway") == 2                 # 기간이 다르면 따로 조회한다
+
+
+def test_newer_gateway_snapshot_invalidates_older_section():
+    now = [datetime(2026, 12, 4, tzinfo=UTC)]
+    src = FakeSource(logs={"gateway": [_gw("gw-analyst", 100)]})
+    s = SystemHealth(src, NONE, clock=lambda: now[0])
+    s.flow(1)
+    now[0] += timedelta(seconds=30); s.agents(1)          # 같은 스냅숏을 읽는다
+    assert src.calls.count("gateway") == 1
+    src.rows["gateway"] = [_gw("gw-analyst", 100, throttled=40)]
+    now[0] += timedelta(seconds=31); s.flow(1)            # 흐름도 TTL 만료 → 새 스냅숏
+    assert src.calls.count("gateway") == 2
+    now[0] += timedelta(seconds=1)                         # 에이전트 섹션은 TTL 안이지만 스냅숏이 바뀌었다
+    row = next(r for r in s.agents(1).data["rows"] if r["name"] == "underwriting-analyst")
+    assert row["throttled"] == 40 and src.calls.count("gateway") == 2
+
+
 def test_summary_counts_from_failed_sections_are_unknown_not_zero():
     data = SystemHealth(FakeSource(fail={"gateway", "resources", "alert-gateway-throttle"}), NONE).summary(1).data
     assert data["quality_warn"] is None and data["alerts_met"] is None
@@ -175,9 +204,9 @@ def test_compute_exception_becomes_failed_section_not_error(caplog):
         section = s.agents(1)
     assert section.ok is False and section.error == "AttributeError"
     assert "AttributeError" in caplog.text and "object has no attribute" not in caplog.text
-    before = src.calls.count("gateway")
+    before = src.calls.count("tokens")
     s.agents(1)
-    assert src.calls.count("gateway") == before + 1
+    assert src.calls.count("tokens") == before + 1
     assert s.summary(1).data["partial"] is True
 
 def test_deployed_resource_names_match_exactly_one_node():
