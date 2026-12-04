@@ -44,12 +44,13 @@ def test_model_deployments_default_to_global_standard(closed):
     assert {d["sku"]["name"] for d in deployments.values()} == {"GlobalStandard"}
     assert deployments["decision-1-1"]["properties"]["model"]["format"] == "Microsoft"
     assert deployments["decision-1-1"]["properties"]["model"]["name"] == "Microsoft-Decision-1.1"
+    assert deployments["decision-1-1"]["sku"]["capacity"] == 150
     assert deployments["gpt-5.4"]["properties"]["model"]["version"] == "2026-03-05"
     assert deployments["gpt-5.4"]["sku"]["capacity"] == 200
     assert deployments["gpt-6.1-sol"]["properties"]["model"]["version"] == "2026-09-29"
     assert deployments["gpt-6.1-sol"]["sku"]["capacity"] == 50
     assert deployments["gpt-5.6-sol"]["properties"]["model"]["version"] == "2026-07-09"
-    assert deployments["gpt-5.6-sol"]["sku"]["capacity"] == 150
+    assert deployments["gpt-5.6-sol"]["sku"]["capacity"] == 250
     assert deployments["gpt-6-luna"]["properties"]["model"]["version"] == "2026-09-22"
     assert deployments["gpt-6-luna"]["sku"]["capacity"] == 250
 

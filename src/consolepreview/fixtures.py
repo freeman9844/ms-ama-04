@@ -475,7 +475,7 @@ class PreviewSystemSource:
         "dependencies": [
             {"role": "console", "target": "cosmos-preview.documents.azure.com", "total": 400, "failed": 1, "p95_ms": 12},
             {"role": "console", "target": "stfnpreview.queue.core.windows.net", "total": 120, "failed": 0, "p95_ms": 8},
-            {"role": "orchestrator", "target": "aispreview.services.ai.azure.com", "total": 90, "failed": 0, "p95_ms": 1800},
+            {"role": "orchestrator", "target": "aispreview.services.ai.azure.com", "total": 90, "failed": 0, "retried": 3, "p95_ms": 1800},
             {"role": "orchestrator", "target": "ca-policy-preview.example.invalid", "total": 200, "failed": 0, "p95_ms": 35},
             {"role": "orchestrator", "target": "ca-mockapi-preview.example.invalid", "total": 100, "failed": 2, "p95_ms": 60},
             {"role": "orchestrator", "target": "cosmos-preview.documents.azure.com", "total": 300, "failed": 0, "p95_ms": 14},
