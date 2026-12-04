@@ -27,7 +27,7 @@ KRW 상품을 지운 뒤 Cosmos DB `lending`과 Blob에 남은 KRW 시대 기록
 - `leases`, `enterprise_memory` DB는 건드리지 않는다.
 
 안전장치:
-- 삭제 대상에 USD 흔적(태그, `*_cents` 키, 한국어가 아닌 `language`)이 있는 문서나 `lang`·`translated_at`이 있는 번역이 하나라도 있으면, 아무것도 지우지 않고 종료 코드 2로 끝난다.
+- 삭제 대상에 USD 흔적(태그, `*_cents` 키, 한국어가 아닌 `language`)이 있는 문서나 `lang`·`text`가 있는 번역(지금 모양)이 하나라도 있으면, 아무것도 지우지 않고 종료 코드 2로 끝난다.
 - 중간에 실패하거나 중단되면 진행 상황 JSON과 `error`를 출력하고 종료 코드 1로 끝난다. `error.blobs_pending`을 보관한다.
 - 순서는 다른 Cosmos 컨테이너 → 동의 Blob → 동의 문서다. 그래서 다시 실행하면 남은 Blob을 다시 찾는다.
 

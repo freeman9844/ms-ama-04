@@ -90,7 +90,8 @@ def _docs():
             {"id": "c-gone", "consent_id": "c-gone"},
         ],
         "translations": [
-            {"id": "t0", "owner_id": "a-krw", "en": "old shape"},
+            {"id": "t0", "owner_id": "a-krw", "source": "s", "en": "old shape", "model": "m",
+             "translated_at": "2026-01-01T00:00:00+00:00"},
             {"id": "t1", "owner_id": "a-usd", "lang": "ko"},
             {"id": "t2", "owner_id": "a-krw", "lang": "en"},
         ],

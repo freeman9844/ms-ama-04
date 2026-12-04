@@ -129,8 +129,11 @@ def translation_label(doc: Mapping[str, Any]) -> str:
 
 
 def translation_protected(doc: Mapping[str, Any]) -> bool:
-    """안전 검사: 지금 모양 번역(`lang`·`translated_at` 중 하나라도 있음)은 지우면 안 된다."""
-    return "lang" in doc or "translated_at" in doc
+    """안전 검사: 지금 모양 번역(`lang`·`text` 중 하나라도 있음)은 지우면 안 된다.
+
+    `translated_at`은 옛 모양(`en`)에도 있어 판별에 쓰지 않는다.
+    """
+    return "lang" in doc or "text" in doc
 
 
 @dataclass
