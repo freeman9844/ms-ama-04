@@ -521,7 +521,7 @@ td.cell-warn { background: #fff6e0; color: var(--warn); font-weight: 600; }
 .sys-stamp { margin: .5rem 0 0; }
 .sys-badge .kpi-value { font-size: 1.3rem; }
 .sys-flow { overflow-x: auto; }
-.flow-svg { display: block; width: 100%; min-width: 760px; height: auto; font-family: inherit; }
+.flow-svg { display: block; width: 100%; min-width: 980px; height: auto; font-family: inherit; }
 .flow-svg a { cursor: pointer; }
 .flow-svg .box { fill: #fff; stroke-width: 2; }
 .flow-svg .node.lv-ok .box { stroke: var(--c-green); }
@@ -547,6 +547,22 @@ td.cell-warn { background: #fff6e0; color: var(--warn); font-weight: 600; }
 .flow-svg .edge-text.lv-warn { fill: var(--warn); }
 .flow-svg .edge-text.lv-bad { fill: var(--bad); }
 .flow-svg .edge-text.lv-gray { fill: var(--muted); }
+.flow-svg .lane-label { font-size: 10.5px; font-weight: 600; fill: var(--muted); }
+.flow-svg .group-counts { font-size: 11px; fill: var(--fg); }
+.flow-svg .group-quality { font-size: 11px; font-weight: 600; fill: var(--warn); }
+.flow-svg .group-quality.q-unknown { fill: var(--muted); }
+.flow-svg .tile-label { font-size: 11px; font-weight: 700; fill: var(--fg); }
+.flow-svg .tile-metric { font-size: 10px; font-weight: 600; }
+.flow-svg .tile.lv-ok .box { stroke: var(--c-green); }
+.flow-svg .tile.lv-warn .box { stroke: var(--c-amber); fill: #fff6e0; }
+.flow-svg .tile.lv-bad .box { stroke: var(--c-red); fill: #ffe9ec; }
+.flow-svg .tile.lv-gray .box { stroke: var(--c-neutral); stroke-dasharray: 3 3; fill: #f2f4f6; }
+.flow-svg .tile:hover .box { stroke-width: 2.5; }
+.flow-svg .tile.lv-ok .tile-metric { fill: var(--good); }
+.flow-svg .tile.lv-warn .tile-metric { fill: var(--warn); }
+.flow-svg .tile.lv-bad .tile-metric { fill: var(--bad); }
+.flow-svg .tile.lv-gray .tile-metric { fill: var(--muted); }
+.flow-svg .q-mark { font-size: 9px; font-weight: 700; fill: var(--warn); }
 .sys-others { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; }
 .sys-others small { color: var(--muted); }
 .sys-agents td, .sys-agents th { white-space: nowrap; }

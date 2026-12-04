@@ -42,6 +42,7 @@
     <li>{{ _("Arrows: caution when the failure rate is above %(warn)s%%, critical when it is above %(bad)s%% (at least %(n)s calls). Failure rate alone never makes a node or agent critical.", warn=rules.fail_warn|num(0), bad=rules.fail_bad|num(0), n=rules.system_sample|num(0)) }}</li>
     <li>{{ _("Agents: caution when the failure rate is above %(warn)s%% or throttling (429) is above %(throttle)s%% (at least %(n)s calls).", warn=rules.fail_warn|num(0), throttle=rules.throttle|num(0), n=rules.system_sample|num(0)) }}</li>
     <li>{{ _("Quality: caution when the adoption rate is below %(pct)s%% (%(reviewer)s%% for underwriting-reviewer). Fewer than %(n)s samples show an insufficient-sample notice.", pct=rules.quality|num(0), reviewer=rules.reviewer|num(0), n=rules.quality_sample|num(0)) }}</li>
+    <li>{{ _('Flow tiles show agent system status. A small "Quality ▲" mark means the adoption rate is below target; the tile color does not change. "Quality —" means quality is not known yet.') }}</li>
     <li>{{ _("Symbols: ● normal, ▲ caution, ■ critical, ◌ no data or query failed.") }}</li>
   </ul>
 </details>

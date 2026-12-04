@@ -70,5 +70,18 @@
   "Agent stage failure rate above 1% (1 hour, sample ≥ 10)": "에이전트 단계 실패율 1% 초과(1시간, 표본 10건 이상)",
   "Policy circuit opened (15 minutes)": "Policy 서킷 열림(15분)",
   "AI gateway (APIM) 429 rate above 5% (1 hour, sample ≥ 20)": "AI 게이트웨이(APIM) 429 비율 5% 초과(1시간, 표본 20건 이상)",
-  "Orchestrator function failures ≥ 3 (1 hour)": "오케스트레이터 함수 실행 실패 3건 이상(1시간)"
+  "Orchestrator function failures ≥ 3 (1 hour)": "오케스트레이터 함수 실행 실패 3건 이상(1시간)",
+  "Application review": "신청 심사",
+  "Console": "콘솔",
+  "Unused (USD path)": "미사용(USD 경로)",
+  "Unused": "미사용",
+  "Normal %(n)s": "정상 %(n)s",
+  "Caution %(n)s": "주의 %(n)s",
+  "Critical %(n)s": "이상 %(n)s",
+  "Low sample %(n)s": "표본 적음 %(n)s",
+  "Unused %(n)s": "미사용 %(n)s",
+  "Quality ▲%(n)s": "품질 ▲%(n)s",
+  "Quality —": "품질 —",
+  "Quality ▲": "품질 ▲",
+  "Flow tiles show agent system status. A small \"Quality ▲\" mark means the adoption rate is below target; the tile color does not change. \"Quality —\" means quality is not known yet.": "흐름도 타일은 에이전트 시스템 상태입니다. 작은 \"품질 ▲\" 표식은 채택률이 목표보다 낮다는 뜻이며 타일 색은 바뀌지 않습니다. \"품질 —\"는 품질을 아직 모른다는 뜻입니다."
 }

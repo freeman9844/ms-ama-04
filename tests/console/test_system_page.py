@@ -188,6 +188,27 @@ def test_help_explains_signal_windows(key):
     assert "<details" in body and "시스템 신호는 부하·장애 시험을 포함하고, 품질 신호는 제외합니다." in body
 
 
+def test_flow_draws_agent_group_tiles_and_links(key):
+    gateway = [{"subscription": "gw-early-warning", "api": "agents", "total": 100, "failed": 0, "throttled": 10,
+                "blocked": 0, "backend_failed": 0, "p95_ms": 900}]
+    body = _client(key, _health(logs={"gateway": gateway})).get("/system/flow?hours=1", headers=principal(AUDITOR)).text
+    assert 'class="node group' in body and "신청 심사" in body and "미사용(USD 경로)" in body
+    assert 'href="#agent-early-warning-investigator"' in body and "<title>early-warning-investigator" in body
+    assert "주의 1" in body and "미사용 2" in body and "품질 —" in body
+    assert "100건 · 0.0% · 429 10" in body
+
+
+def test_flow_gateway_failure_shows_gray_tiles_not_green(key):
+    body = _client(key, _health(fail={"gateway"})).get("/system/flow?hours=1", headers=principal(AUDITOR)).text
+    tiles = body.split('class="tile ')[1:]
+    assert len(tiles) == 10 and all(t.startswith("lv-gray") for t in tiles) and "조회 실패" in body
+
+
+def test_agents_rows_have_anchors(key):
+    body = _client(key, _health()).get("/system/agents", headers=principal(AUDITOR)).text
+    assert 'id="agent-underwriting-analyst"' in body and 'id="agent-txn-classifier (' not in body
+
+
 @pytest.mark.parametrize("part", ["summary", "flow", "agents", "alerts"])
 def test_partials_have_no_inline_style(key, part):
     body = _client(key, SystemHealth(FakeSource(resources=RESOURCES, quality=QualityInputs()), Links("/x/appi", "/x/wb", APIM_ID))
