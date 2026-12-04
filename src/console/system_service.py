@@ -21,12 +21,14 @@ from urllib.parse import quote
 
 from console.system_quality import Quality, QualityInputs, quality_rows
 from console.system_rules import (
+    AGENT_LANES,
     AGENTS,
     ALERT_TARGET,
     DECISION_ROW,
     EDGES,
     NODES,
     Level,
+    agent_bucket,
     agent_system_level,
     badge,
     edge_level,
@@ -165,6 +167,54 @@ def _throttle_pct(gateway: list[dict]) -> float | None:
     """APIM 전체(모든 구독·API) 429 비율(%). 호출이 없으면 None."""
     total = sum(_int(r.get("total")) for r in gateway)
     return sum(_int(r.get("throttled")) for r in gateway) * 100 / total if total else None
+
+
+def _own_rows(gateway: list[dict], subscription: str) -> list[dict]:
+    """구독이 같고 decision API가 아닌(에이전트 자신의) 게이트웨이 행."""
+    return [r for r in gateway if r.get("subscription") == subscription and r.get("api") != "decision"]
+
+
+def _agent_system(own: list[dict]) -> dict[str, Any]:
+    total, bad, p95 = _sum(own)
+    return {
+        "level": agent_system_level(total, bad, sum(_int(r.get("throttled")) for r in own)),
+        "total": total,
+        "failed_pct": bad * 100 / total if total else None,
+        "throttled": sum(_int(r.get("throttled")) for r in own),
+        "blocked": sum(_int(r.get("blocked")) for r in own),
+        "p95_ms": p95,
+    }
+
+
+_AGENT_BY_NAME = {a.name: a for a in AGENTS}
+
+
+def _agent_tiles(
+    gateway: list[dict] | None, quality: dict[str, Level] | None
+) -> tuple[list[dict], dict[str, int] | None, int | None]:
+    """흐름도의 에이전트 타일을 AGENT_LANES 순서로 만든다. gateway가 None이면(조회 실패) 모두 회색 "실패" 타일이다."""
+    tiles: list[dict] = []
+    for lane, names in AGENT_LANES:
+        for name in names:
+            if gateway is None:
+                level, total, failed_pct, throttled, bucket = Level.GRAY, 0, None, 0, "failed"
+            else:
+                own = _own_rows(gateway, _AGENT_BY_NAME[name].subscription)
+                system = _agent_system(own)
+                level, total, failed_pct, throttled = system["level"], system["total"], system["failed_pct"], system["throttled"]
+                bucket = agent_bucket(name, level, total)
+            quality_warn = quality is not None and lane != "unused" and quality.get(name) is Level.WARN
+            tiles.append({
+                "name": name, "lane": lane, "level": level, "total": total,
+                "failed_pct": failed_pct, "throttled": throttled, "bucket": bucket, "quality_warn": quality_warn,
+            })
+    counts = None
+    if gateway is not None:
+        counts = dict.fromkeys(("ok", "warn", "bad", "low", "unused"), 0)
+        for t in tiles:
+            counts[t["bucket"]] += 1
+    quality_warn_total = None if quality is None else sum(1 for t in tiles if t["quality_warn"])
+    return tiles, counts, quality_warn_total
 
 
 def _error_name(exc: BaseException) -> str:
@@ -344,6 +394,8 @@ class SystemHealth:
         nodes, others = self._nodes(rows, edges, failed, met_nodes)
         resources = rows["resources"]
         order = ("resources", "requests", "dependencies", "gateway", "appgw", "alerts")
+        gateway_rows = None if "gateway" in failed else rows["gateway"]
+        agent_tiles, agent_counts, quality_warn = _agent_tiles(gateway_rows, self._agent_quality(hours))
         data = {
             "nodes": nodes,
             "edges": [{k: v for k, v in e.items() if k != "source"} for e in edges],
@@ -352,8 +404,18 @@ class SystemHealth:
             "available": sum(1 for r in resources if r.get("availability") == "Available"),
             "resources": len(resources),
             "throttle_pct": None if "gateway" in failed else _throttle_pct(rows["gateway"]),
+            "agents": agent_tiles,
+            "agent_counts": agent_counts,
+            "quality_warn": quality_warn,
         }
         return Section(True, data, self.clock(), gateway_version=gateway_version)
+
+    def _agent_quality(self, hours: int) -> dict[str, Level] | None:
+        """agents 섹션을 계산하지 않고, 이미 캐시된 결과가 있을 때만 읽는다(에이전트 섹션 조회를 기다리지 않는다)."""
+        cached = self._cache.get(("agents", hours))
+        if cached is None or cached.data["quality_failed"]:
+            return None
+        return {r["name"]: r["quality_level"] for r in cached.data["rows"]}
 
     @staticmethod
     def _edge(edge, rows: dict[str, list], failed: set[str]) -> dict[str, Any]:
@@ -482,7 +544,7 @@ class SystemHealth:
 
         rows = []
         for agent in AGENTS:
-            own = [r for r in gateway if r.get("subscription") == agent.subscription and r.get("api") != "decision"]
+            own = _own_rows(gateway, agent.subscription)
             q = None if agent.name in unavailable else quality.get(agent.name)
             tok = None if tokens is None else tokens.get(agent.subscription, 0)
             rows.append(self._agent_row(
@@ -500,16 +562,9 @@ class SystemHealth:
 
     def _agent_row(self, name: str, own: list[dict], tokens: int | None, tpm_pct: float | None,
                    quality: Quality | None, kql: str) -> dict[str, Any]:
-        total, bad, p95 = _sum(own)
-        throttled = sum(_int(r.get("throttled")) for r in own)
         return {
             "name": name,
-            "level": agent_system_level(total, bad, throttled),
-            "total": total,
-            "failed_pct": bad * 100 / total if total else None,
-            "throttled": throttled,
-            "blocked": sum(_int(r.get("blocked")) for r in own),
-            "p95_ms": p95,
+            **_agent_system(own),
             "tokens": tokens,
             "tpm_pct": tpm_pct,
             "quality": quality,

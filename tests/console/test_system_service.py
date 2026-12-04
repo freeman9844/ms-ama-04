@@ -3,7 +3,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 from console.system_rules import ALERT_TARGET, Level
-from console.system_service import Links, SystemHealth, load_alerts
+from console.system_service import Links, SystemHealth, _agent_tiles, load_alerts
 from tests.console.conftest import FakeSource
 
 
@@ -159,6 +159,57 @@ def test_summary_counts_from_failed_sections_are_unknown_not_zero():
     assert data["available"] is None and data["resources"] is None
     ok = SystemHealth(FakeSource(), NONE).summary(1).data
     assert ok["quality_warn"] == 0 and ok["alerts_met"] == 0 and ok["resources"] == 0
+
+
+def test_flow_tiles_match_agent_rows_and_lanes():
+    gateway = [_gw("gw-analyst", 100, throttled=10), _gw("gw-officer-chat", 5), _gw("gw-probe", 500), _gw("", 50),
+               {**_gw("gw-txn-classifier", 40), "api": "decision"}]
+    s = SystemHealth(FakeSource(logs={"gateway": gateway}), NONE)
+    flow, rows = s.flow(1).data, {r["name"]: r for r in s.agents(1).data["rows"]}
+    tiles = {t["name"]: t for t in flow["agents"]}
+    assert [t["name"] for t in flow["agents"]][:3] == ["txn-classifier", "underwriting-analyst", "underwriting-reviewer"]
+    for name, t in tiles.items():
+        assert (t["level"], t["total"], t["throttled"]) == (rows[name]["level"], rows[name]["total"], rows[name]["throttled"])
+    assert tiles["underwriting-analyst"]["bucket"] == "warn"
+    assert tiles["txn-classifier"]["total"] == 0           # decision API는 타일에 들어가지 않는다
+    assert tiles["officer-assistant"]["bucket"] == "low"
+    assert tiles["data-assembly"]["bucket"] == "unused"
+    assert flow["agent_counts"] == {"ok": 0, "warn": 1, "bad": 0, "low": 7, "unused": 2}
+
+
+def test_unused_lane_with_traffic_is_judged_normally():
+    tiles = {t["name"]: t for t in SystemHealth(FakeSource(logs={"gateway": [_gw("gw-grievance", 30)]}), NONE).flow(1).data["agents"]}
+    assert (tiles["grievance-reply-agent"]["bucket"], tiles["grievance-reply-agent"]["level"]) == ("ok", Level.OK)
+
+
+def test_gateway_failure_greys_tiles_and_unknown_counts():
+    flow = SystemHealth(FakeSource(fail={"gateway"}), NONE).flow(1).data
+    assert {t["bucket"] for t in flow["agents"]} == {"failed"}
+    assert {t["level"] for t in flow["agents"]} == {Level.GRAY}
+    assert flow["agent_counts"] is None
+
+
+def test_quality_marks_come_from_agents_cache_only():
+    from console.system_quality import QualityInputs
+    gateway = [_gw("gw-analyst", 100)]
+    apps = [{"has_run": True, "has_assessment": i < 40, "flags": []} for i in range(50)]   # 80% < 95%
+    src = FakeSource(logs={"gateway": gateway}, quality=QualityInputs(apps=apps))
+    s = SystemHealth(src, NONE)
+    first = s.flow(1).data
+    assert first["quality_warn"] is None and not any(t["quality_warn"] for t in first["agents"])
+    assert ("agents", 1) not in s._cache and "tokens" not in src.calls
+    s.agents(1)
+    s._cache.pop(("flow", 1))
+    again = {t["name"]: t for t in s.flow(1).data["agents"]}
+    assert again["underwriting-analyst"]["quality_warn"] is True
+    assert s.flow(1).data["quality_warn"] == 1
+
+
+def test_unused_lane_never_gets_quality_mark_and_none_quality_is_not_unknown():
+    tiles, _, warn = _agent_tiles([], {"grievance-reply-agent": Level.WARN, "underwriting-analyst": Level.GRAY})
+    assert warn == 0 and not any(t["quality_warn"] for t in tiles)
+    tiles, _, warn = _agent_tiles([], {})                  # 품질 None(원천 없음)만 있어도 "모름"이 아니다
+    assert warn == 0
 
 
 def test_failed_sub_query_greys_only_its_parts():
