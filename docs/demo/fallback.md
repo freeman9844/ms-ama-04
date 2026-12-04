@@ -66,7 +66,7 @@
 - **판단 기준:** T-30분 점검이 통과하지 않거나 S1에서 콘솔이 열리지 않으면 바로 전환합니다. 도중에 장애가 나면 현재 장면을 끝내지 않고 넘어갑니다.
 - **전환 대사:** "지금 환경에 일시적인 문제가 있어, 같은 순서로 미리 녹화한 화면으로 보겠습니다. 화면은 오늘 데모와 같은 콘솔입니다."
 - **1순위 녹화본:** USD 화면 리허설 때 발표자가 대본대로 녹화한 파일. 저장소에 넣지 않고 발표 PC에 둡니다(합성 데이터 화면만). 재생에 맞춰 대본의 "말"을 읽습니다.
-- **2순위 렌더 슬라이드:** 덱 렌더 `docs/deck/capstone_render/contact_sheet.png`와 같은 폴더의 `slide_NN.png`(로컬 렌더, 저장소 미추적이라 없으면 덱 PPTX를 직접 넘김). 장면별로 11장(콘솔 구성), 22장(양방향 8장면), 12·25장(사후 감시), 18장(동의·삭제·증거)을 차례로 보여 줍니다.
+- **2순위 렌더 슬라이드:** 덱 렌더 `docs/deck/capstone_render/contact_sheet.png`와 같은 폴더의 `slide_NN.png`(없으면 덱 PPTX `docs/deck/capstone.pptx`를 직접 넘김). 장면별로 11장(콘솔 구성), 22장(양방향 8장면), 12·25장(사후 감시), 18장(동의·삭제·증거)을 차례로 보여 줍니다.
 - **3순위 정적 증거:** 평가 리포트 `eval/reports/job-eval-xv9ktac/report.md`(거래 분류), `eval/reports/job-eval-vt80bia/report.md`, `eval/reports/job-eval-5qk0rop/report.md`와 운영 부하 리포트 `ops/reports/load-20261130104720/report.md`(USD), 조기경보 리드 `eval/reports/usd-lead-20261202113554/report.md`. 숫자를 말로 짚습니다(덱 10·28장).
 - 장애 원인 확인은 데모 뒤에 [troubleshooting](../runbook/troubleshooting.md)으로 합니다.
 
