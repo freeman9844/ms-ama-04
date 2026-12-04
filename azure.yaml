@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
-# 인프라만 정의합니다. 서비스(콘솔, Policy Engine, Mock API, 오케스트레이터)는 P3에서 추가합니다.
+# 인프라만 정의합니다. 서비스(콘솔, Policy Engine, Mock API, 오케스트레이터)는 azd가 아니라 `python -m ops deploy`로 배포합니다(docs/runbook/deploy.md).
 name: ama-cashflow-lending
 infra:
   provider: bicep

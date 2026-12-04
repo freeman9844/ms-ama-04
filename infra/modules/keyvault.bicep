@@ -6,6 +6,8 @@ param peSubnetId string
 param zoneId string
 @description('[{ principalId, roleId, principalType }]')
 param roleAssignments array = []
+@description('비밀 하나로 범위를 좁힌 역할: [{ secretName, principalId, roleId, principalType }]. 비밀은 secrets로 만들어져 있어야 합니다.')
+param secretRoleAssignments array = []
 @secure()
 @description('{ 비밀 이름: 값 }. 값이 빈 항목은 만들지 않습니다.')
 param secrets object = {}
@@ -61,6 +63,22 @@ resource ra 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for a in rol
     principalType: a.principalType
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', a.roleId)
   }
+}]
+
+resource scopedSecrets 'Microsoft.KeyVault/vaults/secrets@2023-07-01' existing = [for a in secretRoleAssignments: {
+  parent: kv
+  name: a.secretName
+}]
+
+resource secretRa 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for (a, i) in secretRoleAssignments: {
+  scope: scopedSecrets[i]
+  name: guid(kv.id, a.secretName, a.principalId, a.roleId)
+  properties: {
+    principalId: a.principalId
+    principalType: a.principalType
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', a.roleId)
+  }
+  dependsOn: [ secretResources ]
 }]
 
 // 감사 로그(쓰기·삭제·접근)만 보냅니다. 대량 읽기 로그는 비용 때문에 뺍니다.

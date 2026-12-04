@@ -7,7 +7,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from agents.features import WATCH_METRICS
+from agents.features import EXPENSE_GROUPS, WATCH_METRICS
 from console import charts, i18n
 from console.dashboard import EXPENSE_COLORS, EXPENSES, POLICY_DECISIONS, RECOMMENDATION_LABELS, display_usd, usd_tick
 from console.i18n import _
@@ -71,6 +71,7 @@ RECOMMENDATION_TONES = {"approve": "green", "refer": "purple", "decline": "red"}
 OFFICER_DECISIONS = {"approve": ("Approved", "green"), "conditional": ("Approved", "green"), "decline": ("Declined", "red")}
 APPROVED = frozenset({"approve", "conditional"})
 LEFTOVER = ("leftover", "Left over", "green")
+EXPENSE_LABELS = dict(EXPENSE_GROUPS)
 
 
 def _num_text(v: float) -> str:
@@ -190,8 +191,8 @@ def _usd_expenses(uw: Mapping[str, Any], features: Mapping[str, Any]) -> dict[st
     groups = {r.get("group") for r in breakdown if isinstance(r, Mapping) and type(r.get("monthly_avg_cents")) is int}
     revenue = features.get("avg_monthly_inflow_cents")
     if type(revenue) is int and groups == EXPENSE_COLORS.keys() and len(groups) == len(breakdown):
-        # 라벨은 USD 심사 결과에 담긴 영어 데이터라 UI 문구로 번역하지 않는다.
-        parts = [(r.get("label") or r["group"], r["monthly_avg_cents"], EXPENSE_COLORS[r["group"]]) for r in breakdown]
+        # 저장된 label은 옛 기록에서 그룹 키를 바꾼 영문("Tax Insurance")이라, 그룹 키로 화면 라벨을 찾아 번역한다.
+        parts = [(_(EXPENSE_LABELS[r["group"]]), r["monthly_avg_cents"], EXPENSE_COLORS[r["group"]]) for r in breakdown]
         source, divisor = "breakdown", 1
     else:
         monthly = uw.get("monthly") or []

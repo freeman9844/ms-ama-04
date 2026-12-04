@@ -55,6 +55,13 @@ Service Bus 이벤트까지 보려면 앞에 `python -m ops resume`을, 비용�
 - 콘솔이 새 메시지 필드를 보내는 변경(P9의 고객 신청 `source="customer"`처럼)은 `ops deploy orchestrator`를 먼저 하고 `ops deploy all`을 합니다. `all`은 이미지(콘솔 교체)를 먼저 하고 Functions를 마지막에 올리므로, 그 사이 새 콘솔의 메시지를 이전 오케스트레이터가 거절할 수 있습니다.
 - `usd-v2` 정책 규칙을 올릴 때는 오케스트레이터 → 콘솔 → 모의 API → 정책을 연이어 배포하고, 넷이 모두 끝나기 전에는 USD 신청을 넣지 않으며 `ops smoke`도 그 뒤에 합니다. 새 오케스트레이터는 정책이 모르는 필드를 보내고 옛 오케스트레이터는 `usd-v2` 판정을 거절하므로, 어긋난 동안 들어온 신청은 `policy_unavailable`로 실패합니다.
 - 롤백은 오케스트레이터와 정책을 한 쌍으로 함께 되돌립니다.
+- 가명 키 권한을 비밀 범위로 좁힌 변경(2026-12-04) 뒤 처음 프로비저닝할 때는, 증분 배포가 옛 볼트 범위 할당을 지우지 않으므로 프로비저닝과 `ops smoke` 성공을 확인한 뒤 `id-orchestrator-*`·`id-console-*`의 볼트 범위 Key Vault Secrets User 할당을 지웁니다.
+  ```powershell
+  $kv = azd env get-value KEYVAULT_NAME
+  $scope = az keyvault show -n $kv --query id -o tsv
+  az role assignment list --scope $scope --role "Key Vault Secrets User" --query "[].{id:id, who:principalName}" -o table
+  az role assignment delete --ids <id-orchestrator·id-console 할당 id>   # id-appgw 할당은 남깁니다
+  ```
 
 ## AI 게이트웨이 켜기/끄기
 

@@ -331,7 +331,7 @@ def test_decline_ends_underwriting_consent_purpose(run_journey):
     assert result["status"] == "declined"
     assert purpose_ends(ctx) == [{"consent_id": "c-1", "purpose": "declined", "application_id": "app-1"}]
     (call,) = ctx.called("end_consent_purpose")
-    assert call.retry is None
+    assert call.retry == "RETRY"
     # 최종 상태를 저장한 뒤에 보낸다.
     assert ctx.calls.index(call) > max(i for i, c in enumerate(ctx.calls) if c.name == "save_document")
 

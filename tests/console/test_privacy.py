@@ -178,7 +178,7 @@ def post(client, headers, path, token_path, **form):
 
 # ── 고객 콘솔(내 대출 관리) ──
 
-CUSTOMER = principal(oid="oid-seller", name="김셀러")
+CUSTOMER = principal(CREDIT_OFFICER, oid="oid-seller", name="김셀러")
 HOME = "/borrower/seller-dailylook-01"
 
 
@@ -221,10 +221,20 @@ def test_officer_menu_has_no_legacy_krw_entry(env):
 
 
 @pytest.mark.parametrize("path", ["/borrower", HOME, f"{HOME}/plans", f"{HOME}/consents", f"{HOME}/consents/c-0/proof"])
-def test_customer_pages_need_login_only(env, path):
+def test_customer_pages_need_decider_role_under_easy_auth(env, path):
     client, _, _ = env
     assert client.get(path).status_code == 401
+    assert client.get(path, headers=principal(oid="oid-seller")).status_code == 403
+    assert client.get(path, headers=AUDITOR_H).status_code == 403
     assert client.get(path, headers=CUSTOMER).status_code == 200
+    assert client.get(path, headers=MANAGER).status_code == 200
+
+
+def test_role_less_user_cannot_act_for_a_seller(env):
+    client, queue, privacy = env
+    token = csrf(client, CUSTOMER, f"{HOME}/consents")
+    resp = client.post(f"{HOME}/consents/c-1/revoke", headers=principal(oid="oid-seller"), data={"csrf": token})
+    assert resp.status_code == 403 and not queue.sent and privacy.consents["c-1"]["status"] != "revoked"
 
 
 def test_unknown_customer_menu_is_404(env):
@@ -550,6 +560,12 @@ def test_grievance_original_reason_respects_case_visibility(env, raw, lang, sour
     g["record"]["officer_decision"] = dict(USD, decision="approve", amount_cents=400000, officer_id="oid-officer")
     reason = "원결정 메모: 해운대뷰티랩 / HAEUNDAE BEAUTY LAB / 김대표 / 010-1234-5678"
     g["record"]["officer_decision"].update(reason=reason, conditions=["비공개 조건"])
+    # 차주가 쓴 이의 내용, 이의 결정 사유·조건, 회신도 입력된 그대로 저장된다.
+    g["text"] = "차주 메모: 해운대뷰티랩 김대표 010-1234-5678"
+    g["decision"] = {"outcome": "uphold", "officer_id": "oid-manager", "reason": "결정 메모: 해운대뷰티랩 확인",
+                     "conditions": ["김대표 추가 확인"], "at": "2026-11-02T12:00:00+09:00"}
+    g["reply"] = {"title": "해운대뷰티랩 회신", "body": "김대표님, 원결정을 유지합니다.", "source": "template",
+                  "issues": [], "at": "2026-11-02T12:00:00+09:00"}
     stored = deepcopy(g)
     if source == "missing":
         raw.blobs.clear()
@@ -563,9 +579,14 @@ def test_grievance_original_reason_respects_case_visibility(env, raw, lang, sour
     if source == "available":
         assert re.search(r"원결정 메모: \[\[BIZNAME_\w+\]\] / \[\[BIZNAME_\w+\]\] / "
                          r"\[\[PERSON_\w+\]\] / \[\[PHONE_", response.text)
+        assert re.search(r"차주 메모: \[\[BIZNAME_\w+\]\] \[\[PERSON_\w+\]\] \[\[PHONE_", response.text)
+        assert re.search(r"결정 메모: \[\[BIZNAME_\w+\]\] 확인", response.text)
+        assert re.search(r"\[\[PERSON_\w+\]\]님, 원결정을 유지합니다", response.text)
     else:
         assert "원결정 메모" not in response.text
-    assert reason in client.get(url, headers=OFFICER).text
+        assert "차주 메모" not in response.text and "결정 메모" not in response.text
+    officer = client.get(url, headers=OFFICER).text
+    assert reason in officer and g["text"] in officer and "김대표 추가 확인" in officer
     assert g == stored
 
 

@@ -305,9 +305,9 @@ def expense_breakdown(
     """완결 월 평균 출금(양수 센트)을 EXPENSE_GROUPS 순서로 낸다."""
     rows = expense_monthly(transactions, categories, labels, as_of)
     n = len(rows)
-    return [{"group": g, "label": g.replace("_", " ").title(),
+    return [{"group": g, "label": label,
              "monthly_avg_cents": round(sum(r[g] for r in rows) / n) if n else 0}
-            for g, _ in EXPENSE_GROUPS]
+            for g, label in EXPENSE_GROUPS]
 
 
 def _min_opt(a: float | None, b: float | None) -> float | None:
