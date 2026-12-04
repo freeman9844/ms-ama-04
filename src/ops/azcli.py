@@ -72,12 +72,18 @@ def subscription_runner(runner: Runner, env: dict[str, str]) -> Runner:
     return scoped
 
 
-def _rest_with_body(az: Runner, method: str, url: str, body: dict) -> dict:
-    """az.cmd는 따옴표가 든 인자를 깨뜨리므로 본문은 임시 파일로 넘기고, 끝나면 바로 지운다."""
+def _rest_with_body(az: Runner, method: str, url: str, body: dict, resource: str | None = None) -> dict:
+    """az.cmd는 따옴표가 든 인자를 깨뜨리므로 본문은 임시 파일로 넘기고, 끝나면 바로 지운다.
+
+    resource: ARM이 아닌 URL(예: SRE Agent 데이터 평면)에 쓸 토큰 대상(audience).
+    """
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
         json.dump(body, f)
+    args = ["az", "rest", "--method", method, "--url", url, "--body", f"@{f.name}"]
+    if resource:
+        args += ["--resource", resource, "--headers", "Content-Type=application/json"]
     try:
-        return json.loads(az(["az", "rest", "--method", method, "--url", url, "--body", f"@{f.name}"]) or "{}")
+        return json.loads(az(args) or "{}")
     finally:
         os.unlink(f.name)
 
@@ -86,8 +92,8 @@ def rest_post(az: Runner, url: str, body: dict) -> dict:
     return _rest_with_body(az, "post", url, body)
 
 
-def rest_put(az: Runner, url: str, body: dict) -> dict:
-    return _rest_with_body(az, "put", url, body)
+def rest_put(az: Runner, url: str, body: dict, *, resource: str | None = None) -> dict:
+    return _rest_with_body(az, "put", url, body, resource)
 
 
 def rest_patch(az: Runner, url: str, body: dict) -> dict:

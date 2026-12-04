@@ -8,7 +8,7 @@ from typing import Callable
 
 from ops import console_access
 from ops import deploy as deploy_module
-from ops import faults, opsrun
+from ops import faults, opsrun, sre_agent
 from ops.costs import FX_FLAG
 from ops.azcli import OpsError, Runner, subprocess_runner
 from ops.azdenv import get_env
@@ -76,6 +76,12 @@ def build_parser() -> argparse.ArgumentParser:
                           help="이미지만 바꾸지 않고 전체 프로비저닝(Bicep 변경을 함께 반영할 때)")
     destroy = commands.add_parser("teardown", help="환경 전체 삭제")
     destroy.add_argument("--confirm", required=True, help="삭제할 리소스 그룹 이름")
+    sre = commands.add_parser("sre", help="Azure SRE Agent(rg-<env>-sre) 만들기·점검·삭제. 있는 동안 상시 과금")
+    sre_actions = sre.add_subparsers(dest="action", required=True)
+    sre_actions.add_parser("up", help="infra/sre-agent Bicep 배포 + 인시던트 대응·예약 작업 적용")
+    sre_actions.add_parser("check", help="에이전트·커넥터·역할·자동화 점검")
+    sre_down = sre_actions.add_parser("down", help="대상 그룹 역할 할당 제거 후 rg-<env>-sre 삭제(과금 중지)")
+    sre_down.add_argument("--confirm", required=True, help="삭제할 SRE 리소스 그룹 이름(rg-<env>-sre)")
     return parser
 
 
@@ -181,6 +187,23 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
         elif args.command == "teardown":
             teardown(runner, args.confirm)
             print(f"{args.confirm} 삭제를 마쳤습니다.", file=out)
+        elif args.command == "sre" and args.action == "up":
+            result = sre_agent.up(runner)
+            print(f"SRE Agent를 만들었습니다: {result.get('SRE_AGENT_NAME')} ({result.get('SRE_AGENT_RESOURCE_GROUP')})",
+                  file=out)
+            print("적용: " + ", ".join(result["applied"]), file=out)
+            print(f"포털: {result.get('SRE_AGENT_PORTAL_URL')}", file=out)
+            print("상시 비용 시간당 $0.40이 나갑니다. 점검 후 `python -m ops sre down --confirm "
+                  f"{result.get('SRE_AGENT_RESOURCE_GROUP')}`로 지우세요.", file=out)
+        elif args.command == "sre" and args.action == "check":
+            checks = sre_agent.check(runner)
+            for item in checks:
+                print(f"[{'OK' if item.ok else 'FAIL'}] {item.name}: {item.detail}", file=out)
+            if not all(item.ok for item in checks):
+                return 2
+        elif args.command == "sre":
+            removed = sre_agent.down(runner, args.confirm)
+            print(f"역할 할당 {len(removed)}개를 지우고 {args.confirm}를 삭제했습니다.", file=out)
     except OpsError as err:
         print(f"오류: {err}", file=sys.stderr)
         return 1

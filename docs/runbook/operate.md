@@ -13,6 +13,7 @@
 | `python -m ops smoke` | VNet 안 smoke Job 실행 + 운영자 PC에서 콘솔 로그인 관문 확인(P4b) |
 | `python -m ops pause` / `resume` | Service Bus Premium 삭제/복구(비용 절감). 실측 pause 5.8분, resume 4.7분(P2) |
 | `python -m ops teardown --confirm rg-amalend` | capability host → Foundry 계정 purge → 리소스 그룹 삭제 → Key Vault purge |
+| `python -m ops sre up` / `check` / `down --confirm rg-amalend-sre` | Azure SRE Agent 구성·점검·삭제(선택, 별도 리소스 그룹). [아래](#azure-sre-agent선택) 참고 |
 
 teardown 뒤 같은 azd 환경으로 다시 만들 때는 **다른 `ops` 명령보다 먼저 `azd provision --no-prompt`를 실행**하세요.
 azd 환경에 이전 `AI_ACCOUNT_NAME`이 남아 있어, `ops window/pause/resume`을 먼저 실행하면 `DEPLOY_CAPHOST`가
@@ -157,6 +158,35 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 2. 행·노드 옆 링크로 넘어갑니다. 에이전트 행은 해당 KQL이 채워진 App Insights 로그와 Workbook, 노드는 그 리소스의 포털 개요 화면(왼쪽 메뉴의 Resource Health에서 상태 이력)이고 APIM은 APIM 화면입니다. 화면 위쪽 `App Insights 열기`·`워크북 열기`는 전체 단위입니다. Container Apps·모델 배포 노드는 Resource Health 목록에 없어 리소스 링크가 없으므로 App Insights 로그와 Container Apps 화면을 직접 엽니다.
 3. 부분 하나가 계속 실패하면 원인을 좁힙니다. (1) 콘솔 관리 ID의 Monitoring Reader가 리소스 그룹 범위에 있는지, (2) `MONITOR_*` 환경 변수가 맞는지, (3) 콘솔 로그(로거 `console.system`)의 `system health query failed name=… error=…` 경고에서 부분 이름과 오류 종류(시간 초과는 `timeout`)를 봅니다. 품질 신호 실패(Cosmos)는 [한계](../limitations.md#운영관측)의 배포 뒤 확인 항목을 봅니다.
 4. 경보 메일이 왔다면 화면의 "경보 조건"에서 같은 조건이 충족됐는지 확인한 뒤, 대응 노드·에이전트 행의 링크로 로그를 엽니다.
+
+## Azure SRE Agent(선택)
+
+경보 원인 조사를 Azure SRE Agent에 맡겨 볼 때 씁니다. 상시 비용이 있어(아래) **필요할 때 만들고 끝나면 지우는** 방식을 권장합니다. 정의는 모두 코드에 있어 같은 명령으로 다시 만들 수 있습니다.
+
+| 파일 | 내용 |
+|------|------|
+| `infra/sre-agent/main.bicep` | 구독 범위. `rg-<env>-sre` 그룹과 모듈 호출 |
+| `infra/sre-agent/modules/identity.bicep` | 사용자 할당 ID `id-sre-<env>` |
+| `infra/sre-agent/modules/agent.bicep` | 에이전트 `sre-<env>`(`Microsoft.App/agents@2025-05-01-preview`), 자체 텔레메트리(`log-sre-<env>`·`appi-sre-<env>`), 본 환경 App Insights·Log Analytics 커넥터, 운영자 SRE Agent Administrator |
+| `infra/sre-agent/modules/target-roles.bicep` | 본 환경 그룹(`rg-<env>`)에 Reader·Log Analytics Reader(사용자 할당 ID·시스템 ID 둘 다) |
+| `infra/sre-agent/automations.json` | 인시던트 플랫폼(Azure Monitor), 하위 에이전트 `alert-investigator`, 경보 필터(Sev0\~2 → 자동 조사), 일일 점검 작업(`0 0 * * *`, UTC로 보임 = KST 09:00) |
+
+기본값은 권한 `Low`(읽기 전용)·모드 `Review`(조치 전 승인)·월 사용량 상한 500 AAU입니다(`main.bicep` 파라미터).
+
+```powershell
+$env:PYTHONPATH='src'
+python -m ops sre up                              # Bicep 배포(약 4~8분) → 자동화 적용. 다시 실행해도 됩니다
+python -m ops sre check                           # 에이전트·플랫폼·커넥터·역할·자동화 점검(실패 시 종료 코드 2)
+python -m ops sre down --confirm rg-amalend-sre   # 본 그룹의 역할 할당 제거 → sre 그룹 삭제
+```
+
+- `up`은 두 단계입니다. (1) `az deployment sub create`로 Bicep 배포, (2) `automations.json` 적용 — 인시던트 플랫폼은 ARM PATCH, 나머지는 데이터 평면 `PUT {agentEndpoint}/api/v2/extendedAgent/{agents\|incidentFilters\|scheduledtasks}/{이름}`(토큰 대상 `https://azuresre.dev`)입니다. 형식은 microsoft/sre-agent `sreagent-templates`의 `apply-extras.sh`를 따릅니다.
+- 인시던트 플랫폼을 바꾸면 에이전트가 수 분간 `InProgress`이고, 그동안 필터 PUT은 `IncidentPlatformConfigurationPending`으로 거부됩니다. `up`은 `Succeeded`까지 기다린 뒤 적용하며, 같은 설정이면 PATCH를 건너뜁니다.
+- 인시던트 필터의 `handlingAgent`는 실제 하위 에이전트 이름이어야 합니다(`default`는 없음). 그래서 하위 에이전트를 먼저 만듭니다.
+- 에이전트 엔드포인트는 해시가 붙은 이름(`sre-<env>--xxxx.xxxx.<region>.azuresre.ai`)이라 계산하지 않고 `properties.agentEndpoint`를 읽습니다.
+- 포털: `https://sre.azure.com/#/agent/<구독>/rg-<env>-sre/sre-<env>`.
+- **중지해도 과금됩니다.** 상시 비용은 에이전트가 있는 동안 계속 나가므로, 쓰지 않으면 `down`으로 지웁니다.
+- `down`이 본 그룹의 역할 할당을 먼저 지우는 이유: 리소스 그룹을 지워도 다른 그룹(`rg-<env>`)에 준 역할 할당은 남아 주인 없는 할당이 됩니다. 이미 지워졌으면 아무것도 하지 않습니다.
 
 ## 비용 관리
 
