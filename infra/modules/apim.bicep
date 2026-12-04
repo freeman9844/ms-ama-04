@@ -269,7 +269,7 @@ var decisionPolicy = '''
         <claim name="appid" match="any">__APPIDS__</claim>
       </required-claims>
     </validate-azure-ad-token>
-    <rate-limit-by-key calls="120" renewal-period="60" counter-key='@(((Jwt)context.Variables["jwt"]).Claims.GetValueOrDefault("appid", "unknown"))' />
+    <rate-limit-by-key calls="300" renewal-period="60" counter-key='@(((Jwt)context.Variables["jwt"]).Claims.GetValueOrDefault("appid", "unknown"))' />
     <emit-metric name="decision-calls" namespace="ama-llm" value="1">
       <dimension name="caller" value='@(((Jwt)context.Variables["jwt"]).Claims.GetValueOrDefault("appid", "unknown"))' />
       <dimension name="api" value="@(context.Api.Name)" />

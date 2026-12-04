@@ -109,6 +109,14 @@ def test_flow_draws_nodes_edges_and_links(key):
     assert "stray-thing" in body
 
 
+def test_flow_edge_shows_429_recovered_by_retry(key):
+    dep = [{"role": "orchestrator", "target": "ais-x.services.ai.azure.com", "total": 4517, "failed": 20,
+            "retried": 77, "p95_ms": 9000}]
+    body = _client(key, _health(logs={"dependencies": dep})).get("/system/flow?hours=1", headers=principal(AUDITOR)).text
+    assert ">0.4% · 재시도 77</tspan>" in body
+    assert "<title>4,517건 · 실패 0.4% · 재시도로 회복된 429 77건</title>" in body
+
+
 def test_flow_shows_unhealthy_state_instead_of_rates(key):
     down = [{**RESOURCES[0], "availability": "Unavailable"}]
     gateway = [{"subscription": "gw-analyst", "api": "openai", "total": 100, "failed": 0, "throttled": 10,
