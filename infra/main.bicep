@@ -102,14 +102,17 @@ var tags = {
 // ARM은 리소스 이름에 예약어 MICROSOFT를 허용하지 않으므로 Decision 모델은 배포 이름을 따로 둡니다.
 // Decision-1(배포 decision-1)은 2027-02-04 종료 예정이라 2026-11-28 GA인 Decision-1.1로 바꿨습니다(ADR-005).
 // 기존 decision-1 배포는 증분 배포라 지워지지 않으며 되돌리기용으로 남겨 둡니다.
-// 용량을 기존 배포에서 올리면 실제 제한이 늦게 반영되므로(2026-11-28 확인) 새 배포를 처음부터 50으로 만듭니다.
+// 용량을 기존 배포에서 올리면 실제 제한이 늦게 반영되므로(2026-11-28 확인) 새 배포를 처음부터 50으로 만들었습니다.
+// 2026-12-03 7일 분석: 부하 중 decision 호출이 분당 최대 118회였고 백엔드(용량 50) 429가 111건(1분 최대 36건)이라
+// 제자리에서 150으로 올립니다(쿼터 4,500, 종량제라 고정비 없음). 배포 뒤 응답 헤더 x-ratelimit-limit-requests로
+// 실제 한도가 바뀌었는지 확인합니다(runbook/deploy-history.md).
 var modelDeployments = [
   { name: 'gpt-5.4', format: 'OpenAI', version: '2026-03-05', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 200 : 100 }
   { name: 'gpt-5.6-luna', format: 'OpenAI', version: '2026-07-09',   sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 300 : 100 }
   { name: 'gpt-6.1-sol', format: 'OpenAI', version: '2026-09-29', sku: chatModelSku, capacity: 50 }
   { name: 'gpt-5.6-sol', format: 'OpenAI', version: '2026-07-09', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 250 : 100 }
   { name: 'gpt-6-luna', format: 'OpenAI', version: '2026-09-22', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 250 : 100 }
-  { name: 'Microsoft-Decision-1.1', deploymentName: 'decision-1-1', format: 'Microsoft', version: '1', sku: decisionModelSku, capacity: 50 }
+  { name: 'Microsoft-Decision-1.1', deploymentName: 'decision-1-1', format: 'Microsoft', version: '1', sku: decisionModelSku, capacity: 150 }
 ]
 
 resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {

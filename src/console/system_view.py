@@ -172,14 +172,18 @@ def flow_view(data: dict[str, Any]) -> dict[str, Any]:
         bw, bh = _box(e["dst"])[2:]
         (x1, y1) = _anchor(a, b, aw / 2, ah / 2)
         (x2, y2) = _anchor(b, a, bw / 2, bh / 2)
+        pct = f"{e['failed'] * 100 / e['total']:.1f}%" if e["total"] else None
+        retried = e.get("retried", 0)
+        title = _("%(n)s calls · %(pct)s failed", n=f"{e['total']:,}", pct=pct) if e["total"] else None
+        if title and retried:
+            title += " · " + _("%(n)s 429s recovered by retry", n=f"{retried:,}")
         edges.append({
             "x1": round(x1, 1), "y1": round(y1, 1), "x2": round(x2, 1), "y2": round(y2, 1),
             "tx": round((x1 + x2) / 2, 1), "ty": round((y1 + y2) / 2 - 4, 1),
             "level": e["level"], "dashed": e["dashed"],
-            "text": f"{e['failed'] * 100 / e['total']:.1f}%" if e["total"] else None,
+            "text": _("%(pct)s · retried %(n)s", pct=pct, n=_compact(retried)) if pct and retried else pct,
             "count": _("%(n)s calls", n=_compact(e["total"])) if e["total"] else None,
-            "title": _("%(n)s calls · %(pct)s failed", n=f"{e['total']:,}", pct=f"{e['failed'] * 100 / e['total']:.1f}%")
-            if e["total"] else None,
+            "title": title,
         })
     others = [{**o, "symbol": SYMBOLS[o["level"]]} for o in data["others"]]
 

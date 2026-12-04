@@ -318,8 +318,25 @@ def test_requests_query_excludes_4xx_but_keeps_429():
 
 def test_dependencies_query_applies_same_4xx_rule_as_requests():
     from console.system_service import QUERIES
-    rule = 'countif(Success == false and not(ResultCode matches regex "^4[0-9][0-9]$" and ResultCode != "429"))'
+    rule = 'Success == false and not(ResultCode matches regex "^4[0-9][0-9]$" and ResultCode != "429")'
     assert rule in QUERIES["requests"] and rule in QUERIES["dependencies"]
+
+
+def test_dependencies_query_counts_retried_429_apart_from_final_failures():
+    # 같은 작업·이름의 다음 호출이 런타임 최대 백오프(30초) 안에 있으면 재시도로 회복된 429다.
+    from console.system_service import QUERIES
+    q = QUERIES["dependencies"]
+    assert "next(OperationId) == OperationId and next(Name) == Name" in q and "<= 35s" in q
+    assert "and not(retried))" in q and "retried = countif(retried)" in q
+
+
+def test_dependency_edge_reports_retried_429_without_counting_them_as_failed():
+    dep = [{"role": "orchestrator", "target": "ais-x.services.ai.azure.com", "total": 4517, "failed": 20,
+            "retried": 77, "p95_ms": 9000}]
+    flow = SystemHealth(FakeSource(logs={"dependencies": dep}), NONE).flow(1).data
+    edge = next(e for e in flow["edges"] if (e["src"], e["dst"]) == ("orchestrator", "foundry"))
+    assert (edge["total"], edge["failed"], edge["retried"]) == (4517, 20, 77)
+    assert flow["nodes"]["foundry"]["failed"] == 20
 
 
 def test_dependency_edge_stays_ok_when_failures_are_filtered_client_errors():

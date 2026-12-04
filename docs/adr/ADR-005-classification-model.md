@@ -23,8 +23,9 @@
 ### 모델과 배포
 - 모델 `Microsoft-Decision-1.1`(포맷 `Microsoft`, 버전 `1`, 2026-11-28 GA). 선택형 질문에 선택지와 신뢰도를 돌려주는 의사결정 모델이라 분류에 맞는다.
 - 배포 이름은 `decision-1-1`이다. ARM이 리소스 이름에 예약어 `Microsoft`를 허용하지 않아 모델 이름과 다르게 둔다(`infra/main.bicep`의 `models`, 환경값 `DECISION_DEPLOYMENT`). 이전 `decision-1` 배포(Microsoft-Decision-1, 2027-02-04 종료 예정)는 되돌리기용으로 남아 있다. Bicep은 증분 배포라 목록에서 빠져도 지워지지 않는다.
-- 용량은 처음부터 50으로 만든다. 1로 만든 배포를 50으로 올렸을 때 ARM에는 50으로 보였지만 실제 호출 제한은 분당 1회로 남았다(2026-11-28 확인).
-- SKU `GlobalStandard`, 용량 50. APAC Global Standard 지원이 문서와 CLI에서 엇갈려 실패하면 `DECISION_MODEL_SKU=DataZoneStandard`로 바꾼다([ADR-002](ADR-002-model-deployment.md)).
+- 용량은 처음부터 50으로 만들었다. 1로 만든 배포를 50으로 올렸을 때 ARM에는 50으로 보였지만 실제 호출 제한은 분당 1회로 남았다(2026-11-28 확인).
+- 2026-12-03 7일 분석에서 부하 중 decision 호출이 분당 최대 118회였고 백엔드 429가 111건(1분 최대 36건) 나서 제자리에서 150으로 올렸다. 위 함정 때문에 배포 뒤 응답 헤더 `x-ratelimit-limit-requests`로 실제 한도를 확인한다.
+- SKU `GlobalStandard`, 용량 150. APAC Global Standard 지원이 문서와 CLI에서 엇갈려 실패하면 `DECISION_MODEL_SKU=DataZoneStandard`로 바꾼다([ADR-002](ADR-002-model-deployment.md)).
 
 ### 호출 계약
 채팅 API가 아니라 systemone 엔드포인트 `POST {기준 URL}/providers/microsoft/v1/systemone`를 쓴다(2026-10-31 프로브로 확인한 형태, Decision-1.1도 같은 요청·응답 형식을 2026-11-28 프로브로 확인, `DecisionClient`).
@@ -56,7 +57,7 @@
 ### 경로와 보안
 - `AI_GATEWAY_ROUTING=true`면 기준 URL은 APIM decision API(`{AI_GATEWAY_URL}/decision`)다([ADR-010](ADR-010-ai-gateway.md), `src/agents/gateway.py`). APIM 정책(`infra/modules/apim.bicep`)은 다음 순서다.
   1. 구독 키 대신 호출자 Entra 토큰을 검증한다(audience `https://cognitiveservices.azure.com`, 허용 `appid`만).
-  2. `appid`별로 60초에 120회까지 허용한다.
+  2. `appid`별로 60초에 300회까지 허용한다(2026-12-03 120 → 300. 부하 중 이 한도에서 429가 28건 나서, 호출자 한도가 배포 용량 150보다 먼저 걸리지 않게 올렸다).
   3. 지표 `ama-llm/decision-calls`를 남긴다.
   4. APIM 관리 ID로 Foundry 백엔드 `foundry-decision`을 부른다.
 - 콘텐츠 안전(Prompt Shields)은 걸지 않는다. 입력이 거래 적요뿐이고 Prompt Shields는 채팅 형식이 대상이다. 대신 가명처리·지시문·선택지 고정으로 주입 영향을 라벨 하나로 가둔다.

@@ -40,18 +40,21 @@ _LOG = logging.getLogger("console.system")
 
 QUALITY_HOURS = 24
 
+# 4xx(429 제외)는 클라이언트 오류라 노드 실패로 세지 않는다. 5xx·429·숫자가 아니거나 빈 코드는 실패다.
+_FAILED = 'Success == false and not(ResultCode matches regex "^4[0-9][0-9]$" and ResultCode != "429")'
+
 # 열 이름과 값은 배포 환경 Log Analytics에서 확인했다(spec "위험·확인 필요").
 QUERIES: dict[str, str] = {
-    # 4xx(429 제외)는 클라이언트 오류라 노드 실패로 세지 않는다. 5xx·429·숫자가 아니거나 빈 코드는 실패다.
-    "requests": (
-        "AppRequests | summarize total = count(), "
-        'failed = countif(Success == false and not(ResultCode matches regex "^4[0-9][0-9]$" and ResultCode != "429")) '
-        "by role = AppRoleName"
-    ),
+    "requests": f"AppRequests | summarize total = count(), failed = countif({_FAILED}) by role = AppRoleName",
     # requests와 같은 규칙이다. Cosmos SDK의 query plan 400, Foundry의 확인용 404 같은 정상 4xx를 실패로 세지 않는다.
+    # 429 뒤 같은 작업·이름의 다음 호출이 35초 안에 있으면 재시도로 회복된 것으로 보고 실패에서 빼 따로 센다
+    # (agents/runtime.py 백오프 상한 30초 + 여유). 2026-11-28 Foundry 429 96건 중 77건이 이렇게 회복됐고,
+    # 남은 19건은 GatewayThrottled 예외 19건과 일치했다.
     "dependencies": (
-        "AppDependencies | summarize total = count(), "
-        'failed = countif(Success == false and not(ResultCode matches regex "^4[0-9][0-9]$" and ResultCode != "429")), '
+        "AppDependencies | sort by OperationId asc, Name asc, TimeGenerated asc "
+        '| extend retried = ResultCode == "429" and isnotempty(OperationId) '
+        "and next(OperationId) == OperationId and next(Name) == Name and next(TimeGenerated) - TimeGenerated <= 35s "
+        f"| summarize total = count(), failed = countif({_FAILED} and not(retried)), retried = countif(retried), "
         "p95_ms = percentile(DurationMs, 95) by role = AppRoleName, target = Target"
     ),
     "gateway": (
@@ -426,12 +429,14 @@ class SystemHealth:
     @staticmethod
     def _edge(edge, rows: dict[str, list], failed: set[str]) -> dict[str, Any]:
         source_name = {"dep": "dependencies", "requests": "requests", "gateway": "gateway", "appgw": "appgw"}.get(edge.source)
+        retried = 0
         match edge.source:
             case "dep":
                 role, _, target = edge.match.partition("|")
                 picked = [r for r in rows["dependencies"]
                           if _text(r.get("role")).lower().startswith(role) and target in _text(r.get("target")).lower()]
                 total, bad, p95 = _sum(picked)
+                retried = sum(_int(r.get("retried")) for r in picked)
             case "requests":
                 picked = [r for r in rows["requests"] if _text(r.get("role")).lower().startswith(edge.match)]
                 total, bad, p95 = _sum(picked)
@@ -452,7 +457,7 @@ class SystemHealth:
         return {
             "src": edge.src, "dst": edge.dst, "source": source_name, "dashed": edge.dashed,
             "level": Level.GRAY if unknown else edge_level(total, bad),
-            "total": total, "failed": bad, "p95_ms": p95,
+            "total": total, "failed": bad, "retried": retried, "p95_ms": p95,
         }
 
     def _nodes(self, rows: dict[str, list], edges: list[dict], failed: set[str], met_nodes: set[str]):

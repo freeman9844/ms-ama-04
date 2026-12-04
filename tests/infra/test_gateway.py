@@ -138,7 +138,7 @@ def test_decision_api_validates_entra_token(closed):
     assert "<validate-azure-ad-token" in policy and "__TENANT__" not in policy
     assert "<audience>https://cognitiveservices.azure.com</audience>" in policy
     assert policy.count("<value>") == 2 and "__APPIDS__" not in policy
-    assert 'rate-limit-by-key calls="120" renewal-period="60"' in policy
+    assert 'rate-limit-by-key calls="300" renewal-period="60"' in policy
     assert 'set-backend-service backend-id="foundry-decision"' in policy
     # Decision API는 구독 없이(Entra 토큰) 호출하므로 제품 검사를 두지 않습니다.
     assert "context.Product" not in policy
