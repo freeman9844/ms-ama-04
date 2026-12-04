@@ -1345,3 +1345,20 @@ python -m ops smoke
 - **되돌릴 때:**
   - PR #60 머지 커밋 `ac37c5a`로 `ops deploy orchestrator`를 다시 하면 PR #62만 빠집니다.
   - 검토자 출력의 새 필드는 기본값이 있어, 이전 기록도 새 코드에서 읽힙니다.
+
+## 2026-12-04 Service Bus 재개: 사후 모니터링 이벤트 기반 전환
+
+- **목적:** 평상시 인라인 모드(`monitoring-replay` 큐가 주차를 직접 처리)에서 Service Bus 이벤트 모드(`flow.updated`·`repayment.updated` 세션 구독)로 사후 모니터링을 되돌렸습니다. 코드·Bicep 변경은 없습니다(`4ba91c1` 기준).
+- **실행 위치:** `.azure/`는 git에서 제외돼 새 워크트리에는 운영 azd 환경이 없습니다. `ops` 명령은 `.azure/amalend`가 있는 체크아웃에서 실행했습니다. 워크트리에서 `azd env get-values`를 부르면 빈 환경이 새로 생기므로, 그 상태로 `ops resume`을 실행하지 않습니다.
+- **1차 `ops resume`(실패):** Service Bus 네임스페이스 `sb-gaz7yh2zic7zc`(1분 12초)와 사설 엔드포인트는 만들어졌지만, 같은 배포의 APIM `apim-gaz7yh2zic7zc`가 `ServiceLocked`("transitioning at this time")로 실패해 `azd provision`이 종료 코드 1로 끝났습니다. 그 시점에 토픽 5개와 Functions 설정(`SERVICEBUS_FQDN`, `ServiceBusConnection__*`)은 이미 반영돼 있었습니다.
+- **2차 `ops resume`(성공):** APIM `provisioningState`가 `Succeeded`로 돌아온 것을 확인하고 다시 실행했습니다(프로비저닝 4분 50초). `ops resume`은 멱등이라 그대로 재실행하면 됩니다.
+- **확인:**
+  - 네임스페이스 `Active`, Premium, 공개 접근 `Disabled`, 로컬 인증 끔.
+  - 토픽 `consent`·`flow.updated`·`alert.raised`·`repayment.updated`·`grievance`.
+  - 구독 규칙: `flow.updated/early-warning`, `repayment.updated/collections` 모두 `subject-label` 하나([배포](deploy.md#service-bus-구독-규칙-확인)).
+  - 역할: 오케스트레이터 Data Sender·Receiver, 앱·스모크 ID Data Sender.
+  - Functions 트리거 `flow_updated`·`repayment_updated` 등록(`monitoring_replay`는 그대로 재생 시작 명령을 받습니다).
+  - azd 환경 `SERVICEBUS_ENABLED=true`, `SERVICEBUS_FQDN=sb-gaz7yh2zic7zc.servicebus.windows.net`.
+  - `ops smoke` `job-smoke-b1tpz00` 성공(Service Bus 발송 점검 포함), 콘솔 관문 데모 로그인 확인.
+- **끝 상태:** Service Bus 켜짐(월 약 $677 추가, [비용 모델](../cost-model.md)). 창 상태·WAF 설정은 바꾸지 않았습니다.
+- **되돌릴 때:** `python -m ops pause`로 네임스페이스를 지우면 다시 인라인 모드로 동작합니다. 재생 중인 대출이 있으면 끝난 뒤에 지웁니다(구독에 남은 메시지는 삭제와 함께 사라집니다).
