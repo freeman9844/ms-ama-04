@@ -153,15 +153,15 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 
 ### Foundry 그룹(흐름도)
 
-흐름도의 `Foundry` 노드는 접히지 않는 그룹 상자이며, 처음부터 펼친 에이전트 타일을 네 줄로 보입니다: 신청 심사(`txn-classifier`\·`underwriting-analyst`\·`underwriting-reviewer`), 사후(`early-warning-investigator`\·`collections-agent`\·`consent-notice-agent`), 콘솔(`officer-assistant`\·`console-translator`), 미사용(USD 경로)(`data-assembly`\·`grievance-reply-agent`). **타일 색은 에이전트 표 행과 같은 시스템 판정**(`agent_system_level`, 위 "판정 기준"의 에이전트(시스템) 기준과 동일)이라 같은 기간이면 흐름도 타일과 표 행의 색이 어긋나지 않습니다.
+흐름도의 `Foundry` 노드는 접히지 않는 그룹 상자이며, 처음부터 펼친 에이전트 타일을 네 줄로 보입니다: 신청 심사(`txn-classifier`·`underwriting-analyst`·`underwriting-reviewer`), 사후(`early-warning-investigator`·`collections-agent`·`consent-notice-agent`), 콘솔(`officer-assistant`·`console-translator`), 미사용(USD 경로)(`data-assembly`·`grievance-reply-agent`). **타일 색은 에이전트 표 행과 같은 시스템 판정**(`agent_system_level`, 위 "판정 기준"의 에이전트(시스템) 기준과 동일)이라 같은 기간이면 흐름도 타일과 표 행의 색이 어긋나지 않습니다.
 
 - **품질 ▲ 표식:** 품질이 주의(채택률이 목표 미만)인 타일에만 모서리에 작은 "품질 ▲"를 붙입니다. 타일 색 자체는 바꾸지 않습니다. 품질이 정상·표본 부족이거나 품질 신호가 아예 없는 에이전트(`data-assembly`)는 표식이 없습니다. **미사용 줄 타일에는 품질 표식을 붙이지 않습니다** — `grievance-reply-agent`는 USD 경로에서 응답이 늘 템플릿 대체라, 표본이 쌓이면 채택률 0%로 거짓 경보가 나기 때문입니다.
-- **그룹 머리의 "품질 —":** 흐름도는 품질 계산(Cosmos·채팅·번역 조회)을 기다리지 않고 에이전트 섹션과 분리돼 있습니다. 에이전트 섹션의 같은 기간 결과가 캐시에 아직 없거나 조회에 실패했으면 그룹 머리는 회색 "품질 —"로 보입니다. 화면을 처음 열 때는 흐름도와 에이전트 섹션이 함께 로드되므로, 첫 그림에는 "품질 —"가 보이고 다음 자동 갱신(60초) 때 에이전트 섹션 캐시가 채워지면 "품질 ▲N"으로 바뀔 수 있습니다. "품질 —"는 품질을 아직 모른다는 뜻이지 품질이 괜찮다는 뜻이 아닙니다.
-- **미사용 줄:** `data-assembly`\·`grievance-reply-agent`는 늘 미사용 줄에 있습니다. 호출이 0건이면 회색 "미사용"으로 보이고 그룹 머리 "미사용" 칸에 셉니다. 호출이 생기면(예상 밖 트래픽) 다른 타일과 같은 규칙으로 판정해 정상·주의·표본 적음 중 하나로 보이며 미사용 칸에서 빠집니다.
+- **그룹 머리의 품질 줄은 세 가지 상태가 있습니다.** (1) 에이전트 섹션의 같은 기간 결과가 캐시에 아직 없거나 조회에 실패했으면 회색 "품질 —"(아직 모름). 화면을 처음 열 때는 흐름도와 에이전트 섹션이 함께 로드되므로 첫 그림에는 "품질 —"가 보이고, 다음 자동 갱신(60초) 때 에이전트 섹션 캐시가 채워지면 다른 상태로 바뀔 수 있습니다. (2) 주의인 에이전트가 있으면 "품질 ▲N"(N은 주의 에이전트 수). (3) **에이전트 섹션이 로드됐고 주의 에이전트가 0이면 품질 줄 자체가 보이지 않습니다**(빈 줄이나 "품질 ▲0"이 아니라 줄이 통째로 없음) — 이는 모든 에이전트가 품질 목표를 만족한다는 뜻이며, 줄이 없다고 해서 로딩이 멈춘 것이 아닙니다.
+- **미사용 줄:** `data-assembly`·`grievance-reply-agent`는 늘 미사용 줄에 있습니다. 호출이 0건이면 회색 "미사용"으로 보이고 그룹 머리 "미사용" 칸에 셉니다. 호출이 생기면(예상 밖 트래픽) 다른 타일과 같은 규칙으로 판정해 정상·주의·표본 적음 중 하나로 보이며 미사용 칸에서 빠집니다.
 - **표본 적음 칸:** 미사용 줄이 아닌 에이전트가 회색(호출 20건 미만, 0건 포함)이면 그룹 머리 "표본 적음" 칸에 셉니다. 타일에는 회색 ◌와 실제 호출 수가 그대로 보입니다. 1시간 범위의 한산한 시간대에 흔하므로 "정상"과 섞이지 않도록 따로 셉니다. 활성 줄(신청 심사·사후·콘솔) 에이전트의 호출 0건은 "미사용"이 아니라 이 "표본 적음"입니다.
 - **타일 클릭:** 타일을 누르면 에이전트 표의 해당 행(`#agent-<이름>` 앵커)으로 이동합니다. `AI 게이트웨이(APIM)` 노드의 `#agents` 링크는 그대로 있습니다.
 - **그룹 머리 카운트는 배지에 들어가지 않습니다.** "Foundry · 정상 N · 주의 N · 표본 적음 N · 미사용 N · 품질 ▲N"은 표시용 요약일 뿐이고, 전체 배지·"품질 주의 N개"는 기존처럼 노드·화살표·에이전트 표 행 수준으로만 정합니다. 그룹 상자 색도 타일 상태를 다시 섞지 않고 기존 Foundry 노드 판정(Resource Health + 들어오는 화살표)을 그대로 씁니다.
-- **`Console → Foundry` 화살표:** `officer-assistant`\·`console-translator`는 콘솔이 Foundry를 직접 부르므로 흐름도에 화살표가 하나 더 있습니다(`Orchestrator → Foundry`와 별개). 원천은 `AppDependencies`의 `AppRoleName == "console"`이고 `Target`에 `services.ai.azure.com`이 들어간 행입니다. **실데이터 확인(2026-12-04, `log-amalend` 작업 영역, 최근 1일):** 63건이 있어 운영 환경에서 이 화살표는 실제 호출 수로 보입니다(`AppRoleName=console`, `Target=ais-gaz7yh2zic7zc.services.ai.azure.com`). 의존성 행이 없거나 표본이 20건 미만이면 다른 화살표와 같은 규칙으로 회색 점선입니다.
+- **`Console → Foundry` 화살표:** `officer-assistant`·`console-translator`는 콘솔이 Foundry를 직접 부르므로 흐름도에 화살표가 하나 더 있습니다(`Orchestrator → Foundry`와 별개). 원천은 `AppDependencies`의 `AppRoleName == "console"`이고 `Target`에 `services.ai.azure.com`이 들어간 행입니다. **실데이터 확인(2026-12-04, `log-amalend` 작업 영역, 최근 1일):** 63건으로, 콘솔이 Foundry를 직접 호출하고 있음을 확인했습니다(`AppRoleName=console`, `Target=ais-gaz7yh2zic7zc.services.ai.azure.com`). 의존성 행이 없거나 표본이 20건 미만이면 다른 화살표와 같은 규칙으로 회색 점선입니다.
 
 ### 조회 실패와 포털 조사
 
