@@ -191,13 +191,32 @@ def test_gateway_failure_greys_tiles_and_unknown_counts():
 
 def test_gateway_failure_forces_quality_warn_off_even_with_cached_quality():
     # 게이트웨이 조회가 실패하면 타일이 모두 회색 "실패"다. 지난 품질 주의(캐시된 "agents" 섹션)가
-    # 타일의 quality_warn이나 그룹 머리 품질 주의 수로 새어 나오면 안 된다.
+    # 타일의 quality_warn으로 새어 나오면 안 된다. 그룹 머리 품질 합계도 0(모두 정상)이 아니라
+    # None(품질 —)이어야 한다 — 캐시된 주의가 있는데 "모두 괜찮다"로 보이면 안 된다.
     tiles, counts, warn = _agent_tiles(None, {"underwriting-analyst": Level.WARN})
     assert counts is None
     assert not any(t["quality_warn"] for t in tiles)
-    assert warn == 0
+    assert warn is None
     analyst = next(t for t in tiles if t["name"] == "underwriting-analyst")
     assert analyst["bucket"] == "failed" and analyst["quality_warn"] is False
+
+
+def test_flow_gateway_failure_shows_quality_unknown_not_fine_with_cached_warn():
+    # agents() 캐시에 품질 주의가 남아 있어도, 뒤이은 gateway 조회 실패는 그룹 머리 품질 합계를
+    # 0(모두 정상)이 아니라 None("품질 —")으로 둬야 한다.
+    from console.system_quality import QualityInputs
+    gateway = [_gw("gw-analyst", 100)]
+    apps = [{"has_run": True, "has_assessment": i < 40, "flags": []} for i in range(50)]   # 80% < 95% → WARN
+    src = FakeSource(logs={"gateway": gateway}, quality=QualityInputs(apps=apps))
+    s = SystemHealth(src, NONE)
+    s.agents(1)
+    assert s._cache[("agents", 1)].data["rows"][0]["quality_level"] is Level.WARN or any(
+        r["quality_level"] is Level.WARN for r in s._cache[("agents", 1)].data["rows"])
+    src.fail.add("gateway")
+    s._gateway_snapshots.clear()  # 공유 gateway 스냅숏을 비워 다음 흐름도 조회가 실제로 다시 묻게 한다
+    flow = s.flow(1).data
+    assert flow["quality_warn"] is None
+    assert not any(t["quality_warn"] for t in flow["agents"])
 
 
 def test_quality_marks_come_from_agents_cache_only():
@@ -214,6 +233,28 @@ def test_quality_marks_come_from_agents_cache_only():
     again = {t["name"]: t for t in s.flow(1).data["agents"]}
     assert again["underwriting-analyst"]["quality_warn"] is True
     assert s.flow(1).data["quality_warn"] == 1
+
+
+def test_quality_marks_stop_once_agents_cache_passes_ttl():
+    # Minor A: agents 캐시는 "TTL 안에서만" 품질 표식의 근거로 쓴다. TTL이 지난 캐시는 모름(None)으로 본다.
+    from console.system_quality import QualityInputs
+    now = [datetime(2026, 12, 3, tzinfo=UTC)]
+    gateway = [_gw("gw-analyst", 100)]
+    apps = [{"has_run": True, "has_assessment": i < 40, "flags": []} for i in range(50)]   # 80% < 95% → WARN
+    src = FakeSource(logs={"gateway": gateway}, quality=QualityInputs(apps=apps))
+    s = SystemHealth(src, NONE, clock=lambda: now[0])
+    s.flow(1)
+    s.agents(1)
+    s._cache.pop(("flow", 1))
+    fresh = {t["name"]: t for t in s.flow(1).data["agents"]}
+    assert fresh["underwriting-analyst"]["quality_warn"] is True       # TTL 안: 캐시를 그대로 쓴다
+
+    now[0] += timedelta(seconds=61)                                    # agents 캐시 TTL(60s) 만료
+    s._cache.pop(("flow", 1))
+    stale = {t["name"]: t for t in s.flow(1).data["agents"]}
+    assert stale["underwriting-analyst"]["quality_warn"] is False      # TTL 밖: 모름으로 취급, "경고 없음"처럼 보이면 안 된다
+    assert s.flow(1).data["quality_warn"] is None
+
 
 
 def test_unused_lane_never_gets_quality_mark_and_none_quality_is_not_unknown():

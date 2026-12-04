@@ -194,7 +194,9 @@ def _agent_tiles(
     gateway: list[dict] | None, quality: dict[str, Level] | None
 ) -> tuple[list[dict], dict[str, int] | None, int | None]:
     """흐름도의 에이전트 타일을 AGENT_LANES 순서로 만든다. gateway가 None이면(조회 실패) 모두 회색 "실패" 타일이고
-    품질 주의 표식도 전부 끈다(조회 실패 타일에 지난 품질 표식이 남지 않게 한다)."""
+    품질 주의 표식도 전부 끈다(조회 실패 타일에 지난 품질 표식이 남지 않게 한다). 이때 그룹 머리 품질 합계도
+    (캐시된 품질이 있어도) None으로 둬 "품질 —"가 보이게 한다. 0을 돌려주면 "모든 에이전트가 품질 목표를
+    충족"으로 읽혀, 숨겨진 캐시 주의가 거짓으로 괜찮다고 보일 수 있다."""
     tiles: list[dict] = []
     for lane, names in AGENT_LANES:
         for name in names:
@@ -216,7 +218,7 @@ def _agent_tiles(
         counts = dict.fromkeys(("ok", "warn", "bad", "low", "unused"), 0)
         for t in tiles:
             counts[t["bucket"]] += 1
-    quality_warn_total = None if quality is None else sum(1 for t in tiles if t["quality_warn"])
+    quality_warn_total = None if gateway is None or quality is None else sum(1 for t in tiles if t["quality_warn"])
     return tiles, counts, quality_warn_total
 
 
@@ -414,9 +416,10 @@ class SystemHealth:
         return Section(True, data, self.clock(), gateway_version=gateway_version)
 
     def _agent_quality(self, hours: int) -> dict[str, Level] | None:
-        """agents 섹션을 계산하지 않고, 이미 캐시된 결과가 있을 때만 읽는다(에이전트 섹션 조회를 기다리지 않는다)."""
+        """agents 섹션을 계산하지 않고, TTL 안에 있는 캐시 결과가 있을 때만 읽는다(에이전트 섹션 조회를 기다리지 않는다).
+        TTL이 지난 캐시는 더 이상 "최근" 품질이 아니므로 모름(None)으로 취급한다(스펙: agents 캐시를 TTL 이내에서만 쓴다)."""
         cached = self._cache.get(("agents", hours))
-        if cached is None or cached.data["quality_failed"]:
+        if cached is None or cached.data["quality_failed"] or self.clock() - cached.at >= self.ttl:
             return None
         return {r["name"]: r["quality_level"] for r in cached.data["rows"]}
 
