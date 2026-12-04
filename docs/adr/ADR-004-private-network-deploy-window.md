@@ -1,7 +1,7 @@
 # ADR-004: 완전 사설망 + 배포 창
 
 ## 상태
-채택(P2~P5, 2026-10-31~11-02) · as-built
+채택(P2\~P5, 2026-10-31\~11-02) · as-built
 
 ## 맥락
 금융 데이터 평면은 외부 노출을 최소화해야 한다. 상위 Spec §2.2(네트워크 토폴로지)는 모든 PaaS 리소스를 Private Endpoint로만 접근하고 평상시 public network access를 끄도록 한다(`docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md` §2.2). 그런데 운영자 PC에서 코드 배포·이미지 빌드·시드 적재 같은 데이터 평면 작업은 직접 접근이 필요하다. 상시 공개나 점프박스는 비용·운영 부담이 크다.

@@ -77,6 +77,26 @@ def decision_for_display(decision: Mapping[str, Any], mask: Callable[[str], str]
     return shown
 
 
+def entered_text_for_display(record: Mapping[str, Any] | None, fields: Iterable[str],
+                             mask: Callable[[str], str] | None) -> Any:
+    """An auditor's copy of officer- or borrower-entered text, which is stored as typed.
+
+    Without the case masker (no source data) the text is withheld rather than shown unmasked.
+    """
+    if not record:
+        return record
+    shown = dict(record)
+    for field in fields:
+        if not shown.get(field):
+            continue
+        if mask is not None:
+            shown[field] = _map_strings(shown[field], mask)
+        else:
+            shown[field] = [] if isinstance(shown[field], list) else _(
+                "This text cannot be shown as pseudonyms without the source data.")
+    return shown
+
+
 def _text_functions(raw: RawData | None, key: bytes, restore: bool) -> tuple[str, Callable[[str], str], Callable[[str], str]]:
     """(pii 상태, 모델 출력 변환, 원천 텍스트 변환)."""
     if raw is None:

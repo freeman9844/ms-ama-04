@@ -188,6 +188,29 @@ def test_auditor_sees_pseudonyms_and_no_forms(setup, mask):
     assert "/replay" not in page and "/restructure" not in page
 
 
+@pytest.mark.parametrize("raw_present", [True, False])
+def test_auditor_sees_officer_entered_reasons_as_pseudonyms(setup, mask, raw_present):
+    # 심사역이 쓴 사유는 입력된 그대로 저장되므로 화면에서 가린다.
+    case = make_case(mask, restructure_status="approved")
+    case["restructure"].update(reason="김대표 재조정 승인 메모", officer_id="oid-officer", decided_at=NOW.isoformat())
+    done = make_proposal_case(mask, status="rejected", officer_id="oid-officer", decided_at=NOW.isoformat(),
+                              decision_reason="김대표 통화 완료 메모")
+    done["id"] = done["case_id"] = "rc-rp-1-i2"
+    loan = plan_loan(change_status="declined", holds=(), status="awaiting_resume")
+    loan["repayment"]["plan_change"].update(officer_id="oid-officer", decided_at=NOW.isoformat(),
+                                            reason="김대표 여력 부족 메모")
+    client, _, _, raw = setup(loan=loan, alerts=[case, done])
+    if not raw_present:
+        raw.blobs.clear()
+    page = client.get("/loans/app-1", headers=AUDITOR_H).text
+    assert "김대표" not in page
+    for memo in ("재조정 승인 메모", "통화 완료 메모", "여력 부족 메모"):
+        assert (f"{mask('김대표')} {memo}" in page) == raw_present, memo
+    officer = client.get("/loans/app-1", headers=OFFICER).text
+    for memo in ("김대표 재조정 승인 메모", "김대표 통화 완료 메모", "김대표 여력 부족 메모"):
+        assert memo in officer, memo
+
+
 def test_loan_without_replay_skips_alert_lookup(setup):
     client, _, store, _ = setup(loan=make_loan(status=None))
     page = client.get("/loans/app-1", headers=OFFICER).text

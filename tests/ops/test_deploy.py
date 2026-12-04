@@ -234,12 +234,12 @@ def test_failed_pip_install_is_not_cached(fake_runner, repo):
 
 def test_scm_403_adds_temporary_egress_rule_then_removes_it(fake_runner, repo):
     runner = fake_runner(ENV)
-    answers = iter(["167.220.233.25", "167.220.233.25", None])
+    answers = iter(["20.30.40.77", "20.30.40.77", None])
     waits = []
     deploy_function(runner, repo, probe=lambda name: next(answers), sleep=waits.append)
     [add] = runner.commands("az", "functionapp", "config", "access-restriction", "add")
     assert add[add.index("--rule-name") + 1] == EGRESS_RULE
-    assert add[add.index("--ip-address") + 1] == "167.220.233.25/32"
+    assert add[add.index("--ip-address") + 1] == "20.30.40.77/32"
     assert add[add.index("--priority") + 1] == "110"
     assert waits == [5.0]
     add_at = runner.index("az", "functionapp", "config", "access-restriction", "add")
@@ -250,7 +250,7 @@ def test_scm_403_adds_temporary_egress_rule_then_removes_it(fake_runner, repo):
 
 def test_scm_egress_rule_removed_even_when_zip_deploy_fails(fake_runner, repo):
     runner = fake_runner(ENV).on(*ZIP_DEPLOY, results=[OpsError("zip boom")])
-    answers = iter(["167.220.233.25", None])
+    answers = iter(["20.30.40.77", None])
     with pytest.raises(OpsError, match="zip boom"):
         deploy_function(runner, repo, probe=lambda name: next(answers), sleep=lambda s: None)
     assert len(runner.commands("az", "functionapp", "config", "access-restriction", "remove")) == 1

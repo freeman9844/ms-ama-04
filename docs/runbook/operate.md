@@ -104,7 +104,7 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 ### 메뉴 위치와 설정
 
 - 사이드바 `Ops metrics` 바로 아래 `System health`(한국어 "시스템 상태", `/system`)입니다. 접근 권한은 `/ops`와 같습니다(심사역·감사자).
-- 화면은 네 부분입니다: 요약 배지(`/system/summary`), 아키텍처 흐름도(`/system/flow`), 에이전트별 표(`/system/agents`), 경보 조건과 최근 예외(`/system/alerts`). 부분마다 따로 불러오므로 한 부분이 느리거나 실패해도 다른 부분은 그려집니다. 60초마다 자동 갱신하고 `새로 고침` 버튼도 있습니다. 기간은 최근 1시간(기본)·24시간 중에서 고릅니다.
+- 화면은 네 부분입니다: 요약 배지(`/system/summary`), 아키텍처 흐름도(`/system/flow`), 에이전트별 표(`/system/agents`), 경보 조건과 최근 예외(`/system/alerts`). 부분마다 따로 불러오므로 한 부분이 느리거나 실패해도 다른 부분은 그려집니다. 60초마다 자동 갱신하고 `새로 고침` 버튼도 있습니다. 기간은 최근 1시간(기본)·24시간·7일 중에서 고릅니다.
 - 콘솔 환경 변수 `MONITOR_WORKSPACE_ID`(Log Analytics 작업 영역)와 `MONITOR_SCOPE`(조회할 리소스 그룹 범위)가 둘 다 있어야 켜집니다. 하나라도 없으면 `/system`은 404 `system health not configured`를 돌려주고 사이드바 메뉴는 그대로 보입니다. 포털 링크용 `MONITOR_APPI_ID`(App Insights)·`MONITOR_WORKBOOK_ID`(Workbook)·`MONITOR_APIM_ID`(APIM)는 없으면 해당 링크만 빠집니다.
 - 콘솔 관리 ID `id-console`에 리소스 그룹 범위 Monitoring Reader가 있어야 조회됩니다(`infra/`, [architecture](../architecture.md)의 콘솔 행). 모든 조회는 읽기 전용입니다.
 - 조회 결과는 (부분, 기간) 단위로 60초 동안 프로세스 메모리에 캐시하고, 같은 조회가 진행 중이면 새로 내지 않고 그 결과를 같이 씁니다. 제한 시간 10초는 조회 하나가 아니라 부분(섹션) 전체의 마감입니다. 그 안에 끝나지 않은 조회는 실패로 보고 그 조회에 기대는 부분만 회색으로 그립니다. 레플리카가 여럿이면 각자 캐시하므로 레플리카마다 값이 조금 다를 수 있습니다([한계](../limitations.md#운영관측)).
@@ -140,7 +140,9 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 - 화살표의 점선은 호출이 0이라는 뜻이 아니라, 처음부터 선택적인 연결(Orchestrator → APIM Decision, Foundry → AI Search, Orchestrator → Service Bus)을 나타내는 고정 모양입니다. 호출이 없는 화살표는 점선 여부와 상관없이 회색입니다.
 - 경보 4개는 에이전트 단계 실패율(1시간), Policy 서킷 open(15분), APIM 429 비율(1시간), 함수 실패(1시간)입니다. 충족 여부는 각 경보의 창(`window`)으로 따로 계산합니다. 충족된 경보는 대응 노드(`func-*` → Orchestrator, `apim-*` → APIM, Policy 서킷 → Policy)를 이상으로 올립니다. 노드 표본 기준(≥ 20)이 경보 기준(예: 함수 실패 ≥ 3건)과 달라 경보가 울리는데 노드가 초록인 일을 막으려는 것입니다.
 - 에이전트 표의 TPM 사용률은 선택 기간의 토큰 합 ÷ (기간 분 × 에이전트 TPM 한도)입니다. 에이전트별 호출·429·차단·p95는 APIM 구독 이름(`gw-*`)으로 나눕니다. 표는 `src/console/system_rules.py`의 `AGENTS` 전체를 보이므로 USD 경로가 부르지 않는 `data-assembly`(`gw-data-assembly`) 행도 있고, 호출이 없으면 회색으로 남습니다(품질 신호는 없음). `txn-classifier`는 Decision-1.1 호출을 센 행이 하나 더 붙습니다.
-- 최근 예외는 선택한 기간(1시간·24시간)을 따르는 상위 10개(역할·예외 종류별 건수)입니다.
+- 최근 예외는 선택한 기간(1시간·24시간·7일)을 따르는 상위 10개(역할·예외 종류별 건수)입니다.
+- 화살표 라벨은 두 줄입니다. 윗줄은 기간 내 호출 수(1만 건부터 `65.1k건`처럼 줄임), 아랫줄은 실패율입니다. 정확한 호출 수는 라벨에 마우스를 올리면 보입니다. 호출이 많아도 실패가 없으면 `0.0%`입니다.
+- 노드 라벨은 Resource Health가 `Unavailable`·`Degraded`이면 실패율·429 비율 대신 그 상태("사용 불가"·"성능 저하")를 보입니다. 색을 정한 원인을 먼저 보이려는 것입니다. 예: APIM Developer SKU는 플랫폼 업그레이드 중 Resource Health가 `Unavailable`("Upgrading", Transient)이 되어 트래픽 실패가 없어도 APIM 노드와 전체 배지가 이상이 됩니다(2026-12-04 00:03 KST 관측).
 
 ### 품질 신호: 24시간 고정과 합성 트래픽
 

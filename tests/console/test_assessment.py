@@ -334,6 +334,9 @@ def test_usd_expense_donut_preserves_small_amounts_and_rejects_incomplete_costs(
     ex = expenses()
     assert [a["value"] for a in ex["donut"]["arcs"]] == [133, 1, 274035]
     assert ex["leftover"] == 274035 and ex["legend"][1][2] == "$0"
+    # 옛 기록의 label("Debt Service")이 아니라 그룹 키로 찾은 화면 라벨을 번역해 보인다.
+    rows[5]["label"] = "Debt Service"
+    assert [label for label, *_ in expenses()["legend"]] == ["임대료", "기존 상환", "남는 돈"]
     del rows[0]["monthly_avg_cents"]
     assert expenses() is None
     rows.pop(0)

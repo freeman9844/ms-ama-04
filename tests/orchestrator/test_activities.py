@@ -585,6 +585,11 @@ def test_request_consent_fails_closed_when_lifecycle_cannot_be_scheduled(deps):
         consent_for(d)
     ((_, doc),) = [(k, v) for k, v in d.store.docs.items() if k[0] == "consents"]
     assert doc["status"] == "void" and "queue down" in doc["lifecycle_error"]
+    # 재시도가 새 동의를 만들므로 버린 동의는 제공기관에서 철회하고 원천 컨테이너도 지운다.
+    assert doc["void_cleanup"] == {"provider": "revoked", "raw": "absent"}
+    with pytest.raises(SourceError) as err:
+        d.mock.reissue_token(doc["consent_id"], doc["scopes"])
+    assert err.value.status == 401
 
 
 def test_update_doc_retries_on_etag_conflict(deps):

@@ -26,7 +26,10 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/shared", "src/policy", "src/mockapis", "src/ops", "src/agents", "src/console", "src/evals"]
+packages = [
+  "src/shared", "src/policy", "src/mockapis", "src/ops", "src/agents", "src/console", "src/evals",
+  "src/opsmetrics", "src/opsjob", "src/consolepreview",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "src/orchestrator"]

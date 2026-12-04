@@ -198,12 +198,15 @@ module keyVault 'modules/keyvault.bicep' = {
     peSubnetId: subnetId['snet-pe']
     zoneId: zoneId['privatelink.vaultcore.azure.net']
     secrets: { 'pseudonym-key': pseudonymKey }
+    // 가명 키는 오케스트레이터·콘솔만 읽으므로 그 비밀 하나로 범위를 좁힙니다(ops provision이 PSEUDONYM_KEY를 늘 채웁니다).
+    secretRoleAssignments: [
+      { secretName: 'pseudonym-key', principalId: identities.outputs.orchestratorPrincipalId, roleId: role.kvValueReader, principalType: sp }
+      { secretName: 'pseudonym-key', principalId: identities.outputs.consolePrincipalId, roleId: role.kvValueReader, principalType: sp }
+    ]
     roleAssignments: concat([
-      // 비밀 값: 가명 키(오케스트레이터·콘솔), TLS 인증서(App Gateway). smoke는 목록 확인만 합니다.
+      // TLS 인증서(App Gateway)는 볼트 범위로 읽습니다. smoke는 목록 확인만 합니다.
       // App Gateway 인증서 비밀(appgw-console)은 첫 provision 뒤 ops가 만들어 비밀 범위로 줄 수 없으므로 볼트 범위입니다.
-      { principalId: identities.outputs.orchestratorPrincipalId, roleId: role.kvValueReader, principalType: sp }
       { principalId: identities.outputs.smokePrincipalId, roleId: role.kvReader, principalType: sp }
-      { principalId: identities.outputs.consolePrincipalId, roleId: role.kvValueReader, principalType: sp }
       { principalId: identities.outputs.appgwPrincipalId, roleId: role.kvValueReader, principalType: sp }
     ], hasOperator ? [
       { principalId: operatorPrincipalId, roleId: role.kvValueAdmin, principalType: 'User' }

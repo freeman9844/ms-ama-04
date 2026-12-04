@@ -38,11 +38,18 @@ def _metric(key: str, n: dict[str, Any], throttle: float | None) -> str:
         return _("Paused")
     if n["note"] == "query failed":
         return _("Query failed")
+    if n["health"] in ("Unavailable", "Degraded"):  # 색을 정한 원인을 수치보다 먼저 보인다
+        return _health_text(n["health"])
     if key == "apim" and throttle is not None:
         return f"429 {throttle:.1f}%"
     if n["total"]:
         return _("%(pct)s failed", pct=f"{n['failed'] * 100 / n['total']:.1f}%")
     return _health_text(n["health"]) or _("No data")
+
+
+def _compact(n: int) -> str:
+    """화살표 사이 간격(60px)에 들어가도록 1만 건부터 k로 줄인다."""
+    return f"{n:,}" if n < 10_000 else f"{n / 1000:.1f}k"
 
 
 def _anchor(point: tuple[float, float], other: tuple[float, float]) -> tuple[float, float]:
@@ -76,6 +83,9 @@ def flow_view(data: dict[str, Any]) -> dict[str, Any]:
             "tx": round((x1 + x2) / 2, 1), "ty": round((y1 + y2) / 2 - 4, 1),
             "level": e["level"], "dashed": e["dashed"],
             "text": f"{e['failed'] * 100 / e['total']:.1f}%" if e["total"] else None,
+            "count": _("%(n)s calls", n=_compact(e["total"])) if e["total"] else None,
+            "title": _("%(n)s calls · %(pct)s failed", n=f"{e['total']:,}", pct=f"{e['failed'] * 100 / e['total']:.1f}%")
+            if e["total"] else None,
         })
     others = [{**o, "symbol": SYMBOLS[o["level"]]} for o in data["others"]]
     return {"width": CANVAS_W, "height": CANVAS_H, "box_w": BOX_W, "box_h": BOX_H, "nodes": nodes, "edges": edges,

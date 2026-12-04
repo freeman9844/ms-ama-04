@@ -210,7 +210,29 @@ def schedule_lifecycle(deps: Deps, doc: dict[str, Any]) -> None:
         doc["status"] = "void"
         doc["lifecycle_error"] = f"{type(e).__name__}: {e}"[:300]
         deps.store.upsert("consents", doc)
+        _discard_unscheduled(deps, doc)
         raise
+
+
+def _discard_unscheduled(deps: Deps, doc: dict[str, Any]) -> None:
+    """수명주기를 못 건 동의를 거둔다. 활동 재시도는 새 동의를 만들므로 제공기관 동의와 빈 원천 컨테이너를 남기지 않는다.
+
+    정리 실패는 문서(`void_cleanup`)에만 남기고 원래 예외를 올린다.
+    """
+    cleanup: dict[str, str] = {}
+    try:
+        cleanup["provider"] = deps.mock.revoke(doc["consent_id"])
+    except Exception as e:  # noqa: BLE001 - 정리 실패가 원래 실패를 가리지 않게 한다
+        cleanup["provider"] = f"error: {type(e).__name__}"
+    try:
+        cleanup["raw"] = "deleted" if deps.raw.delete_container(doc["raw_container"]) else "absent"
+    except Exception as e:  # noqa: BLE001
+        cleanup["raw"] = f"error: {type(e).__name__}"
+    doc["void_cleanup"] = cleanup
+    try:
+        deps.store.upsert("consents", doc)
+    except Exception:  # noqa: BLE001, S110 - void 상태는 이미 저장했다
+        pass
 
 
 def _product(payload: Mapping[str, Any]) -> UsdProduct:

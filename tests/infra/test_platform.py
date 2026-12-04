@@ -25,13 +25,19 @@ def test_key_vault_roles_for_identities_and_operator(closed):
     assert [r["properties"]["principalType"] for r in operator] == ["User"]
 
 
-def test_key_vault_value_access_is_least_privilege():
-    # 비밀 값은 읽는 ID(가명 키·TLS 인증서)만 받습니다. smoke는 목록(메타데이터)만, apps(mockapi·policy)는 없습니다.
+def test_key_vault_value_access_is_least_privilege(closed):
+    # 볼트 범위 비밀 값은 TLS 인증서를 읽는 App Gateway만, smoke는 목록(메타데이터)만 받습니다.
+    # 가명 키는 오케스트레이터·콘솔이 그 비밀 범위로만 읽습니다. apps(mockapi·policy)는 없습니다.
     [kv] = [m for m in _resources(_compile(INFRA / "resources.bicep")) if m.get("name") == "keyvault"]
-    text = json.dumps(kv["properties"]["parameters"]["roleAssignments"])
-    found = re.findall(r"outputs\.(\w+)PrincipalId\.value.{0,80}?role'\)\.(\w+)", text)
-    assert sorted(found) == [("appgw", "kvValueReader"), ("console", "kvValueReader"),
-                             ("orchestrator", "kvValueReader"), ("smoke", "kvReader")]
+    pattern = r"outputs\.(\w+)PrincipalId\.value.{0,80}?role'\)\.(\w+)"
+    vault = re.findall(pattern, json.dumps(kv["properties"]["parameters"]["roleAssignments"]))
+    assert sorted(vault) == [("appgw", "kvValueReader"), ("smoke", "kvReader")]
+    secret = kv["properties"]["parameters"]["secretRoleAssignments"]
+    assert re.findall(pattern, json.dumps(secret)) == [("orchestrator", "kvValueReader"), ("console", "kvValueReader")]
+    # 펼치기는 관리 ID principalId를 모두 같은 자리표시 값으로 채워 두 할당이 하나로 합쳐지므로 범위·역할만 봅니다.
+    scoped = [r for r in closed.of_type("Microsoft.Authorization/roleAssignments")
+              if r.get("scope", "").endswith("/secrets/pseudonym-key")]
+    assert scoped and {r["properties"]["roleDefinitionId"].rsplit("/", 1)[-1] for r in scoped} == {ROLE_KV_VALUE_READER}
 
 
 def test_no_operator_roles_without_operator_principal(variant):

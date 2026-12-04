@@ -30,3 +30,14 @@ jobs:
       # Bicep 전개 테스트(tests/infra)는 RUN_INFRA_TESTS=1일 때만 돌고 여기서는 건너뛴다.
       - name: Run all offline tests
         run: python -m pytest -q -p no:warnings
+
+  # tests/infra 전개 검사는 느려서 로컬(RUN_INFRA_TESTS=1)에 두고, CI는 Bicep 컴파일 오류만 막는다.
+  bicep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Bicep
+        run: az bicep build --file infra/main.bicep --stdout > /dev/null

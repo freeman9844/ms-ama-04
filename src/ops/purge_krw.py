@@ -1,8 +1,8 @@
 """일회성 KRW 데이터 삭제 명령: `python -m ops.purge_krw --dry-run|--execute`.
 
 코드에는 KRW 상품이 더 이상 없지만 Cosmos DB `lending`과 Blob에는 KRW 시절 문서가 남아 있다.
-이 명령은 문서를 컨테이너별 규칙으로 krw·usd·unknown으로 나누고, `--execute`일 때만 krw 문서
-(그리고 설계 §5.3에 따라 `translations` 전체)를 지운다. 판별이 애매하면(unknown) 남긴다.
+이 명령은 문서를 컨테이너별 규칙으로 krw·usd·unknown으로 나누고, `--execute`일 때만 krw 문서를 지운다.
+판별이 애매하면(unknown) 남긴다.
 
 판별 규칙은 지운 `portfolio_sql(legacy=True)`의 사본으로 이 모듈 안에 둔다.
 - applications·loans: 상품 태그(USD_V1 필드)가 하나도 없고 KRW 금액이 숫자이며 센트 금액이 없으면 krw.
@@ -11,7 +11,8 @@
   alerts의 `cap-` 문서(연락 상한 창)는 태그가 없으므로 항상 unknown(남긴다).
 - classifications: 적요(description)에 한글이 있으면 krw, 아니면 usd.
 - deletion_proofs: 이번 실행에서 krw로 판별한 동의의 consent_id면 krw, 태그가 USD이거나 USD 동의면 usd, 그 밖은 unknown.
-- translations: 판별 없이 모두 지운다(수는 unknown으로 센다).
+- translations: `lang`이 없는 옛 모양만 krw(지운다). `lang`이 있는 지금 사전 번역은 usd(남긴다).
+  설계 §5.3은 컨테이너 전체를 비우게 했지만(2026-11-29 실행), 이후 재실행이 새 사전 번역을 지우지 않게 바꿨다.
 - Blob: krw 동의의 `consent-<id>` 컨테이너만 지운다.
 - `leases` 컨테이너와 `enterprise_memory` DB는 열지도 않는다.
 
@@ -122,6 +123,19 @@ def _has_hangul(doc: Mapping[str, Any]) -> bool:
     return isinstance(description, str) and bool(_HANGUL.search(description))
 
 
+def translation_label(doc: Mapping[str, Any]) -> str:
+    """옛 모양(`lang` 없음)이면 krw, 지금 사전 번역 모양(`lang` 있음)이면 usd."""
+    return "usd" if "lang" in doc else "krw"
+
+
+def translation_protected(doc: Mapping[str, Any]) -> bool:
+    """안전 검사: 지금 모양 번역(`lang`·`text` 중 하나라도 있음)은 지우면 안 된다.
+
+    `translated_at`은 옛 모양(`en`)에도 있어 판별에 쓰지 않는다.
+    """
+    return "lang" in doc or "text" in doc
+
+
 @dataclass
 class Plan:
     name: str
@@ -136,13 +150,12 @@ class Plan:
 
 
 def _plan(name: str, docs: Iterable[dict[str, Any]], label: Callable[[dict[str, Any]], str],
-          protected: Callable[[dict[str, Any]], bool], *, delete_all: bool = False) -> Plan:
+          protected: Callable[[dict[str, Any]], bool]) -> Plan:
     plan = Plan(name)
     for doc in docs:
         plan.docs.append((label(doc), doc))
-    plan.delete = [doc for lbl, doc in plan.docs if delete_all or lbl == "krw"]
-    if not delete_all:
-        plan.violations = [str(doc.get("id")) for doc in plan.delete if protected(doc)]
+    plan.delete = [doc for lbl, doc in plan.docs if lbl == "krw"]
+    plan.violations = [str(doc.get("id")) for doc in plan.delete if protected(doc)]
     return plan
 
 
@@ -188,7 +201,7 @@ def build_plans(database: Any, blob_service: Any) -> tuple[list[Plan], Plan]:
         _plan("alerts", read("alerts"), alert_label, alert_protected),
         _plan("classifications", read("classifications"),
               lambda d: "krw" if _has_hangul(d) else "usd", lambda d: not _has_hangul(d)),
-        _plan("translations", read("translations"), lambda d: "unknown", lambda d: False, delete_all=True),
+        _plan("translations", read("translations"), lambda d: translation_label(d), translation_protected),
         consent_plan,
     ]
 
@@ -305,7 +318,7 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
     parser = argparse.ArgumentParser(prog="python -m ops.purge_krw", description="KRW 시절 문서 일회성 삭제")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="판별 수만 출력한다(쓰기 없음)")
-    mode.add_argument("--execute", action="store_true", help="krw 문서와 translations 전체를 지운다")
+    mode.add_argument("--execute", action="store_true", help="krw 문서와 옛 모양 translations를 지운다")
     args = parser.parse_args(argv)
     env = os.environ if env is None else env
     database, blob_service = connect(env)

@@ -90,6 +90,8 @@ def _docs():
             {"id": "c-gone", "consent_id": "c-gone"},
         ],
         "translations": [
+            {"id": "t0", "owner_id": "a-krw", "source": "s", "en": "old shape", "model": "m",
+             "translated_at": "2026-01-01T00:00:00+00:00"},
             {"id": "t1", "owner_id": "a-usd", "lang": "ko"},
             {"id": "t2", "owner_id": "a-krw", "lang": "en"},
         ],
@@ -124,7 +126,7 @@ def test_dry_run_counts_and_writes_nothing(capsys):
         "alerts": {"krw": 1, "usd": 1, "unknown": 1, "deleted": 0},
         "classifications": {"krw": 1, "usd": 1, "unknown": 0, "deleted": 0},
         "deletion_proofs": {"krw": 1, "usd": 1, "unknown": 1, "deleted": 0},
-        "translations": {"krw": 0, "usd": 0, "unknown": 2, "deleted": 0},
+        "translations": {"krw": 1, "usd": 2, "unknown": 0, "deleted": 0},
         "blobs": {"krw": 1, "usd": 1, "unknown": 1, "deleted": 0},
     }
     assert _snapshot(db) == _snapshot(FakeDatabase(_docs()))
@@ -137,7 +139,7 @@ def test_execute_keeps_usd_cap_and_unknown_documents(capsys):
     assert code == 0
     assert {name: counts["deleted"] for name, counts in out.items()} == {
         "applications": 1, "loans": 1, "grievances": 1, "consents": 1, "alerts": 1,
-        "classifications": 1, "deletion_proofs": 1, "translations": 2, "blobs": 1,
+        "classifications": 1, "deletion_proofs": 1, "translations": 1, "blobs": 1,
     }
     assert db.ids("applications") == {"a-usd", "a-mixed", "a-bare"}
     assert db.ids("loans") == {"l-usd"}
@@ -146,7 +148,7 @@ def test_execute_keeps_usd_cap_and_unknown_documents(capsys):
     assert db.ids("alerts") == {"ew-usd", "cap-abc:2026-01-01"}
     assert db.ids("classifications") == {"k-usd"}
     assert db.ids("deletion_proofs") == {"c-usd", "c-gone"}
-    assert db.ids("translations") == set()
+    assert db.ids("translations") == {"t1", "t2"}
     assert db.ids("leases") == {"lease-1"}
     assert "leases" not in db.opened
 
@@ -166,6 +168,15 @@ def test_broken_rule_putting_usd_in_delete_set_exits_2_without_deleting(capsys, 
     assert all(counts["deleted"] == 0 for counts in out.values())
     assert _snapshot(db) == _snapshot(FakeDatabase(_docs()))
     assert blobs.names == _blobs().names
+
+
+@pytest.mark.parametrize("mode", ["--dry-run", "--execute"])
+def test_broken_translation_rule_never_deletes_current_translations(capsys, monkeypatch, mode):
+    monkeypatch.setattr(purge_krw, "translation_label", lambda doc: "krw")
+    db, blobs = FakeDatabase(_docs()), _blobs()
+    code, out = _run(capsys, mode, db, blobs)
+    assert code == 2 and all(counts["deleted"] == 0 for counts in out.values())
+    assert db.ids("translations") == {"t0", "t1", "t2"}
 
 
 def test_usd_tagged_proof_of_krw_consent_exits_2(capsys):

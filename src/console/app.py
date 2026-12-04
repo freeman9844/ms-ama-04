@@ -103,7 +103,9 @@ from console.system_service import SystemHealth
 from console.system_view import flow_view, thresholds
 from console import translate
 from console.translate import MachineTranslation, PageTexts, mt_filters, page_scope, validate_texts
-from console.views import DECIDABLE, RawStore, case_masker, decision_for_display, detail_view, load_raw, reason_text
+from console.views import (
+    DECIDABLE, RawStore, case_masker, decision_for_display, detail_view, entered_text_for_display, load_raw, reason_text,
+)
 from journey.models import (
     CONSENT_PURPOSE,
     CONSENT_TTL_DAYS,
@@ -133,8 +135,8 @@ from shared.sellers import USD_CHANNEL_NAMES, USD_SCENE_SELLER_IDS, USD_SELLERS
 from shared.contracts import USD_V1
 
 HERE = Path(__file__).parent
-# 쿼리 문자열 "24"는 Literal[1, 24]에 그대로 맞지 않아 int로 바꾼 뒤 1·24만 허용한다.
-Hours = Annotated[Literal[1, 24], BeforeValidator(int)]
+# 쿼리 문자열 "24"는 Literal[1, 24, 168]에 그대로 맞지 않아 int로 바꾼 뒤 1·24·168(7일)만 허용한다.
+Hours = Annotated[Literal[1, 24, 168], BeforeValidator(int)]
 START_QUEUE = "applications-start"
 DECISION_QUEUE = "officer-decisions"
 REPLAY_QUEUE = "monitoring-replay"
@@ -664,13 +666,16 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         return RedirectResponse(f"/applications/{quote(req.application_id, safe='')}", status_code=303)
 
     def customer(request: Request) -> Principal:
-        """고객 페이지는 콘솔 역할을 묻지 않는다. 로그인(또는 데모 주체)만 있으면 된다."""
+        """고객 페이지는 경로의 셀러로 행동한다. 차주 신원 체계가 없으므로 데모 모드에서만 로그인만으로 열고,
+        Easy Auth 모드에서는 심사역·관리자의 대리 진입만 허용한다(다른 셀러의 신청·동의·플랜 조작 방지)."""
         if login_on and deps.demo_password is not None:
             # WAF IP 규칙을 끈 동안에는 데모 비밀번호가 유일한 진입 통제다.
             require_demo_session(request)
         user = deps.demo_principal or parse_principal(request.headers.get(PRINCIPAL_HEADER))
         if user is None:
             raise HTTPException(401, "login required")
+        if deps.demo_principal is None and not user.can_decide:
+            raise HTTPException(403, "CreditOfficer or CreditManager role required")
         return user
 
     async def customer_form(request: Request) -> Posted:
@@ -1368,13 +1373,18 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         owner = doc["application_id"]
         record = doc.get("record") or {}
         decision = record.get("officer_decision")
-        mask_decision = decision and not user.can_restore
         application, _ = read_raw(lambda: deps.store.get(owner), owner)
         raw = read_raw(lambda: load_raw(deps.raw, application), owner)[0] if application else None
         texts = page_texts(raw, owner, translation_scope("applications", application or {}))
-        if mask_decision:
-            shown = decision_for_display(decision, case_masker(raw, deps.pseudonym_key).mask if raw else None)
-            doc = {**doc, "record": {**record, "officer_decision": shown}}
+        if not user.can_restore:
+            # 이의 내용·결정 사유·조건·회신은 입력된 그대로 저장된다. 감사자에게는 이 건의 가명처리기로 가려 보여 준다.
+            mask = case_masker(raw, deps.pseudonym_key).mask if raw else None
+            doc = entered_text_for_display(doc, ("text",), mask)
+            if decision:
+                doc["record"] = {**record, "officer_decision": decision_for_display(decision, mask)}
+            if doc.get("decision"):
+                doc["decision"] = decision_for_display(doc["decision"], mask)
+            doc["reply"] = entered_text_for_display(doc.get("reply"), ("title", "body"), mask)
         return render("grievance.html", user, status_code, texts=texts, g=doc, **ctx)
 
     @app.get("/grievances/{application_id}/{grievance_id}", response_class=HTMLResponse)
