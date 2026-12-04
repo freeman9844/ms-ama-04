@@ -494,8 +494,10 @@ class PreviewSystemSource:
         ("gw-officer-chat", "agents", 60, 0, 2100), ("gw-translator", "agents", 30, 0, 600),
         ("gw-txn-classifier", "decision", 40, 0, 450),
     ]
+    # gw-data-assembly는 GATEWAY에도 없는 미사용 줄이라 여기서도 뺀다(남겨두면 호출 0건인데
+    # 토큰만 90,000/TPM 3.8%로 잡혀, 타일은 "미사용"인데 표는 사용 중인 것처럼 보인다).
     TOKENS_PER_HOUR = {"gw-analyst": 6_000_000, "gw-early-warning": 1_200_000, "gw-reviewer": 500_000,
-                       "gw-data-assembly": 90_000, "gw-txn-classifier": 300_000, "gw-collections": 20_000,
+                       "gw-txn-classifier": 300_000, "gw-collections": 20_000,
                        "gw-officer-chat": 700_000, "gw-translator": 80_000}
 
     def resources(self) -> list[dict[str, str]]:
