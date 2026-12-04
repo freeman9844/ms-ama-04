@@ -73,6 +73,7 @@ EDGES: tuple[Edge, ...] = (
     Edge("console", "cosmos", "dep", "console|documents.azure.com"),
     Edge("console", "queues", "dep", "console|queue.core.windows.net"),
     Edge("queues", "orchestrator", "requests", "func-"),
+    Edge("console", "foundry", "dep", "console|services.ai.azure.com"),
     Edge("orchestrator", "foundry", "dep", "orchestrator|services.ai.azure.com"),
     Edge("foundry", "apim", "gateway", "agents"),
     Edge("orchestrator", "apim", "gateway", "decision", dashed=True),
@@ -107,6 +108,14 @@ AGENTS: tuple[Agent, ...] = (
     Agent("officer-assistant", "gw-officer-chat", 200000),
     Agent("console-translator", "gw-translator", 50000),
 )
+
+AGENT_LANES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("review", ("txn-classifier", "underwriting-analyst", "underwriting-reviewer")),
+    ("post", ("early-warning-investigator", "collections-agent", "consent-notice-agent")),
+    ("console", ("officer-assistant", "console-translator")),
+    ("unused", ("data-assembly", "grievance-reply-agent")),
+)
+UNUSED_AGENTS: frozenset[str] = frozenset(AGENT_LANES[-1][1])
 
 DECISION_ROW = "txn-classifier (Decision-1.1)"
 
@@ -149,6 +158,13 @@ def agent_system_level(total: int, failed: int, throttled: int) -> Level:
     if _fail_over(total, failed, FAIL_WARN_PCT) or _fail_over(total, throttled, THROTTLE_WARN_PCT):
         return Level.WARN
     return Level.OK
+
+
+def agent_bucket(agent: str, level: Level, total: int) -> str:
+    """GRAY는 초록이 아니다. 미사용 에이전트의 0건만 'unused'이고, 나머지 GRAY는 'low'다."""
+    if level is not Level.GRAY:
+        return level.value
+    return "unused" if agent in UNUSED_AGENTS and total == 0 else "low"
 
 
 def quality_level(agent: str, adopted: int, total: int) -> Level:
