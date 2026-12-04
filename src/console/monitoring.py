@@ -13,7 +13,7 @@ from agents.pretranslate import load_case_raw
 from agents.repayment import item_amount, item_key
 from console import i18n
 from console.i18n import _
-from console.views import RawData, RawStore, _map_strings, _text_functions
+from console.views import RawData, RawStore, _map_strings, _text_functions, entered_text_for_display
 from shared.auto_adjust import auto_adjust_state
 from shared.product_context import is_usd
 
@@ -321,6 +321,15 @@ def loan_view(
         for t in (raw.transactions if raw else ())
         if t.txn_id in wanted
     ]
+    plan = _plan_view(loan.get("repayment") or {})
+    if not restore:
+        # 심사역이 입력한 사유는 쓸 때 가명처리하지 않는다. 감사자에게는 이 건의 가명처리기로 가려 보여 준다.
+        officer_text = raw_text if raw else None
+        for item in (*shown, *cases):
+            item["restructure"] = entered_text_for_display(item.get("restructure"), ("reason",), officer_text)
+        for case in cases:
+            case["proposal"] = entered_text_for_display(case.get("proposal"), ("decision_reason",), officer_text)
+        plan["plan_change"] = entered_text_for_display(plan["plan_change"], ("reason",), officer_text)
     return {
         "loan": loan,
         "monitoring": mon,
@@ -336,7 +345,7 @@ def loan_view(
         "market_note": _("No marketplace data") if usd and weeks and not market_rows else None,
         "basis_cards": _basis_cards(loan, weeks),
         **({"signal_hits": signal_metrics(weeks)} if usd else {}),
-        **_plan_view(loan.get("repayment") or {}),
+        **plan,
         "holds": sorted(mon.get("holds") or (), key=lambda h: list(HOLD_LABELS).index(h) if h in HOLD_LABELS else 99),
         "auto_adjust": auto_adjust_state(loan),
     }

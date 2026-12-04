@@ -103,7 +103,9 @@ from console.system_service import SystemHealth
 from console.system_view import flow_view, thresholds
 from console import translate
 from console.translate import MachineTranslation, PageTexts, mt_filters, page_scope, validate_texts
-from console.views import DECIDABLE, RawStore, case_masker, decision_for_display, detail_view, load_raw, reason_text
+from console.views import (
+    DECIDABLE, RawStore, case_masker, decision_for_display, detail_view, entered_text_for_display, load_raw, reason_text,
+)
 from journey.models import (
     CONSENT_PURPOSE,
     CONSENT_TTL_DAYS,
@@ -1371,13 +1373,18 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         owner = doc["application_id"]
         record = doc.get("record") or {}
         decision = record.get("officer_decision")
-        mask_decision = decision and not user.can_restore
         application, _ = read_raw(lambda: deps.store.get(owner), owner)
         raw = read_raw(lambda: load_raw(deps.raw, application), owner)[0] if application else None
         texts = page_texts(raw, owner, translation_scope("applications", application or {}))
-        if mask_decision:
-            shown = decision_for_display(decision, case_masker(raw, deps.pseudonym_key).mask if raw else None)
-            doc = {**doc, "record": {**record, "officer_decision": shown}}
+        if not user.can_restore:
+            # 이의 내용·결정 사유·조건·회신은 입력된 그대로 저장된다. 감사자에게는 이 건의 가명처리기로 가려 보여 준다.
+            mask = case_masker(raw, deps.pseudonym_key).mask if raw else None
+            doc = entered_text_for_display(doc, ("text",), mask)
+            if decision:
+                doc["record"] = {**record, "officer_decision": decision_for_display(decision, mask)}
+            if doc.get("decision"):
+                doc["decision"] = decision_for_display(doc["decision"], mask)
+            doc["reply"] = entered_text_for_display(doc.get("reply"), ("title", "body"), mask)
         return render("grievance.html", user, status_code, texts=texts, g=doc, **ctx)
 
     @app.get("/grievances/{application_id}/{grievance_id}", response_class=HTMLResponse)

@@ -340,6 +340,7 @@
   "%(v)s": "%(v)s건",
   "%(v)s months": "%(v)s개월",
   "The decision reason and conditions cannot be shown as pseudonyms without the source data.": "원천 자료가 없어 결정 사유와 조건을 가명 표시할 수 없습니다.",
+  "This text cannot be shown as pseudonyms without the source data.": "원천 자료가 없어 이 문구를 가명 표시할 수 없습니다.",
   "The reviewed opinion supports approving the full request.": "검토를 통과한 의견은 신청액 전액 승인을 지지합니다.",
   "Defer judgment on the full request until the outstanding evidence is verified.": "남은 근거를 확인할 때까지 신청액 전액에 대한 판단을 보류하세요.",
   "The reviewed opinion does not support approval of the full request.": "검토를 통과한 의견은 신청액 전액 승인을 지지하지 않습니다.",
