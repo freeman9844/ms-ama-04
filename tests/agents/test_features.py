@@ -183,8 +183,7 @@ def _complete(txns):
 def test_expense_breakdown_groups_sum_to_average_outflow(cases):
     case = cases["seller-dailylook-01"]
     uw = _underwrite(cases, "seller-dailylook-01")
-    assert [(e["group"], e["label"]) for e in uw.expense_breakdown] == [
-        (g, g.replace("_", " ").title()) for g, _ in EXPENSE_GROUPS]
+    assert [(e["group"], e["label"]) for e in uw.expense_breakdown] == list(EXPENSE_GROUPS)
     outflow = -sum(t.amount_cents for t in _complete(case.transactions) if t.amount_cents < 0) / uw.features.months_of_history
     assert abs(sum(_expenses(uw).values()) - outflow) <= len(EXPENSE_GROUPS)
 
