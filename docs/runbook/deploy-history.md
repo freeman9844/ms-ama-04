@@ -1362,3 +1362,44 @@ python -m ops smoke
   - `ops smoke` `job-smoke-b1tpz00` 성공(Service Bus 발송 점검 포함), 콘솔 관문 데모 로그인 확인.
 - **끝 상태:** Service Bus 켜짐(월 약 $677 추가, [비용 모델](../cost-model.md)). 창 상태·WAF 설정은 바꾸지 않았습니다.
 - **되돌릴 때:** `python -m ops pause`로 네임스페이스를 지우면 다시 인라인 모드로 동작합니다. 재생 중인 대출이 있으면 끝난 뒤에 지웁니다(구독에 남은 메시지는 삭제와 함께 사라집니다).
+
+## 2026-12-03 사전 동의 상환 계획 자동 조정(PR #61)과 시스템 상태 화면(PR #64)
+
+- **범위:**
+  - PR #61(`9d60f2a`): 선택 약관에 사전 동의한 대출은 2단계 상환일 이동과 3단계 분할을 자동으로 적용합니다.
+  - PR #64(`4ba91c1`): 콘솔에 시스템 상태 화면 `/system`을 더했습니다. Bicep이 콘솔에 `MONITOR_*` 환경 변수와 Monitoring Reader 역할을 줍니다.
+- **배포 순서:** `window open --acr` → `ops deploy console`(`20261203144045`, 리비전 `ca-console--0000094`) → `azd provision --no-prompt`(9분 26초) → `ops deploy orchestrator` → `window close` → `ops smoke` `job-smoke-zjvxwr1` 성공.
+- **확인:**
+  - `ca-console`에 `MONITOR_WORKSPACE_ID`·`MONITOR_SCOPE`·`MONITOR_APPI_ID`·`MONITOR_WORKBOOK_ID`·`MONITOR_APIM_ID`가 들어갔습니다.
+  - 데모 로그인 뒤 `/system` 200, `/system/flow?hours=1` 200(7.9초), 조회 실패 0건.
+- **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. 프로비저닝 뒤 Functions 접근 제한은 `Deny all` 하나만 남았습니다(이전에는 `operator`와 `Deny all`). 더 좁은 상태이고, 다음 `window open`이 `operator` 규칙을 다시 넣습니다.
+
+## 2026-12-04 시스템 상태 화면 7일 기간·화살표 호출 수(PR #65)
+
+- **범위(`216ecb8`):**
+  - 기간에 "Last 7 days"(`hours=168`)를 더했습니다. 7일 조회는 구역마다 3\~5초로, 10초 구역 마감 안입니다.
+  - 화살표 라벨을 두 줄로 바꿨습니다. 위는 호출 수(1만 미만은 그대로, 이상은 `x.xk`), 아래는 실패율이고, 마우스를 올리면 정확한 호출 수가 보입니다.
+  - 노드 라벨은 Resource Health가 `Unavailable`·`Degraded`이면 비율보다 상태를 먼저 보여 줍니다.
+- **배경:** 종합 배지가 critical인데 화면은 정상처럼 보였습니다. 원인은 APIM(Developer SKU)의 플랫폼 업그레이드로 Resource Health가 `Unavailable`(Unplanned/Transient)이었던 것입니다. 판정은 맞았지만 노드 라벨이 "429 0.0%"만 보여 줘 원인이 드러나지 않았습니다.
+- **배포 순서:** `window open --acr` → `ops deploy console`(`20261203154303`, 리비전 `ca-console--0000095`, 트래픽 100%, Healthy) → `window close` → `ops smoke` `job-smoke-gcif7yl` 성공.
+- **확인:** `/system?hours=168` 200, "Last 7 days" 링크, 화살표 호출 수 14개 표시, 조회 실패 0건. 배포 시점에 APIM은 `Available`로 돌아와 있었고, 7일 배지는 warn(Foundry 실패 2.1%, APIM 429 5.5%)이었습니다.
+- **끝 상태:** 창 닫힘. 인프라 변경 없음. WAF 설정 유지.
+
+## 2026-12-04 저장소 리뷰 수정 배포(PR #68), 가명 키 권한 비밀 범위로 축소
+
+- **범위(`db19fe5`):**
+  - Key Vault: 가명 키 `pseudonym-key`를 읽는 권한(Key Vault Secrets User)을 오케스트레이터·콘솔에 비밀 범위로만 줍니다. App Gateway 인증서용 볼트 범위 권한은 그대로입니다.
+  - 콘솔: Easy Auth 모드에서는 고객 페이지에 심사역·관리자만 대리로 들어갑니다(데모 모드는 그대로). 감사자에게는 이의 내용·결정·회신을 가명으로 가려 보여 줍니다.
+  - 오케스트레이터: 수명주기를 걸지 못한 동의는 제공기관 동의와 원천 컨테이너를 정리합니다. 동의 목적 종료는 재시도합니다.
+  - 지출 구성 라벨을 그룹 정의 라벨로 표시합니다.
+  - 같은 시점에 문서만 바꾼 PR #66(`a040dec`)과 이력만 바꾼 PR #67(`efecfc6`)도 병합됐습니다. 이 둘은 배포 대상이 없습니다.
+- **배포 순서:** `window open --acr`(빠른 경로 0.6분) → `ops deploy console --provision`(`20261204013710`, 리비전 `ca-console--0000096`, 프로비저닝 4분 35초, 합계 6.1분) → `ops deploy orchestrator`(2.8분, SCM 출구 IP 임시 규칙 `operator-egress` 자동 추가·삭제) → `window close`(0.4분) → `ops smoke` `job-smoke-nr2n8le` 성공(10.3분, 멈춰 있던 App Gateway를 다시 시작).
+- **옛 권한 정리:** 증분 배포는 옛 할당을 지우지 않으므로([배포](deploy.md)), smoke 성공 뒤 볼트 범위 Key Vault Secrets User 중 `id-orch-amalend`·`id-console-amalend` 할당 두 개를 지웠습니다. 비밀 `pseudonym-key` 범위에는 두 ID의 할당이 새로 있습니다. 볼트 범위에는 `id-appgw-amalend`(Secrets User)와 `id-smoke-amalend`(Reader)만 남았습니다.
+- **정리 뒤 확인:**
+  - 두 앱은 시작할 때 `SecretClient.get_secret("pseudonym-key")`로 키를 읽습니다. 그래서 콘솔 리비전과 Function App을 재시작해 새 권한만으로 읽히는지 확인했습니다.
+  - 콘솔은 Healthy였고, 데모 로그인 뒤 신청 상세(`/applications/app-20261203-50f0b4`)와 `/system`이 200이었습니다.
+  - Functions는 재시작 뒤 15분 동안 예외가 0건이었습니다. `start_application`·`assemble_data`·`underwrite` 등 요청도 모두 성공했습니다.
+- **끝 상태:** 창 닫힘. Functions 접근 제한은 `Deny all` 하나입니다. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. App Gateway 실행 중.
+- **되돌릴 때:**
+  - 코드는 PR #67 머지 커밋 `efecfc6`으로 `ops deploy console`·`ops deploy orchestrator`를 다시 합니다.
+  - 권한은 `efecfc6`의 Bicep으로 프로비저닝하면 볼트 범위 할당이 다시 생깁니다(같은 이름의 GUID라 충돌하지 않습니다).
