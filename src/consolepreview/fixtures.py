@@ -470,11 +470,12 @@ class PreviewSystemSource:
             {"role": "func-preview", "total": 300, "failed": 1},
             {"role": "policy", "total": 200, "failed": 0},
             {"role": "mockapi", "total": 100, "failed": 2},
-            {"role": "apim-preview", "total": 623, "failed": 37},
+            {"role": "apim-preview", "total": 575, "failed": 37},
         ],
         "dependencies": [
             {"role": "console", "target": "cosmos-preview.documents.azure.com", "total": 400, "failed": 1, "p95_ms": 12},
             {"role": "console", "target": "stfnpreview.queue.core.windows.net", "total": 120, "failed": 0, "p95_ms": 8},
+            {"role": "console", "target": "aispreview.services.ai.azure.com", "total": 90, "failed": 0, "p95_ms": 1500},
             {"role": "orchestrator", "target": "aispreview.services.ai.azure.com", "total": 90, "failed": 0, "p95_ms": 1800},
             {"role": "orchestrator", "target": "ca-policy-preview.example.invalid", "total": 200, "failed": 0, "p95_ms": 35},
             {"role": "orchestrator", "target": "ca-mockapi-preview.example.invalid", "total": 100, "failed": 2, "p95_ms": 60},
@@ -483,12 +484,13 @@ class PreviewSystemSource:
             {"role": "orchestrator", "target": "kv-preview.vault.azure.net", "total": 40, "failed": 0, "p95_ms": 9},
         ],
     }
-    # (구독, API, 호출, 429). 429 합계 37/623이 약 5.9%라 경보 alert-gateway-throttle이 켜진다.
+    # (구독, API, 호출, 429). `data-assembly`·`grievance-reply-agent`는 미사용 줄이라 행을 빼 호출 0건(회색 "미사용")으로
+    # 보이게 한다. 429 합계 37/575가 약 6.4%라 경보 alert-gateway-throttle이 켜진다.
     GATEWAY = [
         ("gw-analyst", "agents", 150, 30, 6200), ("gw-early-warning", "agents", 80, 7, 4100),
-        ("gw-reviewer", "agents", 60, 0, 3300), ("gw-data-assembly", "agents", 40, 0, 900),
+        ("gw-reviewer", "agents", 60, 0, 3300),
         ("gw-txn-classifier", "agents", 120, 0, 700), ("gw-collections", "agents", 25, 0, 1500),
-        ("gw-consent-notice", "agents", 10, 0, 800), ("gw-grievance", "agents", 8, 0, 900),
+        ("gw-consent-notice", "agents", 10, 0, 800),
         ("gw-officer-chat", "agents", 60, 0, 2100), ("gw-translator", "agents", 30, 0, 600),
         ("gw-txn-classifier", "decision", 40, 0, 450),
     ]
@@ -540,7 +542,7 @@ class PreviewSystemSource:
             case "pretranslate":
                 return [{"n": 0}]
             case "alert-gateway-throttle":
-                return [{"total": 623, "throttled": 37}]
+                return [{"total": 575, "throttled": 37}]
             case _:
                 return []
 
