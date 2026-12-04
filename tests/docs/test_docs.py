@@ -170,10 +170,10 @@ def test_recording_required_clips_exist():
     assert missing == []
 
 
-@pytest.mark.parametrize("name", RECORDING_CLIPS)
-def test_recording_clip_has_required_sections(name):
-    text = (ROOT / "docs" / "demo" / "recording" / name).read_text(encoding="utf-8")
-    assert [sec for sec in RECORDING_CLIP_SECTIONS if sec not in text] == []
+@pytest.mark.parametrize("doc", sorted((ROOT / "docs" / "demo" / "recording").glob("clip-*.md")), ids=_id)
+def test_recording_clip_has_required_sections(doc):
+    headings = re.findall(r"^## .+$", _text(doc), re.M)
+    assert headings == list(RECORDING_CLIP_SECTIONS)
 
 
 def test_recording_safety_warnings_present():

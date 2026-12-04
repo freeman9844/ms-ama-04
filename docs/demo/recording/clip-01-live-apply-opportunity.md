@@ -18,7 +18,7 @@
 - [ ] `agw-amalend`가 `Running`이고 `USD_ORIGINATION_ENABLED=true`로 신규 USD 접수가 열려 있음.
 - [ ] 콘솔 `/login`에 `demo.officer`로 로그인 완료(비밀번호·로그인 화면은 녹화에 포함하지 않음).
 - [ ] 콘솔 화면 언어가 기본 **English** 상태임.
-- [ ] `/apply?applicant_id=seller-snackbox-22` 접속 시 `Apply` 버튼(`#apply-submit`)이 활성 상태임.
+- [ ] `/apply?applicant_id=seller-snackbox-22` 접속 시 `"New USD applications are not open yet."` 안내문이 없고(`#apply-submit`에 `data-closed` 속성 없음), 필수 체크박스 3개를 모두 체크하면 `Apply` 버튼(`#apply-submit`)이 활성화됨.
 - [ ] 만일의 지연에 대비해 대체 건 **O1**(`app-20261125-5ea829`) 접속 가능 여부를 확인함.
 
 ## 3. 녹화 시작 상태
@@ -35,8 +35,8 @@
 | 2 | `Consent to data use` 카드에서 필수 체크박스 3개(`input.consent`)를 순서대로 클릭 | 은행 계좌·홈택스·PG/마켓 정산 기록 3개 체크박스가 모두 체크됨 (동의 범위 4종 생성) | 각 0.5초 간격 |
 | 3 | `Loan terms` 카드로 스크롤해 `input[name="requested_amount_usd"]`=`5000`, `input[name="requested_tenor_months"]`=`6` 확인 | 금액 `$5,000`·기간 `6`개월 확인. **`#auto-adjust-consent input[name="auto_adjust"]` 선택 체크박스는 절대 체크하지 않음** | 2초 정지 |
 | 4 | `#apply-submit` (`Apply`) 버튼 클릭 | `/apply/<새 ID>` 접수 현황(`Application status`) 화면으로 전환, 새로 발급된 신청 ID 노출(별도 메모) | 2\~3초 정지 |
-| 5 | 심사 완료(`Awaiting officer`)까지 대기 (약 60초) | `Timeline` 진행 상태가 `Agent assessment` 등을 거쳐 `Awaiting officer`가 될 때까지 대기 | **`[편집 컷]`** (약 60초 대기 구간 삭제) |
-| 6 | `/applications/<새 ID>` 열기 → `#tab-policy-tab` (`Policy decision`) 탭 클릭 | 상단 버전 `usd-v2`, 비교 줄 `Bank and tax records only` **Refer to officer** → `With settlement and marketplace data` **Eligible** | 3\~4초 정지 |
+| 5 | 고객 접수 화면(`/apply/<새 ID>`)에서 심사 완료까지 대기 (약 60초) | `Application status` 스테퍼가 `Received` → `Data review` → `Officer review`로 진행해 **`Under officer review`**("A credit officer is reviewing your application.")가 될 때까지 대기 | **`[편집 컷]`** (약 60초 대기 구간 삭제) |
+| 6 | 심사역 콘솔 `/applications/<새 ID>` 열기(`Awaiting officer` 상태 확인) → `#tab-policy-tab` (`Policy decision`) 탭 클릭 | 상단 버전 `usd-v2`, 비교 줄 `Bank and tax records only` **Refer to officer** → `With settlement and marketplace data` **Eligible** | 3\~4초 정지 |
 | 7 | `Policy decision` 탭 아래 `Why the decision changed`와 `Seller data substitutions` 표로 스크롤 | `R103` ("Insufficient cash buffer")을 `S003` ("Fast, fully reconciled settlements offset a thin cash buffer")이 대체한 내용과 충족 조건(✓) | 3\~4초 정지 |
 | 8 | `#tab-decision-tab` (`Officer decision`) 탭 클릭 | `Decision` 라디오 `Approve` 선택, `Approved amount (USD)`(`input[name="amount_usd"]`)에 `5000` 확인 (적격 판정이므로 `Reason`은 선택 입력) | 2초 정지 |
 | 9 | `form[data-decision-form] button[type="submit"]` (`Send decision`) 클릭 | 큐 접수 안내("Decision (approve) sent to the queue...") 후 상세 화면으로 돌아와 상단 상태 배지가 **Approved**로 바뀐 모습 확인 | 3초 정지 후 녹화 종료 |

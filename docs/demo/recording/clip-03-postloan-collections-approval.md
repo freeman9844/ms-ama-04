@@ -9,7 +9,7 @@
 | 클립 ID | `clip-03` (메인 3) |
 | 대상 셀러 | `seller-dailylook-01` (Seongsu Daily Look, `L1` 새로 생성) |
 | 정책·시나리오 근거 | `usd-v2` (`src/policy/rulesets/usd-v2.yaml`), `tests/mockapis/test_usd_scenes.py`, `src/mockapis/postloan.py` |
-| 핵심 흐름 | `/loans/<새 ID>` 26주 재생 → 경보 상승(4주차 `watch` → 5주차 `medium` → 7주차 `high`) → 9주차 고객 응답 멈춤·`Keep current schedule` 선택 → `Continue replay` → 3회차 미납 → `Collections proposal` (`Awaiting officer approval`, 상환 곤란 신호) 승인 |
+| 핵심 흐름 | `/loans/<새 ID>` 26주 재생 → 경보 상승(4주차 `Watch` → 5주차 `Medium` → 7주차(실행일에 따라 8주차) `High`) → 8\~9주차 고객 응답 멈춤·`Keep current schedule` 선택 → `Continue replay` → 3회차 미납 → `Collections proposal` (`Awaiting officer approval`, 상환 곤란 신호) 승인 |
 | 실행 방식 | 신청·승인은 녹화 전 사전 준비로 완료하고, `/loans/<새 ID>` 26주 재생부터 추심 승인까지 촬영 |
 | 상태 소모 여부 | **결정 1회 소모** (추심 제안 승인 완료 후 같은 건 재승인 불가) |
 
@@ -36,14 +36,14 @@
 |---|---|---|---|
 | 1 | `/loans/<새 ID>` 최상단 유지 | `seller-dailylook-01` (Seongsu Daily Look) 대출 정보, `Replay progress` `0/26 weeks`, `Replay 26 post-loan weeks` 버튼 | 2\~3초 정지 |
 | 2 | `form[action$="/replay"] button[type="submit"]` (`Replay 26 post-loan weeks`) 클릭 | 재생 시작 배너(`Replay in progress`) 표시 확인 | 2초 정지 |
-| 3 | 주간 재생이 9주차 멈춤까지 진행되는 동안 대기 (자동 새로고침) | 경보 사다리 상승 포착: `#watch-journal` (`Agent watch journal`)과 주간 차트에서 **4주차 `watch`**, **5주차 `medium`**, **7주차 `high`** 단계가 보이는 프레임 확보 | **`[편집 컷/배속 구간]`** (대기 중 불필요한 반복 새로고침은 컷, 4·5·7주차 경보 프레임은 각 2\~3초 유지) |
-| 4 | 9주차 무렵 재생 일시 정지 확인 (`section.resume-card`) | `Awaiting customer response` 배지와 `Replay paused after processing week N. Pending items:` 안내 카드(최종 영상에 유지) | 2\~3초 정지 |
+| 3 | 주간 재생이 8\~9주차 멈춤까지 진행되는 동안 대기 (자동 새로고침) | 경보 사다리 상승 포착: `#watch-journal` (`Agent watch journal`)과 주간 차트에서 **4주차 `Watch`**, **5주차 `Medium`**, **7주차(실행일에 따라 8주차) `High`** 단계가 보이는 프레임 확보 | **`[편집 컷/배속 구간]`** (대기 중 불필요한 반복 새로고침은 컷, 4·5·7(또는 8)주차 경보 프레임은 각 2\~3초 유지) |
+| 4 | 8\~9주차 무렵 재생 일시 정지 확인 (`section.resume-card`) | `Awaiting customer response` 배지와 `Replay paused after processing week N. Pending items:` 안내 카드(최종 영상에 유지) | 2\~3초 정지 |
 | 5 | 고객 콘솔 `/borrower/seller-dailylook-01/plans`로 이동 (최종 영상에 유지) | `Repayment plan offer` (`#self-plan`) 섹션의 제안 표와 선택 옵션 전체 | 2\~3초 정지 |
-| 6 | `form[action*="/plan"] button[name="option"]` 중 `Choose: Keep current schedule` 클릭 | 안내 문구가 `Your current schedule stays in place.`로 바뀐 화면 확인 | 2초 정지 |
+| 6 | `form[action$="/plan"] button[name="option"][value="keep"]` (`Choose: Keep current schedule`) 클릭 → 접수 화면에서 `Back to repayment plan` 클릭 | 접수 확인("Plan (Keep current schedule) selected...") 후 `/borrower/seller-dailylook-01/plans`로 돌아와(반영 대기 1\~2초, 필요 시 새로고침) 안내 문구 `Your current schedule stays in place.` 확인 | 2초 정지 |
 | 7 | `/loans/<새 ID>`로 복귀해 `section.resume-card` 확인 후 `form[action$="/replay/resume"] button[type="submit"]` (`Continue replay`) 클릭 | `Continue the replay?` · `All pending decisions are done.` 카드에서 `Continue replay` 클릭 | 2초 정지 |
 | 8 | 재생 재개 후 3회차 미납 발생·일시 정지(약 13주차)까지 대기 | `Replay in progress` 진행 구간 대기 | **`[편집 컷]`** (대기 구간 삭제, 전후 1\~2초 여유) |
 | 9 | 3회차 미납 케이스의 `Collections proposal` 카드로 스크롤 | `Collections proposal` 옆 **`Awaiting officer approval`** 상태, `Why officer approval: Hardship signal: …`, `Basis`, `Policy check results`, `Message to send to the customer` 블록을 차례로 비춤 | 각 항목 3초 정지 |
-| 10 | `Collections proposal decision` 폼에서 `Approve (send the proposed message as is)` 선택 확인 | **`input[name="include_hardship"]` 체크박스는 체크하지 않은 상태** 유지, `Send decision` (`form[data-decision-form] button[type="submit"]`) 클릭 | 2초 정지 |
+| 10 | `Collections proposal decision` 폼에서 `Approve (send the proposed message as is)` 선택 확인 | **`input[name="include_hardship"]` 체크박스는 체크하지 않은 상태** 유지, `Send decision` (`form[action$="/proposal"] button[type="submit"]`) 클릭 | 2초 정지 |
 | 11 | 결정 반영 후 `Collections proposal` 카드 재확인 | 승인 결과와 `Delivery result` 확인 (`08:00\~21:00 KST` 밖이면 `Deferred (Outside contact hours)`가 정상 기록됨) | 3초 정지 후 녹화 종료 |
 
 ## 5. 화면 검증 체크포인트
@@ -51,8 +51,8 @@
 녹화 직후 영상을 재생해 아래 항목이 또렷하게 잡혔는지 확인합니다.
 
 - [ ] `/loans/<새 ID>`에서 `Replay 26 post-loan weeks` 클릭부터 재생이 시작되는 장면이 보임.
-- [ ] 경보 상승 사다리(**4주차 `watch` → 5주차 `medium` → 7주차 `high`**)가 `Agent watch journal` 또는 경보 카드에 또렷함.
-- [ ] 9주차 고객 안내 멈춤(`section.resume-card`) → `/borrower/seller-dailylook-01/plans`에서 `Choose: Keep current schedule` 선택(`Your current schedule stays in place.`) → `Continue replay` 흐름이 끊김 없이 최종 영상에 포함됨.
+- [ ] 경보 상승 사다리(**4주차 `Watch` → 5주차 `Medium` → 7주차(실행일에 따라 8주차) `High`**)가 `Agent watch journal` 또는 경보 카드에 또렷함.
+- [ ] 8\~9주차 고객 안내 멈춤(`section.resume-card`) → `/borrower/seller-dailylook-01/plans`에서 `Choose: Keep current schedule` 선택(`Your current schedule stays in place.`) → `Continue replay` 흐름이 끊김 없이 최종 영상에 포함됨.
 - [ ] 3회차 미납 후 `Collections proposal` 카드에 `Awaiting officer approval`과 `Why officer approval: Hardship signal: …`, `Basis`, `Policy check results`, `Message to send to the customer`가 선명함.
 - [ ] `Approve (send the proposed message as is)` 선택(`include_hardship` 미체크) 및 `Send decision` 제출 후 결정·`Delivery result` 반영이 보임.
 

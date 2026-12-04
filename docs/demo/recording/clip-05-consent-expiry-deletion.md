@@ -32,8 +32,8 @@
 | 단계 | 동작 및 대상 UI (영어 원문 · 셀렉터) | 화면 포커스 (카메라에 잡을 내용) | 정지 / 컷 |
 |---|---|---|---|
 | 1 | `/applications/<대상 ID>`의 `#tab-consent-tab` (`Consent & data`) 탭 유지 | `Consent` 표의 `Consent ID`, `Scopes` 4종, `Status` (`Active`), `Expire now (demo)` 버튼 | 2\~3초 정지 |
-| 2 | `Active` 행의 `Expire now (demo)` 버튼(`form[action*="/consents/"] button[type="submit"]`) 클릭 | 만료 요청이 접수된 안내 화면 확인 | 2초 정지 |
-| 3 | 삭제 증명 생성 완료까지 대기 (약 13초, 2026-12-03 실측) | `/applications/<대상 ID>`의 `Consent & data` 탭을 새로고침해 `Deletion proof` 링크(`a[href^="/consents/"]`)가 생성되고 `(incomplete)`가 사라질 때까지 대기 | **`[편집 컷]`** (약 13초 대기 구간 삭제, 전후 1\~2초 여유) |
+| 2 | `Active` 행의 `Expire now (demo)` 버튼(`form[action$="/expire_now"] button[type="submit"]`) 클릭 | 만료 요청 접수 화면(`Back to application details` 링크 포함, 자동 리다이렉트 없음) 확인 | 2초 정지 |
+| 3 | `Back to application details` 클릭(또는 `/applications/<대상 ID>`의 `#tab-consent-tab` 복귀) 후 삭제 증명 완료까지 대기 (약 13초, 2026-12-03 실측) | `Consent & data` 탭을 새로고침해 `Deletion proof` 링크(`a[href^="/consents/"]`)가 생성되고 `(incomplete)`가 사라질 때까지 대기 | **`[편집 컷]`** (약 13초 대기 구간 삭제, 전후 1\~2초 여유) |
 | 4 | `Consent` 표에서 `Deletion proof` 링크(`a[href^="/consents/"]`) 클릭 | `/consents/<ID>/proof` 화면 진입: 상단 `Deletion proof <ID>` 제목과 초록색 **`Complete`** 배지, 메타 정보(`Reason`, `Deleted at`, `Event: Published`) | 3초 정지 |
 | 5 | `Deleted items` 표로 스크롤 | 원천 Blob 컨테이너·동의 레지스트리·Foundry 리소스 등 항목별 삭제 결과와 **`Verified`** 검증 열 | 3초 정지 |
 | 6 | `Source data inventory before deletion` 표로 스크롤 | 삭제 직전 원천 파일 목록, 바이트 크기, 전체 및 파일별 **`sha256`** 해시 목록 | 3초 정지 |
