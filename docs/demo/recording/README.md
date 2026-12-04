@@ -10,7 +10,10 @@
 
 | 클립 | 문서 | 대상 셀러 | 실행 방식 | 예상 녹화(대기 포함) / 편집 후 감각 | 상태 소모 여부 |
 |---|---|---|---|---|---|
-<!-- 클립 행은 각 클립 문서 작성 시 순차 등록 -->
+| Clip 01 | [첫 장면 + 라이브 신청·기회 대조·승인](clip-01-live-apply-opportunity.md) | `seller-snackbox-22` (Mapo Snack Box) | 라이브 신규 신청 → 대조(R103→S003) → 승인 | 약 2분(심사 60초 컷) / 45\~60초 | 신규 건 생성·승인 |
+| Clip 02 | [숨은 위험 탐지](clip-02-hidden-risk.md) | `seller-vitamin-27` (Ilsan Vitamin House, R2) | 사전 건 조회(Eligible→Refer R108·R112 + 근거 거래) | 약 40초 / 30\~40초 | 소모 안 함 (조회 전용) |
+| Clip 02b (선택) | [더 극적인 기회 장면 + 사람 결정 관문](clip-02b-dramatic-opportunity.md) | `seller-teahouse-24` (Boseong Tea House, O3) | 사전 건 O3 조회 + 빈 `Reason` 에러 시연 + 승인 | 약 1분 / 40\~50초 | **결정 1회 소모** |
+<!-- Clip 03~05는 Task 3에서 등록 -->
 
 ## 공통 사전 준비
 
