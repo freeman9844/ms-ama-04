@@ -13,7 +13,9 @@
 | Clip 01 | [첫 장면 + 라이브 신청·기회 대조·승인](clip-01-live-apply-opportunity.md) | `seller-snackbox-22` (Mapo Snack Box) | 라이브 신규 신청 → 대조(R103→S003) → 승인 | 약 2분(심사 60초 컷) / 45\~60초 | 신규 건 생성·승인 |
 | Clip 02 | [숨은 위험 탐지](clip-02-hidden-risk.md) | `seller-vitamin-27` (Ilsan Vitamin House, R2) | 사전 건 조회(Eligible→Refer R108·R112 + 근거 거래) | 약 40초 / 30\~40초 | 소모 안 함 (조회 전용) |
 | Clip 02b (선택) | [더 극적인 기회 장면 + 사람 결정 관문](clip-02b-dramatic-opportunity.md) | `seller-teahouse-24` (Boseong Tea House, O3) | 사전 건 O3 조회 + 빈 `Reason` 에러 시연 + 승인 | 약 1분 / 40\~50초 | **결정 1회 소모** |
-<!-- Clip 03~05는 Task 3에서 등록 -->
+| Clip 03 | [사후 감시(26주 재생)와 추심 승인](clip-03-postloan-collections-approval.md) | `seller-dailylook-01` (Seongsu Daily Look, L1 새로 생성) | 26주 재생 → 4·5·7주 경보 → 9주 `Keep current schedule` → 3회차 미납 추심 승인 | 약 4\~5분(대기 컷) / 70\~90초 | **결정 1회 소모** |
+| Clip 04 | [에이전트 자동 발송](clip-04-agent-auto-send.md) | `seller-petcare-16` (Bundang Pet Care Shop, A1 기존 건) | 사전 완료 건 A1 조회(`Alerts` `0` + `Sent by agent (auto, pre-approved script)`) | 약 40초 / 30\~40초 | 소모 안 함 (조회 전용) |
+| Clip 05 (보너스) | [동의 만료와 원천 데이터 삭제 증명](clip-05-consent-expiry-deletion.md) | Clip 01 라이브 건 또는 `seller-bakery-20` (대체 P) | `Expire now (demo)` → 약 13초 컷 → `Deletion proof` `Complete` 확인 | 약 1분(13초 컷) / 35\~45초 | **원천 삭제 (L1·A1 금지)** |
 
 ## 공통 사전 준비
 
