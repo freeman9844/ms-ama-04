@@ -85,6 +85,7 @@
 | Functions Flex always ready 3개 | 약 $62 | `durable`·`officer_decision`·`start_application` 그룹 각 1개(2GB × $0.000004/GB-s 대기 단가). 심사역 결정·신청 접수의 콜드 스타트를 없앤다. 이전 측정 고정비($304.73)에는 없고 현행 $822.74에는 들어 있다 |
 | 모델·Functions(always ready 외)·Container Apps·Cosmos serverless | 사용량 기반 | 유휴 시 거의 0 |
 | Application Gateway WAF v2 | 약 $370 | 콘솔 진입점, 상시(고정 게이트웨이 시간 + 용량 단위). 이전 측정 고정비($304.73)에는 없고 현행 $822.74에는 들어 있다([ADR-011](adr/ADR-011-appgw-waf-entry.md)) |
+| Azure SRE Agent(선택) | 상시 약 $292 + 사용량 | 상시 4 AAU/시간 × $0.10 = 시간당 $0.40. 사용량(조사·채팅)은 월 상한 500 AAU($50)로 묶는다. 중지해도 상시 비용은 나가므로 쓰지 않으면 `ops sre down`으로 지운다([운영](runbook/operate.md#azure-sre-agent선택)). 측정 고정비($822.74)에는 없다 |
 
 ## 물량별 단가
 
