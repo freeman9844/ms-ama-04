@@ -1439,3 +1439,14 @@ python -m ops smoke
 - **발견·수정:** 플랫폼 PATCH 직후 몇 분간 `InProgress`이고 그동안 필터 PUT이 `IncidentPlatformConfigurationPending`으로 거부돼 `Succeeded` 대기를 더했습니다. 필터의 `handlingAgent`는 실제 하위 에이전트여야 합니다(`default` 없음).
 - **비용:** 2027-01-03 07:25 UTC까지 상시 실행 요금이 면제되어 활성 사용 요금만 냅니다. 면제가 끝나면 상시 월 약 $292가 더해지므로 그 전에 유지 여부를 정하고, 필요 없으면 `ops sre down`으로 지웁니다.
 - **끝 상태:** `rg-amalend-sre`에 `sre-amalend`·`id-sre-amalend`·`log-sre-amalend`·`appi-sre-amalend`가 있습니다.
+
+## 2026-12-05 저장소 리뷰 수정 배포(PR #74)
+
+- **범위(`aa89bdb`):**
+  - `ops sre down`이 에이전트가 없어도 `id-sre-<env>`의 본 그룹 역할 할당을 지우고, `ops teardown`이 `rg-<env>-sre`가 있으면 `sre down`을 먼저 실행합니다. CI가 `infra/sre-agent/main.bicep`도 빌드합니다.
+  - 콘솔 결정 POST는 `state`가 없으면 409를 돌려줍니다. 추심 제안의 "견적이 최신이 아님" 오류 문구를 번역했습니다.
+  - 문서 정합성 수정과 실제 리소스 접미사 마스킹(`<접미사>`/`<suffix>`).
+- **배포 순서:** 인프라 변경이 없어 프로비저닝 없이 `window open --acr` → `ops deploy console`(`20261205054908`, 리비전 `ca-console--0000099`, 트래픽 100%, Healthy) → `window close` → `ops smoke` `job-smoke-lobd9pf` 성공(멈춰 있던 App Gateway 시작).
+- **확인:** 데모 로그인 뒤 `/` 200, `/system?hours=24` 200, `/system/flow?hours=24` 200. 전체 테스트 3508개 통과.
+- **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. App Gateway 실행 중.
+- **되돌릴 때:** PR #73 머지 커밋 `112e0e0`으로 `ops deploy console`을 다시 합니다.
