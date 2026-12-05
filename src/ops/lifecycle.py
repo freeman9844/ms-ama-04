@@ -5,6 +5,7 @@ import json
 import time
 from typing import Callable
 
+from ops import sre_agent
 from ops.azcli import OpsError, Runner, is_not_found, subscription_runner
 from ops.azdenv import get_env, provision, set_env
 from ops.window import ensure_caphost_skip
@@ -63,10 +64,20 @@ def _delete_and_wait(runner: Runner, url: str, sleep: Callable[[float], None], p
     raise OpsError(f"삭제 대기 시간 초과: {url}")
 
 
+def _remove_sre(runner: Runner, az: Runner, env: dict[str, str], sleep: Callable[[float], None]) -> None:
+    """SRE Agent(rg-<env>-sre)는 본 그룹 밖에 있어 함께 지워지지 않고 상시 과금되므로 먼저 지웁니다."""
+    name = env.get("AZURE_ENV_NAME", "").strip()
+    if not name:
+        return
+    group = f"rg-{name}-sre"
+    if az(["az", "group", "exists", "-n", group]).strip().lower() == "true":
+        sre_agent.down(runner, group, sleep=sleep)
+
+
 def teardown(runner: Runner, confirm: str, *, sleep: Callable[[float], None] = time.sleep,
              group_retries: int = 4, retry_wait: float = 300, poll_wait: float = 15,
              poll_limit: int = 120) -> None:
-    """capability host → Foundry 계정 삭제·purge → 리소스 그룹 삭제(재시도) → Key Vault purge.
+    """SRE Agent → capability host → Foundry 계정 삭제·purge → 리소스 그룹 삭제(재시도) → Key Vault purge.
 
     capability host를 먼저 지우지 않으면 에이전트 서브넷이 약 20분 점유되어 RG 삭제가 실패합니다.
     """
@@ -75,6 +86,7 @@ def teardown(runner: Runner, confirm: str, *, sleep: Callable[[float], None] = t
     if confirm != group:
         raise OpsError(f"--confirm 값이 리소스 그룹 이름({group})과 다릅니다")
     az = subscription_runner(runner, env)
+    _remove_sre(runner, az, env, sleep)
     subscription = env["AZURE_SUBSCRIPTION_ID"].strip()
     account = env.get("AI_ACCOUNT_NAME")
     if account:

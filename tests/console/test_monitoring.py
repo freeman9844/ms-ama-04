@@ -579,7 +579,7 @@ def test_usd_proposal_stale_before_post_requires_refresh(usd_proposal, decision)
     form = {"csrf": csrf(client), "decision": decision, "text": "Your balance is $700.01."}
     store.loans["app-1"]["repayment"]["schedule"][0]["balance_cents"] = 70000
     response = client.post(PROPOSAL_PATH, data=form, headers=OFFICER)
-    assert response.status_code == 409 and "refresh" in response.text.lower() and not queue.sent
+    assert response.status_code == 409 and "새로 고쳐" in response.text and not queue.sent
 
 
 @pytest.mark.parametrize("text", ["법적 조치를 진행하겠습니다.", "", "가" * 301, "[[PERSON_1]]님 안내"],

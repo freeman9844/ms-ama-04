@@ -70,6 +70,10 @@ def token(html):
     return re.search(r'name="csrf" value="([^"]+)"', html)[1]
 
 
+def state(html):
+    return re.search(r'name="state" value="([^"]+)"', html)[1]
+
+
 def detail_panels(html):
     tabs = re.findall(r'role="tab" aria-controls="(tab-[a-z]+)"', html)
     assert len(tabs) == 8
@@ -283,7 +287,7 @@ def test_verified_limit_from_policy_tab_and_exact_amount_on_error(lang):
         assert value in panes["tab-summary"]
     assert ("request exceeds" if lang == "en" else "신청액이 정책 한도를 초과") in panes["tab-opinion"]
     assert "SLA" in html and "2026-11-02 09:00" in html and 'value="5000.51"' in panes["tab-decision"]
-    resp = client.post(path + "/decision", data=dict(csrf=token(html), decision="approve",
+    resp = client.post(path + "/decision", data=dict(csrf=token(html), state=state(html), decision="approve",
                                                      amount_usd="4150.37", reason="Reviewed"))
     assert resp.status_code == 422 and not deps.queue.sent
     assert 'data-default-tab="tab-decision" data-tab-reset' in resp.text
@@ -399,7 +403,8 @@ def test_usd_officer_detail_to_real_decision_consumer(enabled):
     html = client.get("/applications/usd-first").text
     assert "$5000" in html and "$6000" in html and 'name="amount_usd"' in html
     assert "Daejeon Bakery" in html and "₩" not in html
-    result = client.post("/applications/usd-first/decision", data=dict(csrf=token(html), decision="approve",
+    result = client.post("/applications/usd-first/decision", data=dict(csrf=token(html), state=state(html),
+                                                                       decision="approve",
                                                                        amount_usd="5000.01", reason="Reviewed"))
     assert result.status_code == 202
     durable = AsyncMock()

@@ -748,7 +748,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             raise HTTPException(409, "application is not awaiting an officer decision")
         product = require_product(doc)
         state = state_tag(doc)
-        if form.get("state", state) != state:
+        if form.get("state") != state:
             return detail(user, doc, 409, error=_("The application has changed. Review the changes and decide again."),
                           form=form)
         taken = _("Another decision has already been submitted. Please wait until it is applied.")
@@ -1042,7 +1042,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             return loan_page(user, loan, 409, alerts=alerts, error=_("No collections proposal is awaiting officer approval."))
         if current_quoted_installment(loan, case) is None:
             return loan_page(user, loan, 409, alerts=alerts,
-                             error="This quote is no longer current. Refresh the loan and review the outstanding balance.")
+                             error=_("This quote is no longer current. Refresh the loan and review the outstanding balance."))
         decision = form.get("decision", "")
         reason = form.get("reason", "").strip()
         text = form.get("text", "").strip() if decision == "modify" else None

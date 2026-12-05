@@ -46,6 +46,10 @@ class Names:
                 f"/providers/Microsoft.App/agents/{self.agent}")
 
     @property
+    def identity(self) -> str:
+        return f"id-{self.agent}"
+
+    @property
     def target_scope(self) -> str:
         return f"/subscriptions/{self.subscription}/resourceGroups/{self.target_group}"
 
@@ -232,6 +236,7 @@ def down(runner: Runner, confirm: str, *, sleep: Callable[[float], None] = time.
     """대상 그룹 역할 할당 제거 → rg-<env>-sre 삭제. 지운 역할 할당 ID를 돌려줍니다.
 
     역할 할당은 대상 그룹(본 환경)에 있어 SRE 리소스 그룹을 지워도 남으므로(주체 없는 할당) 먼저 지웁니다.
+    사용자 할당 ID는 에이전트보다 먼저 역할을 받으므로, 에이전트가 없어도(up 중간 실패 등) ID에서 주체를 찾습니다.
     """
     env = get_env(runner)
     n = names(env)
@@ -245,7 +250,17 @@ def down(runner: Runner, confirm: str, *, sleep: Callable[[float], None] = time.
         if not is_not_found(err):
             raise
         agent = {}
-    for principal in _principals(agent):
+    principals = _principals(agent)
+    try:
+        uami = az(["az", "identity", "show", "-g", n.group, "-n", n.identity,
+                   "--query", "principalId", "-o", "tsv"]).strip()
+    except OpsError as err:
+        if not is_not_found(err):
+            raise
+        uami = ""
+    if uami and uami not in principals:
+        principals.append(uami)
+    for principal in principals:
         ids = [a["id"] for a in _role_ids(az, n.target_scope, principal)]
         if ids:
             az(["az", "role", "assignment", "delete", "--ids", *ids])

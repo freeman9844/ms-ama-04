@@ -113,9 +113,24 @@ def test_down_removes_target_role_assignments_before_group(fake_runner):
 def test_down_is_idempotent_when_already_deleted(fake_runner):
     runner = (fake_runner(ENV)
               .on("az", "rest", "--method", "get", results=[NOT_FOUND])
+              .on("az", "identity", "show", results=[NOT_FOUND])
               .on("az", "group", "delete", results=[NOT_FOUND]))
     assert sre_agent.down(runner, "rg-amalend-sre") == []
     assert runner.commands("az", "role", "assignment", "delete") == []
+
+
+def test_down_removes_identity_roles_when_agent_was_never_created(fake_runner):
+    # up이 에이전트 생성 전에 실패해도 사용자 할당 ID의 본 그룹 역할은 이미 부여돼 있습니다.
+    runner = (fake_runner(ENV)
+              .on("az", "rest", "--method", "get", results=[NOT_FOUND])
+              .on("az", "identity", "show", results=["uami-1\n"])
+              .on("az", "role", "assignment", "list", results=['[{"id": "ra-u", "role": "r"}]']))
+    assert sre_agent.down(runner, "rg-amalend-sre") == ["ra-u"]
+
+    show = runner.commands("az", "identity", "show")[0]
+    assert (_value(show, "-g"), _value(show, "-n")) == ("rg-amalend-sre", "id-sre-amalend")
+    assert [_value(c, "--assignee") for c in runner.commands("az", "role", "assignment", "list")] == ["uami-1"]
+    assert runner.index("az", "role", "assignment", "delete") < runner.index("az", "group", "delete")
 
 
 def test_check_flags_missing_roles_and_connectors(fake_runner):
