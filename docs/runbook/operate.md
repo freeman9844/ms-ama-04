@@ -12,7 +12,7 @@
 | `python -m ops deploy [policy\|mockapi\|console\|eval\|orchestrator\|all]` | 앱 배포(P3·P4b): 정책·Mock·콘솔·평가(`eval`) 이미지 ACR Build → 프로비저닝, Function zip. `window open --acr` 필요 |
 | `python -m ops smoke` | VNet 안 smoke Job 실행 + 운영자 PC에서 콘솔 로그인 관문 확인(P4b) |
 | `python -m ops pause` / `resume` | Service Bus Premium 삭제/복구(비용 절감). 실측 pause 5.8분, resume 4.7분(P2) |
-| `python -m ops teardown --confirm rg-amalend` | capability host → Foundry 계정 purge → 리소스 그룹 삭제 → Key Vault purge |
+| `python -m ops teardown --confirm rg-amalend` | SRE Agent(`rg-<env>-sre`가 있으면 `sre down`) → capability host → Foundry 계정 purge → 리소스 그룹 삭제 → Key Vault purge |
 | `python -m ops sre up` / `check` / `down --confirm rg-amalend-sre` | Azure SRE Agent 구성·점검·삭제(선택, 별도 리소스 그룹). [아래](#azure-sre-agent선택) 참고 |
 
 teardown 뒤 같은 azd 환경으로 다시 만들 때는 **다른 `ops` 명령보다 먼저 `azd provision --no-prompt`를 실행**하세요.
@@ -137,12 +137,12 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 | 에이전트(품질) | 채택률 < 95%. `underwriting-reviewer`는 첫 라운드 통과율 < 80% | — | 표본 < 10이면 색 없이 "표본 부족" |
 
 - 노드와 에이전트는 실패율만으로는 이상이 되지 않습니다. 노드가 이상이 되는 길은 Resource Health `Unavailable`과 충족된 경보 조건입니다.
-- **무엇을 실패로 세는지는 원천마다 다릅니다.** 요청 기반 노드(Console·Orchestrator·Policy·Mock API·APIM의 `AppRequests`)와 Work queues → Orchestrator 화살표는 4xx 클라이언트 오류를 429만 빼고 실패로 세지 않습니다. 앱 쪽 4xx(검증 실패·없는 리소스)는 시스템 불안정이 아니기 때문입니다. 이 쪽에서 429는 실패입니다. 에이전트 행과 Foundry → APIM·Orchestrator → APIM(Decision) 화살표(게이트웨이 로그)는 응답 코드 5xx만 실패로 세고, 429와 차단(401·403)은 실패와 따로 셉니다(429는 429 비율, 401·403은 "차단"으로 에이전트 행에만 보입니다. 화살표는 호출·실패 두 값만 가집니다). APIM → 모델 화살표는 모델 백엔드 응답 코드(`BackendResponseCode >= 500`)를 실패로 셉니다. 의존성 화살표(Cosmos·Policy·Mock API·Blob·Key Vault 등)도 요청 기반 노드와 같은 규칙으로 4xx를 429만 빼고 실패로 세지 않습니다. Cosmos SDK의 교차 파티션 쿼리 계획 협상(400)이나 Foundry의 "없음" 확인(404) 같은 정상 응답 때문에 화살표가 이상이 되지 않게 하려는 것입니다. Application Gateway 화살표는 HTTP 5xx입니다. 그 밖의 노드(Cosmos·Blob 등 요청 역할이 없는 것)는 들어오는 화살표의 호출·실패를 합쳐 판정합니다.
+- **무엇을 실패로 세는지는 원천마다 다릅니다.** 요청 기반 노드(Console·Orchestrator·Policy·Mock API·APIM의 `AppRequests`)와 Work queues → Orchestrator 화살표는 4xx 클라이언트 오류를 429만 빼고 실패로 세지 않습니다. 앱 쪽 4xx(검증 실패·없는 리소스)는 시스템 불안정이 아니기 때문입니다. 이 쪽에서 429는 실패입니다. 에이전트 행과 Foundry → APIM·Orchestrator → APIM(Decision) 화살표(게이트웨이 로그)는 응답 코드 5xx만 실패로 세고, 429와 차단(401·403)은 실패와 따로 셉니다(429는 429 비율, 401·403은 "차단"으로 에이전트 행에만 보입니다. 화살표는 호출·실패 두 값만 가집니다). APIM → 모델 화살표는 모델 백엔드 응답 코드(`BackendResponseCode >= 500`)를 실패로 셉니다. 의존성 화살표(Cosmos·Policy·Mock API·Blob·Key Vault 등)도 요청 기반 노드와 같은 규칙으로 4xx를 429만 빼고 실패로 세지 않습니다. Cosmos SDK의 교차 파티션 쿼리 계획 협상(400)이나 Foundry의 "없음" 확인(404) 같은 정상 응답 때문에 화살표가 이상이 되지 않게 하려는 것입니다. 단, 의존성 화살표에서 같은 작업(`OperationId`)이 같은 이름으로 35초 안에 다시 호출한 429는 재시도로 회복된 것으로 보고 실패에서 빼 "재시도"로 따로 셉니다(에이전트 런타임 백오프 상한 30초 + 여유). APIM의 429 비율에는 이 건도 들어 있습니다. Application Gateway 화살표는 HTTP 5xx입니다. 그 밖의 노드(Cosmos·Blob 등 요청 역할이 없는 것)는 들어오는 화살표의 호출·실패를 합쳐 판정합니다.
 - 화살표의 점선은 호출이 0이라는 뜻이 아니라, 처음부터 선택적인 연결(Orchestrator → APIM Decision, Foundry → AI Search, Orchestrator → Service Bus)을 나타내는 고정 모양입니다. 호출이 없는 화살표는 점선 여부와 상관없이 회색입니다.
 - 경보 4개는 에이전트 단계 실패율(1시간), Policy 서킷 open(15분), APIM 429 비율(1시간), 함수 실패(1시간)입니다. 충족 여부는 각 경보의 창(`window`)으로 따로 계산합니다. 충족된 경보는 대응 노드(`func-*` → Orchestrator, `apim-*` → APIM, Policy 서킷 → Policy)를 이상으로 올립니다. 노드 표본 기준(≥ 20)이 경보 기준(예: 함수 실패 ≥ 3건)과 달라 경보가 울리는데 노드가 초록인 일을 막으려는 것입니다.
 - 에이전트 표의 TPM 사용률은 선택 기간의 토큰 합 ÷ (기간 분 × 에이전트 TPM 한도)입니다. 에이전트별 호출·429·차단·p95는 APIM 구독 이름(`gw-*`)으로 나눕니다. 표는 `src/console/system_rules.py`의 `AGENTS` 전체를 보이므로 USD 경로가 부르지 않는 `data-assembly`(`gw-data-assembly`) 행도 있고, 호출이 없으면 회색으로 남습니다(품질 신호는 없음). `txn-classifier`는 Decision-1.1 호출을 센 행이 하나 더 붙습니다.
 - 최근 예외는 선택한 기간(1시간·24시간·7일)을 따르는 상위 10개(역할·예외 종류별 건수)입니다.
-- 화살표 라벨은 두 줄입니다. 윗줄은 기간 내 호출 수(1만 건부터 `65.1k건`처럼 줄임), 아랫줄은 실패율입니다. 정확한 호출 수는 라벨에 마우스를 올리면 보입니다. 호출이 많아도 실패가 없으면 `0.0%`입니다.
+- 화살표 라벨은 두 줄입니다. 윗줄은 기간 내 호출 수(1만 건부터 `65.1k건`처럼 줄임), 아랫줄은 실패율입니다. 재시도로 회복된 429가 있으면 아랫줄이 `0.4% · 재시도 77`처럼 바뀌고, 툴팁에 "재시도로 회복된 429 N건"이 붙습니다. 정확한 호출 수는 라벨에 마우스를 올리면 보입니다. 호출이 많아도 실패가 없으면 `0.0%`입니다.
 - 노드 라벨은 Resource Health가 `Unavailable`·`Degraded`이면 실패율·429 비율 대신 그 상태("사용 불가"·"성능 저하")를 보입니다. 색을 정한 원인을 먼저 보이려는 것입니다. 예: APIM Developer SKU는 플랫폼 업그레이드 중 Resource Health가 `Unavailable`("Upgrading", Transient)이 되어 트래픽 실패가 없어도 APIM 노드와 전체 배지가 이상이 됩니다(2026-12-04 00:03 KST 관측).
 
 ### 품질 신호: 24시간 고정과 합성 트래픽
@@ -162,7 +162,7 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 - **표본 적음 칸:** 미사용 줄이 아닌 에이전트가 회색(호출 20건 미만, 0건 포함)이면 그룹 머리 "표본 적음" 칸에 셉니다. 타일에는 회색 ◌와 실제 호출 수가 그대로 보입니다. 1시간 범위의 한산한 시간대에 흔하므로 "정상"과 섞이지 않도록 따로 셉니다. 활성 줄(신청 심사·사후·콘솔) 에이전트의 호출 0건은 "미사용"이 아니라 이 "표본 적음"입니다.
 - **타일 클릭:** 타일을 누르면 에이전트 표의 해당 행(`#agent-<이름>` 앵커)으로 이동합니다. `AI 게이트웨이(APIM)` 노드의 `#agents` 링크는 그대로 있습니다.
 - **그룹 머리 카운트는 배지에 들어가지 않습니다.** "Foundry · 정상 N · 주의 N · 표본 적음 N · 미사용 N · 품질 ▲N"은 표시용 요약일 뿐이고, 전체 배지·"품질 주의 N개"는 기존처럼 노드·화살표·에이전트 표 행 수준으로만 정합니다. 그룹 상자 색도 타일 상태를 다시 섞지 않고 기존 Foundry 노드 판정(Resource Health + 들어오는 화살표)을 그대로 씁니다.
-- **`Console → Foundry` 화살표:** `officer-assistant`·`console-translator`는 콘솔이 Foundry를 직접 부르므로 흐름도에 화살표가 하나 더 있습니다(`Orchestrator → Foundry`와 별개). 원천은 `AppDependencies`의 `AppRoleName == "console"`이고 `Target`에 `services.ai.azure.com`이 들어간 행입니다. **실데이터 확인(2026-12-04, `log-amalend` 작업 영역, 최근 1일):** 63건으로, 콘솔이 Foundry를 직접 호출하고 있음을 확인했습니다(`AppRoleName=console`, `Target=ais-gaz7yh2zic7zc.services.ai.azure.com`). 의존성 행이 없거나 표본이 20건 미만이면 다른 화살표와 같은 규칙으로 회색 점선입니다.
+- **`Console → Foundry` 화살표:** `officer-assistant`·`console-translator`는 콘솔이 Foundry를 직접 부르므로 흐름도에 화살표가 하나 더 있습니다(`Orchestrator → Foundry`와 별개). 원천은 `AppDependencies`의 `AppRoleName == "console"`이고 `Target`에 `services.ai.azure.com`이 들어간 행입니다. **실데이터 확인(2026-12-04, `log-amalend` 작업 영역, 최근 1일):** 63건으로, 콘솔이 Foundry를 직접 호출하고 있음을 확인했습니다(`AppRoleName=console`, `Target=ais-<접미사>.services.ai.azure.com`). 의존성 행이 없거나 표본이 20건 미만이면 다른 화살표와 같은 규칙으로 회색 점선입니다.
 
 ### 조회 실패와 포털 조사
 
@@ -192,13 +192,14 @@ python -m ops sre check                           # 에이전트·플랫폼·커
 python -m ops sre down --confirm rg-amalend-sre   # 본 그룹의 역할 할당 제거 → sre 그룹 삭제
 ```
 
-- `up`은 두 단계입니다. (1) `az deployment sub create`로 Bicep 배포, (2) `automations.json` 적용 — 인시던트 플랫폼은 ARM PATCH, 나머지는 데이터 평면 `PUT {agentEndpoint}/api/v2/extendedAgent/{agents\|incidentFilters\|scheduledtasks}/{이름}`(토큰 대상 `https://azuresre.dev`)입니다. 형식은 microsoft/sre-agent `sreagent-templates`의 `apply-extras.sh`를 따릅니다.
+- `up`은 두 단계입니다. (1) `az deployment sub create`로 Bicep 배포, (2) `automations.json` 적용 — 인시던트 플랫폼은 ARM PATCH, 나머지는 데이터 평면 `PUT {agentEndpoint}/api/v2/extendedAgent/{agents|incidentFilters|scheduledtasks}/{이름}`(토큰 대상 `https://azuresre.dev`)입니다. 형식은 microsoft/sre-agent `sreagent-templates`의 `apply-extras.sh`를 따릅니다.
 - 인시던트 플랫폼을 바꾸면 에이전트가 수 분간 `InProgress`이고, 그동안 필터 PUT은 `IncidentPlatformConfigurationPending`으로 거부됩니다. `up`은 `Succeeded`까지 기다린 뒤 적용하며, 같은 설정이면 PATCH를 건너뜁니다.
 - 인시던트 필터의 `handlingAgent`는 실제 하위 에이전트 이름이어야 합니다(`default`는 없음). 그래서 하위 에이전트를 먼저 만듭니다.
 - 에이전트 엔드포인트는 해시가 붙은 이름(`sre-<env>--xxxx.xxxx.<region>.azuresre.ai`)이라 계산하지 않고 `properties.agentEndpoint`를 읽습니다.
 - 포털: `https://sre.azure.com/#/agent/<구독>/rg-<env>-sre/sre-<env>`.
 - **중지해도 과금됩니다.** 상시 비용은 에이전트가 있는 동안 계속 나가므로, 쓰지 않으면 `down`으로 지웁니다.
-- `down`이 본 그룹의 역할 할당을 먼저 지우는 이유: 리소스 그룹을 지워도 다른 그룹(`rg-<env>`)에 준 역할 할당은 남아 주인 없는 할당이 됩니다. 이미 지워졌으면 아무것도 하지 않습니다.
+- `down`이 본 그룹의 역할 할당을 먼저 지우는 이유: 리소스 그룹을 지워도 다른 그룹(`rg-<env>`)에 준 역할 할당은 남아 주인 없는 할당이 됩니다. 주체는 에이전트의 ID와 사용자 할당 ID `id-sre-<env>`에서 찾으므로, `up`이 에이전트를 만들기 전에 실패했어도 할당이 남지 않습니다. 이미 지워졌으면 아무것도 하지 않습니다.
+- `ops teardown`은 `rg-<env>-sre`가 있으면 `sre down`을 먼저 실행합니다. SRE 그룹은 본 그룹 밖에 있어 본 그룹을 지워도 남고 계속 과금되기 때문입니다.
 
 ## 비용 관리
 

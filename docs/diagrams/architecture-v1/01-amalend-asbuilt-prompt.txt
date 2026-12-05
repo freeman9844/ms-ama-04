@@ -29,18 +29,18 @@
 - **ACA-POLICY** | “Policy Engine ×1” | 구역 T2 | ca-policy · 결정론적 YAML 규칙 v3 / 자격·한도·금리 구간 · fail-closed
 - **ACA-MOCK** | “Mock API ×1 (외부 기관 대역)” | 구역 T2 | ca-mockapi · 동의 발급·철회(HMAC 토큰) / /mydata · /tax · /pg 합성 원천 · 장애 주입
 - **ACA-JOBS** | “Container Apps Job ×3” | 구역 T2 | job-smoke · job-eval · job-ops / 배포 후 스모크 · 평가 · 운영 리포트
-- **FN-ORCH** | “Azure Functions Flex Consumption ×1” | 구역 T2 | func-gaz7yh2zic7zc · plan-amalend(FC1) · snet-functions 192.168.2.0/26 / Journey Orchestrator — Durable Functions 상태 그래프 / 동의→수집→분류→심사 지표→정책→신용 평가→심사역 대기(HITL) / 사후: 조기경보 · 상환 원장 · 추심 · 동의 수명주기 · 이의 / 변경 피드 트리거 pretranslate ×4 (영문 사전 번역)
-- **AI-APIM** | “API Management (AI 게이트웨이) ×1” | 구역 T2 | apim-gaz7yh2zic7zc · Developer · 내부 VNet 모드 / snet-apim 192.168.6.0/27 · 공인 IP 없음 / Prompt Shields → 에이전트별 TPM → MI 인증 → 토큰 지표 / Foundry BYOM 연결 gw-* · Decision-1 API
-- **AI-FOUNDRY** | “Microsoft Foundry Agent Service ×1” | 구역 T2 | ais-gaz7yh2zic7zc / 프로젝트 proj-lending / standard setup · capability host · snet-agents 192.168.0.0/24 / 에이전트 10종: data-assembly · txn-classifier / underwriting-analyst ↔ reviewer · early-warning / collections · consent-notice · grievance-reply / officer-assistant · console-translator
+- **FN-ORCH** | “Azure Functions Flex Consumption ×1” | 구역 T2 | func-<접미사> · plan-amalend(FC1) · snet-functions 192.168.2.0/26 / Journey Orchestrator — Durable Functions 상태 그래프 / 동의→수집→분류→심사 지표→정책→신용 평가→심사역 대기(HITL) / 사후: 조기경보 · 상환 원장 · 추심 · 동의 수명주기 · 이의 / 변경 피드 트리거 pretranslate ×4 (영문 사전 번역)
+- **AI-APIM** | “API Management (AI 게이트웨이) ×1” | 구역 T2 | apim-<접미사> · Developer · 내부 VNet 모드 / snet-apim 192.168.6.0/27 · 공인 IP 없음 / Prompt Shields → 에이전트별 TPM → MI 인증 → 토큰 지표 / Foundry BYOM 연결 gw-* · Decision-1 API
+- **AI-FOUNDRY** | “Microsoft Foundry Agent Service ×1” | 구역 T2 | ais-<접미사> / 프로젝트 proj-lending / standard setup · capability host · snet-agents 192.168.0.0/24 / 에이전트 10종: data-assembly · txn-classifier / underwriting-analyst ↔ reviewer · early-warning / collections · consent-notice · grievance-reply / officer-assistant · console-translator
 - **AI-MODELS** | “모델 배포 (Global Standard) ×7” | 구역 T2 | gpt-5.6-sol(분석가·평가) · gpt-5.6-luna(소형) / gpt-6-luna(채팅·번역) · decision-1(거래 분류) / gpt-5.4 · gpt-5.4-mini · gpt-6.1-sol
-- **AI-SEARCH** | “Azure AI Search Basic ×1” | 구역 T2 | srch-gaz7yh2zic7zc · 지식 인덱스 / Foundry 벡터 저장소
-- **OPS-ACR** | “Container Registry ×1” | 구역 T2 | acrgaz7yh2zic7zc · 콘솔·Policy·Mock·Job 이미지
+- **AI-SEARCH** | “Azure AI Search Basic ×1” | 구역 T2 | srch-<접미사> · 지식 인덱스 / Foundry 벡터 저장소
+- **OPS-ACR** | “Container Registry ×1” | 구역 T2 | acr<접미사> · 콘솔·Policy·Mock·Job 이미지
 - **OPS-OBS** | “Log Analytics + Application Insights ×1” | 구역 T2 | log-amalend · appi-amalend / AGWAccessLogs · AGWFirewallLogs · 워크북 / 경보 규칙 2개(정책 서킷·에이전트 단계 실패)
 - **PE-ALL** | “Private Endpoint ×11” | 구역 PE | snet-pe 192.168.1.0/24 / Cosmos · Blob×3 · Queue · Table · Key Vault / AI Search · Foundry · ACR · Functions
-- **D-COSMOS** | “Azure Cosmos DB for NoSQL ×1” | 구역 T3 | cosmos-gaz7yh2zic7zc · DB lending · 컨테이너 10개 / applications · consents · classifications · loans / alerts · deletion_proofs · grievances / translations · leases (변경 피드)
+- **D-COSMOS** | “Azure Cosmos DB for NoSQL ×1” | 구역 T3 | cosmos-<접미사> · DB lending · 컨테이너 10개 / applications · consents · classifications · loans / alerts · deletion_proofs · grievances / translations · leases (변경 피드)
 - **D-ST** | “Storage Account ×3” | 구역 T3 | stdat: 원천 데이터·평가 리포트(Blob) / stfn: 큐 8개·Durable 상태(Queue·Table·Blob) / stagt: Foundry 에이전트 파일(Blob)
 - **D-SB** | “Service Bus Premium ×1 (평상시 pause)” | 구역 T3 | 토픽: consent · flow.updated · alert.raised / repayment.updated · grievance · 세션·중복 감지 / 평상시 삭제 → monitoring-replay 큐로 대체
-- **D-KV** | “Key Vault ×1” | 구역 KV | kvgaz7yh2zic7zc / AppGW 인증서 · Mock 동의 서명 비밀
+- **D-KV** | “Key Vault ×1” | 구역 KV | kv<접미사> / AppGW 인증서 · Mock 동의 서명 비밀
 
 ## 2. 연결 (고정, 각 한 번, 직각선, 선마다 번호 배지 하나 = 연결 번호)
 - 1번 | EXT-USER(사용자 — 심사역 · 고객(셀러) · 운영자) → EXT-INET(Internet / Public DNS) | 청록 파랑 #0070C0 실선 · 단방향 | 캡슐 “HTTPS”

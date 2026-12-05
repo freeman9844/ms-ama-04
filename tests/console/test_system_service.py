@@ -366,10 +366,10 @@ def test_deployed_resource_names_match_exactly_one_node():
     from console.system_rules import NODES
     deployed = {
         "microsoft.network/applicationgateways": "agw-amalend",
-        "microsoft.cognitiveservices/accounts": "ais-gaz7yh2zic7zc",
-        "microsoft.keyvault/vaults": "kvgaz7yh2zic7zc",
+        "microsoft.cognitiveservices/accounts": "ais-abc123def4567",
+        "microsoft.keyvault/vaults": "kvabc123def4567",
     }
-    storage = {"stfngaz7yh2zic7zc": "queues", "stdatgaz7yh2zic7zc": "blob", "stagtgaz7yh2zic7zc": None}
+    storage = {"stfnabc123def4567": "queues", "stdatabc123def4567": "blob", "stagtabc123def4567": None}
     for rtype, name in deployed.items():
         assert sum(1 for n in NODES if rtype in n.resource_types and name.startswith(n.name_prefixes)) == 1, name
     for name, key in storage.items():
