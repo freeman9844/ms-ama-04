@@ -74,6 +74,25 @@ def test_teardown_order_and_group_retry(fake_runner):
     assert runner.env["DEPLOY_CAPHOST"] == "true"
 
 
+def test_teardown_removes_sre_group_before_main_resources(fake_runner):
+    runner = (fake_runner({**ENV, "AZURE_ENV_NAME": "amalend"})
+              .on("az", "group", "exists", results=["true\n"])
+              .on("az", "rest", "--method", "get", results=[NOT_FOUND]))
+    teardown(runner, "rg-amalend", sleep=lambda s: None)
+
+    groups = [c[c.index("-n") + 1] for c in runner.commands("az", "group", "delete")]
+    assert groups == ["rg-amalend-sre", "rg-amalend"]
+    assert runner.index("az", "group", "delete") < runner.index("az", "cognitiveservices", "account", "delete")
+
+
+def test_teardown_skips_sre_when_group_absent(fake_runner):
+    runner = (fake_runner({**ENV, "AZURE_ENV_NAME": "amalend"})
+              .on("az", "group", "exists", results=["false\n"])
+              .on("az", "rest", "--method", "get", results=[NOT_FOUND]))
+    teardown(runner, "rg-amalend", sleep=lambda s: None)
+    assert [c[c.index("-n") + 1] for c in runner.commands("az", "group", "delete")] == ["rg-amalend"]
+
+
 def test_teardown_tolerates_already_deleted_resources(fake_runner):
     runner = (fake_runner(ENV)
               .on("az", "account", "show", results=["sub-1\n"])

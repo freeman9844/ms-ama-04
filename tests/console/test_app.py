@@ -68,7 +68,11 @@ def csrf(client, headers, path="/applications/app-1"):
 
 
 def decide(client, headers, token, path="/applications/app-1/decision", **fields):
-    form = {"csrf": token, "decision": "approve", "amount_usd": "5000", "conditions": "", "reason": ""} | fields
+    # 실제 폼처럼 화면이 렌더링한 state를 보낸다(없으면 서버가 409로 거절한다).
+    page = client.get(path.removesuffix("/decision"), headers=headers).text
+    shown = re.search(r'name="state" value="([^"]*)"', page)
+    form = {"csrf": token, "decision": "approve", "amount_usd": "5000", "conditions": "", "reason": "",
+            "state": shown[1] if shown else ""} | fields
     return client.post(path, data=form, headers=headers)
 
 
@@ -617,6 +621,15 @@ def test_decision_from_a_stale_page_is_rejected(env, make_usd_doc):
     assert queue.sent == []
     fresh = re.search(r'name="state" value="([0-9a-f]{12})"', resp.text).group(1)
     assert fresh != state and decide(client, OFFICER, token, state=fresh).status_code == 202
+
+
+def test_decision_without_state_is_rejected(env):
+    client, queue = env
+    token = csrf(client, OFFICER)
+    form = {"csrf": token, "decision": "approve", "amount_usd": "5000", "conditions": "", "reason": ""}
+    resp = client.post("/applications/app-1/decision", data=form, headers=OFFICER)
+    assert resp.status_code == 409 and "신청 상태가 바뀌었습니다" in resp.text
+    assert queue.sent == []
 
 
 def test_application_detail_pages_refresh_every_ten_seconds(env, make_usd_doc):

@@ -40,4 +40,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Build Bicep
-        run: az bicep build --file infra/main.bicep --stdout > /dev/null
+        run: |
+          az bicep build --file infra/main.bicep --stdout > /dev/null
+          az bicep build --file infra/sre-agent/main.bicep --stdout > /dev/null

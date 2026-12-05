@@ -1264,7 +1264,7 @@ OPTIONAL_SIGNALS = frozenset({"high_cost_lender_count", "revenue_trend_ratio", "
 
 **Files:** 없음(운영)
 
-- [ ] **Step 1: 운영 창 열기** — `ops window open --acr`(SCM 403이면 `func-gaz7yh2zic7zc`에 `operator2` 규칙(우선순위 101)을 추가한 뒤 재시도). IP·구독 ID를 출력하지 않는다.
+- [ ] **Step 1: 운영 창 열기** — `ops window open --acr`(SCM 403이면 `func-<접미사>`에 `operator2` 규칙(우선순위 101)을 추가한 뒤 재시도). IP·구독 ID를 출력하지 않는다.
 - [ ] **Step 2: 배포(순서 고정)** — 정책 → 오케스트레이터 → mockapi → 콘솔. 각 배포 뒤 상태 확인. 오케스트레이터가 mockapi보다 먼저여야 한다(`extra="forbid"`, 스펙과 다른 점 1).
 - [ ] **Step 3: 스모크** — `ops smoke` → 통과.
 - [ ] **Step 4: 실환경 확인** — `files/t8_live.py`(세션 폴더)를 고쳐 `seller-mugshop-21`과 `seller-dailylook-01` 신청을 넣고 완료까지 기다린다. 기대: mugshop-21 → 회부, 사유 R108 포함, 상세 문서 `underwriting.pg_ledger.available == true`, 의견 근거에 `M:pg_reconciliation_ratio`; dailylook-01 → 적격, 대사율 0.9 초과. 콘솔 상세에서 정산 대사 카드를 확인한다.
