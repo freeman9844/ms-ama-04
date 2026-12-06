@@ -118,3 +118,15 @@
   days: "2026-12-03"
   title_en: "An error message is an interface too"
   title_ko: "에러 메시지도 에이전트의 인터페이스다"
+- ref: day-31
+  days: "2026-12-03"
+  title_en: "Ask for consent before the alert, not during it"
+  title_ko: "동의는 경보 때가 아니라 그 전에 받는다"
+- ref: day-32
+  days: "2026-12-03 – 2026-12-04"
+  title_en: "A dashboard has to say what it counts"
+  title_ko: "대시보드는 무엇을 세는지 말해야 한다"
+- ref: day-33
+  days: "2026-12-04 – 2026-12-06"
+  title_en: "Everything you add needs a way out"
+  title_ko: "더한 것에는 빠져나갈 길도 있어야 한다"
