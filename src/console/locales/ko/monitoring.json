@@ -162,6 +162,7 @@
   "Showing pseudonyms.": "가명 표시 중.",
   "Agent watch journal": "에이전트 감시 일지",
   "Open incident: %(stage)s · since week %(week)s": "열린 사건: %(stage)s · %(week)s주차부터",
+  "%(n)s weeks in a row": "%(n)s주 연속",
   "Weekly signals and cash headroom": "주간 신호와 현금 여력",
   "Alert card": "경보 카드",
   "None": "없음",

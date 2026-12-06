@@ -65,6 +65,7 @@ SIGNAL_LABELS = TRIGGER_LABELS | {
 # 일지 줄의 설명. 키는 incident.py의 kind(explained·suppressed·hold·quiet·resolved_quiet·resolved_agent)와
 # 줄의 에이전트(fallback)·경보 처리(updated). normal·call은 신호와 판단이 줄을 채워 따로 설명하지 않는다.
 QUIET_FOLD_MIN = 2  # 감시 일지에서 한 행으로 접는 연속 조용한 주 수의 하한
+SIGNAL_STREAK_MIN = 2  # 신호 칩·열린 사건 머리말에 "N주 연속"을 붙이는 연속 주 수의 하한
 JOURNAL_LABELS = {
     "explained": "Normal · bank inflow dip explained by the payout schedule",
     "suppressed": "Normal · resolved signal continues",
@@ -358,6 +359,8 @@ def _journal_view(weeks: list[dict[str, Any]], catalog: Mapping[str, Any]) -> di
         return None
     lines: list[dict[str, Any]] = []
     incident: dict[str, Any] | None = None
+    streaks: dict[tuple[str, str], int] = {}
+    prev_week: int | None = None
     for week, watch, row in entries:
         if watch.get("stage") == "resolved":
             incident = None
@@ -365,6 +368,15 @@ def _journal_view(weeks: list[dict[str, Any]], catalog: Mapping[str, Any]) -> di
             if incident is None or incident["id"] != watch["incident_id"]:
                 incident = {"id": watch["incident_id"], "since": week}
             incident["stage"] = watch["stage"]
+        # 신호마다 끊김 없이 이어진 주 수(이번 주 포함). 일지가 빈 주가 끼면 처음부터 센다.
+        contiguous = prev_week is not None and week == prev_week + 1
+        streaks = {key: (streaks.get(key, 0) if contiguous else 0) + 1
+                   for key in {(s.get("source"), s["code"]) for s in watch.get("signals") or ()}}
+        prev_week = week
+        sources = _journal_sources(watch, row, catalog)
+        for src in sources:
+            for sig in src["signals"]:
+                sig["streak"] = streaks.get((src["source"], sig["code"]), 1)
         lines.append({
             "week": week,
             "stage": watch["stage"],
@@ -377,13 +389,16 @@ def _journal_view(weeks: list[dict[str, Any]], catalog: Mapping[str, Any]) -> di
             "alert_id": watch.get("alert_id"),
             "alert_action": watch.get("alert_action"),
             "notes": _journal_notes(watch),
-            "sources": _journal_sources(watch, row, catalog),
+            "sources": sources,
         })
+    persisting = [{"code": sig["code"], "weeks": sig["streak"]}
+                  for src in lines[-1]["sources"] for sig in src["signals"] if sig["streak"] >= SIGNAL_STREAK_MIN]
     lines.reverse()
     return {
         "lines": lines,
         "rows": _journal_rows(lines),
-        "open": {"stage": incident["stage"], "since": incident["since"]} if incident else None,
+        "open": ({"stage": incident["stage"], "since": incident["since"], "persisting": persisting}
+                 if incident else None),
     }
 
 
