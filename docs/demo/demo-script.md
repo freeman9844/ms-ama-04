@@ -117,7 +117,7 @@
 
 탭 6(`/loans/app-20261203-6f5566`). 재생이 멈춰 "Replay paused after processing week N. Pending items:"가 보이는 상태입니다.
 
-- **클릭(8초):** KPI 줄(`Loan`, `Replay progress`, `Alerts`, `Lowest cash buffer`)과 `Agent watch journal`(에이전트 감시 일지)에서 경보가 처음 뜬 주와 `Why now` 한 줄을 짚습니다. 신호 없는 연속 주는 한 줄(`Weeks 1–3`)로 접혀 있고, 그래프의 주 칸과 일지의 주차 링크를 누르면 서로의 같은 주로 이동해 강조됩니다.
+- **클릭(8초):** KPI 줄(`Loan`, `Replay progress`, `Alerts`, `Lowest cash buffer`)과 `Agent watch journal`(에이전트 감시 일지)에서 경보가 처음 뜬 주와 `Why now` 한 줄을 짚습니다. 신호 없는 연속 주는 한 줄(`Weeks 1–3`)로 접혀 있고, 2주 이상 이어진 신호는 칩과 열린 사건 머리말에 `N weeks in a row`(N주 연속)로 표시됩니다. 그래프의 주 칸과 일지의 주차 링크를 누르면 서로의 같은 주로 이동해 강조됩니다.
 - **클릭(14초):** 아래 `Collections proposal`(추심 제안, 상태 `Awaiting officer approval`) 카드의 `Why officer approval: Hardship signal: …`(심사역 승인이 필요한 이유) 줄, `Basis`(미납 회차·최근 경보·7일 연락 횟수)와 `Policy check results`, `Message to send to the customer`를 보여 줍니다.
 - **클릭(8초):** `Collections proposal decision`에서 `Approve (send the proposed message as is)`(승인(제안 문구 그대로 발송)) → `Send decision`. 재조정 상담 권고가 있으면 체크박스(`Also create a restructuring consultation request…`)는 켜지 않습니다(시간 밖).
 - **말:** "대출 이후에도 에이전트가 매주 입금·정산·마켓 신호를 보고 연체보다 먼저 경보를 냅니다. 이 셀러는 매출이 꺾인 뒤 미납이 났고, 상환 곤란 신호가 있어 카드에 적힌 이유로 심사역 승인으로 왔습니다. 승인된 문구도 실제 발송 시점에 연락 가능 시간과 7일 7회 한도를 다시 검사합니다."
