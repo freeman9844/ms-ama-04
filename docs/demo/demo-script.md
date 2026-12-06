@@ -1,6 +1,6 @@
 # 2분 데모 대본 (demo-script)
 
-발표 덱 11장(`docs/deck/capstone.script.md`의 "11. 심사역 콘솔 ① · Summary · 2분 데모 (B3)")에서 라이브 데모로 넘어갈 때 발표자가 읽고 클릭하는 순서입니다. 지금 콘솔(USD 전용·영어 기본, [ADR-012](../adr/ADR-012-usd-only-english-i18n.md)) 기준입니다. 화면·버튼 이름은 콘솔 템플릿(`src/console/templates/`)의 **영어 원문**을 그대로 적고, 괄호 안에 한국어 화면(`?lang=ko`)의 번역(`src/console/locales/ko/`)을 붙였습니다. 장애·지연 때의 전환은 [fallback](fallback.md), 시간 측정은 [rehearsal-checklist](rehearsal-checklist.md), 지난 리허설(원화 시절)은 [rehearsal](rehearsal.md)에 있습니다.
+발표 덱 11장(`docs/deck/capstone.script.md`의 "11. 심사역 콘솔 ① · Summary · 2분 데모 (B3)")에서 라이브 데모로 넘어갈 때 발표자가 읽고 클릭하는 순서입니다. 지금 콘솔(USD 전용·영어 기본, [ADR-012](../adr/ADR-012-usd-only-english-i18n.md)) 기준입니다. 화면·버튼 이름은 콘솔 템플릿(`src/console/templates/`)의 **영어 원문**을 그대로 적고, 괄호 안에 한국어 화면(`?lang=ko`)의 번역(`src/console/locales/ko/`)을 붙였습니다. 장애·지연 때의 전환은 [fallback](fallback.md), 시간 측정은 [rehearsal-checklist](rehearsal-checklist.md), 지난 리허설(원화 시절)은 [rehearsal](rehearsal.md)에 있습니다. 2분 제한 없이 시나리오별로 따로 녹화할 때는 [개별 영상 녹화 가이드](recording/README.md)를 씁니다.
 
 > **합성 데이터 · 계획값.** 신청인·거래·대출은 모두 합성 데이터입니다. 아래 장면 시간은 덱 11장의 계획값이며 USD 화면으로는 아직 한 번도 재지 않았습니다. 사전 준비 건의 상태는 `docs/runbook/deploy-history.md`의 2026-11-25\~27 기록 기준이고, 발표 전날 콘솔에서 다시 확인합니다([사전 준비](#t-1일-전날)).
 
