@@ -25,7 +25,7 @@
 
 | 항목 | 필수 규격 | 비고 |
 |---|---|---|
-| 시작 화면 (0초 프레임) | `https://amalend-gaz7yh2zic7zc.koreacentral.cloudapp.azure.com/loans` | `/login`·비밀번호·브라우저 주소창/탭바 노출 금지 |
+| 시작 화면 (0초 프레임) | `https://amalend-<접미사>.koreacentral.cloudapp.azure.com/loans` | `/login`·비밀번호·브라우저 주소창/탭바 노출 금지 |
 | 해상도 / 프레임레이트 | `1920x1080` / `30 fps` | `device_scale_factor=1`, 크롭·여백 왜곡 없음 |
 | 컨테이너 / 비디오 코덱 | `MP4` / `H.264` (`libx264`, `yuv420p`, `faststart`) | Windows/macOS/브라우저 공통 재생 보장 |
 | 오디오 | 무음 (`-an`) | 음성 내레이션 없음; 자막·배너만으로 이해 가능해야 함 |
@@ -51,7 +51,7 @@
 
 ### 2.1 환경·네트워크 사전 확인
 
-1. **진입 URL 도달성 및 WAF 확인:** `https://amalend-gaz7yh2zic7zc.koreacentral.cloudapp.azure.com/loans` 요청 시 HTTP `403`이 반환되면 현재 공인 IP가 App Gateway WAF 허용 목록에 없는 상태다. 즉시 중단하고 운영자에게 IP 등록을 요청한다(`docs/demo/fallback.md` 참고).
+1. **진입 URL 도달성 및 WAF 확인:** `https://amalend-<접미사>.koreacentral.cloudapp.azure.com/loans` 요청 시 HTTP `403`이 반환되면 현재 공인 IP가 App Gateway WAF 허용 목록에 없는 상태다. 즉시 중단하고 운영자에게 IP 등록을 요청한다(`docs/demo/fallback.md` 참고).
 2. **장애 주입 해제 확인:** 사전 데모나 테스트에서 장애 주입(`ops fault`)이 켜져 있으면 에이전트가 fallback으로 떨어지거나 오류가 발생할 수 있다. 가능하면 실행 전 정상 상태임을 확인한다.
 
 ### 2.2 비녹화 인증 절차 (`storageState.json` 생성)
@@ -67,7 +67,7 @@
    - 제출: `button[type="submit"]` (`Sign in`)
 4. 리다이렉트 후 `/loans` 페이지에 `h1` 텍스트 `Post-loan monitoring`이 표시되는지 확인한다.
 5. `context.storage_state(path="<workdir>/storageState.json")`으로 세션을 저장하고 비녹화 컨텍스트를 닫는다.
-6. 이후 녹화 컨텍스트는 `storage_state="<workdir>/storageState.json"`으로 열어 첫 `page.goto("https://amalend-gaz7yh2zic7zc.koreacentral.cloudapp.azure.com/loans")`가 곧바로 `/loans`를 렌더링하게 한다. 만약 `/login`으로 리다이렉트되면 세션이 만료된 것이므로 즉시 중단한다.
+6. 이후 녹화 컨텍스트는 `storage_state="<workdir>/storageState.json"`으로 열어 첫 `page.goto("https://amalend-<접미사>.koreacentral.cloudapp.azure.com/loans")`가 곧바로 `/loans`를 렌더링하게 한다. 만약 `/login`으로 리다이렉트되면 세션이 만료된 것이므로 즉시 중단한다.
 
 ### 2.3 대상 대출 2중 선택 가드 (`Not started` + `Turned on`)
 

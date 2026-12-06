@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- 첫 녹화 프레임은 반드시 `https://amalend-gaz7yh2zic7zc.koreacentral.cloudapp.azure.com/loans`여야 하며 `/login` 화면, 비밀번호, 브라우저 주소창·탭바·북마크바가 영상에 노출되면 안 된다.
+- 첫 녹화 프레임은 반드시 `https://amalend-<접미사>.koreacentral.cloudapp.azure.com/loans`여야 하며 `/login` 화면, 비밀번호, 브라우저 주소창·탭바·북마크바가 영상에 노출되면 안 된다.
 - 대상 시나리오는 `Seongsu Daily Look (seller-dailylook-01)` 1건이며, 반드시 `Monitoring = Not started`이고 상세 화면 `Automatic schedule adjustment = Turned on`인 대출만 사용한다(`smoke-*` 등 `Not consented`나 `Loan repaid` 대출 금지).
 - 최종 영상 규격: 1920×1080, 30fps, H.264/MP4(`yuv420p`), 총 길이 2\~3분(무변화·대기 구간 컷/배속), 콘솔 UI는 영어 원문 유지 + 핵심 전환 구간 한국어 자막/배너 오버레이(음성 내레이션 없음).
 - 비밀번호(`CONSOLE_DEMO_PASSWORD`)를 문서·스크립트·로그·화면에 평문으로 남기지 않는다(`azd env get-value CONSOLE_DEMO_PASSWORD` 또는 환경 변수에서 실행 시점에만 조회).
@@ -50,7 +50,7 @@
      - 작업 디렉터리 규약: 임시 파일(`storageState.json`, 원본 `.webm`, 자막 `.srt`/`.ass`, 검수 프레임)은 저장소 밖 임시 폴더 또는 git 미추적 작업 경로에 두고 완료 후 `storageState.json`은 반드시 삭제.
 
   2. **섹션 2 — 사전 조건 · 인증 분리 · 대상 대출 선택 가드**
-     - 진입 URL: `https://amalend-gaz7yh2zic7zc.koreacentral.cloudapp.azure.com/loans`
+     - 진입 URL: `https://amalend-<접미사>.koreacentral.cloudapp.azure.com/loans`
      - 사전 환경 점검: WAF IP 허용 확인(403 응답 시 즉시 중단하고 운영자 IP 등록 요청), `ops fault status` 등 장애 주입 없음 확인(`docs/demo/fallback.md` 참고).
      - **비녹화 인증 절차**:
        - 녹화 옵션(`record_video_dir`)을 켜지 않은 별도 Playwright 컨텍스트에서 `/login` 접속.
@@ -90,7 +90,7 @@
 
   doc = Path("docs/demo/postloan-video-spec.md").read_text(encoding="utf-8")
   required_tokens = [
-      "https://amalend-gaz7yh2zic7zc.koreacentral.cloudapp.azure.com/loans",
+      "https://amalend-<접미사>.koreacentral.cloudapp.azure.com/loans",
       "seller-dailylook-01",
       "Turned on",
       "Not started",

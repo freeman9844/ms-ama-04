@@ -12,7 +12,7 @@
 ## 2. 목표 · 비목표 · 안티목표
 
 - **목표**
-  - 첫 화면 `https://amalend-gaz7yh2zic7zc.koreacentral.cloudapp.azure.com/loans`에서 시작해 `Seongsu Daily Look (seller-dailylook-01)`의 **사전 동의(`Automatic schedule adjustment: Turned on`)** 대출 1건을 26주 재생한다.
+  - 첫 화면 `https://amalend-<접미사>.koreacentral.cloudapp.azure.com/loans`에서 시작해 `Seongsu Daily Look (seller-dailylook-01)`의 **사전 동의(`Automatic schedule adjustment: Turned on`)** 대출 1건을 26주 재생한다.
   - 위험 감지와 조치의 단계적 흐름을 영상에 모두 담는다: 정상(W1\~3) → 매출 하락 감지(`Watch`, W4) → `Medium` 경보(`Primary cause: Sales slump`, W5) → 첫 `High` 경보·1단계 잔고 부족 자동 알림(L4, W8) → 연속 `High` 경보·2단계 **사전 동의 자동 상환일 이동**(L4, `Applied automatically (pre-consented, aa-v1)`, W9) → 3회차 미납 발생·추심 에이전트 제안·`Why officer approval: Hardship signal: sales_slump`로 재생 정지(L3, W13 전후) → 심사역 `Approve` 결정 및 `Continue replay`.
   - 1920×1080 해상도, 2\~3분 분량(대기·무변화 구간 컷/배속), **콘솔 UI 영어 원문 유지 + 핵심 전환 구간 한국어 자막/배너 오버레이**(제안)를 갖춘 단독 시청 가능 MP4를 생성할 수 있게 명세한다.
 - **비목표**
