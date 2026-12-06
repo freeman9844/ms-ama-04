@@ -187,6 +187,8 @@ resource safetyBackend 'Microsoft.ApiManagement/service/backends@2024-05-01' = {
 // 제품 없는 구독(기본 master·전체 API 범위 구독)은 제품 TPM 정책을 거치지 않으므로 403으로 막습니다.
 // Prompt Shields 10,000자 한도 — 넘는 프롬프트는 범주 검사만(모델 배포 기본 콘텐츠 필터 DefaultV2가 탈옥 검사를 이어서 함).
 // 길이는 모든 역할(system 포함)의 messages[*].content 합계로, Prompt Shields가 받는 길이의 상한입니다.
+// 범주 검사도 요청 전체 길이 한도가 있어 넘으면 403 "Request is too large to perform content-safety check."로 막습니다
+// (2026-12-06 실측: 합계 64,009자 통과, 65,546자 차단). 그래서 60,000자를 넘으면 APIM 검사를 건너뛰고 DefaultV2에 맡깁니다.
 // 연결이 보내는 구독 키(api-key)는 백엔드로 넘기지 않습니다.
 var openaiPolicy = '''
 <policies>
@@ -226,14 +228,18 @@ var openaiPolicy = '''
         return 0;
       }
     }' />
-    <llm-content-safety backend-id="content-safety" shield-prompt='@((int)context.Variables["promptChars"] <= 10000)'>
-      <categories output-type="EightSeverityLevels">
-        <category name="Hate" threshold="4" />
-        <category name="Sexual" threshold="4" />
-        <category name="SelfHarm" threshold="4" />
-        <category name="Violence" threshold="4" />
-      </categories>
-    </llm-content-safety>
+    <choose>
+      <when condition='@((int)context.Variables["promptChars"] <= 60000)'>
+        <llm-content-safety backend-id="content-safety" shield-prompt='@((int)context.Variables["promptChars"] <= 10000)'>
+          <categories output-type="EightSeverityLevels">
+            <category name="Hate" threshold="4" />
+            <category name="Sexual" threshold="4" />
+            <category name="SelfHarm" threshold="4" />
+            <category name="Violence" threshold="4" />
+          </categories>
+        </llm-content-safety>
+      </when>
+    </choose>
     <base />
     <set-header name="api-key" exists-action="delete" />
     <authentication-managed-identity resource="https://cognitiveservices.azure.com" />

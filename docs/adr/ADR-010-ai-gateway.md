@@ -44,6 +44,11 @@
 - Prompt Shields는 10,000자를 넘는 사용자 프롬프트를 거부한다. 평가 `job-eval-ba66ts9`에서 긴 프롬프트가 APIM 403 `ContentSafetyPolicyViolated`로 막혔다(콘텐츠 차단 7건, 정상 요청의 오차단).
 - 수정: openai 정책이 메시지 본문 길이 합 `promptChars`를 계산해 `promptChars <= 10000`일 때만 `shield-prompt`를 켠다. 넘으면 카테고리 검사만 돌고, 모델 배포의 콘텐츠 필터 `Microsoft.DefaultV2`가 계속 걸러 준다. 즉 **긴 프롬프트의 탈옥 시도는 APIM이 아니라 모델 필터에서만 막힌다**. 수정 뒤 전체 평가 `job-eval-aqisk13`의 게이트웨이 줄은 "콘텐츠 차단 0건, 토큰 한도 0건"이다.
 
+**카테고리 검사 요청 크기 한도(2026-12-06)**
+- 심사 도우미 근거 답변(PR #57, 2026-12-03 배포) 뒤 자유 질문이 모두 "This question cannot be answered."로 끝났다. APIM 로그는 `gw-officer-chat` 403 `ContentSafetyPolicyViolated`, 메시지 "Request is too large to perform content-safety check."(11–43ms, 백엔드 전)였다. 요청에 `snapshot`과 근거 `facts`가 함께 실려 user 메시지가 수만 자가 됐다(12개월 테스트 건 45.5K자).
+- 실측(임시 `gw-officer-chat` 구독, 단일·다중 메시지): 합계 64,009자 통과, 65,546자 이상 차단. 메시지 수와 무관하게 합계 기준이다.
+- 수정: `promptChars <= 60000`일 때만 `llm-content-safety`를 실행한다. 넘으면 APIM 검사를 건너뛰고 `Microsoft.DefaultV2`만 남는다. 기존 에이전트 요청(30일 최대 약 52KB)은 그대로 검사된다.
+
 **도구 라운드(`f43de5d`)**
 - 게이트웨이(chat completions) 경로에서는 모델이 턴당 도구 호출을 덜 해서, 조기경보 조사 에이전트가 모든 주차에서 6라운드 상한에 걸렸다(`job-eval-aqisk13`: 양성 경로 에이전트 오류 6건, 직접 경로 평균 4.59회). 라우팅하는 에이전트(`GatewayRunner`, `EvalRunner`)에만 `GATEWAY_MAX_ROUNDS = 12`를 적용하고 직접 경로는 `max_rounds=6`을 유지한다. 대가는 게이트웨이 경로에서 조사 한 번에 최대 2배의 도구 라운드·토큰이다.
 

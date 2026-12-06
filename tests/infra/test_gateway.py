@@ -116,6 +116,10 @@ def test_openai_api_policy(closed):
     assert policy.index("context.Product == null") < policy.index('name="promptChars"')
     assert "context.Request.Body.As<JObject>(preserveContent: true)" in policy
     assert policy.index('name="promptChars"') < policy.index("<llm-content-safety")
+    # 범주 검사도 합계 약 64K자를 넘으면 "too large" 403이라, 60K자를 넘으면 APIM 검사를 건너뜁니다(모델 DefaultV2 필터는 유지).
+    gate = """<when condition='@((int)context.Variables["promptChars"] <= 60000)'>"""
+    start = policy.index(gate)
+    assert start < policy.index("<llm-content-safety") < policy.index("</when>", start) < policy.index("<base />")
     assert (
         'llm-content-safety backend-id="content-safety" '
         """shield-prompt='@((int)context.Variables["promptChars"] <= 10000)'"""

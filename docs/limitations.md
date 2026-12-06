@@ -115,6 +115,7 @@
 - AI 게이트웨이(APIM Developer)는 SLA가 없는 단일 인스턴스라 게이트웨이가 멈추면 모든 LLM 호출이 실패한다. 복구는 `AI_GATEWAY_ROUTING=false` 재프로비저닝(직접 호출)이다. ([ADR-010](adr/ADR-010-ai-gateway.md))
 - Foundry 연결 범주 `ApiManagement`는 공식적으로 Standard v2·Premium 대상이고, Developer에서는 동작을 실측으로만 확인했다(2026-11-05). BYOM 연결은 프리뷰라 GA에서 바뀔 수 있다. (ADR-010)
 - Prompt Shields는 10,000자를 넘는 프롬프트를 거부하므로, 정책이 메시지 길이 합(`promptChars`)이 10,000자 이하일 때만 `shield-prompt`를 켠다(오차단 수정 `f28057c`). 그보다 긴 프롬프트는 카테고리 검사와 모델 배포 필터 `Microsoft.DefaultV2`만 적용된다. 긴 입력의 탈옥 시도는 APIM에서 막히지 않는다. (ADR-010)
+- 카테고리 검사도 요청 합계 약 64K자를 넘으면 403 "Request is too large to perform content-safety check."로 막는다. 그래서 `promptChars`가 60,000자를 넘으면 APIM 콘텐츠 안전 검사를 아예 건너뛰고 `Microsoft.DefaultV2`만 적용된다(2026-12-06, 심사 도우미 자유 질문이 근거 `facts`를 함께 보내며 전부 막힌 문제 수정). (ADR-010)
 - Decision-1.1(decision API, `decision-1-1`)에는 콘텐츠 안전을 걸지 않는다(분류 입력은 가명 처리한 거래 적요뿐이고 Prompt Shields는 채팅 형식 대상). USD 심사는 2026-11-30부터 규칙 미분류 적요에 Decision-1.1을 호출한다. 평가 채점자(quality-judge)는 게이트웨이를 거치지 않고 직접 호출한다. (ADR-010)
 - VNet에 연결한 `azure-api.net` 사설 DNS 영역이 같은 영역의 공용 이름을 가린다(VNet 안에서는 그 영역에 등록한 APIM 이름만 풀린다). (ADR-010)
 - 게이트웨이 로그에는 LLM 요청·응답 본문과 헤더를 남기지 않는다(호출 수·상태·지연·토큰 지표만). 원인 분석은 지표와 Foundry 트레이스에 기댄다. (ADR-010)
