@@ -12,9 +12,9 @@
 
 - **대상 시나리오:** `Seongsu Daily Look` (`seller-dailylook-01`, `SALES_SLUMP`, 사전 동의 `Automatic schedule adjustment: Turned on`)
 - **핵심 전환 흐름:**
-  1. **정상 → 조기 감지:** W1\~W3 `Normal` → W4 매출 하락(`Watch`) → W5 `Medium` 경보(`Primary cause: Sales slump`)
-  2. **L4 자율 조치 (사전 승인·사전 동의):** W8 첫 `High` 경보 → 1단계 `Low-balance warning` 자동 발송 + 5일 전 조기 리마인더 활성화 → W9 연속 `High` 경보 → 2단계 `Automatic due-date move notice`로 잔여 상환일 **자동 이동** (`Applied automatically (pre-consented, aa-v1)`)
-  3. **L3 심사역 승인 (사람 개입 가드레일):** W13 전후 3회차 미납(`Installment 3 missed`) → 추심 에이전트 제안서 작성 → `Why officer approval: Hardship signal: sales_slump`로 자동 발송 차단·재생 자동 정지(`Awaiting officer decision`) → 심사역 `Approve` → `Continue replay`로 모니터링 재개
+  1. **정상 → 조기 감지:** 초기 정상(`Normal`) → 매출 하락(`Watch`, 보통 W4) → `Medium` 경보(`Primary cause: Sales slump`, 보통 W5)
+  2. **L4 자율 조치 (사전 승인·사전 동의):** 첫 `High` 경보(보통 W7\~W8) → 1단계 `Low-balance warning` 자동 발송 + 5일 전 조기 리마인더 활성화 → 연속 `High` 경보(보통 W8\~W9) → 같은 High 경보 카드에 2단계 `Automatic due-date move notice`가 추가되며 잔여 상환일 **자동 이동** (`Applied automatically (pre-consented, aa-v1)`)
+  3. **L3 심사역 승인 (사람 개입 가드레일):** 3회차 미납(`Installment 3 missed`, 보통 W13\~W14) → 추심 에이전트 제안서 작성 → `Why officer approval: Hardship signal: sales_slump`로 자동 발송 차단·재생 자동 정지(`Awaiting officer decision`) → 심사역 `Approve` → `Continue replay`로 모니터링 재개
 
 ### 1.2 최종 산출물 규격
 
@@ -24,7 +24,7 @@
 | 해상도 / 프레임레이트 | `1920x1080` / `30 fps` | `device_scale_factor=1`, 크롭·여백 왜곡 없음 |
 | 컨테이너 / 비디오 코덱 | `MP4` / `H.264` (`libx264`, `yuv420p`, `faststart`) | Windows/macOS/브라우저 공통 재생 보장 |
 | 오디오 | 무음 (`-an`) | 음성 내레이션 없음; 자막·배너만으로 이해 가능해야 함 |
-| 목표 길이 | `120\~180초` (2분\~3분) | `0/26` 대기·무변화 리로드 구간은 후처리에서 컷/배속 |
+| 목표 길이 | `120~180초` (2분\~3분) | `0/26` 대기·무변화 리로드 구간은 후처리에서 컷/배속 |
 | 화면 UI / 자막 언어 | 콘솔 UI 영어 원문 유지 + 한국어 오버레이(상단 단계 배지 + 하단 자막) | 심사관이 소리 없이 봐도 L4/L3 구분이 즉시 보이도록 구성 |
 
 ### 1.3 임시 작업 디렉터리 및 보안 규약
@@ -54,7 +54,7 @@
 `/loans`는 비인증 상태에서 `/login`으로 리다이렉트된다. 로그인 과정이 영상에 찍히지 않도록 인증은 반드시 **별도 비녹화 컨텍스트**에서 완료한다.
 
 1. 비밀번호는 실행 시점에만 환경 변수 `CONSOLE_DEMO_PASSWORD` 또는 `azd env get-value CONSOLE_DEMO_PASSWORD` 출력에서 메모리 변수로 읽는다.
-2. `record_video_dir`를 지정하지 않은 Playwright 컨텍스트를 열고 `/login`으로 이동한다.
+2. `record_video_dir`를 지정하지 않은 Playwright 컨텍스트를 열고 `/login?next=/loans`로 이동한다. (쿼리 없이 `/login`만 열면 로그인 후 `/` `Applications dashboard · USD`로 이동하므로 반드시 `?next=/loans`를 붙이거나 `/loans` 접속 후 자동 리다이렉트된 `/login?next=/loans`에서 로그인한다.)
 3. 로그인 폼(`src/console/templates/login.html` 기준)을 제출한다.
    - 폼: `form.login-form[action="/login"]`
    - 아이디: `input[name="username"]` → `demo.officer`
@@ -96,12 +96,13 @@
   - `record_video_size={"width": 1920, "height": 1080}`
   - `device_scale_factor=1`
   - `ignore_https_errors=True`
+  - `bypass_csp=True` (콘솔 응답의 엄격한 `Content-Security-Policy: ... style-src 'self'` 때문에 커서 오버레이용 `<style>`/`setAttribute("style", ...)`가 차단되는 현상 방지)
   - `storage_state="<workdir>/storageState.json"`
   - `locale="en-US"` (콘솔 UI를 영어 원문으로 고정)
 
 ### 3.2 시각 연출(커서·클릭·스크롤)
 
-- **가시 커서 오버레이:** `page.add_init_script(...)`로 18\~22px 반투명 원형 커서 포인터와 클릭 시 짧은 확장 링(ripple)을 주입해, 심사관이 어느 버튼·행을 누르는지 명확히 따라갈 수 있게 한다. (`add_init_script`로 등록해야 3초/7초 전체 리로드 후에도 커서 오버레이가 유지된다.)
+- **가시 커서 오버레이:** `page.add_init_script(...)`로 18\~22px 반투명 원형 커서 포인터와 클릭 시 짧은 확장 링(ripple)을 주입해, 심사관이 어느 버튼·행을 누르는지 명확히 따라갈 수 있게 한다. (`add_init_script`로 등록해야 3초/7초 전체 리로드 후에도 커서 오버레이가 유지되며, `bypass_csp=True` 또는 `<style>` 태그 없는 CSSOM `el.style.*` + `el.animate(...)` 방식을 사용해 CSP 차단을 피한다.)
 - **자연스러운 이동과 체류:** 클릭 전 대상 요소 중심 좌표로 `mouse.move(x, y, steps=18)`으로 300\~500ms 이동 → 250ms 멈춤 → 클릭.
 - **부드러운 스크롤:** 카드 전환 시 `element.scrollIntoView({behavior: "smooth", block: "start"})`을 사용하고, 리로드 직후 위치 복원(3.3)에만 `behavior: "instant"`를 써서 상단 점프를 감춘다.
 
@@ -111,7 +112,7 @@ AMA Lending 콘솔 상세 페이지는 HTMX/웹소켓이 아니라 `<meta http-e
 
 | 화면 상태 | HTML 메타 태그 / 표식 | 주기 | 에이전트 대응 규칙 |
 |---|---|---|---|
-| 요청 접수 직후 (`loan_sent.html`) | `<meta http-equiv="refresh" content="1;url=/loans/{id}?since=...">` | 1초 | `Replay 26 post-loan weeks`, `Send decision`, `Continue replay` 클릭 직후 `page.wait_for_url(re.compile(r"/loans/[^/?]+"))`로 상세 복귀 대기. `wait_compress`로 기록. |
+| 요청 접수 직후 (`loan_sent.html`) | `<meta http-equiv="refresh" content="1;url=/loans/{id}?since=...">` | 1초 | `Replay 26 post-loan weeks`, `Send decision`, `Continue replay`의 POST 응답은 HTTP `202`로 POST URL(`/loans/{id}/replay` 등) 그대로 `loan_sent.html`을 렌더링한다. 클릭 직후 `page.wait_for_url(re.compile(r"/loans/[^/?#]+\?since="))`처럼 `?since=`까지 앵커링된 정규식으로 상세 복귀를 대기한다. `wait_compress`로 기록. |
 | 요청 반영 대기 (`watch_url`) | `<meta http-equiv="refresh" content="7;url=...">` + `Waiting for the request to apply. Checking again every 7 seconds.` | 7초 | 버튼이 `disabled` 잠금 상태이므로 클릭 금지. `timeline.json`에 `wait_compress` 구간으로 기록하고 `watch_url` 안내가 사라질 때까지 대기. |
 | 재생 진행 중 (`replay_blocked`) | `<meta http-equiv="refresh" content="3">` + `Replay in progress. Refreshing every 3 seconds.` | 3초 | 매 `load` 이벤트 직후 현재 씬의 목표 앵커(`target_selector`)로 즉시 `scrollIntoView({behavior: "instant", block: "start"})`를 재실행해 스크롤 튐을 차단. 상태 판독도 `load` 완료 직후 1회씩 수행. |
 
@@ -152,8 +153,8 @@ AMA Lending 콘솔 상세 페이지는 HTMX/웹소켓이 아니라 `<meta http-e
 
 ```text
 LIST ──(대상 행 클릭)──▶ DETAIL_READY ──(Replay 클릭)──▶ QUEUED
-  ──(Replaying 감지)──▶ REPLAYING (W1→W4→W5→W8→W9)
-  ──(W13 전후 paused 감지)──▶ PAUSED_COLLECTIONS ──(Approve → awaiting_resume)──▶ RESUMED_AND_END
+  ──(Replaying 감지)──▶ REPLAYING (Normal → Watch → Medium → High Stage 1 → High Stage 2)
+  ──(3회차 미납 paused 감지)──▶ PAUSED_COLLECTIONS ──(Approve → awaiting_resume)──▶ RESUMED_AND_END
 ```
 
 | 상태 코드 | 진입 판정 (DOM / 텍스트) | 목표 앵커(스크롤 대상) | 수행 동작 및 다음 상태 전이 |
@@ -161,13 +162,13 @@ LIST ──(대상 행 클릭)──▶ DETAIL_READY ──(Replay 클릭)──
 | `LIST` | URL `/loans`, `h1`에 `Post-loan monitoring` 포함 | 페이지 최상단 (`window.scrollTo(0, 0)`) | KPI 카드와 `Loans` 표 체류 후 2.3에서 확정한 `a[href="/loans/{loan_id}"]` 클릭 → `DETAIL_READY` |
 | `DETAIL_READY` | URL `/loans/{loan_id}`, `h1 span.status.m-none` (`Not started`), `dl.facts`에 `Automatic schedule adjustment` = `Turned on` | 최상단 KPI + `dl.facts` | `Turned on` 확인 체류 후 `form[action$="/replay"] button[type="submit"]` (`Replay 26 post-loan weeks`) 클릭 → `QUEUED` |
 | `QUEUED` | `loan_sent.html` 경유 또는 본문에 `Waiting for the request to apply` 표시 | 페이지 최상단 (`wait_compress` 기록) | `h1 span.status.m-replaying` (`Replaying`)이 나타나거나 KPI `Replay progress`가 `1/26 weeks` 이상이 되면 → `REPLAYING` |
-| `REPLAYING` | `h1 span.status.m-replaying` (`Replaying`) 및 `Replay in progress` 표시 | 주차·이벤트에 따라 동적 전환:<br>• W1\~W4: `#watch-journal` (`#journal-w4`)<br>• W5: `Medium` 경보 카드(`section.card.alert-card.alert-medium`) 및 유입/잔고 차트<br>• W8: 첫 `High` 경보 카드(`section.card.alert-card.alert-high`, `Stage 1` · `Low-balance warning`)<br>• W9: 연속 `High` 경보 카드(`Stage 2` · `Applied automatically (pre-consented, aa-v1)`) → `Repayment schedule change history` → `Repayment ledger` | 매 3초 리로드마다 주차·일지·경보 카드를 추적해 S2\~S5 씬을 녹화. `h1 span.status.m-paused` (`Awaiting officer decision`) 및 `section.card.resume-card`에 `Awaiting collections approval`이 나타나면 → `PAUSED_COLLECTIONS`. (`m-failed` `Replay failed` 발생 시 즉시 중단·에러 기록) |
+| `REPLAYING` | `h1 span.status.m-replaying` (`Replaying`) 및 `Replay in progress` 표시 | 이벤트·단계에 따라 동적 전환(특정 주차 번호 하드코딩 금지):<br>• 정상→초기 감지: `#watch-journal` (`Watch` 배지 등장)<br>• `Medium` 경보: `section.card.alert-card.alert-medium` 및 유입/잔고 차트<br>• `High` Stage 1: 단일 `section.card.alert-card.alert-high` 내 `Stage 1` · `Low-balance warning` 행<br>• `High` Stage 2: **같은 `section.card.alert-card.alert-high` 카드**에 `Stage 2` · `Applied automatically (pre-consented, aa-v1)` 행 추가 감지 → `Repayment schedule change history` → `Repayment ledger` | 매 3초 리로드마다 일지·경보 카드·자동 발송 표를 추적해 S2\~S5 씬을 녹화. 연속 `High` 주차에도 새 High 카드는 생성되지 않고 첫 High 카드의 `Notices sent automatically for this alert` 표에 `Stage 2` 행이 추가된다. `h1 span.status.m-paused` (`Awaiting officer decision`) 및 `section.card.resume-card`에 `Awaiting collections approval`이 나타나면 → `PAUSED_COLLECTIONS`. (`m-failed` `Replay failed` 발생 시 즉시 중단·에러 기록) |
 | `PAUSED_COLLECTIONS` | `h1 span.status.m-paused`, `section.card.resume-card` 내 `Awaiting collections approval` 링크(`a[href^="#"]`) 표시 | 1) `section.card.resume-card`<br>2) 링크 대상 `section#<case_id>.card.alert-card` (`Installment 3 missed`) | `Collections proposal` (`Awaiting officer approval`), `Why officer approval` (`Hardship signal: sales_slump`), `Policy check results`, `Message to send to the customer`를 충분히 체류해 보여 준 뒤, `form[action$="/proposal"]`에서 `input[name="decision"][value="approve"]` 선택 확인 → `button[type="submit"]` (`Send decision`) 클릭 → `watch_url` 대기(`wait_compress`) → `h1 span.status.m-awaiting_resume` (`Awaiting resume confirmation`) 확인 → `RESUMED_AND_END` |
 | `RESUMED_AND_END` | `h1 span.status.m-awaiting_resume`, `section.card.resume-card` (`Continue the replay?`) 표시 | 1) 승인 완료된 `#<case_id>`의 `Approved` + `Delivery result` 잠시 확인<br>2) `section.card.resume-card`<br>3) 재개 후 `#watch-journal` | `form[action$="/replay/resume"] button[type="submit"]` (`Continue replay`) 클릭 → `watch_url` 대기(`wait_compress`) → `m-replaying` 재개 및 후속 1\~2주 진행(또는 `Replay completed` / 후속 4회차 미납으로 두 번째 `m-paused` 진입 직후) 확인 후 깔끔히 녹화 종료. |
 
 ### 4.1 예외 및 경계 조건 처리 규칙
 
-- **연락 가능 시간 외(`08:00\~21:00 KST` 밖) 실행 시 `Deferred` 판정:**
+- **연락 가능 시간 외(`08:00~21:00 KST` 밖) 실행 시 `Deferred` 판정:**
   - `PAUSED_COLLECTIONS`에서 `Approve` 제출 후 `#<case_id>`의 `Delivery result`가 `Sent` 대신 `Deferred (Outside contact hours)`로 표시될 수 있다. 이는 시스템 오류가 아니라 정상 가드레일 동작이므로 실패로 처리하지 말고 정상 진행하며, `timeline.json`의 `S6` 항목 `note`에 `deferred_contact_hours` 플래그를 남겨 섹션 5의 대체 한국어 자막이 적용되도록 한다.
 - **13주차 이후 추가 미납 반복 정지 방지:**
   - `seller-dailylook-01`은 4주차 이후 매출이 1/4 수준으로 지속되므로 4\~6회차 상환일에도 추가 미납과 `m-paused`가 발생할 수 있다.
@@ -187,20 +188,20 @@ LIST ──(대상 행 클릭)──▶ DETAIL_READY ──(Replay 클릭)──
 |---|---|---|---|---:|---|---|
 | `S0` | `LIST` | `/loans` 최상단 KPI 4종 + `Loans` 표 (`table tbody tr`) | 목록 전체를 3초 체류한 뒤 `Seongsu Daily Look` (`Not started`) 행으로 커서 이동 → 1초 정지 → `Loan ID` 링크 클릭 | 8초 | `[1/4 사후 모니터링 시작]` | `승인된 대출 목록에서 Seongsu Daily Look 건을 열어 사후 26주 시뮬레이션을 시작합니다.` |
 | `S1` | `DETAIL_READY` → `QUEUED` | `/loans/{loan_id}` 상단 KPI + `dl.facts` (`Automatic schedule adjustment: Turned on`) → `Replay 26 post-loan weeks` 버튼 | `Automatic schedule adjustment: Turned on` 항목 근처로 커서를 잠시 훑어 사전 동의 상태를 보여 준 뒤 `Replay 26 post-loan weeks` 클릭 (`loan_sent.html`·`Waiting for the request to apply` 대기 구간은 후처리에서 2\~3초로 압축) | 12초 | `[1/4 사후 모니터링 시작]` | `자동 상환 일정 조정에 사전 동의(Turned on)된 대출입니다. 26주 사후 거래 재생을 시작합니다.` |
-| `S2` | `REPLAYING` (W1\~W4) | `#watch-journal` 그래프 및 일지 (`#journal-w3`, `#journal-w4`) | `Weeks 1–3` `Normal` 구간 진행을 확인한 뒤 `Week 4`에서 `Watch` 배지와 매출 하락 초기 신호가 뜨는 순간 5초 이상 체류 | 18초 | `[1/4 위험 조기 감지]` | `1\~3주차는 정상 흐름을 보였지만, 4주차에 매출 하락 신호가 처음 포착되어 Watch 단계로 전환됩니다.` |
-| `S3` | `REPLAYING` (W5) | `section.card.alert-card.alert-medium` (`Alert · week 5`, `Primary cause: Sales slump`) → `Actual vs expected inflow` 및 `4-week balance forecast` 섹션 | W5 `Medium` 경보 카드의 원인과 근거 신호를 8초 체류한 뒤, 유입 실적 대비 차트와 4주 잔고 예측 차트로 부드럽게 스크롤해 현금 흐름 악화를 확인 | 20초 | `[1/4 위험 조기 감지]` | `5주차 Medium 경보가 발생했습니다. 정산·은행·마켓 데이터를 교차 검증해 매출 하락(Sales slump)을 주원인으로 특정합니다.` |
-| `S4` | `REPLAYING` (W8) | 첫 `High` 경보 카드(`section.card.alert-card.alert-high`, `Alert · week 8`)의 `Notices sent automatically for this alert` 표 | `Stage 1` · `Low-balance warning` · `Sent` 행을 화면 중앙에 두고 8초 체류(상환일 잔고 부족 예측 → 심사역 개입 없이 자동 경고 발송 + 5일 전 조기 리마인더 활성화) | 20초 | `[2/4 L4 자율 조치]` | `8주차 첫 High 경보입니다. L4 자율 정책에 따라 잔고 부족 경고 알림과 5일 전 조기 리마인더가 자동 발송됩니다.` |
-| `S5` | `REPLAYING` (W9) | 연속 `High` 경보 카드(`Alert · week 9`, `Stage 2` · `Automatic due-date move notice` · `Applied automatically (pre-consented, aa-v1)`) → `Repayment schedule change history` → `Repayment ledger` | W9 카드의 2단계 사전 동의 자동 적용 표를 8초 체류한 뒤, `Repayment schedule change history` 표와 `Repayment ledger`의 `originally YYYY-MM-DD` 변경 표시를 순차 확인 | 25초 | `[2/4 L4 자율 조치]` | `9주차 연속 High 경보로 사전 동의된 2단계 자동 조치가 실행되어 잔여 상환일이 자동 이동되었고, 상환 원장에 즉시 반영됩니다.` |
-| `S6` | `PAUSED_COLLECTIONS` (W13 전후) | 1) `section.card.resume-card` (`Awaiting officer decision`, `Awaiting collections approval`)<br>2) `section#<case_id>.card.alert-card` (`Installment 3 missed`, `Collections proposal`, `Why officer approval`, `Policy check results`, `Message to send to the customer`)<br>3) `form[action$="/proposal"]` | 재생 자동 정지 배너를 4초 보여 준 뒤 `Awaiting collections approval` 링크로 3회차 미납 케이스 카드 이동 → `Why officer approval: Hardship signal: sales_slump`, `Policy check results`, 고객 발송 예정 문구를 충분히 체류 → `Approve (send the proposed message as is)` 확인 후 `Send decision` 클릭 → 반영 후 `Approved` 및 `Delivery result` 확인 | 35초 | `[3/4 L3 심사역 승인]` | **기본(1부, 0\~22초):** `3회차 미납이 발생했지만 매출 하락(Hardship signal)이 있어 자동 발송을 멈추고 심사역 승인을 요청합니다.`<br>**기본(2부, 22\~35초):** `정책 검증 결과와 발송 문구를 검토한 뒤 심사역이 승인(Approve)하면 추심 안내가 실행됩니다.` |
+| `S2` | `REPLAYING` (`Normal` → `Watch`) | `#watch-journal` 그래프 및 일지 (`Watch` 배지가 뜬 주차 행, 보통 W4) | 초기 `Normal` 구간 진행을 확인한 뒤 `Watch` 배지와 매출 하락 초기 신호가 뜨는 순간 5초 이상 체류 | 18초 | `[1/4 위험 조기 감지]` | `초기 주차는 정상 흐름을 보였지만, 매출 하락 신호가 처음 포착되며 Watch 단계로 전환됩니다.` |
+| `S3` | `REPLAYING` (`Medium` 경보) | `section.card.alert-card.alert-medium` (`Primary cause: Sales slump`) → `Actual vs expected inflow` 및 `4-week balance forecast` 섹션 | `Medium` 경보 카드의 원인과 근거 신호를 8초 체류한 뒤, 유입 실적 대비 차트와 4주 잔고 예측 차트로 부드럽게 스크롤해 현금 흐름 악화를 확인 | 20초 | `[1/4 위험 조기 감지]` | `Medium 경보가 발생했습니다. 정산·은행·마켓 데이터를 교차 검증해 매출 하락(Sales slump)을 주원인으로 특정합니다.` |
+| `S4` | `REPLAYING` (`High` · `Stage 1`) | 단일 `section.card.alert-card.alert-high` 카드의 `Notices sent automatically for this alert` 표 (`Stage 1` · `Low-balance warning`) | `Stage 1` · `Low-balance warning` · `Sent` 행을 화면 중앙에 두고 8초 체류(상환일 잔고 부족 예측 → 심사역 개입 없이 자동 경고 발송 + 5일 전 조기 리마인더 활성화) | 20초 | `[2/4 L4 자율 조치]` | `첫 High 경보입니다. L4 자율 정책에 따라 잔고 부족 경고 알림과 5일 전 조기 리마인더가 자동 발송됩니다.` |
+| `S5` | `REPLAYING` (`High` · `Stage 2`) | **같은 `section.card.alert-card.alert-high` 카드**의 `Notices sent automatically for this alert` 표에 추가된 `Stage 2` 행 (`Automatic due-date move notice` · `Applied automatically (pre-consented, aa-v1)`) → `Repayment schedule change history` → `Repayment ledger` | 같은 High 카드 표에 새로 추가된 `Stage 2` 사전 동의 자동 적용 행을 8초 체류한 뒤, `Repayment schedule change history` 표와 `Repayment ledger`의 `originally YYYY-MM-DD` 변경 표시를 순차 확인 | 25초 | `[2/4 L4 자율 조치]` | `연속 High 경보로 사전 동의된 2단계 자동 조치가 실행되어 잔여 상환일이 자동 이동되었고, 상환 원장에 즉시 반영됩니다.` |
+| `S6` | `PAUSED_COLLECTIONS` (3회차 미납) | 1) `section.card.resume-card` (`Awaiting officer decision`, `Awaiting collections approval`)<br>2) `section#<case_id>.card.alert-card` (`Installment 3 missed`, `Collections proposal`, `Why officer approval`, `Policy check results`, `Message to send to the customer`)<br>3) `form[action$="/proposal"]` | 재생 자동 정지 배너를 4초 보여 준 뒤 `Awaiting collections approval` 링크로 3회차 미납 케이스 카드 이동 → `Why officer approval: Hardship signal: sales_slump`, `Policy check results`, 고객 발송 예정 문구를 충분히 체류 → `Approve (send the proposed message as is)` 확인 후 `Send decision` 클릭 → 반영 후 `Approved` 및 `Delivery result` 확인 | 35초 | `[3/4 L3 심사역 승인]` | **기본(1부, 0\~22초):** `3회차 미납이 발생했지만 매출 하락(Hardship signal)이 있어 자동 발송을 멈추고 심사역 승인을 요청합니다.`<br>**기본(2부, 22\~35초):** `정책 검증 결과와 발송 문구를 검토한 뒤 심사역이 승인(Approve)하면 추심 안내가 실행됩니다.` |
 | `S7` | `RESUMED_AND_END` | 1) `section.card.resume-card` (`Continue the replay?`, `Continue replay` 버튼)<br>2) 재개 후 `#watch-journal` 및 상단 KPI | `Continue replay` 클릭 → `watch_url` 대기 압축 → `Replaying` 상태 복귀 및 후속 1\~2주 진행 화면을 6초 보여 준 뒤 마무리 요약 배너 오버레이 + 1초 페이드아웃으로 종료 | 18초 | `[4/4 모니터링 재개]` | `심사역 승인 후 사후 모니터링이 즉시 재개됩니다. AMA Lending 에이전트는 위험 감지·자율 조치·사람 승인 가드레일을 통합 실행합니다.` |
 
 ### 5.1 씬별 세부 촬영 및 자막 예외 규칙
 
-- **S4·S5에서 3초 리로드가 겹칠 때:** `REPLAYING` 도중 W8/W9 경보 카드가 막 생성되면 3초 리로드로 페이지가 다시 그려지더라도 `target_selector`를 해당 경보 카드(`section.card.alert-card.alert-high`)로 유지해 최소 8초 이상 안정적으로 보여 준 뒤 다음 앵커로 이동한다. 만약 재생 속도가 빨라 W8을 보는 사이 W9가 이미 생성됐다면, W8 카드 → W9 카드 → `Repayment schedule change history` → `Repayment ledger` 순으로 순서대로 스크롤해 모든 증거를 빠짐없이 포착한다.
-- **S6 연락 가능 시간 외(`08:00\~21:00 KST` 밖) `Deferred` 대체 자막:**
+- **S4·S5에서 단일 High 카드와 3초 리로드 처리:** 백엔드(`src/agents/incident.py`, `src/orchestrator/journey/monitoring.py`)는 같은 사건의 연속 `High` 주차에 새 High 카드를 만들지 않고 첫 `section.card.alert-card.alert-high`의 `Notices sent automatically for this alert` 표에 `Stage 2` 행을 덧붙인다. 따라서 S4는 해당 표에 `Stage 1` 행이 등장했을 때, S5는 같은 표에 `Stage 2` + `Applied automatically (pre-consented, aa-v1)` 행이 추가됐을 때를 기준으로 촬영한다. 만약 재생 속도가 빨라 S4를 포착하기 전에 `Stage 1`과 `Stage 2`가 함께 나타났다면, 해당 표에서 `Stage 1` 행(S4) → `Stage 2` 행(S5) → `Repayment schedule change history` → `Repayment ledger` 순으로 순서대로 스크롤해 모든 증거를 포착한다.
+- **S6 연락 가능 시간 외(`08:00~21:00 KST` 밖) `Deferred` 대체 자막:**
   - `timeline.json`의 `S6` 항목 `note`에 `deferred_contact_hours`가 기록된 경우, S6 2부 자막을 아래 문구로 교체한다.
-  - 대체 자막: `심사역 승인이 완료되었습니다. 연락 가능 시간(08\~21시 KST) 가드레일에 따라 발송이 예약(Deferred) 처리됩니다.`
-- **S7 마무리 배너:** 마지막 4초 동안 화면 하단 자막과 함께 반투명 요약 배너(`감지(W4\~W5) → L4 자율 알림·자동 일정 이동(W8\~W9) → L3 심사역 승인·재개(W13)`)를 표시하고 1초 페이드아웃한다.
+  - 대체 자막: `심사역 승인이 완료되었습니다. 연락 가능 시간(08~21시 KST) 가드레일에 따라 발송이 예약(Deferred) 처리됩니다.`
+- **S7 마무리 배너:** 마지막 4초 동안 화면 하단 자막과 함께 반투명 요약 배너(`위험 감지(Watch·Medium) → L4 자율 알림·자동 일정 이동(High Stage 1·2) → L3 심사역 승인·재개(3회차 미납)`)를 표시하고 1초 페이드아웃한다.
 
 ---
 
@@ -220,7 +221,7 @@ Windows 환경에서는 `ffmpeg`가 기본 `PATH`에 없을 수 있다. 후처�
 
 - `segment_type == "normal"`: 배속 `1.0x` 유지 (`setpts=PTS-STARTPTS`). 단, 한 씬의 무변화 구간이 섹션 5 목표 길이의 1.5배를 넘으면 앞뒤 전환부를 남기고 중간 무변화 구간을 트리밍한다.
 - `segment_type == "wait_compress"`: `setpts=(PTS-STARTPTS)/4.0` (4배속)을 적용하되, 압축 후 길이가 `3.0초`를 넘으면 앞 1.5초 + 뒤 1.5초만 남겨 총 `3.0초` 이내로 상한을 건다.
-- 전체 결합 길이가 `180초`를 초과하면 `S2`\~`S5` 사이의 주차 증가 대기(`REPLAYING` 중 새 경보 없는 리로드 구간)를 우선 `2.5x\~3.0x`로 추가 압축해 `120\~180초` 범위에 맞춘다.
+- 전체 결합 길이가 `180초`를 초과하면 `S2`\~`S5` 사이의 주차 증가 대기(`REPLAYING` 중 새 경보 없는 리로드 구간)를 우선 `2.5x~3.0x`로 추가 압축해 `120~180초` 범위에 맞춘다.
 
 ### 6.3 한국어 단계 배지 및 하단 자막 번인 (ASS 규격)
 
@@ -235,12 +236,12 @@ WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: StageBadge,Malgun Gothic,30,&H00FFFFFF,&H000000FF,&H001F2937,&H99111827,-1,0,0,0,100,100,0,0,3,12,0,9,36,40,28,1
-Style: Caption,Malgun Gothic,38,&H00FFFFFF,&H000000FF,&H00000000,&HB0000000,-1,0,0,0,100,100,0,0,3,14,0,2,80,80,36,1
+Style: StageBadge,Malgun Gothic,30,&H00FFFFFF,&H000000FF,&H3037291F,&H00000000,-1,0,0,0,100,100,0,0,3,12,0,9,36,40,28,1
+Style: Caption,Malgun Gothic,38,&H00FFFFFF,&H000000FF,&H40000000,&H00000000,-1,0,0,0,100,100,0,0,3,14,0,2,80,80,36,1
 ```
 
-- `StageBadge` (`Alignment=9`, 우상단): 콘솔 좌상단 브레드크럼(`Home › Post-loan monitoring`)과 겹치지 않도록 우상단 여백(`MarginR=40, MarginV=28`)에 배치한다.
-- `Caption` (`Alignment=2`, 하단 중앙): 반투명 검정 박스(`BorderStyle=3`, `BackColour=&HB0000000`) 위의 흰색 굵은 한글(`38px`, `MarginV=36`), 한 줄 최대 42자 내외(최대 2줄)로 줄바꿈해 하단 버튼과 겹치지 않게 한다.
+- `StageBadge` (`Alignment=9`, 우상단): 콘솔 좌상단 브레드크럼(`Home › Post-loan monitoring`)과 겹치지 않도록 우상단 여백(`MarginR=40, MarginV=28`)에 배치한다. ASS `BorderStyle=3`에서는 `OutlineColour`가 박스 채우기 색이며 `&HAABBGGRR` 순서(다크 슬레이트 `#1F2937` → `&H3037291F`)로 지정한다.
+- `Caption` (`Alignment=2`, 하단 중앙): `BorderStyle=3`과 `OutlineColour=&H40000000`(약 75% 불투명 검정 박스) 위의 흰색 굵은 한글(`38px`, `MarginV=36`), 한 줄 최대 42자 내외(최대 2줄)로 줄바꿈해 하단 버튼과 겹치지 않게 한다.
 - Windows `ffmpeg` 필터 경로 주의: `ass='C\:/Users/.../captions.ass'`처럼 드라이브 콜론을 `\:`로 이스케이프하고 슬래시(`/`)를 사용한다.
 
 ### 6.4 최종 인코딩 커맨드 템플릿
@@ -285,8 +286,8 @@ foreach ($item in $stamps) {
 
 - [ ] **첫 프레임 검증 (`0.5초` / `S0.png`):** `/loans` 목록 화면이 즉시 보이며 `/login`, 비밀번호 입력창, 브라우저 주소창·탭바·북마크바가 전혀 노출되지 않았다.
 - [ ] **사전 동의 확인 (`S1.png`):** `Seongsu Daily Look` 상세 화면에 `Automatic schedule adjustment` = `Turned on`이 선명히 보인다.
-- [ ] **조기 감지 확인 (`S2.png`, `S3.png`):** `Watch`(W4) 및 `Medium` 경보(`Alert · week 5`, `Primary cause: Sales slump`)와 유입/잔고 차트가 식별 가능하다.
-- [ ] **L4 자율 조치 확인 (`S4.png`, `S5.png`):** W8 `Stage 1` `Low-balance warning` 자동 알림, W9 `Stage 2` `Automatic due-date move notice` (`Applied automatically (pre-consented, aa-v1)`), `Repayment schedule change history` 및 `Repayment ledger`의 `originally YYYY-MM-DD` 변경이 확인된다.
+- [ ] **조기 감지 확인 (`S2.png`, `S3.png`):** `Watch` 및 `Medium` 경보(`Primary cause: Sales slump`)와 유입/잔고 차트가 식별 가능하다.
+- [ ] **L4 자율 조치 확인 (`S4.png`, `S5.png`):** 단일 High 경보 카드의 `Notices sent automatically for this alert` 표에서 `Stage 1` `Low-balance warning` 자동 알림과 `Stage 2` `Automatic due-date move notice` (`Applied automatically (pre-consented, aa-v1)`), 그리고 `Repayment schedule change history` 및 `Repayment ledger`의 `originally YYYY-MM-DD` 변경이 확인된다.
 - [ ] **L3 심사역 승인 확인 (`S6.png`):** `Awaiting officer decision` 배너와 `Installment 3 missed` 케이스 카드의 `Collections proposal`, `Why officer approval` (`Hardship signal`), `Policy check results`, `Approve` 승인 후 결과(`Approved` + `Sent` 또는 `Deferred`)가 확인된다.
 - [ ] **재개 및 종료 확인 (`S7.png`):** `Continue replay` 실행 후 `Replaying` 진행 화면과 마무리 요약 배너가 정상 표시된 뒤 페이드아웃으로 끝난다.
 - [ ] **한국어 오버레이 품질:** 모든 추출 프레임에서 상단 단계 배지와 하단 자막이 한글 깨짐(`□□□`), 좌우 잘림, 콘솔 핵심 버튼 가림 없이 또렷하게 읽힌다.
