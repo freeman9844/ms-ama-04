@@ -17,6 +17,11 @@
 | Clip 04 | [에이전트 자동 발송](clip-04-agent-auto-send.md) | `seller-petcare-16` (Bundang Pet Care Shop, A1 기존 건) | 사전 완료 건 A1 조회(`Alerts` `0` + `Sent by agent (auto, pre-approved script)`) | 약 40초 / 30\~40초 | 소모 안 함 (조회 전용) |
 | Clip 05 (보너스) | [동의 만료와 원천 데이터 삭제 증명](clip-05-consent-expiry-deletion.md) | Clip 01 라이브 건 또는 `seller-bakery-20` (대체 P) | `Expire now (demo)` → 약 13초 컷 → `Deletion proof` `Complete` 확인 | 약 1분(13초 컷) / 35\~45초 | **원천 삭제 (L1·A1 금지)** |
 
+### 확장 E2E 녹화·자막 세트 (`Mapo Snack Box`)
+
+- [Mapo Snack Box E2E 녹화 가이드](snackbox-loan-e2e-recording.md) — 신청(`/apply`) → 대기 → 대시보드 → `Summary`·`Cash flow`·`Policy decision`(`R103`→`S003`)·`Agent opinion` → `Officer decision` 승인 → 고객 `4 Result` 확인까지 7단계 상세 체류 시간 절차서
+- [Mapo Snack Box 한글 자막·나레이션 대본](snackbox-loan-e2e-subtitles.md) — 심사관 대상 14컷 타임코드·한글 자막 원고(추후 영어 나레이션 대본 재사용) 및 하단 전용 자막 바(`1440×1010`) 규격
+
 ## 공통 사전 준비
 
 녹화 세션을 시작하기 전에 아래 항목을 **1회** 점검합니다. 세부 Azure CLI 명령과 복구 절차는 [demo-script의 T-1일·T-30분 점검](../demo-script.md#사전-준비)을 따릅니다.
