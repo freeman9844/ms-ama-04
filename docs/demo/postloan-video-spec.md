@@ -176,3 +176,119 @@ LIST ──(대상 행 클릭)──▶ DETAIL_READY ──(Replay 클릭)──
 - **재생 오류(`Replay failed`) 및 타임아웃 가드:**
   - `h1 span.status.m-failed` 또는 `.error` 경고가 뜨면 녹화를 중단하고 `dl.facts`의 `Error` 텍스트를 보고한다.
   - `QUEUED` 상태가 90초 이상 지속되거나 `REPLAYING`에서 주차(`processed_week`)가 90초 이상 증가하지 않으면 백엔드 워커 정체로 간주하고 중단한다.
+
+---
+
+## 5. 씬별 카메라 · 체류 · 한국어 자막 표 (`S0`\~`S7`)
+
+편집 완료 기준 총 목표 길이는 약 **156초(2분 36초)**로, 2\~3분 제약 안에 모든 핵심 증거(감지 → L4 자율 조치 → L3 사람 승인 → 재개)를 담는다. 콘솔 UI는 영어 원문을 유지하고, 상단 단계 배지와 하단 자막만 한국어로 오버레이한다.
+
+| 씬 ID | 상태 | 화면 포커스 (DOM 셀렉터 / 스크롤 위치) | 수행 동작 | 편집 후 목표 길이 | 상단 단계 배지 (한국어) | 하단 핵심 자막 (한국어, 1\~2줄) |
+|---|---|---|---|---:|---|---|
+| `S0` | `LIST` | `/loans` 최상단 KPI 4종 + `Loans` 표 (`table tbody tr`) | 목록 전체를 3초 체류한 뒤 `Seongsu Daily Look` (`Not started`) 행으로 커서 이동 → 1초 정지 → `Loan ID` 링크 클릭 | 8초 | `[1/4 사후 모니터링 시작]` | `승인된 대출 목록에서 Seongsu Daily Look 건을 열어 사후 26주 시뮬레이션을 시작합니다.` |
+| `S1` | `DETAIL_READY` → `QUEUED` | `/loans/{loan_id}` 상단 KPI + `dl.facts` (`Automatic schedule adjustment: Turned on`) → `Replay 26 post-loan weeks` 버튼 | `Automatic schedule adjustment: Turned on` 항목 근처로 커서를 잠시 훑어 사전 동의 상태를 보여 준 뒤 `Replay 26 post-loan weeks` 클릭 (`loan_sent.html`·`Waiting for the request to apply` 대기 구간은 후처리에서 2\~3초로 압축) | 12초 | `[1/4 사후 모니터링 시작]` | `자동 상환 일정 조정에 사전 동의(Turned on)된 대출입니다. 26주 사후 거래 재생을 시작합니다.` |
+| `S2` | `REPLAYING` (W1\~W4) | `#watch-journal` 그래프 및 일지 (`#journal-w3`, `#journal-w4`) | `Weeks 1–3` `Normal` 구간 진행을 확인한 뒤 `Week 4`에서 `Watch` 배지와 매출 하락 초기 신호가 뜨는 순간 5초 이상 체류 | 18초 | `[1/4 위험 조기 감지]` | `1\~3주차는 정상 흐름을 보였지만, 4주차에 매출 하락 신호가 처음 포착되어 Watch 단계로 전환됩니다.` |
+| `S3` | `REPLAYING` (W5) | `section.card.alert-card.alert-medium` (`Alert · week 5`, `Primary cause: Sales slump`) → `Actual vs expected inflow` 및 `4-week balance forecast` 섹션 | W5 `Medium` 경보 카드의 원인과 근거 신호를 8초 체류한 뒤, 유입 실적 대비 차트와 4주 잔고 예측 차트로 부드럽게 스크롤해 현금 흐름 악화를 확인 | 20초 | `[1/4 위험 조기 감지]` | `5주차 Medium 경보가 발생했습니다. 정산·은행·마켓 데이터를 교차 검증해 매출 하락(Sales slump)을 주원인으로 특정합니다.` |
+| `S4` | `REPLAYING` (W8) | 첫 `High` 경보 카드(`section.card.alert-card.alert-high`, `Alert · week 8`)의 `Notices sent automatically for this alert` 표 | `Stage 1` · `Low-balance warning` · `Sent` 행을 화면 중앙에 두고 8초 체류(상환일 잔고 부족 예측 → 심사역 개입 없이 자동 경고 발송 + 5일 전 조기 리마인더 활성화) | 20초 | `[2/4 L4 자율 조치]` | `8주차 첫 High 경보입니다. L4 자율 정책에 따라 잔고 부족 경고 알림과 5일 전 조기 리마인더가 자동 발송됩니다.` |
+| `S5` | `REPLAYING` (W9) | 연속 `High` 경보 카드(`Alert · week 9`, `Stage 2` · `Automatic due-date move notice` · `Applied automatically (pre-consented, aa-v1)`) → `Repayment schedule change history` → `Repayment ledger` | W9 카드의 2단계 사전 동의 자동 적용 표를 8초 체류한 뒤, `Repayment schedule change history` 표와 `Repayment ledger`의 `originally YYYY-MM-DD` 변경 표시를 순차 확인 | 25초 | `[2/4 L4 자율 조치]` | `9주차 연속 High 경보로 사전 동의된 2단계 자동 조치가 실행되어 잔여 상환일이 자동 이동되었고, 상환 원장에 즉시 반영됩니다.` |
+| `S6` | `PAUSED_COLLECTIONS` (W13 전후) | 1) `section.card.resume-card` (`Awaiting officer decision`, `Awaiting collections approval`)<br>2) `section#<case_id>.card.alert-card` (`Installment 3 missed`, `Collections proposal`, `Why officer approval`, `Policy check results`, `Message to send to the customer`)<br>3) `form[action$="/proposal"]` | 재생 자동 정지 배너를 4초 보여 준 뒤 `Awaiting collections approval` 링크로 3회차 미납 케이스 카드 이동 → `Why officer approval: Hardship signal: sales_slump`, `Policy check results`, 고객 발송 예정 문구를 충분히 체류 → `Approve (send the proposed message as is)` 확인 후 `Send decision` 클릭 → 반영 후 `Approved` 및 `Delivery result` 확인 | 35초 | `[3/4 L3 심사역 승인]` | **기본(1부, 0\~22초):** `3회차 미납이 발생했지만 매출 하락(Hardship signal)이 있어 자동 발송을 멈추고 심사역 승인을 요청합니다.`<br>**기본(2부, 22\~35초):** `정책 검증 결과와 발송 문구를 검토한 뒤 심사역이 승인(Approve)하면 추심 안내가 실행됩니다.` |
+| `S7` | `RESUMED_AND_END` | 1) `section.card.resume-card` (`Continue the replay?`, `Continue replay` 버튼)<br>2) 재개 후 `#watch-journal` 및 상단 KPI | `Continue replay` 클릭 → `watch_url` 대기 압축 → `Replaying` 상태 복귀 및 후속 1\~2주 진행 화면을 6초 보여 준 뒤 마무리 요약 배너 오버레이 + 1초 페이드아웃으로 종료 | 18초 | `[4/4 모니터링 재개]` | `심사역 승인 후 사후 모니터링이 즉시 재개됩니다. AMA Lending 에이전트는 위험 감지·자율 조치·사람 승인 가드레일을 통합 실행합니다.` |
+
+### 5.1 씬별 세부 촬영 및 자막 예외 규칙
+
+- **S4·S5에서 3초 리로드가 겹칠 때:** `REPLAYING` 도중 W8/W9 경보 카드가 막 생성되면 3초 리로드로 페이지가 다시 그려지더라도 `target_selector`를 해당 경보 카드(`section.card.alert-card.alert-high`)로 유지해 최소 8초 이상 안정적으로 보여 준 뒤 다음 앵커로 이동한다. 만약 재생 속도가 빨라 W8을 보는 사이 W9가 이미 생성됐다면, W8 카드 → W9 카드 → `Repayment schedule change history` → `Repayment ledger` 순으로 순서대로 스크롤해 모든 증거를 빠짐없이 포착한다.
+- **S6 연락 가능 시간 외(`08:00\~21:00 KST` 밖) `Deferred` 대체 자막:**
+  - `timeline.json`의 `S6` 항목 `note`에 `deferred_contact_hours`가 기록된 경우, S6 2부 자막을 아래 문구로 교체한다.
+  - 대체 자막: `심사역 승인이 완료되었습니다. 연락 가능 시간(08\~21시 KST) 가드레일에 따라 발송이 예약(Deferred) 처리됩니다.`
+- **S7 마무리 배너:** 마지막 4초 동안 화면 하단 자막과 함께 반투명 요약 배너(`감지(W4\~W5) → L4 자율 알림·자동 일정 이동(W8\~W9) → L3 심사역 승인·재개(W13)`)를 표시하고 1초 페이드아웃한다.
+
+---
+
+## 6. `ffmpeg` 후처리 편집 규칙
+
+### 6.1 Windows `ffmpeg` / `ffprobe` 탐색 규칙
+
+Windows 환경에서는 `ffmpeg`가 기본 `PATH`에 없을 수 있다. 후처리 스크립트는 아래 순서로 실행 파일을 탐색한다.
+
+1. `shutil.which("ffmpeg")` 및 `shutil.which("ffprobe")`
+2. 미발견 시 `%LOCALAPPDATA%\Programs\ffmpeg\*\bin\ffmpeg.exe` (및 같은 폴더의 `ffprobe.exe`) 글롭 검색
+3. 여전히 없으면 `ffmpeg` 미설치 오류를 출력하고 중단한다.
+
+### 6.2 `timeline.json` 기반 구간 압축 (2\~3분 목표)
+
+원본 `raw.webm`에는 `loan_sent.html`, `Waiting for the request to apply`(7초 주기), 변화 없는 3초 리로드 대기 시간이 포함되어 3\~5분 이상 길어질 수 있다. `timeline.json`의 각 구간을 아래 규칙으로 잘라 이어 붙인다(`trim` + `setpts` + `concat`).
+
+- `segment_type == "normal"`: 배속 `1.0x` 유지 (`setpts=PTS-STARTPTS`). 단, 한 씬의 무변화 구간이 섹션 5 목표 길이의 1.5배를 넘으면 앞뒤 전환부를 남기고 중간 무변화 구간을 트리밍한다.
+- `segment_type == "wait_compress"`: `setpts=(PTS-STARTPTS)/4.0` (4배속)을 적용하되, 압축 후 길이가 `3.0초`를 넘으면 앞 1.5초 + 뒤 1.5초만 남겨 총 `3.0초` 이내로 상한을 건다.
+- 전체 결합 길이가 `180초`를 초과하면 `S2`\~`S5` 사이의 주차 증가 대기(`REPLAYING` 중 새 경보 없는 리로드 구간)를 우선 `2.5x\~3.0x`로 추가 압축해 `120\~180초` 범위에 맞춘다.
+
+### 6.3 한국어 단계 배지 및 하단 자막 번인 (ASS 규격)
+
+Windows에서 폰트를 생략하면 한글이 `□□□`로 깨지므로, 반드시 **ASS(`.ass`) 자막 파일**에 명시적 한글 폰트(`Malgun Gothic`, Windows 기본 경로 `C:\Windows\Fonts\malgun.ttf`, Linux 폴백 `Noto Sans CJK KR`)를 지정해 `ass=` 필터로 번인한다. (`drawtext` 필터를 쓸 경우에도 `fontfile='C\:/Windows/Fonts/malgun.ttf'`를 명시한다.)
+
+```ini
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+WrapStyle: 2
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: StageBadge,Malgun Gothic,30,&H00FFFFFF,&H000000FF,&H001F2937,&H99111827,-1,0,0,0,100,100,0,0,3,12,0,9,36,40,28,1
+Style: Caption,Malgun Gothic,38,&H00FFFFFF,&H000000FF,&H00000000,&HB0000000,-1,0,0,0,100,100,0,0,3,14,0,2,80,80,36,1
+```
+
+- `StageBadge` (`Alignment=9`, 우상단): 콘솔 좌상단 브레드크럼(`Home › Post-loan monitoring`)과 겹치지 않도록 우상단 여백(`MarginR=40, MarginV=28`)에 배치한다.
+- `Caption` (`Alignment=2`, 하단 중앙): 반투명 검정 박스(`BorderStyle=3`, `BackColour=&HB0000000`) 위의 흰색 굵은 한글(`38px`, `MarginV=36`), 한 줄 최대 42자 내외(최대 2줄)로 줄바꿈해 하단 버튼과 겹치지 않게 한다.
+- Windows `ffmpeg` 필터 경로 주의: `ass='C\:/Users/.../captions.ass'`처럼 드라이브 콜론을 `\:`로 이스케이프하고 슬래시(`/`)를 사용한다.
+
+### 6.4 최종 인코딩 커맨드 템플릿
+
+구간 압축이 완료된 중간 파일 `edited.mp4`에 한국어 자막과 종료 페이드아웃을 적용해 최종 `postloan-demo-dailylook.mp4`를 생성한다. (`<TOTAL_MINUS_1>`은 총 길이에서 1초를 뺀 시작 시각)
+
+```powershell
+& $ffmpeg -y -i "$workdir\edited.mp4" `
+  -vf "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=30,ass='$assEscaped',fade=t=out:st=$fadeStart:d=1" `
+  -c:v libx264 -pix_fmt yuv420p -crf 20 -preset medium -movflags +faststart -an `
+  "$workdir\postloan-demo-dailylook.mp4"
+```
+
+---
+
+## 7. 완료 검증 체크리스트 (에이전트 자가 검수)
+
+최종 영상 파일이 생성되었다고 바로 완료 보고하지 말고, 아래 메타데이터·키프레임·보안 3단계 검증을 모두 통과해야 작업을 마친다.
+
+### 7.1 `ffprobe` 메타데이터 검증
+
+```powershell
+& $ffprobe -v error -select_streams v:0 `
+  -show_entries stream=codec_name,pix_fmt,width,height,r_frame_rate `
+  -show_entries format=duration -of json "$workdir\postloan-demo-dailylook.mp4"
+```
+
+- 합격 조건: `codec_name == "h264"`, `pix_fmt == "yuv420p"`, `width == 1920`, `height == 1080`, `r_frame_rate == "30/1"`, `120.0 <= float(duration) <= 180.0`.
+
+### 7.2 씬별 키프레임 PNG 추출 및 시각 검수
+
+편집 후 각 씬(`S0`\~`S7`)의 대표 중앙 시점(`t_sec`)과 영상 첫 프레임(`0.5초`)에서 PNG 이미지를 추출해 직접 열어 확인한다.
+
+```powershell
+# 예: S0~S7 대표 시점 배열($stamps)에 대해 프레임 추출
+foreach ($item in $stamps) {
+  & $ffmpeg -y -ss $item.sec -i "$workdir\postloan-demo-dailylook.mp4" -frames:v 1 "$workdir\qa_frames\$($item.id).png"
+}
+```
+
+### 7.3 최종 합격 체크리스트 (8항목 모두 충족 필수)
+
+- [ ] **첫 프레임 검증 (`0.5초` / `S0.png`):** `/loans` 목록 화면이 즉시 보이며 `/login`, 비밀번호 입력창, 브라우저 주소창·탭바·북마크바가 전혀 노출되지 않았다.
+- [ ] **사전 동의 확인 (`S1.png`):** `Seongsu Daily Look` 상세 화면에 `Automatic schedule adjustment` = `Turned on`이 선명히 보인다.
+- [ ] **조기 감지 확인 (`S2.png`, `S3.png`):** `Watch`(W4) 및 `Medium` 경보(`Alert · week 5`, `Primary cause: Sales slump`)와 유입/잔고 차트가 식별 가능하다.
+- [ ] **L4 자율 조치 확인 (`S4.png`, `S5.png`):** W8 `Stage 1` `Low-balance warning` 자동 알림, W9 `Stage 2` `Automatic due-date move notice` (`Applied automatically (pre-consented, aa-v1)`), `Repayment schedule change history` 및 `Repayment ledger`의 `originally YYYY-MM-DD` 변경이 확인된다.
+- [ ] **L3 심사역 승인 확인 (`S6.png`):** `Awaiting officer decision` 배너와 `Installment 3 missed` 케이스 카드의 `Collections proposal`, `Why officer approval` (`Hardship signal`), `Policy check results`, `Approve` 승인 후 결과(`Approved` + `Sent` 또는 `Deferred`)가 확인된다.
+- [ ] **재개 및 종료 확인 (`S7.png`):** `Continue replay` 실행 후 `Replaying` 진행 화면과 마무리 요약 배너가 정상 표시된 뒤 페이드아웃으로 끝난다.
+- [ ] **한국어 오버레이 품질:** 모든 추출 프레임에서 상단 단계 배지와 하단 자막이 한글 깨짐(`□□□`), 좌우 잘림, 콘솔 핵심 버튼 가림 없이 또렷하게 읽힌다.
+- [ ] **보안 및 임시 파일 정리:** `<workdir>/storageState.json`이 삭제되었고, 저장소(`git status`)에 임시 녹화 파일·프레임·비밀번호가 전혀 남아 있지 않다.
+
