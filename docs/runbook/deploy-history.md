@@ -1450,3 +1450,18 @@ python -m ops smoke
 - **확인:** 데모 로그인 뒤 `/` 200, `/system?hours=24` 200, `/system/flow?hours=24` 200. 전체 테스트 3508개 통과.
 - **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. App Gateway 실행 중.
 - **되돌릴 때:** PR #73 머지 커밋 `112e0e0`으로 `ops deploy console`을 다시 합니다.
+
+## 2026-12-06 심사 도우미 "This question cannot be answered." 수정(PR #77)
+
+- **증상:** 결정 탭 심사 도우미에서 자유 질문(예: "the score agent recommened ?")이 "This question cannot be answered."로 끝났습니다. 칩 질문은 모델을 부르지 않아 정상이었습니다.
+- **원인:**
+  - PR #57(2026-12-03 콘솔 배포 `20261203080744`) 뒤 요청에 `snapshot`과 근거 `facts`가 함께 실려 user 메시지가 수만 자가 됐습니다.
+  - APIM `llm-content-safety`가 Content Safety 요청 크기 한도를 넘는 요청을 백엔드 전에 403(`ContentSafetyPolicyViolated`, "Request is too large to perform content-safety check.", 11–43ms)으로 막았습니다.
+  - 런타임은 이 403을 `GatewayBlocked`로 바꾸고, 콘솔은 이를 "This question cannot be answered."로 보여 줍니다.
+  - `gw-officer-chat` 30일: 마지막 성공은 배포 직전 12-03 08:05Z였고, 그 뒤 자유 질문 3/3이 실패했습니다.
+- **한도 실측:** 임시 구독 `tmp-cs-probe`(`gw-officer-chat`)를 쓰고 콘솔 컨테이너 안에서 직접 호출했습니다. 메시지 합계 64,009자는 통과, 65,546자 이상은 차단으로 메시지 수와 무관했습니다. 실측 뒤 구독은 삭제했습니다.
+- **수정(`e1064ca`):** `promptChars <= 60000`일 때만 `llm-content-safety`를 실행합니다. 넘으면 모델 배포 필터 `Microsoft.DefaultV2`만 적용됩니다([ADR-010](../adr/ADR-010-ai-gateway.md)).
+- **배포 순서:** `window open` → `azd provision --no-prompt`(6분 1초) → `window close` → `ops smoke` `job-smoke-26yvqpy` 성공.
+- **확인:** live openai 정책에 `promptChars <= 60000` 분기를 확인했습니다. 같은 방식으로 80,000자 요청을 보내니 403 대신 백엔드 400(의도한 잘못된 파라미터)이 돌아와 게이트웨이를 통과했습니다.
+- **끝 상태:** 창 닫힘. 임시 구독 삭제. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지.
+- **되돌릴 때:** PR #76 머지 커밋 `f9b16ae`로 `azd provision`을 다시 합니다(긴 자유 질문이 다시 막힙니다).
