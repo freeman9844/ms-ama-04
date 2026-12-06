@@ -6,15 +6,20 @@
 
 ## 1. 개요 및 최종 영상 규격
 
-### 1.1 데모 핵심 스토리
+### 1.1 데모 핵심 스토리 (2가지 촬영 모드)
 
-이 영상은 참고 영상(`비디오 프로젝트.mp4`, `/loans` 목록 진입 → 26주 실시간 재생 화면 녹화)의 화면 흐름을 바탕으로, **에이전트가 사후 위험을 조기에 감지하고 자율 조치(L4)와 심사역 승인(L3)을 구분해 실행하는 전 과정**을 심사관에게 2\~3분 안에 보여 준다.
+이 플레이북은 목적에 따라 **모드 B(권장: 2건 대비 원테이크)**와 **모드 A(단일 대출 26주 실시간 재생)** 두 가지 구성을 지원한다.
 
-- **대상 시나리오:** `Seongsu Daily Look` (`seller-dailylook-01`, `SALES_SLUMP`, 사전 동의 `Automatic schedule adjustment: Turned on`)
-- **핵심 전환 흐름:**
-  1. **정상 → 조기 감지:** 초기 정상(`Normal`) → 매출 하락(`Watch`, 보통 W4) → `Medium` 경보(`Primary cause: Sales slump`, 보통 W5)
-  2. **L4 자율 조치 (사전 승인·사전 동의):** 첫 `High` 경보(보통 W7\~W8) → 1단계 `Low-balance warning` 자동 발송 + 5일 전 조기 리마인더 활성화 → 연속 `High` 경보(보통 W8\~W9) → 같은 High 경보 카드에 2단계 `Automatic due-date move notice`가 추가되며 잔여 상환일 **자동 이동** (`Applied automatically (pre-consented, aa-v1)`)
-  3. **L3 심사역 승인 (사람 개입 가드레일):** 3회차 미납(`Installment 3 missed`, 보통 W13\~W14) → 추심 에이전트 제안서 작성 → `Why officer approval: Hardship signal: sales_slump`로 자동 발송 차단·재생 자동 정지(`Awaiting officer decision`) → 심사역 `Approve` → `Continue replay`로 모니터링 재개
+- **모드 B — 2건 대비 원테이크 심사자 관점 데모 (권장, 90\~120초, 섹션 8 상세):**
+  - 반복적인 왕복 스크롤과 4회 연속 미납 승인 루프를 없애고, 심사자 시점에서 **에이전트 자동 처리 건**과 **심사자 개입 승인 건**을 위→아래 단일 흐름으로 선명하게 대조한다.
+  - **Case 1 (`Bundang Pet Care Shop` / `seller-petcare-16`, `MISSED_DEBIT`):** 경보 `0건`, 1회차 일시 미납 시 상환 곤란 신호가 없어 심사자 개입 없이 사전 승인 안내문 자동 발송(`Sent by agent (auto, pre-approved script)`, 정책 5/5 Pass, `Delivery result: Sent`) 후 5영업일 내 재출금·전액 완납(`Loan repaid`).
+  - **Case 2 (`Seongsu Daily Look` / `seller-dailylook-01`, `SALES_SLUMP`, `Automatic schedule adjustment: Turned on`):** 4주차 매출 급락(`Medium`·`High` 경보 2건) → 사전 동의 기반 3\~5회차 상환일 자동 이동(`aa-v1`) 및 Stage 1·2 자동 통지 → 14주차 3회차 미납에서 `Hardship signal` 감지로 자동 발송 차단 → 심사자 **1회 라이브 `Approve` + `Send decision`** → `Approved · Delivery result: Sent` 최종 검증.
+- **모드 A — 단일 대출 26주 실시간 재생 (참고 영상 `비디오 프로젝트.mp4` 형식, 120\~180초, 섹션 2\~7 상세):**
+  - **대상 시나리오:** `Seongsu Daily Look` (`seller-dailylook-01`, `SALES_SLUMP`, 사전 동의 `Automatic schedule adjustment: Turned on`)
+  - **핵심 전환 흐름:**
+    1. **정상 → 조기 감지:** 초기 정상(`Normal`) → 매출 하락(`Watch`, 보통 W4) → `Medium` 경보(`Primary cause: Sales slump`, 보통 W5)
+    2. **L4 자율 조치 (사전 승인·사전 동의):** 첫 `High` 경보(보통 W7\~W8) → 1단계 `Low-balance warning` 자동 발송 + 5일 전 조기 리마인더 활성화 → 연속 `High` 경보(보통 W8\~W9) → 같은 High 경보 카드에 2단계 `Automatic due-date move notice`가 추가되며 잔여 상환일 **자동 이동** (`Applied automatically (pre-consented, aa-v1)`)
+    3. **L3 심사역 승인 (사람 개입 가드레일):** 3회차 미납(`Installment 3 missed`, 보통 W13\~W14) → 추심 에이전트 제안서 작성 → `Why officer approval: Hardship signal: sales_slump`로 자동 발송 차단·재생 자동 정지(`Awaiting officer decision`) → 심사역 `Approve` → `Continue replay`로 모니터링 재개
 
 ### 1.2 최종 산출물 규격
 
@@ -292,4 +297,46 @@ foreach ($item in $stamps) {
 - [ ] **재개 및 종료 확인 (`S7.png`):** `Continue replay` 실행 후 `Replaying` 진행 화면과 마무리 요약 배너가 정상 표시된 뒤 페이드아웃으로 끝난다.
 - [ ] **한국어 오버레이 품질:** 모든 추출 프레임에서 상단 단계 배지와 하단 자막이 한글 깨짐(`□□□`), 좌우 잘림, 콘솔 핵심 버튼 가림 없이 또렷하게 읽힌다.
 - [ ] **보안 및 임시 파일 정리:** `<workdir>/storageState.json`이 삭제되었고, 저장소(`git status`)에 임시 녹화 파일·프레임·비밀번호가 전혀 남아 있지 않다.
+
+---
+
+## 8. 모드 B: 2건 대비 원테이크 심사자 관점 데모 (권장, 90\~120초)
+
+단일 대출의 26주 실시간 재생(모드 A)은 3초 리로드 대기와 4회 연속 미납 승인 루프로 화면이 위아래로 반복 이동하기 쉽다. 고객·심사관 발표용으로는 **사전 준비된 2건의 대출을 `/loans` 상단에 나란히 두고 위→아래 단일 스크롤 + 라이브 승인 1회로 촬영하는 모드 B**를 권장한다.
+
+### 8.1 사전 스테이징 조건 (비녹화 컨텍스트)
+
+- **실행 시간대:** 가능하면 `08:00~21:00 KST` 연락 가능 시간 내에 준비·녹화해 두 건 모두 `Delivery result: Sent`가 표시되도록 한다.
+- **Case 1 (`Bundang Pet Care Shop` / `seller-petcare-16`):**
+  1. 고객 콘솔 `/apply?applicant_id=seller-petcare-16`에서 신청 후 심사 승인.
+  2. `/loans/{case1_id}`에서 26주 재생을 끝까지 완료한다.
+  3. 합격 상태: `Replay completed`, `26/26 weeks`, `Alerts: 0`, `Loan repaid`, 1회차 추심 카드에 `Sent by agent (auto, pre-approved script)`, `Policy check results` 5/5 Pass, `Delivery result: Sent` (심사자 결정 폼 없음).
+- **Case 2 (`Seongsu Daily Look` / `seller-dailylook-01`):**
+  1. 고객 콘솔 `/apply?applicant_id=seller-dailylook-01`에서 `auto_adjust` 포함 4개 체크박스를 모두 체크해 신청 후 심사 승인 (`Automatic schedule adjustment: Turned on`).
+  2. `/loans/{case2_id}`에서 26주 재생을 시작하고 **14주차 첫 미납 일시 정지(`Awaiting officer decision`) 상태까지**만 진행해 둔다.
+  3. 합격 상태: `/loans` 최상단 1행에 Case 2(`Awaiting officer decision`, `Alerts: 2`), 2행에 Case 1(`Replay completed`, `Alerts: 0`)이 나란히 배치되고, Case 2에는 Stage 2 `aa-v1` 자동 상환일 이동과 3회차 미납 `Collections proposal: Awaiting officer approval` (`Hardship signal: revenue_shock · sales_slump · severity_high`)가 준비되어 있어야 한다.
+
+### 8.2 원테이크 촬영 동선 및 자막·배지 규격
+
+한 번의 연속 녹화에서 스크롤을 항상 **위→아래 단방향**으로만 이동하며, `Send decision` 제출 후 Service Bus 반영 폴링 구간만 `ffmpeg`에서 1회 트리밍해 총 길이를 **90\~120초(기준 115초)**로 맞춘다.
+
+| 구간 | 편집 후 시각 | 우상단 단계 배지 (색상) | 화면 포커스 및 핵심 메시지 |
+|---|---|---|---|
+| `S1` | `0:00~0:11` | `▶ 심사자 모니터링 · 포트폴리오 대비` (네이비) | `/loans` 1\~2행에서 자동 종결 건(Alerts 0)과 승인 대기 건(Alerts 2)을 나란히 대비한 뒤 Case 1 클릭 |
+| `S2~S3` | `0:11~0:44` | `▶ Case 1 · 에이전트 자동 처리` (청록) | Case 1 상단 KPI(`Loan repaid`) → `Repayment ledger`(5영업일 내 재출금 완납) → `Sent by agent (auto, pre-approved script)` · 정책 5/5 Pass · `Delivery result: Sent` |
+| `S4~S5a` | `0:44~0:59` | `▶ Case 2 · 심사자 경보 확인` (네이비) | 사이드바 `Post-loan monitoring` → Case 2 진입 · `14/26 weeks` 일시 정지 · `Alerts: 2` · `Automatic schedule adjustment: Turned on` · `Agent watch journal` |
+| `S5b~S5c` | `0:59~1:22` | `▶ Case 2 · 에이전트 자동 선제조치` (청록) | `Repayment schedule change history` (`Applied automatically (pre-consented, aa-v1)`) + 매출 급락 그래프 → `Alert · week 8 · High` 및 Stage 1·2 자동 통지 이력 |
+| `S6` | `1:22~1:44` | `▶ Case 2 · 심사자 개입 승인` (크림슨) | 3회차 미납 `Collections proposal` (`Why officer approval: Hardship signal`) · 정책 6/6 Pass · 발송 문구 검토 → `Approve` 라디오 선택 및 `Send decision` 라이브 클릭 |
+| `S7` | `1:44~1:55` | `▶ 심사자 최종 검증 · 발송 완료` (네이비) | 반영 완료 카드에서 `Collections proposal Approved` · `Officer decision: Approved` · `Delivery result: Sent` 최종 확인 |
+
+### 8.3 하단 자막 바 및 역할별 색상 규약
+
+- **하단 자막 바 (`ffmpeg drawbox`):** 좌측 다크 사이드바(`x=0..236`)를 가리지 않도록 본문 영역 하단(`x=236:y=1006:w=1684:h=74`, 상단 `2px` 블루 악센트 라인 `#3B82F6`)에만 반투명 네이비 바(`0x0F172A@0.92`)를 배치한다.
+- **우상단 단계 배지 (`Alignment=9`, `MarginR=24, MarginV=18`):** 콘솔 우측 여백에 배치해 상단 버튼과 겹치지 않게 하며, 역할에 따라 3색으로 구분한다.
+  - 심사자 모니터링/확인/최종 검증 (`StageReview`): 네이비 배경 + 본문 태그 `[심사자 모니터링]`/`[심사자 확인]`/`[심사자 최종 검증]` 하늘색(`#93C5FD`)
+  - 에이전트 자동 처리/선제조치 (`StageAuto`): 청록 배경(`#0F766E`) + 본문 태그 `[에이전트 자동 진행]` 민트색(`#5EEAD4`)
+  - 심사자 개입 승인 (`StageHuman`): 크림슨 배경(`#991B1B`) + 본문 태그 `[심사자 개입]` 코럴색(`#FCA5A5`)
+- **글리프 주의:** `Malgun Gothic` ASS 렌더링에서 `✔`(`U+2714`) 대신 `(Pass)` 또는 `통과`를 사용하고, 단계 배지 화살표는 `▶`(`U+25B6`)를 사용한다.
+- **실측 검증 기준 (2026-12-06):** `postloan-two-case-demo.mp4` (`1920x1080`, `30fps`, `115.6초`, `14.2 MB`, `H.264 yuv420p`, `faststart`), Case 1 `app-20261206-b6160b` · Case 2 `app-20261206-1413e9` 기준 6개 키프레임 시각 검수 통과.
+
 
