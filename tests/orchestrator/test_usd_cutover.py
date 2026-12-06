@@ -22,7 +22,7 @@ from mockapis.app import create_app as mock_app
 from mockapis.demo import FlowStore
 from policy.app import create_app as policy_app
 from shared.contracts import USD_V1
-from tests.console.test_usd_views import token
+from tests.console.test_usd_views import state, token
 from tests.orchestrator.conftest import FakeContext, drive
 from tests.orchestrator.test_monitoring_handlers import NOW, SECRET, Outbox, make_deps, pump
 
@@ -106,7 +106,7 @@ def test_four_seller_cutover(seller, policy, codes, decision):
         assert "$5000" in detail and "Settlement reconciliation ratio" in detail
         if decision is None:
             return None
-        response = client.post(f"/applications/{app_id}/decision", data=dict(csrf=token(detail),
+        response = client.post(f"/applications/{app_id}/decision", data=dict(csrf=token(detail), state=state(detail),
                                decision=decision, amount_usd="5000" if decision == "approve" else "", reason="Reviewed."))
         assert response.status_code == 202
         queue, msg = ui.queue.sent[-1]

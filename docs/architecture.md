@@ -102,6 +102,7 @@ flowchart TB
 | Service Bus | Service Bus Premium + PE | `consent`·`flow.updated`·`alert.raised`·`repayment.updated`·`grievance` 토픽. 평상시 pause(삭제) | 없음 | Managed Identity | `infra/modules/servicebus.bicep`, `src/ops/lifecycle.py` |
 | 데이터 저장소 | Cosmos DB(NoSQL), Blob Storage | 신청·동의·분류·대출·경보·삭제 증명·이의, 원천 데이터·리포트 | — | Cosmos SQL RBAC, Storage Entra RBAC | `infra/modules/cosmos.bicep`, `infra/modules/storage.bicep` |
 | 플랫폼 | Key Vault, Managed Identity, App Insights, Log Analytics | 비밀·무키 인증·관측성 | — | RBAC | `infra/modules/keyvault.bicep`, `infra/modules/identities.bicep`, `infra/modules/monitoring.bicep` |
+| Azure SRE Agent(선택) | 별도 그룹 `rg-<env>-sre`의 `Microsoft.App/agents@2025-05-01-preview`(프리뷰), 데이터 평면 `azuresre.dev` | Sev0\~2 경보 자동 조사(Review 모드, 실행 전 사람 승인)·일일 상태 점검. 있는 동안 상시 과금이라 `ops sre down`으로 지울 수 있다 | 본 그룹 App Insights·Log Analytics(읽기) | 사용자 할당 ID `id-sre-<env>` + 시스템 ID. 본 그룹에 Reader·Log Analytics Reader(기본 Low, High일 때만 Contributor) | `infra/sre-agent/`, `src/ops/sre_agent.py` |
 
 **경계 원칙:** 구성요소 사이에는 `src/shared/contracts.py`의 버전드 Pydantic 계약만 오간다. 에이전트는 서로 직접 호출하지 않고, handoff는 오케스트레이터나 이벤트로만 일어난다. 사내 도구(Mock API·Policy·데이터 조회)는 Foundry가 아니라 VNet 안 오케스트레이터가 실행해 감사 로그에 남긴다.
 

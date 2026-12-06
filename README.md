@@ -55,7 +55,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [한계와 운영 전환](docs/limitations.md) | as-built 한계, 상위 Spec 위험 현황, 운영 전환 체크리스트 |
 | [증거 색인](docs/evidence.md) | 평가 루브릭 기준별 주장과 증거, 실측 보고서 목록 |
 | [사고 리더십](docs/thought-leadership.md) · [English](docs/thought-leadership.en.md) | 구축·측정에서 얻은 7가지 설계 원칙과 체크리스트(발행본 v1.2, USD 전환·비용 분해·ADR-013 반영, 영역 D). 웹: [국문](https://freeman9844.github.io/ms-ama-04/ko/white-paper/) · [English](https://freeman9844.github.io/ms-ama-04/en/white-paper/) |
-| [발표 장표](docs/deck/capstone.pptx) · [대본](docs/deck/capstone.script.md) | 캡스톤 발표 34장과 장별 발표 대본(약 48분) |
+| [발표 장표](docs/deck/capstone.pptx) · [대본](docs/deck/capstone.script.md) | 캡스톤 발표 40장과 장별 발표 대본(약 64분) |
 | [데모 대본](docs/demo/demo-script.md) · [폴백](docs/demo/fallback.md) · [리허설 체크리스트](docs/demo/rehearsal-checklist.md) · [예상 질문](docs/demo/qa-bank.md) | USD·영문 콘솔 기준 2분 라이브 데모 장면, 장애 시 대체 경로, 리허설 시간·판정 기준, 심사 질의응답 대비 |
 | [다국어(i18n)](src/console/locales/README.md) | 영어 원문·한국어 카탈로그 구조, 번역 규칙, 새 언어 추가 방법 |
 | [개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/) | 에이전트와 함께 만든 과정을 날짜별로 기록한 영문·한글 글([원본](blog/README.md)) |
@@ -121,3 +121,5 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | eBay·Qoo10 | 자사몰 → 업종별 해외 채널(eBay·Qoo10), 마켓 판매 성과 표에서 등급을 빼고 객단가·지연 출고율·정산 주기 추가(PR #44\~46) | [기록](docs/runbook/deploy-history.md#2026-12-01-마켓-ebayqoo10-도입과-마켓-판매-성과-표-정리pr-4445) |
 | 플랫폼별 반품·취소율 | 플랫폼별 반품·취소율, 이전 자사몰 표시, `ops smoke` 게이트웨이 자동 시작, 리드·평가 재측정(PR #47) | [기록](docs/runbook/deploy-history.md#2026-12-02-플랫폼별-반품취소율-게이트웨이-자동-시작-증거-재측정pr-47) · [`usd-lead-20261202113554`](eval/reports/usd-lead-20261202113554/report.md) |
 | 에이전트 자율 수준 | 추심 단계 자율(저위험 첫 연체 자동 발송), 동의 목적 종료(거절·미결·실패·상환 완료 뒤 30일 유예 삭제), 다섯 에이전트 대응([ADR-013](docs/adr/ADR-013-agent-autonomy-mapping.md)) | [Spec](docs/superpowers/specs/2026-12-02-agent-autonomy-gaps-design.md) |
+| 시스템 상태 화면 | 구성 요소 상태·흐름도·에이전트 표, 7일 기간, 재시도 429 구분, Foundry 에이전트 펼쳐 보기(PR #61·#64·#65·#70·#71) | [Spec](docs/superpowers/specs/2026-12-03-system-health-design.md) · [에이전트 흐름 Spec](docs/superpowers/specs/2026-12-04-system-health-agent-flow-design.md) · [기록](docs/runbook/deploy-history.md#2026-12-04-흐름도에서-foundry-에이전트-펼쳐-보기pr-71) |
+| Azure SRE Agent | 별도 그룹 `rg-<env>-sre`의 SRE Agent IaC, 경보 자동 조사(Review)·일일 점검, `ops sre up/check/down`(PR #73) | [운영](docs/runbook/operate.md) · [기록](docs/runbook/deploy-history.md#2026-12-04-azure-sre-agent-추가pr-73) |

@@ -851,7 +851,7 @@ python -m ops smoke
 - **`window close`** 완료.
 ## 2026-11-08 상환 기반 미납 추심 배포
 
-- **변경**: 추심을 조기경보가 아니라 상환 원장의 미납 회차로 시작합니다(`029374d`\~`39e7c25`, 계획 `docs/superpowers/plans/2026-11-07-repayment-collections.md`). 이미지 `mockapi:20261108004332`, `console:20261108005535`, Functions `func-gaz7yh2zic7zc`. Service Bus는 일시 정지 상태라 `repayment.updated` 토픽은 다음 `ops resume` 때 생깁니다.
+- **변경**: 추심을 조기경보가 아니라 상환 원장의 미납 회차로 시작합니다(`029374d`\~`39e7c25`, 계획 `docs/superpowers/plans/2026-11-07-repayment-collections.md`). 이미지 `mockapi:20261108004332`, `console:20261108005535`, Functions `func-<접미사>`. Service Bus는 일시 정지 상태라 `repayment.updated` 토픽은 다음 `ops resume` 때 생깁니다.
 - **smoke 콘솔 관문 시간 초과**: `agw-amalend`가 `Stopped`였습니다(외부 자동화로 추정, 2026-11-06과 같은 증상). `az network application-gateway start` 약 6분 뒤 `ops smoke` 성공.
 - **1차 검증** `app-20261108-ef4d8f`(`seller-dailylook-01`, 500만 원·6개월): 심사역 대기 42초, 재생 371초. 원장 1·2회차 납부(`P00083`·`P00169`), 3회차 미납 → `rc-rp-caec686c32-i3`, 안내 3건, 경보 카드 "차주 연락 없음", `재생 완료`. 그러나 추심 에이전트가 `contacted`(missed_payment)로 끝나 재조정 요청이 없었습니다.
 - **원인**: 재생이 경보에서 멈추지 않아 13주 조사가 몇 분 안에 몰려 `gw-early-warning`(50K)에서 429 16건(78회 중)이 났고 12주차 조사가 `detector_only`로 폴백했습니다. 폴백 경보 요약에는 근거가 없어 추심 에이전트가 고금리 중첩·매출 급감을 보지 못했습니다.
@@ -861,7 +861,7 @@ python -m ops smoke
 - **`window close`** 완료.
 ## 2026-11-08 정산 원장·정책 v3 배포
 
-- **변경**: 마켓플레이스 정산 원장 대사와 정책 `2026.11-v3`(`016b357`\~`16c193a`, 계획 `docs/superpowers/plans/2026-11-08-settlement-ledger-policy-v3.md`). 신청 기간 3\~6개월(기본 6)과 결정 보내기 버튼 잠금도 함께 배포했습니다. 이미지 `policy:20261108075226`, `mockapi:20261108084226`, `console:20261108084823`, Functions `func-gaz7yh2zic7zc`. 순서는 policy → orchestrator → mockapi → console입니다(mockapi의 새 필드를 `extra="forbid"`인 오케스트레이터가 먼저 받아야 함).
+- **변경**: 마켓플레이스 정산 원장 대사와 정책 `2026.11-v3`(`016b357`\~`16c193a`, 계획 `docs/superpowers/plans/2026-11-08-settlement-ledger-policy-v3.md`). 신청 기간 3\~6개월(기본 6)과 결정 보내기 버튼 잠금도 함께 배포했습니다. 이미지 `policy:20261108075226`, `mockapi:20261108084226`, `console:20261108084823`, Functions `func-<접미사>`. 순서는 policy → orchestrator → mockapi → console입니다(mockapi의 새 필드를 `extra="forbid"`인 오케스트레이터가 먼저 받아야 함).
 - **Functions 403**: `ops deploy orchestrator`가 두 번 403이었습니다. `operator` 규칙에 이미 `api.ipify` IP가 있었으므로 App Service 출구 IP가 달랐습니다. [deploy](deploy.md#app-service-출구-ip가-다를-때) 절차로 `AppServiceIPSecAuditLogs`를 조회해 출구 IP 2개(회전)를 `operator-alt2`·`operator-alt3`으로 허용했고, 세 번째 시도에 성공했습니다(첫 IP만 허용했을 때는 업로드 중 연결 재설정).
 - **smoke**: 첫 `ops smoke`는 Job은 성공했지만 콘솔 관문이 403이었습니다(공인 IP가 `CONSOLE_IP`와 달라짐). `window open --acr`로 갱신한 뒤 `ops smoke` 성공(`job-smoke-jijy4vi`).
 - **라이브 확인**(500만 원·6개월):
@@ -916,20 +916,20 @@ python -m ops smoke
 ## 2026-11-11 정산 인사이트·심사역 확인 사항 배포
 
 - **변경**(`feat/settlement-checks`, 스펙 `docs/superpowers/specs/2026-11-10-settlement-insights-officer-checks-design.md`): 정산 원장 지표 3종(`pg_cash_conversion_days`·`pg_offset_rate_trend_pp`·`pg_advance_share`/`pg_advance_suspected_count`, 선정산 비중은 미입금액 가중), 심사 분석가 `officer_checks`(최대 3개, 근거 검증) + 검토자 `check_verdicts`, 정산 대사 카드 KPI 5개·지표 읽는 법·에이전트 확인 사항, 심사 도우미 스냅샷에 확인 사항, 평가 지표 `settlement_check_rate`.
-- **배포:** `window open --acr` → `ops deploy orchestrator`(`func-gaz7yh2zic7zc`) → `ops deploy console`(`console:20261110233530`) → `ops smoke` 성공(`job-smoke-ccrx506`). 첫 시도는 로컬 DNS 일시 장애(패키지 피드·`management.azure.com` 조회 실패)로 실패해 재실행했습니다. 운영자 공인 IP가 통신사 대역 안에서 계속 바뀌어 창을 한 번 다시 열었습니다.
+- **배포:** `window open --acr` → `ops deploy orchestrator`(`func-<접미사>`) → `ops deploy console`(`console:20261110233530`) → `ops smoke` 성공(`job-smoke-ccrx506`). 첫 시도는 로컬 DNS 일시 장애(패키지 피드·`management.azure.com` 조회 실패)로 실패해 재실행했습니다. 운영자 공인 IP가 통신사 대역 안에서 계속 바뀌어 창을 한 번 다시 열었습니다.
 - **라이브 확인:** `agw-amalend`가 `Stopped`라 시작했습니다. 새 신청 `app-20261111-5cbd5e`(mugshop-21): 선정산 추정 14건·미입금액의 100%, 미입금 표 "선지급 추정(…)", 에이전트 확인 사항 3개·검토자 검증 3/3(R108 0.774 근거, 거래 상대방 이름 없음). `app-20261111-3cb194`(dailylook-01): 선정산 추정 0건, 현금화 일수 18.7일, 확인 사항 3/3. 이전 신청 `app-20261110-a475cc`: 현금화 일수·선정산 추정 "—"와 "2026-11-10 이전 심사분은 확인 사항이 없습니다." 안내. 심사 도우미 "정산에서 확인할 점은?" → 확인 사항·R108 근거 답변. → **`window close`**.
 - **문서 테스트:** 위 NSG 항목의 `파일::테스트` 표기를 문서 경로 검사(`tests/docs`)가 읽을 수 있게 고쳤습니다.
 
 ## 2026-11-11 사후 13주 재생 현실화·조기경보 원인 분류 배포
 
 - **변경**(`f788d4e`\~`6875ca0`, 스펙 `docs/superpowers/specs/2026-11-11-postloan-replay-realism-design.md`): 재생이 고금리 차입만으로 나빠지지 않도록 셀러 4곳에 운영 원인 시나리오(dailylook-01 매출 부진·gearstore-06 정산 보류·linen-10 반품 급증·tangerine-15 비용 증가)를 두고, 계좌 흐름과 함께 PG 정산 원장·주문을 만듭니다(`/pg/flow`, 상환액 인자). 원장 모니터(`agents/ledger_monitor.py`)가 새 트리거 4개와 원인 후보를 계산하고, 조기경보 에이전트는 `get_settlement_ledger` 도구와 주원인·부원인(근거 지표 인용 필수)을 냅니다. 추심 입력(`recent_alert`)에 원인을 넘기고, 콘솔은 경보 카드에 주원인·부원인과 "주간 정산(PG 원장)" 표를 보입니다. 평가는 원인 경로 10개·`cause_accuracy`·`ew_wrong_cause`를 더했습니다.
-- **배포:** `window open --acr` → `ops deploy mockapi`(`mockapi:20261111100027`) → `ops deploy orchestrator`가 두 번 연결 끊김(10054)이었습니다. 운영자 출구 IP가 바뀌어 주 사이트 규칙(SCM이 따름)에 막힌 것이라 창을 다시 열고 성공(`func-gaz7yh2zic7zc`) → `ops deploy console`(`console:20261111103408`) → `ops smoke` 성공(`job-smoke-yb3sged`) → **`window close`**. 창을 열면서 WAF `allowOperatorOnly`가 창 IP 하나로 바뀌어, 오늘 확인된 운영자 IP 3개로 다시 맞췄습니다(`/loans` 200).
+- **배포:** `window open --acr` → `ops deploy mockapi`(`mockapi:20261111100027`) → `ops deploy orchestrator`가 두 번 연결 끊김(10054)이었습니다. 운영자 출구 IP가 바뀌어 주 사이트 규칙(SCM이 따름)에 막힌 것이라 창을 다시 열고 성공(`func-<접미사>`) → `ops deploy console`(`console:20261111103408`) → `ops smoke` 성공(`job-smoke-yb3sged`) → **`window close`**. 창을 열면서 WAF `allowOperatorOnly`가 창 IP 하나로 바뀌어, 오늘 확인된 운영자 IP 3개로 다시 맞췄습니다(`/loans` 200).
 - **라이브 확인**(새 재생): `app-20261108-29c02d`(dailylook-01) 경보 5건, 첫 경보 주원인 **매출 부진**·부원인 고금리 차입, 재생 완료. `app-20261109-3a9b70`(gearstore-06) 첫 경보 **정산 보류**·부원인 고금리 차입, 5주차에 추심 에이전트의 재조정 요청으로 `재조정 대기`. 새 신청 `app-20261111-5e64e9`(linen-10, 기존 건은 재조정 대기로 409) 경보 2건 **반품 급증**, 재생 완료. `app-20261110-a475cc`(tangerine-15) 경보 2건 **비용 증가**·부원인 고금리 차입, 재생 완료. 네 건 모두 "주간 정산(PG 원장)" 표가 보입니다. STABLE `app-20261111-33e2f1`(tint-17) 13/13주 경보 0건.
 
 ## 2026-11-12 조기경보 단계 안내·셀프 상환 플랜·추심 승인 배포
 
 - **변경**(`7527e7b`\~`e8e1398`, 스펙 `docs/superpowers/specs/2026-11-11-postloan-escalation-approval-design.md`): 높음 경보 1회면 잔고 부족 예상 알림(1단계)과 다음 회차 5일 전 안내, 높음 2회 연속이면 상환일 이동·분할납부 안내와 셀프 상환 플랜 링크(2단계)를 자동 발송합니다(L4). 고객이 고른 플랜은 심사역 승인 뒤에만 일정을 바꾸고 재생이 바뀐 일정으로 납부를 판정합니다. 추심 에이전트는 제안(조치·이유·근거·정책 확인·고객 문구)만 만들고 심사역이 승인·수정·반려해야 보냅니다. 콘솔 대출 화면의 제안·플랜 카드와 결정 폼, 차주 시뮬레이터 셀프 플랜, 평가 `escalation_weeks`·`stage1_paths`/`stage2_paths`. 전체 테스트 4761 통과·136 건너뜀.
-- **배포:** `window open --acr` → `ops deploy orchestrator`(`func-gaz7yh2zic7zc`) → `ops deploy console`(`console:20261111225408`) → `ops smoke` 첫 시도는 콘솔 게이트 시간 초과(10060)였습니다. `agw-amalend`가 `Stopped`라 시작한 뒤(약 5분) 재실행 성공(`job-smoke-eavtmrf`) → **`window close`**. 운영자 IP가 통신사 NAT로 두 주소를 오가 WAF `allowOperatorOnly`에 /32 예외 두 개를 더했습니다(`/loans` 200).
+- **배포:** `window open --acr` → `ops deploy orchestrator`(`func-<접미사>`) → `ops deploy console`(`console:20261111225408`) → `ops smoke` 첫 시도는 콘솔 게이트 시간 초과(10060)였습니다. `agw-amalend`가 `Stopped`라 시작한 뒤(약 5분) 재실행 성공(`job-smoke-eavtmrf`) → **`window close`**. 운영자 IP가 통신사 NAT로 두 주소를 오가 WAF `allowOperatorOnly`에 /32 예외 두 개를 더했습니다(`/loans` 200).
 - **라이브 실측**(원인 셀러 4곳 새 재생, 스펙 §9 "어느 셀러가 2단계에 닿는지 보고"):
   - `app-20261108-29c02d`(dailylook-01, `rp-06e2f90ae6`): 경보 5건(높음 3·중간 2). 1단계 잔고 부족 예상 알림 2026-12-29 발송, 2회차 5일 전 안내 2027-01-06. 2단계(10주차 2027-01-19)는 다음 회차 2027-02-05가 재생 끝(2027-02-09)에 가까워 이동(지급일+1영업일, 상환일+10일 이내)·분할(상환일+15일) 모두 재생 안에 들지 않아 `skipped`(`no_options`). 납부 2·3회차 미납, 추심 제안 `상환 곤란 상담 안내`(재조정 상담 포함)가 심사역 승인 대기인 채로 재생 완료 → 데모 사전 대출 B.
   - `app-20261112-39fc1b`(gearstore-06, 새 신청 5,000,000원·6개월, 기존 건은 재조정 대기로 409): 중간 경보 2건, 5주차 1회차 미납으로 추심 승인 대기에서 정지.
@@ -940,7 +940,7 @@ python -m ops smoke
 
 - **배경:** `app-20261112-0f7edc`(sofa-18) 에이전트 단계가 303.7초(3라운드)였습니다. 최근 신청 16건 중 1라운드 통과는 6건이고, 추가 라운드가 생긴 10건 중 9건이 계절지수 비교 주장("2월이 12개월 중 최저", "지수가 낮다")을 검토자가 비교 근거 없음으로 반려한 경우였습니다. 검토자 입력에는 인용된 달의 지수만 있고 지수 정의(월 매출 ÷ 기간 평균, 1.0 = 평균)가 없었습니다.
 - **변경**(`4bfc3f3`): `_reviewer_input`이 `:index` 지표를 인용한 주장이 있으면 `seasonal_index`(정의 + 전체 월 지수)를 넘기고, 분석가 지침은 비교 시 비교한 모든 달의 `S:YYYY-MM:index`를 인용하게, 검토자 지침은 그 시계열로 판단하게 했습니다. 모델은 그대로입니다.
-- **배포:** `window open --acr` → `ops deploy orchestrator`가 SCM 403("Web App - Unavailable")이었습니다. App Service가 보는 출구 IP가 `api.ipify`와 달라(같은 /16의 다른 주소) [출구 IP가 다를 때](deploy.md#app-service-출구-ip가-다를-때) 절차로 `AppServiceIPSecAuditLogs`에서 실제 IP를 찾아 임시 규칙 `operator-alt2`(priority 111)를 넣고 재실행해 성공(`func-gaz7yh2zic7zc`) → 임시 규칙·진단 설정 삭제 → `ops smoke` 성공(`job-smoke-rqujogr`) → **`window close`**. 창이 WAF `allowOperatorOnly`를 창 IP 하나로 바꿔 운영자 IP를 다시 더했습니다(`/loans` 200).
+- **배포:** `window open --acr` → `ops deploy orchestrator`가 SCM 403("Web App - Unavailable")이었습니다. App Service가 보는 출구 IP가 `api.ipify`와 달라(같은 /16의 다른 주소) [출구 IP가 다를 때](deploy.md#app-service-출구-ip가-다를-때) 절차로 `AppServiceIPSecAuditLogs`에서 실제 IP를 찾아 임시 규칙 `operator-alt2`(priority 111)를 넣고 재실행해 성공(`func-<접미사>`) → 임시 규칙·진단 설정 삭제 → `ops smoke` 성공(`job-smoke-rqujogr`) → **`window close`**. 창이 WAF `allowOperatorOnly`를 창 IP 하나로 바꿔 운영자 IP를 다시 더했습니다(`/loans` 200).
 - **라이브 재측정**(새 신청 8건, 5,000,000원·6개월): 1라운드 통과 **5/8**(이전 6/16), 계절지수 반려 **0건**. 1라운드 통과 건은 43.7\~68.5초, 추가 라운드 3건은 108.0\~142.8초입니다. 남은 지적은 정책 판정·금리 구간 주장에 정책 근거 ID가 없는 경우 2건(bakery-20, linen-10, 3라운드에서 `P:decision`·`P:rate_band` 같은 없는 ID를 인용)과 현금화 일수만으로 상환일 정렬을 단정한 확인 사항 1건(ceramic-08)입니다. sofa-18 새 신청은 1라운드 통과(54.6초)입니다.
 ## 2026-11-13 추심 승인 기본 문구만 발송 배포
 
@@ -968,19 +968,19 @@ python -m ops smoke
 
 - **배경:** 전체 소스(src·infra)를 영역별로 리뷰해 버그·보안·성능·정리 항목을 고쳤습니다(`9ba5a0b`·`5b1e2f7`·`124e0b8`·`4dcb380`, 전체 테스트 5253 통과).
 - **주요 변경:** APIM `openai` API는 제품 없는 구독을 403으로 막고 `llm-token-limit` 카운터를 제품 단위로 바꿨습니다. Key Vault는 `id-apps` 접근을 없애고 `id-smoke`를 Key Vault Reader로 줄였습니다. 이의 회신·심사역 채팅은 심사역이 쓴 문장을 그 건의 가명처리기로 가립니다. 이의 재심사의 정책 밖 승인은 `rereview_outside_policy`로 거부합니다. 콘솔 폼 POST는 스레드 풀에서 실행하고, 두 번째 심사역 결정에는 409를 돌려줍니다. 에이전트 호출은 버전을 고정합니다(`agent_reference.version`). `window close`는 `WINDOW_STATE`로 완료 여부를 기록합니다.
-- **배포:** `window open --acr`(4.4분, APIM 정책·Key Vault 역할 반영) → `ops deploy all` 1차는 콘솔 이미지 빌드 중 az 토큰 연결 끊김으로 실패, 재실행으로 이미지 4개(`*:20261117025938`)와 프로비저닝 성공. Functions zip은 SCM 403이었습니다. `ifconfig.me`가 돌려준 두 번째 출구 IP `<출구 IP>`를 임시 규칙 `operator-alt2`(priority 111)로 넣고 `ops deploy orchestrator` 성공(`func-gaz7yh2zic7zc`).
+- **배포:** `window open --acr`(4.4분, APIM 정책·Key Vault 역할 반영) → `ops deploy all` 1차는 콘솔 이미지 빌드 중 az 토큰 연결 끊김으로 실패, 재실행으로 이미지 4개(`*:20261117025938`)와 프로비저닝 성공. Functions zip은 SCM 403이었습니다. `ifconfig.me`가 돌려준 두 번째 출구 IP `<출구 IP>`를 임시 규칙 `operator-alt2`(priority 111)로 넣고 `ops deploy orchestrator` 성공(`func-<접미사>`).
 - **확인:** `ops smoke` 1차는 Job 성공(`job-smoke-lfhkqk8`), 콘솔 관문은 `agw-amalend`가 다시 `Stopped`라 시간 초과였습니다. 게이트웨이를 시작한 뒤 이전 Key Vault Secrets User 할당(`id-apps-amalend`·`id-smoke-amalend`)을 지우고 다시 돌려 성공(`job-smoke-vs4mazv`, 콘솔 관문 정상)했습니다. smoke가 Key Vault Reader만으로 통과함을 확인했습니다. 임시 규칙 삭제 → **`window close`**(`window status`: 닫힘).
 
 ## 2026-11-17 세무 불일치 참고 지표 배포
 
 - **변경**(`3b91aaa`): 정책 판정에 쓰지 않는 참고 지표(watch, 세무 불일치 등)를 분석가 평가서가 위험 요인으로 언급하게 했습니다.
-- **배포:** orchestrator(`func-gaz7yh2zic7zc`)·console(`console:20261117134209`)·eval(`eval:20261117134722`).
+- **배포:** orchestrator(`func-<접미사>`)·console(`console:20261117134209`)·eval(`eval:20261117134722`).
 - **평가:** `ops eval --suite underwriting`(`job-eval-whctsbr`, $1.83)에서 세무 불일치 탐지율이 gpt-5.6-luna·gpt-5.6-sol 모두 100%였습니다(이전 `job-eval-7nxe8gw`는 `tax_mismatch_missed` 4건). 실패 5건은 `review_not_passed` 3·`grounding_failed` 1·`agent_error` 1입니다.
 
 ## 2026-11-17 고객 콘솔 분리 배포
 
 - **변경**(`cd8c28b`·`e3bef2b`): 심사 콘솔의 차주 시뮬레이터를 고객 콘솔로 옮겼습니다. `/apply`(대출 신청)와 `/borrower/<신청인>`(신청 현황)·`/plans`·`/notices`·`/consents`·`/grievances`가 왼쪽 메뉴를 함께 쓰고, 로그인만 요구합니다(콘솔 역할 불필요). 심사역 사이드바에는 `고객 콘솔 열기` 링크만 남겼습니다. 셀프 상환 플랜 링크와 철회 안내 경로가 오케스트레이터 코드에 있어 둘 다 배포했습니다.
-- **배포:** `window open --acr`(4.6분) → `ops deploy orchestrator`(6.1분, `func-gaz7yh2zic7zc`) → `ops deploy console`(`console:20261117143826`, 5.0분) → **`window close`**(4.0분, `window status`: 닫힘) 뒤 `/loans` 200.
+- **배포:** `window open --acr`(4.6분) → `ops deploy orchestrator`(6.1분, `func-<접미사>`) → `ops deploy console`(`console:20261117143826`, 5.0분) → **`window close`**(4.0분, `window status`: 닫힘) 뒤 `/loans` 200.
 - **라이브 확인:** `/loans`에 `고객 콘솔 열기`가 보이고 `차주 시뮬레이터`는 없습니다. `/apply`, `/borrower`, `seller-dailylook-01`의 신청 현황과 메뉴 4개는 200을 돌려주고, 없는 메뉴는 404입니다.
 
 ## 2026-11-17 고객 콘솔 사업자 선택 배포
@@ -1157,7 +1157,7 @@ python -m ops smoke
 
 - `fix/review-improvements`의 `933fbf3`을 `git archive`로 묶어 배포했습니다. `ops window open`(빠른 경로 30초) → `ops deploy orchestrator`(159초) → `ops window close --provision`(전체 프로비저닝 4분 9초) 순서입니다. `ops deploy --provision`은 이미지 서비스에만 적용되어 오케스트레이터만 배포할 때는 프로비저닝하지 않습니다. 그래서 창을 닫으며 프로비저닝했습니다.
 - **결과:**
-  - AI Search `srch-gaz7yh2zic7zc`의 `disableLocalAuth=true`. Foundry 프로젝트 연결은 이미 AAD라 바꿀 것이 없었습니다.
+  - AI Search `srch-<접미사>`의 `disableLocalAuth=true`. Foundry 프로젝트 연결은 이미 AAD라 바꿀 것이 없었습니다.
   - 진단 설정 `audit-to-law`(→ `log-amalend`)가 생겼습니다. Key Vault `AuditEvent`, Cosmos `ControlPlaneRequests`·`DataPlaneRequests`, ACR `ContainerRegistryLoginEvents`·`ContainerRegistryRepositoryEvents`, Search `OperationLogs`, 스토리지 3개 blob 서비스 `StorageWrite`·`StorageDelete`입니다.
   - 오케스트레이터 Functions ZIP 배포 `042e7667-6434-41e7-8965-bd74040723de`(조사 단계 검사가 실패하면 걸린 항목을 알려 한 번 다시 부름). 직전은 `822c0f1e-1cca-4aab-a810-fbf5a405cf84`입니다.
   - 프로비저닝이 콘솔 새 리비전 `ca-console--0000076`을 만들었지만 이미지는 같습니다(`a9de9652…`). WAF `allowOperatorOnly`는 Disabled 그대로이고, 창은 닫혔습니다(ACR 공개 False).
@@ -1350,7 +1350,7 @@ python -m ops smoke
 
 - **목적:** 평상시 인라인 모드(`monitoring-replay` 큐가 주차를 직접 처리)에서 Service Bus 이벤트 모드(`flow.updated`·`repayment.updated` 세션 구독)로 사후 모니터링을 되돌렸습니다. 코드·Bicep 변경은 없습니다(`4ba91c1` 기준).
 - **실행 위치:** `.azure/`는 git에서 제외돼 새 워크트리에는 운영 azd 환경이 없습니다. `ops` 명령은 `.azure/amalend`가 있는 체크아웃에서 실행했습니다. 워크트리에서 `azd env get-values`를 부르면 빈 환경이 새로 생기므로, 그 상태로 `ops resume`을 실행하지 않습니다.
-- **1차 `ops resume`(실패):** Service Bus 네임스페이스 `sb-gaz7yh2zic7zc`(1분 12초)와 사설 엔드포인트는 만들어졌지만, 같은 배포의 APIM `apim-gaz7yh2zic7zc`가 `ServiceLocked`("transitioning at this time")로 실패해 `azd provision`이 종료 코드 1로 끝났습니다. 그 시점에 토픽 5개와 Functions 설정(`SERVICEBUS_FQDN`, `ServiceBusConnection__*`)은 이미 반영돼 있었습니다.
+- **1차 `ops resume`(실패):** Service Bus 네임스페이스 `sb-<접미사>`(1분 12초)와 사설 엔드포인트는 만들어졌지만, 같은 배포의 APIM `apim-<접미사>`가 `ServiceLocked`("transitioning at this time")로 실패해 `azd provision`이 종료 코드 1로 끝났습니다. 그 시점에 토픽 5개와 Functions 설정(`SERVICEBUS_FQDN`, `ServiceBusConnection__*`)은 이미 반영돼 있었습니다.
 - **2차 `ops resume`(성공):** APIM `provisioningState`가 `Succeeded`로 돌아온 것을 확인하고 다시 실행했습니다(프로비저닝 4분 50초). `ops resume`은 멱등이라 그대로 재실행하면 됩니다.
 - **확인:**
   - 네임스페이스 `Active`, Premium, 공개 접근 `Disabled`, 로컬 인증 끔.
@@ -1358,7 +1358,7 @@ python -m ops smoke
   - 구독 규칙: `flow.updated/early-warning`, `repayment.updated/collections` 모두 `subject-label` 하나([배포](deploy.md#service-bus-구독-규칙-확인)).
   - 역할: 오케스트레이터 Data Sender·Receiver, 앱·스모크 ID Data Sender.
   - Functions 트리거 `flow_updated`·`repayment_updated` 등록(`monitoring_replay`는 그대로 재생 시작 명령을 받습니다).
-  - azd 환경 `SERVICEBUS_ENABLED=true`, `SERVICEBUS_FQDN=sb-gaz7yh2zic7zc.servicebus.windows.net`.
+  - azd 환경 `SERVICEBUS_ENABLED=true`, `SERVICEBUS_FQDN=sb-<접미사>.servicebus.windows.net`.
   - `ops smoke` `job-smoke-b1tpz00` 성공(Service Bus 발송 점검 포함), 콘솔 관문 데모 로그인 확인.
 - **끝 상태:** Service Bus 켜짐(월 약 $677 추가, [비용 모델](../cost-model.md)). 창 상태·WAF 설정은 바꾸지 않았습니다.
 - **되돌릴 때:** `python -m ops pause`로 네임스페이스를 지우면 다시 인라인 모드로 동작합니다. 재생 중인 대출이 있으면 끝난 뒤에 지웁니다(구독에 남은 메시지는 삭제와 함께 사라집니다).
@@ -1403,3 +1403,74 @@ python -m ops smoke
 - **되돌릴 때:**
   - 코드는 PR #67 머지 커밋 `efecfc6`으로 `ops deploy console`·`ops deploy orchestrator`를 다시 합니다.
   - 권한은 `efecfc6`의 Bicep으로 프로비저닝하면 볼트 범위 할당이 다시 생깁니다(같은 이름의 GUID라 충돌하지 않습니다).
+
+## 2026-12-04 Decision 용량·호출 한도 상향과 재시도 429 구분 표시(PR #70)
+
+- **범위(`3a44eb0`):**
+  - Decision 배포 `decision-1-1` 용량을 50에서 150으로 올렸습니다(부하 피크 분당 118회). APIM `decision` API의 `rate-limit-by-key`는 120에서 300으로 올렸습니다.
+  - 시스템 상태 화면의 의존성 화살표는 같은 작업이 35초 안에 재시도한 429를 실패에서 빼고 "재시도 N"으로 따로 보여 줍니다.
+- **배경:** 7일 지표의 Foundry 실패 2.1%(97건)는 모두 APIM TPM 429였고, 그중 77건은 런타임 재시도로 회복됐습니다. 최종 실패는 20건(`GatewayThrottled`)이었습니다.
+- **배포 순서:** `window open --acr`(빠른 경로 0.6분) → `ops deploy console --provision`(`20261204041414`, 리비전 `ca-console--0000097`, 6.7분) → `window close` → `ops smoke` `job-smoke-r2nqdf2` 성공(3.2분).
+- **확인:**
+  - `decision-1-1`은 용량 150, rateLimits 분당 150회·분당 150,000토큰입니다.
+  - APIM `decision` 정책은 `rate-limit-by-key calls="300"`입니다.
+  - `/system/flow?hours=168`의 Foundry 화살표는 "0.4% · retried 77", 툴팁은 "4,509 calls · 0.4% failed · 77 429s recovered by retry"였고, 조회 실패는 0건이었습니다.
+  - 모델이 비공개라 `x-ratelimit-limit-requests` 헤더는 확인하지 못했습니다.
+- **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. App Gateway 실행 중.
+
+## 2026-12-04 흐름도에서 Foundry 에이전트 펼쳐 보기(PR #71)
+
+- **범위(`cdb0dcc`):**
+  - 흐름도의 Foundry를 그룹 상자로 펼쳐 에이전트 타일 10개를 네 줄(신청 심사·사후 모니터링·콘솔·미사용)로 보여 줍니다. 타일을 누르면 에이전트 표의 해당 행으로 갑니다.
+  - `Console → Foundry` 화살표를 더했습니다. 흐름도와 에이전트 표는 기간별 gateway(APIM) 스냅숏 하나를 함께 씁니다.
+  - 브랜치가 #70 전에 갈라져 `system_view.py`와 `consolepreview/fixtures.py`에서 충돌했습니다. 두 변경을 모두 살려 병합 커밋 `637f34a`로 해결했습니다(테스트 1211개 통과).
+- **배포 순서:** 인프라 변경이 없어 프로비저닝 없이 `window open --acr` → `ops deploy console`(`20261204073331`, 리비전 `ca-console--0000098`, 트래픽 100%, Healthy) → `window close` → `ops smoke` `job-smoke-sfvd9c0` 성공.
+- **확인:** 데모 로그인 뒤 `/system?hours=24` 200, `/system/flow?hours=24` 200. 화살표 14개가 호출 수와 함께 나왔고, Foundry 에이전트 요소가 보였으며, 조회 실패는 0건이었습니다.
+- **끝 상태:** 창 닫힘. WAF 설정 유지. App Gateway 실행 중.
+- **되돌릴 때:** PR #70 머지 커밋 `3a44eb0`으로 `ops deploy console`을 다시 합니다.
+
+## 2026-12-04 Azure SRE Agent 추가(PR #73)
+
+- **범위(`112e0e0`):**
+  - `infra/sre-agent/`: 구독 범위 Bicep으로 별도 그룹 `rg-<env>-sre`에 에이전트 `sre-<env>`(`Microsoft.App/agents@2025-05-01-preview`), 사용자 할당 ID `id-sre-<env>`, 자체 텔레메트리를 만듭니다. 본 그룹에는 Reader·Log Analytics Reader만 줍니다.
+  - `infra/sre-agent/automations.json`: Azure Monitor 인시던트 플랫폼, 하위 에이전트 `alert-investigator`, Sev0\~2 경보 자동 조사(Review 모드), 일일 상태 점검 작업.
+  - `ops sre up`·`check`·`down`. 기본값은 권한 Low(읽기 전용), 모드 Review, 월 사용량 상한 500 AAU(약 $50)입니다.
+- **배포:** 작성 세션이 `ops sre up`으로 배포했고 `ops sre check` 9개 항목이 모두 OK였습니다. 본 환경(`rg-amalend`)은 바뀌지 않아 콘솔·오케스트레이터 배포는 없었습니다.
+- **발견·수정:** 플랫폼 PATCH 직후 몇 분간 `InProgress`이고 그동안 필터 PUT이 `IncidentPlatformConfigurationPending`으로 거부돼 `Succeeded` 대기를 더했습니다. 필터의 `handlingAgent`는 실제 하위 에이전트여야 합니다(`default` 없음).
+- **비용:** 2027-01-03 07:25 UTC까지 상시 실행 요금이 면제되어 활성 사용 요금만 냅니다. 면제가 끝나면 상시 월 약 $292가 더해지므로 그 전에 유지 여부를 정하고, 필요 없으면 `ops sre down`으로 지웁니다.
+- **끝 상태:** `rg-amalend-sre`에 `sre-amalend`·`id-sre-amalend`·`log-sre-amalend`·`appi-sre-amalend`가 있습니다.
+
+## 2026-12-05 저장소 리뷰 수정 배포(PR #74)
+
+- **범위(`aa89bdb`):**
+  - `ops sre down`이 에이전트가 없어도 `id-sre-<env>`의 본 그룹 역할 할당을 지우고, `ops teardown`이 `rg-<env>-sre`가 있으면 `sre down`을 먼저 실행합니다. CI가 `infra/sre-agent/main.bicep`도 빌드합니다.
+  - 콘솔 결정 POST는 `state`가 없으면 409를 돌려줍니다. 추심 제안의 "견적이 최신이 아님" 오류 문구를 번역했습니다.
+  - 문서 정합성 수정과 실제 리소스 접미사 마스킹(`<접미사>`/`<suffix>`).
+- **배포 순서:** 인프라 변경이 없어 프로비저닝 없이 `window open --acr` → `ops deploy console`(`20261205054908`, 리비전 `ca-console--0000099`, 트래픽 100%, Healthy) → `window close` → `ops smoke` `job-smoke-lobd9pf` 성공(멈춰 있던 App Gateway 시작).
+- **확인:** 데모 로그인 뒤 `/` 200, `/system?hours=24` 200, `/system/flow?hours=24` 200. 전체 테스트 3508개 통과.
+- **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. App Gateway 실행 중.
+- **되돌릴 때:** PR #73 머지 커밋 `112e0e0`으로 `ops deploy console`을 다시 합니다.
+
+## 2026-12-06 심사 도우미 "This question cannot be answered." 수정(PR #77)
+
+- **증상:** 결정 탭 심사 도우미에서 자유 질문(예: "the score agent recommened ?")이 "This question cannot be answered."로 끝났습니다. 칩 질문은 모델을 부르지 않아 정상이었습니다.
+- **원인:**
+  - PR #57(2026-12-03 콘솔 배포 `20261203080744`) 뒤 요청에 `snapshot`과 근거 `facts`가 함께 실려 user 메시지가 수만 자가 됐습니다.
+  - APIM `llm-content-safety`가 Content Safety 요청 크기 한도를 넘는 요청을 백엔드 전에 403(`ContentSafetyPolicyViolated`, "Request is too large to perform content-safety check.", 11–43ms)으로 막았습니다.
+  - 런타임은 이 403을 `GatewayBlocked`로 바꾸고, 콘솔은 이를 "This question cannot be answered."로 보여 줍니다.
+  - `gw-officer-chat` 30일: 마지막 성공은 배포 직전 12-03 08:05Z였고, 그 뒤 자유 질문 3/3이 실패했습니다.
+- **한도 실측:** 임시 구독 `tmp-cs-probe`(`gw-officer-chat`)를 쓰고 콘솔 컨테이너 안에서 직접 호출했습니다. 메시지 합계 64,009자는 통과, 65,546자 이상은 차단으로 메시지 수와 무관했습니다. 실측 뒤 구독은 삭제했습니다.
+- **수정(`e1064ca`):** `promptChars <= 60000`일 때만 `llm-content-safety`를 실행합니다. 넘으면 모델 배포 필터 `Microsoft.DefaultV2`만 적용됩니다([ADR-010](../adr/ADR-010-ai-gateway.md)).
+- **배포 순서:** `window open` → `azd provision --no-prompt`(6분 1초) → `window close` → `ops smoke` `job-smoke-26yvqpy` 성공.
+- **확인:** live openai 정책에 `promptChars <= 60000` 분기를 확인했습니다. 같은 방식으로 80,000자 요청을 보내니 403 대신 백엔드 400(의도한 잘못된 파라미터)이 돌아와 게이트웨이를 통과했습니다.
+- **끝 상태:** 창 닫힘. 임시 구독 삭제. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지.
+- **되돌릴 때:** PR #76 머지 커밋 `f9b16ae`로 `azd provision`을 다시 합니다(긴 자유 질문이 다시 막힙니다).
+
+## 2026-12-06 감시 일지 같은 신호 N주 연속 표시(PR #79, 콘솔만)
+
+- **배경:** `app-20261206-9c4576`(`seller-snackbox-22`, `ADVANCE_AFTER_LOAN`)이 3~26주 내내 중간에 머물러 해제가 안 되는 것처럼 보였습니다. 정산 대사율이 5주차부터 약 0.39(하한 0.95)로 회복되지 않아 `basis_breach`(강한 신호)가 매주 잡혔고, 사건은 설계대로 `hold`였습니다. 해제는 신호 없는 주 2주 연속이 조건입니다.
+- **범위(`4a33ea6`):** 신호 칩에 끊김 없이 2주 이상 이어진 신호의 `N weeks in a row`(N주 연속)를, 열린 사건 머리말에 지속 신호와 연속 주 수를 표시합니다.
+- **배포 순서:** 인프라 변경이 없어 프로비저닝 없이 `window open --acr` → `ops deploy console`(`20261206072921`, 리비전 `ca-console--0000100`, 트래픽 100%, Healthy) → `window close` → `ops smoke` `job-smoke-srgjvb7` 성공.
+- **확인:** 콘솔 컨테이너에서 위 대출의 일지를 계산해 열린 사건 `basis_breach` 24주 연속, 26주차 칩 24·25주차 23·22를 확인했습니다.
+- **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지.
+- **되돌릴 때:** PR #78 머지 커밋 `258fb29`로 `ops deploy console`을 다시 합니다.

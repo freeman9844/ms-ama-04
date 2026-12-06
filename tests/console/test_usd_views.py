@@ -70,6 +70,10 @@ def token(html):
     return re.search(r'name="csrf" value="([^"]+)"', html)[1]
 
 
+def state(html):
+    return re.search(r'name="state" value="([^"]+)"', html)[1]
+
+
 def detail_panels(html):
     tabs = re.findall(r'role="tab" aria-controls="(tab-[a-z]+)"', html)
     assert len(tabs) == 8
@@ -283,7 +287,7 @@ def test_verified_limit_from_policy_tab_and_exact_amount_on_error(lang):
         assert value in panes["tab-summary"]
     assert ("request exceeds" if lang == "en" else "신청액이 정책 한도를 초과") in panes["tab-opinion"]
     assert "SLA" in html and "2026-11-02 09:00" in html and 'value="5000.51"' in panes["tab-decision"]
-    resp = client.post(path + "/decision", data=dict(csrf=token(html), decision="approve",
+    resp = client.post(path + "/decision", data=dict(csrf=token(html), state=state(html), decision="approve",
                                                      amount_usd="4150.37", reason="Reviewed"))
     assert resp.status_code == 422 and not deps.queue.sent
     assert 'data-default-tab="tab-decision" data-tab-reset' in resp.text
@@ -399,7 +403,8 @@ def test_usd_officer_detail_to_real_decision_consumer(enabled):
     html = client.get("/applications/usd-first").text
     assert "$5000" in html and "$6000" in html and 'name="amount_usd"' in html
     assert "Daejeon Bakery" in html and "₩" not in html
-    result = client.post("/applications/usd-first/decision", data=dict(csrf=token(html), decision="approve",
+    result = client.post("/applications/usd-first/decision", data=dict(csrf=token(html), state=state(html),
+                                                                       decision="approve",
                                                                        amount_usd="5000.01", reason="Reviewed"))
     assert result.status_code == 202
     durable = AsyncMock()
@@ -773,6 +778,35 @@ def test_journal_labels_for_every_kind():
     card = _journal(_usd_page(weeks, "usd-kinds"))
     for text in kinds.values():
         assert text in card, text
+
+
+def test_journal_shows_how_long_each_signal_persists():
+    breach = _signal("basis_breach", "settlement", "strong", "W:2:recon_ratio")
+    dip = _signal("orders_dip", "settlement", "weak", "W:4:order_gross_cents")
+    weeks = [_watch_week(1, _watch("normal", "normal")),
+             _watch_week(2, _watch("medium", incident_id="in-rp-w02", base_stage="medium", signals=[breach])),
+             *(_watch_week(n, _watch("medium", "hold", incident_id="in-rp-w02", base_stage="medium",
+                                     signals=[breach, dip] if n == 4 else [breach])) for n in (3, 4, 5))]
+    card = _journal(_usd_page(weeks, "usd-streak"))
+    lines = {n: card[card.index(f'id="journal-w{n}"'):] for n in (5, 4, 3, 2)}
+    assert "Approval basis broken · 4 weeks in a row" in lines[5][:lines[5].index('id="journal-w4"')]
+    assert "Approval basis broken · 3 weeks in a row" in lines[4][:lines[4].index('id="journal-w3"')]
+    assert "Orders dipped</span>" in lines[4][:lines[4].index('id="journal-w3"')]
+    assert "weeks in a row" not in lines[2][:lines[2].index('id="journal-w1"')]
+    assert "Open incident: Medium · since week 2" in card
+    head = card[:card.index("<ul")]
+    assert "Approval basis broken · 4 weeks in a row" in head
+    ko = _journal(_usd_page(weeks, "usd-streak", lang="ko"))
+    assert "4주 연속" in ko[:ko.index("<ul")]
+
+
+def test_journal_signal_streak_restarts_after_a_gap():
+    breach = _signal("basis_breach", "settlement", "strong", "W:1:recon_ratio")
+    weeks = [_watch_week(1, _watch("medium", incident_id="in-rp-w01", signals=[breach])),
+             _watch_week(2, _watch("medium", "quiet", incident_id="in-rp-w01", quiet_weeks=1)),
+             _watch_week(3, _watch("medium", "hold", incident_id="in-rp-w01", signals=[breach]))]
+    card = _journal(_usd_page(weeks, "usd-streak-gap"))
+    assert "weeks in a row" not in card
 
 
 def test_fallback_line_label():

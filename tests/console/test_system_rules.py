@@ -5,11 +5,15 @@ from pathlib import Path
 import pytest
 
 from console.system_rules import (
+    AGENT_LANES,
     AGENTS,
     ALERT_TARGET,
     EDGES,
     NODES,
+    UNUSED_AGENTS,
+    Edge,
     Level,
+    agent_bucket,
     agent_system_level,
     badge,
     edge_level,
@@ -40,6 +44,27 @@ def test_agent_system_level():
     assert agent_system_level(100, 2, 0) is Level.WARN
     assert agent_system_level(100, 1, 5) is Level.OK
     assert agent_system_level(19, 0, 19) is Level.GRAY
+
+
+def test_agent_lanes_cover_every_agent_once():
+    names = [n for _, lane in AGENT_LANES for n in lane]
+    assert sorted(names) == sorted(a.name for a in AGENTS)
+    assert [k for k, _ in AGENT_LANES] == ["review", "post", "console", "unused"]
+    assert UNUSED_AGENTS == {"data-assembly", "grievance-reply-agent"}
+
+
+def test_agent_bucket():
+    assert agent_bucket("underwriting-analyst", Level.OK, 100) == "ok"
+    assert agent_bucket("underwriting-analyst", Level.WARN, 100) == "warn"
+    assert agent_bucket("officer-assistant", Level.GRAY, 0) == "low"
+    assert agent_bucket("collections-agent", Level.GRAY, 7) == "low"
+    assert agent_bucket("data-assembly", Level.GRAY, 0) == "unused"
+    assert agent_bucket("data-assembly", Level.GRAY, 5) == "low"
+    assert agent_bucket("grievance-reply-agent", Level.WARN, 40) == "warn"
+
+
+def test_console_calls_foundry_directly():
+    assert Edge("console", "foundry", "dep", "console|services.ai.azure.com") in EDGES
 
 
 def test_quality_level_uses_per_agent_target():

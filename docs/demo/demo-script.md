@@ -1,6 +1,6 @@
 # 2분 데모 대본 (demo-script)
 
-발표 덱 11장(`docs/deck/capstone.script.md`의 "11. 심사역 콘솔 · 2분 데모 (B3)")에서 라이브 데모로 넘어갈 때 발표자가 읽고 클릭하는 순서입니다. 지금 콘솔(USD 전용·영어 기본, [ADR-012](../adr/ADR-012-usd-only-english-i18n.md)) 기준입니다. 화면·버튼 이름은 콘솔 템플릿(`src/console/templates/`)의 **영어 원문**을 그대로 적고, 괄호 안에 한국어 화면(`?lang=ko`)의 번역(`src/console/locales/ko/`)을 붙였습니다. 장애·지연 때의 전환은 [fallback](fallback.md), 시간 측정은 [rehearsal-checklist](rehearsal-checklist.md), 지난 리허설(원화 시절)은 [rehearsal](rehearsal.md)에 있습니다. 2분 제한 없이 시나리오별로 따로 녹화할 때는 [개별 영상 녹화 가이드](recording/README.md)를 씁니다.
+발표 덱 11장(`docs/deck/capstone.script.md`의 "11. 심사역 콘솔 ① · Summary · 2분 데모 (B3)")에서 라이브 데모로 넘어갈 때 발표자가 읽고 클릭하는 순서입니다. 지금 콘솔(USD 전용·영어 기본, [ADR-012](../adr/ADR-012-usd-only-english-i18n.md)) 기준입니다. 화면·버튼 이름은 콘솔 템플릿(`src/console/templates/`)의 **영어 원문**을 그대로 적고, 괄호 안에 한국어 화면(`?lang=ko`)의 번역(`src/console/locales/ko/`)을 붙였습니다. 장애·지연 때의 전환은 [fallback](fallback.md), 시간 측정은 [rehearsal-checklist](rehearsal-checklist.md), 지난 리허설(원화 시절)은 [rehearsal](rehearsal.md)에 있습니다. 2분 제한 없이 시나리오별로 따로 녹화할 때는 [개별 영상 녹화 가이드](recording/README.md)를 씁니다.
 
 > **합성 데이터 · 계획값.** 신청인·거래·대출은 모두 합성 데이터입니다. 아래 장면 시간은 덱 11장의 계획값이며 USD 화면으로는 아직 한 번도 재지 않았습니다. 사전 준비 건의 상태는 `docs/runbook/deploy-history.md`의 2026-11-25\~27 기록 기준이고, 발표 전날 콘솔에서 다시 확인합니다([사전 준비](#t-1일-전날)).
 
@@ -110,14 +110,14 @@
 - **라이브 건이 `Awaiting officer`이면:** `Policy decision` 탭에서 O1과 같은 대조가 나온 것을 한 번 보이고, `Officer decision`(심사역 결정) 탭 → `Approve` 선택, `Approved amount` `5000`, `Reason`에 한 줄(예: "Reconciled settlements offset thin buffer") → `Send decision`(결정 보내기). "Decision (approve) sent to the queue. The orchestrator re-checks the policy limit before changing the status."가 뜨고 1초 뒤 상세로 돌아가면 끝입니다.
 - **아니면(기본 경로로 예상):** 탭 5의 O3(`app-20261203-27598c`, Boseong Tea House, 은행만 볼 때 R004 → 반영 후 S005로 `Refer to officer`, 한도 $5,000) → `Officer decision` 탭 → `Approve`, 금액 `5000`, `Reason` 입력 → `Send decision`.
 - **말:** "에이전트는 추천만 합니다. 결정은 심사역이 하고, 사람 검토 판정을 승인할 때는 사유가 없으면 코드가 받지 않습니다. 정책 한도를 넘는 금액도 막습니다. 결정은 큐로 오케스트레이터에 전달됩니다."
-- **보여 주는 것:** 양방향 8장면은 `tests/mockapis/test_usd_scenes.py`로 고정(덱 22장). 결정 규칙은 `src/orchestrator/journey/validation.py`(`Refer to officer` 승인은 `Reason` 필수, 금액은 정책 한도 이하, `Ineligible` 승인은 override 확인과 사유 필요). 기준: A2(결정론 정책), A3·A7(사람 결정 관문), B7(같은 셀러의 판정 차이를 숫자로).
+- **보여 주는 것:** 양방향 8장면은 `tests/mockapis/test_usd_scenes.py`로 고정(덱 27장). 결정 규칙은 `src/orchestrator/journey/validation.py`(`Refer to officer` 승인은 `Reason` 필수, 금액은 정책 한도 이하, `Ineligible` 승인은 override 확인과 사유 필요). 기준: A2(결정론 정책), A3·A7(사람 결정 관문), B7(같은 셀러의 판정 차이를 숫자로).
 - **전환 지점:** S2 시작(0:15) 때 라이브 건이 `Awaiting officer`가 아니면 기다리지 않고 O3로 결정합니다. 2026-11-03 리허설에서 제출부터 심사역 대기까지 62초였으므로(원화 시절), O3 경로가 사실상 기본입니다. `Send decision` 뒤 10초 넘게 `Waiting for the decision to apply`면 "결정은 큐를 거쳐 반영됩니다"라고 말하고 S3로 넘어갑니다.
 
 ## S3 · 0:55\~1:25 사후 감시와 추심 제안 승인 (30초)
 
 탭 6(`/loans/app-20261203-6f5566`). 재생이 멈춰 "Replay paused after processing week N. Pending items:"가 보이는 상태입니다.
 
-- **클릭(8초):** KPI 줄(`Loan`, `Replay progress`, `Alerts`, `Lowest cash buffer`)과 `Agent watch journal`(에이전트 감시 일지)에서 경보가 처음 뜬 주와 `Why now` 한 줄을 짚습니다. 신호 없는 연속 주는 한 줄(`Weeks 1–3`)로 접혀 있고, 그래프의 주 칸과 일지의 주차 링크를 누르면 서로의 같은 주로 이동해 강조됩니다.
+- **클릭(8초):** KPI 줄(`Loan`, `Replay progress`, `Alerts`, `Lowest cash buffer`)과 `Agent watch journal`(에이전트 감시 일지)에서 경보가 처음 뜬 주와 `Why now` 한 줄을 짚습니다. 신호 없는 연속 주는 한 줄(`Weeks 1–3`)로 접혀 있고, 2주 이상 이어진 신호는 칩과 열린 사건 머리말에 `N weeks in a row`(N주 연속)로 표시됩니다. 그래프의 주 칸과 일지의 주차 링크를 누르면 서로의 같은 주로 이동해 강조됩니다.
 - **클릭(14초):** 아래 `Collections proposal`(추심 제안, 상태 `Awaiting officer approval`) 카드의 `Why officer approval: Hardship signal: …`(심사역 승인이 필요한 이유) 줄, `Basis`(미납 회차·최근 경보·7일 연락 횟수)와 `Policy check results`, `Message to send to the customer`를 보여 줍니다.
 - **클릭(8초):** `Collections proposal decision`에서 `Approve (send the proposed message as is)`(승인(제안 문구 그대로 발송)) → `Send decision`. 재조정 상담 권고가 있으면 체크박스(`Also create a restructuring consultation request…`)는 켜지 않습니다(시간 밖).
 - **말:** "대출 이후에도 에이전트가 매주 입금·정산·마켓 신호를 보고 연체보다 먼저 경보를 냅니다. 이 셀러는 매출이 꺾인 뒤 미납이 났고, 상환 곤란 신호가 있어 카드에 적힌 이유로 심사역 승인으로 왔습니다. 승인된 문구도 실제 발송 시점에 연락 가능 시간과 7일 7회 한도를 다시 검사합니다."
@@ -140,7 +140,7 @@
 - **클릭(12초):** 탭 8(사전 증명 P, `/consents/<ID>/proof`)의 `Deletion proof <ID>` **Complete**, `Deleted items` 표(`Source data (Blob)` 등 항목마다 `Verified`), 삭제 전 원천 파일의 sha256 목록, `Retained items`(심사 판단 기록: 파생 지표와 근거 ID)를 보여 줍니다. 라이브 건의 `Deletion proof` 링크가 이미 생겼으면 그쪽을 엽니다.
 - **보조(질문이 나오면):** 이 변경 배포 뒤 거절로 결정한 건(예: R3을 `Decline` + `Reason`으로 결정한 건)의 `Consent & data` 탭에는 `Scheduled deletion: <날짜> (purpose ended: Application declined)`가 보입니다. 목적이 끝난 동의는 1년 만료를 기다리지 않고 30일 유예 뒤 같은 경로로 지웁니다.
 - **말:** "동의가 끝나면 원천 데이터는 항목마다 지우고 지운 것을 다시 확인해 증명으로 남깁니다. 설명 책임을 위해 판단 근거 ID와 파생 지표만 남깁니다. 거절되거나 상환이 끝나 목적이 끝난 동의도 30일 유예 뒤 지웁니다."
-- **보여 주는 것:** 동의 수명주기와 항목별 삭제 검증([ADR-009](../adr/ADR-009-deletion-vs-explainability.md), 덱 18장). `Expire now (demo)`는 신청 상태를 바꾸지 않습니다. 기준: A3, A4.
+- **보여 주는 것:** 동의 수명주기와 항목별 삭제 검증([ADR-009](../adr/ADR-009-deletion-vs-explainability.md), 덱 23장). `Expire now (demo)`는 신청 상태를 바꾸지 않습니다. 기준: A3, A4.
 - **전환 지점:** 라이브 건이 없거나(S1 실패) 동의 행에 버튼이 없으면 클릭은 건너뛰고 탭 8만 보여 줍니다.
 
 ## 마무리

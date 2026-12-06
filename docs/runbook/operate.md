@@ -12,7 +12,8 @@
 | `python -m ops deploy [policy\|mockapi\|console\|eval\|orchestrator\|all]` | 앱 배포(P3·P4b): 정책·Mock·콘솔·평가(`eval`) 이미지 ACR Build → 프로비저닝, Function zip. `window open --acr` 필요 |
 | `python -m ops smoke` | VNet 안 smoke Job 실행 + 운영자 PC에서 콘솔 로그인 관문 확인(P4b) |
 | `python -m ops pause` / `resume` | Service Bus Premium 삭제/복구(비용 절감). 실측 pause 5.8분, resume 4.7분(P2) |
-| `python -m ops teardown --confirm rg-amalend` | capability host → Foundry 계정 purge → 리소스 그룹 삭제 → Key Vault purge |
+| `python -m ops teardown --confirm rg-amalend` | SRE Agent(`rg-<env>-sre`가 있으면 `sre down`) → capability host → Foundry 계정 purge → 리소스 그룹 삭제 → Key Vault purge |
+| `python -m ops sre up` / `check` / `down --confirm rg-amalend-sre` | Azure SRE Agent 구성·점검·삭제(선택, 별도 리소스 그룹). [아래](#azure-sre-agent선택) 참고 |
 
 teardown 뒤 같은 azd 환경으로 다시 만들 때는 **다른 `ops` 명령보다 먼저 `azd provision --no-prompt`를 실행**하세요.
 azd 환경에 이전 `AI_ACCOUNT_NAME`이 남아 있어, `ops window/pause/resume`을 먼저 실행하면 `DEPLOY_CAPHOST`가
@@ -107,7 +108,7 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 - 화면은 네 부분입니다: 요약 배지(`/system/summary`), 아키텍처 흐름도(`/system/flow`), 에이전트별 표(`/system/agents`), 경보 조건과 최근 예외(`/system/alerts`). 부분마다 따로 불러오므로 한 부분이 느리거나 실패해도 다른 부분은 그려집니다. 60초마다 자동 갱신하고 `새로 고침` 버튼도 있습니다. 기간은 최근 1시간(기본)·24시간·7일 중에서 고릅니다.
 - 콘솔 환경 변수 `MONITOR_WORKSPACE_ID`(Log Analytics 작업 영역)와 `MONITOR_SCOPE`(조회할 리소스 그룹 범위)가 둘 다 있어야 켜집니다. 하나라도 없으면 `/system`은 404 `system health not configured`를 돌려주고 사이드바 메뉴는 그대로 보입니다. 포털 링크용 `MONITOR_APPI_ID`(App Insights)·`MONITOR_WORKBOOK_ID`(Workbook)·`MONITOR_APIM_ID`(APIM)는 없으면 해당 링크만 빠집니다.
 - 콘솔 관리 ID `id-console`에 리소스 그룹 범위 Monitoring Reader가 있어야 조회됩니다(`infra/`, [architecture](../architecture.md)의 콘솔 행). 모든 조회는 읽기 전용입니다.
-- 조회 결과는 (부분, 기간) 단위로 60초 동안 프로세스 메모리에 캐시하고, 같은 조회가 진행 중이면 새로 내지 않고 그 결과를 같이 씁니다. 제한 시간 10초는 조회 하나가 아니라 부분(섹션) 전체의 마감입니다. 그 안에 끝나지 않은 조회는 실패로 보고 그 조회에 기대는 부분만 회색으로 그립니다. 레플리카가 여럿이면 각자 캐시하므로 레플리카마다 값이 조금 다를 수 있습니다([한계](../limitations.md#운영관측)).
+- 조회 결과는 (부분, 기간) 단위로 60초 동안 프로세스 메모리에 캐시하고, 같은 조회가 진행 중이면 새로 내지 않고 그 결과를 같이 씁니다. 제한 시간 10초는 조회 하나가 아니라 부분(섹션) 전체의 마감입니다. 그 안에 끝나지 않은 조회는 실패로 보고 그 조회에 기대는 부분만 회색으로 그립니다. 레플리카가 여럿이면 각자 캐시하므로 레플리카마다 값이 조금 다를 수 있습니다([한계](../limitations.md#운영관측)). APIM 조회 결과는 흐름도와 에이전트 표가 같은 것을 공유합니다(기간별 공유 캐시). 대개 같으며, 스냅숏 만료 경계나 조회 실패 직후에는 최대 한 갱신 주기(60초) 동안 어긋날 수 있습니다.
 
 ### 배지 의미
 
@@ -136,12 +137,12 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 | 에이전트(품질) | 채택률 < 95%. `underwriting-reviewer`는 첫 라운드 통과율 < 80% | — | 표본 < 10이면 색 없이 "표본 부족" |
 
 - 노드와 에이전트는 실패율만으로는 이상이 되지 않습니다. 노드가 이상이 되는 길은 Resource Health `Unavailable`과 충족된 경보 조건입니다.
-- **무엇을 실패로 세는지는 원천마다 다릅니다.** 요청 기반 노드(Console·Orchestrator·Policy·Mock API·APIM의 `AppRequests`)와 Work queues → Orchestrator 화살표는 4xx 클라이언트 오류를 429만 빼고 실패로 세지 않습니다. 앱 쪽 4xx(검증 실패·없는 리소스)는 시스템 불안정이 아니기 때문입니다. 이 쪽에서 429는 실패입니다. 에이전트 행과 Foundry → APIM·Orchestrator → APIM(Decision) 화살표(게이트웨이 로그)는 응답 코드 5xx만 실패로 세고, 429와 차단(401·403)은 실패와 따로 셉니다(429는 429 비율, 401·403은 "차단"으로 에이전트 행에만 보입니다. 화살표는 호출·실패 두 값만 가집니다). APIM → 모델 화살표는 모델 백엔드 응답 코드(`BackendResponseCode >= 500`)를 실패로 셉니다. 의존성 화살표(Cosmos·Policy·Mock API·Blob·Key Vault 등)도 요청 기반 노드와 같은 규칙으로 4xx를 429만 빼고 실패로 세지 않습니다. Cosmos SDK의 교차 파티션 쿼리 계획 협상(400)이나 Foundry의 "없음" 확인(404) 같은 정상 응답 때문에 화살표가 이상이 되지 않게 하려는 것입니다. Application Gateway 화살표는 HTTP 5xx입니다. 그 밖의 노드(Cosmos·Blob 등 요청 역할이 없는 것)는 들어오는 화살표의 호출·실패를 합쳐 판정합니다.
+- **무엇을 실패로 세는지는 원천마다 다릅니다.** 요청 기반 노드(Console·Orchestrator·Policy·Mock API·APIM의 `AppRequests`)와 Work queues → Orchestrator 화살표는 4xx 클라이언트 오류를 429만 빼고 실패로 세지 않습니다. 앱 쪽 4xx(검증 실패·없는 리소스)는 시스템 불안정이 아니기 때문입니다. 이 쪽에서 429는 실패입니다. 에이전트 행과 Foundry → APIM·Orchestrator → APIM(Decision) 화살표(게이트웨이 로그)는 응답 코드 5xx만 실패로 세고, 429와 차단(401·403)은 실패와 따로 셉니다(429는 429 비율, 401·403은 "차단"으로 에이전트 행에만 보입니다. 화살표는 호출·실패 두 값만 가집니다). APIM → 모델 화살표는 모델 백엔드 응답 코드(`BackendResponseCode >= 500`)를 실패로 셉니다. 의존성 화살표(Cosmos·Policy·Mock API·Blob·Key Vault 등)도 요청 기반 노드와 같은 규칙으로 4xx를 429만 빼고 실패로 세지 않습니다. Cosmos SDK의 교차 파티션 쿼리 계획 협상(400)이나 Foundry의 "없음" 확인(404) 같은 정상 응답 때문에 화살표가 이상이 되지 않게 하려는 것입니다. 단, 의존성 화살표에서 같은 작업(`OperationId`)이 같은 이름으로 35초 안에 다시 호출한 429는 재시도로 회복된 것으로 보고 실패에서 빼 "재시도"로 따로 셉니다(에이전트 런타임 백오프 상한 30초 + 여유). APIM의 429 비율에는 이 건도 들어 있습니다. Application Gateway 화살표는 HTTP 5xx입니다. 그 밖의 노드(Cosmos·Blob 등 요청 역할이 없는 것)는 들어오는 화살표의 호출·실패를 합쳐 판정합니다.
 - 화살표의 점선은 호출이 0이라는 뜻이 아니라, 처음부터 선택적인 연결(Orchestrator → APIM Decision, Foundry → AI Search, Orchestrator → Service Bus)을 나타내는 고정 모양입니다. 호출이 없는 화살표는 점선 여부와 상관없이 회색입니다.
 - 경보 4개는 에이전트 단계 실패율(1시간), Policy 서킷 open(15분), APIM 429 비율(1시간), 함수 실패(1시간)입니다. 충족 여부는 각 경보의 창(`window`)으로 따로 계산합니다. 충족된 경보는 대응 노드(`func-*` → Orchestrator, `apim-*` → APIM, Policy 서킷 → Policy)를 이상으로 올립니다. 노드 표본 기준(≥ 20)이 경보 기준(예: 함수 실패 ≥ 3건)과 달라 경보가 울리는데 노드가 초록인 일을 막으려는 것입니다.
 - 에이전트 표의 TPM 사용률은 선택 기간의 토큰 합 ÷ (기간 분 × 에이전트 TPM 한도)입니다. 에이전트별 호출·429·차단·p95는 APIM 구독 이름(`gw-*`)으로 나눕니다. 표는 `src/console/system_rules.py`의 `AGENTS` 전체를 보이므로 USD 경로가 부르지 않는 `data-assembly`(`gw-data-assembly`) 행도 있고, 호출이 없으면 회색으로 남습니다(품질 신호는 없음). `txn-classifier`는 Decision-1.1 호출을 센 행이 하나 더 붙습니다.
 - 최근 예외는 선택한 기간(1시간·24시간·7일)을 따르는 상위 10개(역할·예외 종류별 건수)입니다.
-- 화살표 라벨은 두 줄입니다. 윗줄은 기간 내 호출 수(1만 건부터 `65.1k건`처럼 줄임), 아랫줄은 실패율입니다. 정확한 호출 수는 라벨에 마우스를 올리면 보입니다. 호출이 많아도 실패가 없으면 `0.0%`입니다.
+- 화살표 라벨은 두 줄입니다. 윗줄은 기간 내 호출 수(1만 건부터 `65.1k건`처럼 줄임), 아랫줄은 실패율입니다. 재시도로 회복된 429가 있으면 아랫줄이 `0.4% · 재시도 77`처럼 바뀌고, 툴팁에 "재시도로 회복된 429 N건"이 붙습니다. 정확한 호출 수는 라벨에 마우스를 올리면 보입니다. 호출이 많아도 실패가 없으면 `0.0%`입니다.
 - 노드 라벨은 Resource Health가 `Unavailable`·`Degraded`이면 실패율·429 비율 대신 그 상태("사용 불가"·"성능 저하")를 보입니다. 색을 정한 원인을 먼저 보이려는 것입니다. 예: APIM Developer SKU는 플랫폼 업그레이드 중 Resource Health가 `Unavailable`("Upgrading", Transient)이 되어 트래픽 실패가 없어도 APIM 노드와 전체 배지가 이상이 됩니다(2026-12-04 00:03 KST 관측).
 
 ### 품질 신호: 24시간 고정과 합성 트래픽
@@ -151,12 +152,54 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 - Cosmos 문서에서 세는 품질 신호(분류·심사·조기경보·추심·동의 안내·이의 회신)는 홈 목록과 같은 기준으로 합성 트래픽(부하·장애 주입·smoke 신청)을 뺍니다. 의도적 실패가 채택률을 왜곡하기 때문입니다. 반면 App Insights·APIM에서 오는 시스템 신호(흐름도·에이전트 시스템 열·예외)는 트래픽을 나눌 수 없어 합성 트래픽을 포함합니다. 부하 시험이나 장애 주입 중에는 같은 에이전트 행에서 시스템 신호와 품질 신호의 표본이 다를 수 있습니다(화면 도움말에도 적혀 있습니다).
 - 조기경보의 주간 기록에는 시각이 없어, 최근 24시간에 갱신된 대출의 주간 기록 전체를 셉니다([한계](../limitations.md#운영관측)).
 
+### Foundry 그룹(흐름도)
+
+흐름도의 `Foundry` 노드는 접히지 않는 그룹 상자이며, 처음부터 펼친 에이전트 타일을 네 줄로 보입니다: 신청 심사(`txn-classifier`·`underwriting-analyst`·`underwriting-reviewer`), 사후(`early-warning-investigator`·`collections-agent`·`consent-notice-agent`), 콘솔(`officer-assistant`·`console-translator`), 미사용(USD 경로)(`data-assembly`·`grievance-reply-agent`). **타일 색은 에이전트 표 행과 같은 시스템 판정**(`agent_system_level`, 위 "판정 기준"의 에이전트(시스템) 기준과 동일)이라 같은 기간이면 흐름도 타일과 표 행의 색이 어긋나지 않습니다.
+
+- **품질 ▲ 표식:** 품질이 주의(채택률이 목표 미만)인 타일에만 모서리에 작은 "품질 ▲"를 붙입니다. 타일 색 자체는 바꾸지 않습니다. 품질이 정상·표본 부족이거나 품질 신호가 아예 없는 에이전트(`data-assembly`)는 표식이 없습니다. **미사용 줄 타일에는 품질 표식을 붙이지 않습니다** — `grievance-reply-agent`는 USD 경로에서 응답이 늘 템플릿 대체라, 표본이 쌓이면 채택률 0%로 거짓 경보가 나기 때문입니다.
+- **그룹 머리의 품질 줄은 네 가지 상태가 있습니다.** (1) 에이전트 섹션의 같은 기간 결과가 캐시에 아직 없거나 조회에 실패했으면 회색 "품질 —"(아직 모름). 화면을 처음 열 때는 흐름도와 에이전트 섹션이 함께 로드되므로 첫 그림에는 "품질 —"가 보이고, 다음 자동 갱신(60초) 때 에이전트 섹션 캐시가 채워지면 다른 상태로 바뀔 수 있습니다. (2) 주의인 에이전트가 있으면 "품질 ▲N"(N은 주의 에이전트 수). (3) **에이전트 섹션이 로드됐고 주의 에이전트가 0이면 품질 줄 자체가 보이지 않습니다**(빈 줄이나 "품질 ▲0"이 아니라 줄이 통째로 없음) — 이는 모든 에이전트가 품질 목표를 만족한다는 뜻이며, 줄이 없다고 해서 로딩이 멈춘 것이 아닙니다. (4) **게이트웨이(APIM) 조회가 실패해 타일이 모두 회색 "조회 실패"로 바뀌면, 품질 섹션에 캐시된 주의 결과가 남아 있어도 품질 줄은 회색 "품질 —"로 보입니다**(줄이 아예 없어지지 않습니다) — 게이트웨이를 못 읽어 타일 자체를 못 믿는 때에, 지난 캐시만으로 "모두 정상"처럼 줄이 사라지면 실제로 있던 품질 주의를 놓칠 수 있기 때문입니다.
+- **미사용 줄:** `data-assembly`·`grievance-reply-agent`는 늘 미사용 줄에 있습니다. 호출이 0건이면 회색 "미사용"으로 보이고 그룹 머리 "미사용" 칸에 셉니다. 호출이 생기면(예상 밖 트래픽) 다른 타일과 같은 규칙으로 판정해 정상·주의·표본 적음 중 하나로 보이며 미사용 칸에서 빠집니다.
+- **표본 적음 칸:** 미사용 줄이 아닌 에이전트가 회색(호출 20건 미만, 0건 포함)이면 그룹 머리 "표본 적음" 칸에 셉니다. 타일에는 회색 ◌와 실제 호출 수가 그대로 보입니다. 1시간 범위의 한산한 시간대에 흔하므로 "정상"과 섞이지 않도록 따로 셉니다. 활성 줄(신청 심사·사후·콘솔) 에이전트의 호출 0건은 "미사용"이 아니라 이 "표본 적음"입니다.
+- **타일 클릭:** 타일을 누르면 에이전트 표의 해당 행(`#agent-<이름>` 앵커)으로 이동합니다. `AI 게이트웨이(APIM)` 노드의 `#agents` 링크는 그대로 있습니다.
+- **그룹 머리 카운트는 배지에 들어가지 않습니다.** "Foundry · 정상 N · 주의 N · 표본 적음 N · 미사용 N · 품질 ▲N"은 표시용 요약일 뿐이고, 전체 배지·"품질 주의 N개"는 기존처럼 노드·화살표·에이전트 표 행 수준으로만 정합니다. 그룹 상자 색도 타일 상태를 다시 섞지 않고 기존 Foundry 노드 판정(Resource Health + 들어오는 화살표)을 그대로 씁니다.
+- **`Console → Foundry` 화살표:** `officer-assistant`·`console-translator`는 콘솔이 Foundry를 직접 부르므로 흐름도에 화살표가 하나 더 있습니다(`Orchestrator → Foundry`와 별개). 원천은 `AppDependencies`의 `AppRoleName == "console"`이고 `Target`에 `services.ai.azure.com`이 들어간 행입니다. **실데이터 확인(2026-12-04, `log-amalend` 작업 영역, 최근 1일):** 63건으로, 콘솔이 Foundry를 직접 호출하고 있음을 확인했습니다(`AppRoleName=console`, `Target=ais-<접미사>.services.ai.azure.com`). 의존성 행이 없거나 표본이 20건 미만이면 다른 화살표와 같은 규칙으로 회색 점선입니다.
+
 ### 조회 실패와 포털 조사
 
 1. 화면에서 회색 ◌ "일부 조회 실패"나 "조회 실패"가 보이면 그 부분의 숫자를 믿지 말고(요약 숫자는 "—") 포털에서 직접 봅니다. 초록이 아니라는 것이 곧 이상이라는 뜻은 아닙니다.
 2. 행·노드 옆 링크로 넘어갑니다. 에이전트 행은 해당 KQL이 채워진 App Insights 로그와 Workbook, 노드는 그 리소스의 포털 개요 화면(왼쪽 메뉴의 Resource Health에서 상태 이력)이고 APIM은 APIM 화면입니다. 화면 위쪽 `App Insights 열기`·`워크북 열기`는 전체 단위입니다. Container Apps·모델 배포 노드는 Resource Health 목록에 없어 리소스 링크가 없으므로 App Insights 로그와 Container Apps 화면을 직접 엽니다.
 3. 부분 하나가 계속 실패하면 원인을 좁힙니다. (1) 콘솔 관리 ID의 Monitoring Reader가 리소스 그룹 범위에 있는지, (2) `MONITOR_*` 환경 변수가 맞는지, (3) 콘솔 로그(로거 `console.system`)의 `system health query failed name=… error=…` 경고에서 부분 이름과 오류 종류(시간 초과는 `timeout`)를 봅니다. 품질 신호 실패(Cosmos)는 [한계](../limitations.md#운영관측)의 배포 뒤 확인 항목을 봅니다.
 4. 경보 메일이 왔다면 화면의 "경보 조건"에서 같은 조건이 충족됐는지 확인한 뒤, 대응 노드·에이전트 행의 링크로 로그를 엽니다.
+
+## Azure SRE Agent(선택)
+
+경보 원인 조사를 Azure SRE Agent에 맡겨 볼 때 씁니다. 상시 비용이 있어(아래) **필요할 때 만들고 끝나면 지우는** 방식을 권장합니다. 정의는 모두 코드에 있어 같은 명령으로 다시 만들 수 있습니다.
+
+| 파일 | 내용 |
+|------|------|
+| `infra/sre-agent/main.bicep` | 구독 범위. `rg-<env>-sre` 그룹과 모듈 호출 |
+| `infra/sre-agent/modules/identity.bicep` | 사용자 할당 ID `id-sre-<env>` |
+| `infra/sre-agent/modules/agent.bicep` | 에이전트 `sre-<env>`(`Microsoft.App/agents@2025-05-01-preview`), 자체 텔레메트리(`log-sre-<env>`·`appi-sre-<env>`), 본 환경 App Insights·Log Analytics 커넥터, 운영자 SRE Agent Administrator |
+| `infra/sre-agent/modules/target-roles.bicep` | 본 환경 그룹(`rg-<env>`)에 Reader·Log Analytics Reader(사용자 할당 ID·시스템 ID 둘 다) |
+| `infra/sre-agent/automations.json` | 인시던트 플랫폼(Azure Monitor), 하위 에이전트 `alert-investigator`, 경보 필터(Sev0\~2 → 자동 조사), 일일 점검 작업(`0 0 * * *`, UTC로 보임 = KST 09:00) |
+
+기본값은 권한 `Low`(읽기 전용)·모드 `Review`(조치 전 승인)·월 사용량 상한 500 AAU입니다(`main.bicep` 파라미터).
+
+```powershell
+$env:PYTHONPATH='src'
+python -m ops sre up                              # Bicep 배포(약 4~8분) → 자동화 적용. 다시 실행해도 됩니다
+python -m ops sre check                           # 에이전트·플랫폼·커넥터·역할·자동화 점검(실패 시 종료 코드 2)
+python -m ops sre down --confirm rg-amalend-sre   # 본 그룹의 역할 할당 제거 → sre 그룹 삭제
+```
+
+- `up`은 두 단계입니다. (1) `az deployment sub create`로 Bicep 배포, (2) `automations.json` 적용 — 인시던트 플랫폼은 ARM PATCH, 나머지는 데이터 평면 `PUT {agentEndpoint}/api/v2/extendedAgent/{agents|incidentFilters|scheduledtasks}/{이름}`(토큰 대상 `https://azuresre.dev`)입니다. 형식은 microsoft/sre-agent `sreagent-templates`의 `apply-extras.sh`를 따릅니다.
+- 인시던트 플랫폼을 바꾸면 에이전트가 수 분간 `InProgress`이고, 그동안 필터 PUT은 `IncidentPlatformConfigurationPending`으로 거부됩니다. `up`은 `Succeeded`까지 기다린 뒤 적용하며, 같은 설정이면 PATCH를 건너뜁니다.
+- 인시던트 필터의 `handlingAgent`는 실제 하위 에이전트 이름이어야 합니다(`default`는 없음). 그래서 하위 에이전트를 먼저 만듭니다.
+- 에이전트 엔드포인트는 해시가 붙은 이름(`sre-<env>--xxxx.xxxx.<region>.azuresre.ai`)이라 계산하지 않고 `properties.agentEndpoint`를 읽습니다.
+- 포털: `https://sre.azure.com/#/agent/<구독>/rg-<env>-sre/sre-<env>`.
+- **중지해도 과금됩니다.** 상시 비용은 에이전트가 있는 동안 계속 나가므로, 쓰지 않으면 `down`으로 지웁니다.
+- `down`이 본 그룹의 역할 할당을 먼저 지우는 이유: 리소스 그룹을 지워도 다른 그룹(`rg-<env>`)에 준 역할 할당은 남아 주인 없는 할당이 됩니다. 주체는 에이전트의 ID와 사용자 할당 ID `id-sre-<env>`에서 찾으므로, `up`이 에이전트를 만들기 전에 실패했어도 할당이 남지 않습니다. 이미 지워졌으면 아무것도 하지 않습니다.
+- `ops teardown`은 `rg-<env>-sre`가 있으면 `sre down`을 먼저 실행합니다. SRE 그룹은 본 그룹 밖에 있어 본 그룹을 지워도 남고 계속 과금되기 때문입니다.
 
 ## 비용 관리
 

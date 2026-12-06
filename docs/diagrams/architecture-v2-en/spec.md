@@ -22,18 +22,18 @@
 - **ACA-POLICY** | "Policy Engine ×1" | zone T2 | ca-policy · deterministic YAML rules v3 / Eligibility · limit · rate band · fail-closed
 - **ACA-MOCK** | "Mock API ×1 (external provider stand-in)" | zone T2 | ca-mockapi · consent grant/revoke (HMAC tokens) / /mydata · /tax · /pg synthetic data · fault injection
 - **ACA-JOBS** | "Container Apps Jobs ×3" | zone T2 | job-smoke · job-eval · job-ops / Post-deploy smoke · evaluation · ops reports
-- **FN-ORCH** | "Azure Functions Flex Consumption ×1" | zone T2 | func-gaz7yh2zic7zc · plan-amalend (FC1) · snet-functions 192.168.2.0/26 / Journey Orchestrator — Durable Functions state graph / Consent → Collect → Classify → Features → Policy → Assess → Officer (HITL) / Post-loan: early warning · repayment ledger · collections · consent lifecycle · grievances / Cosmos change-feed triggers pretranslate ×4 (English pre-translation)
-- **AI-APIM** | "API Management (AI Gateway) ×1" | zone T2 | apim-gaz7yh2zic7zc · Developer · internal VNet mode / snet-apim 192.168.6.0/27 · no public IP / Prompt Shields → per-agent TPM → MI auth → token metrics / Foundry BYOM connections gw-* · Decision-1 API
-- **AI-FOUNDRY** | "Microsoft Foundry Agent Service ×1" | zone T2 | ais-gaz7yh2zic7zc / project proj-lending / Standard setup · capability host · snet-agents 192.168.0.0/24 / 10 agents: data-assembly · txn-classifier / underwriting-analyst ↔ reviewer · early-warning / collections · consent-notice · grievance-reply / officer-assistant · console-translator
+- **FN-ORCH** | "Azure Functions Flex Consumption ×1" | zone T2 | func-<suffix> · plan-amalend (FC1) · snet-functions 192.168.2.0/26 / Journey Orchestrator — Durable Functions state graph / Consent → Collect → Classify → Features → Policy → Assess → Officer (HITL) / Post-loan: early warning · repayment ledger · collections · consent lifecycle · grievances / Cosmos change-feed triggers pretranslate ×4 (English pre-translation)
+- **AI-APIM** | "API Management (AI Gateway) ×1" | zone T2 | apim-<suffix> · Developer · internal VNet mode / snet-apim 192.168.6.0/27 · no public IP / Prompt Shields → per-agent TPM → MI auth → token metrics / Foundry BYOM connections gw-* · Decision-1 API
+- **AI-FOUNDRY** | "Microsoft Foundry Agent Service ×1" | zone T2 | ais-<suffix> / project proj-lending / Standard setup · capability host · snet-agents 192.168.0.0/24 / 10 agents: data-assembly · txn-classifier / underwriting-analyst ↔ reviewer · early-warning / collections · consent-notice · grievance-reply / officer-assistant · console-translator
 - **AI-MODELS** | "Model Deployments (Global Standard) ×7" | zone T2 | gpt-5.6-sol (analyst · eval) · gpt-5.6-luna (small agents) / gpt-6-luna (chat · translation) · decision-1 (txn classification) / gpt-5.4 · gpt-5.4-mini · gpt-6.1-sol
-- **AI-SEARCH** | "Azure AI Search Basic ×1" | zone T2 | srch-gaz7yh2zic7zc · knowledge index / Foundry vector store
-- **OPS-ACR** | "Container Registry ×1" | zone T2 | acrgaz7yh2zic7zc · console · policy · mock · job images
+- **AI-SEARCH** | "Azure AI Search Basic ×1" | zone T2 | srch-<suffix> · knowledge index / Foundry vector store
+- **OPS-ACR** | "Container Registry ×1" | zone T2 | acr<suffix> · console · policy · mock · job images
 - **OPS-OBS** | "Log Analytics + Application Insights ×1" | zone T2 | log-amalend · appi-amalend / AGWAccessLogs · AGWFirewallLogs · workbook / 2 alert rules (policy circuit · agent step failure)
 - **PE-ALL** | "Private Endpoints ×11" | zone PE | snet-pe 192.168.1.0/24 / Cosmos · Blob ×3 · Queue · Table · Key Vault / AI Search · Foundry · ACR · Functions
-- **D-COSMOS** | "Azure Cosmos DB for NoSQL ×1" | zone T3 | cosmos-gaz7yh2zic7zc · database lending · 10 containers / applications · consents · classifications · loans / alerts · deletion_proofs · grievances / translations · leases (change feed)
+- **D-COSMOS** | "Azure Cosmos DB for NoSQL ×1" | zone T3 | cosmos-<suffix> · database lending · 10 containers / applications · consents · classifications · loans / alerts · deletion_proofs · grievances / translations · leases (change feed)
 - **D-ST** | "Storage Accounts ×3" | zone T3 | stdat: source data · eval reports (Blob) / stfn: 8 queues · Durable state (Queue · Table · Blob) / stagt: Foundry agent files (Blob)
 - **D-SB** | "Service Bus Premium ×1 (paused by default)" | zone T3 | Topics: consent · flow.updated · alert.raised / repayment.updated · grievance · sessions · dedup / Deleted when idle → monitoring-replay queue fallback
-- **D-KV** | "Key Vault ×1" | zone KV | kvgaz7yh2zic7zc / AppGW TLS certificate · Mock consent signing secret
+- **D-KV** | "Key Vault ×1" | zone KV | kv<suffix> / AppGW TLS certificate · Mock consent signing secret
 
 ## 2. Connections (fixed, each drawn once, orthogonal lines, exactly one numbered badge per line = connection number)
 - #1 | EXT-USER (Users — Loan Officers · Sellers · Operators) → EXT-INET (Internet / Public DNS) | teal blue #0070C0 solid · one-way | capsule "HTTPS"

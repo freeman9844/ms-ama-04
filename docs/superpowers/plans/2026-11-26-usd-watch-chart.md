@@ -291,7 +291,7 @@
   - `docs\runbook\deploy.md`의 "구성요소별 배포 › 공통 순서"를 따른다. ACR 네트워크 창을 열고, 이미지를 빌드·푸시하고, `ca-console` 새 리비전을 만들고, 창을 닫는다.
   - 기대: 새 리비전 `ca-console--00000NN`이 100% Healthy다. 롤백 대상은 `ca-console--0000060`이다.
   - 창을 닫은 뒤 ACR 공용 네트워크가 Disabled이고 Allow 규칙이 0개인지 확인한다.
-- [ ] **Step 3:** `https://amalend-gaz7yh2zic7zc.koreacentral.cloudapp.azure.com/loans/app-20261126-373b6b`에서 spec §7 확인 항목을 본다.
+- [ ] **Step 3:** `https://amalend-<접미사>.koreacentral.cloudapp.azure.com/loans/app-20261126-373b6b`에서 spec §7 확인 항목을 본다.
   - 4주차 점선이 75% 아래
   - 5주차 Silver 칩 강조
   - 6주차 은행 선이 75% 아래
