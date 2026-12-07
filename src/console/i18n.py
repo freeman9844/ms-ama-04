@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
@@ -26,7 +26,10 @@ COOKIE_MAX_AGE = 365 * 24 * 3600
 LOCALE_DIR = Path(__file__).parent / "locales"
 
 _locale: ContextVar[str] = ContextVar("console_locale", default=SOURCE)
-_request_path: ContextVar[tuple[str, tuple[tuple[str, str], ...]]] = ContextVar("console_path", default=("/", ()))
+# GET·HEAD 요청일 때만 (경로, 쿼리)를 둔다. POST 결과 화면에서는 None이고, 그 화면의 GET 주소(page_url)로 언어를 바꾼다.
+_request_path: ContextVar[tuple[str, tuple[tuple[str, str], ...]] | None] = ContextVar("console_path", default=("/", ()))
+_page_url: ContextVar[str | None] = ContextVar("console_page_url", default=None)
+_SAFE_METHODS = frozenset({"GET", "HEAD"})
 
 
 def language_names(directory: Path = LOCALE_DIR) -> dict[str, str]:
@@ -113,9 +116,32 @@ def negotiate(query: str | None, cookie: str | None, accept_language: str) -> st
     return DEFAULT
 
 
+@contextmanager
+def request_path(method: str, path: str, query: tuple[tuple[str, str], ...]) -> Iterator[None]:
+    token = _request_path.set((path, query) if method.upper() in _SAFE_METHODS else None)
+    try:
+        yield
+    finally:
+        _request_path.reset(token)
+
+
+@contextmanager
+def page_url(url: str | None) -> Iterator[None]:
+    """POST 결과 화면이 그리는 화면의 GET 주소. POST 전용 경로로 언어를 바꾸면 405가 나므로 이 주소를 쓴다."""
+    token = _page_url.set(url)
+    try:
+        yield
+    finally:
+        _page_url.reset(token)
+
+
 def lang_url(lang: str) -> str:
-    """지금 화면을 다른 언어로 여는 URL. 큐 반영 확인용 since/n은 뺀다."""
-    path, query = _request_path.get()
+    """지금 화면을 다른 언어로 여는 URL. 큐 반영 확인용 since/n은 뺀다. POST 결과 화면은 그 화면의 GET 주소(없으면 홈)로 간다."""
+    current_path = _request_path.get()
+    if current_path is None:
+        split = urlsplit(_page_url.get() or "/")
+        current_path = (split.path or "/", tuple(parse_qsl(split.query, keep_blank_values=True)))
+    path, query = current_path
     kept = [(k, v) for k, v in query if k not in {"lang", "since", "n"}]
     return f"{path}?{urlencode([*kept, ('lang', lang)])}"
 
@@ -139,9 +165,8 @@ class LocaleMiddleware:
             await send(message)
 
         locale_token = _locale.set(lang)
-        path_token = _request_path.set((request.url.path, tuple(request.query_params.multi_items())))
         try:
-            await self.app(scope, receive, send_with_cookie)
+            with request_path(request.method, request.url.path, tuple(request.query_params.multi_items())):
+                await self.app(scope, receive, send_with_cookie)
         finally:
-            _request_path.reset(path_token)
             _locale.reset(locale_token)

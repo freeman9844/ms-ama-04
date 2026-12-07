@@ -78,6 +78,42 @@ def test_switch_link_keeps_path_and_drops_watch_params(preview):
     assert 'href="/loans/app-20261103-p03?lang=ko"' in html
 
 
+def _ko_link(html: str) -> str:
+    return unescape(re.search(r'<a href="([^"]+)" lang="ko"', html).group(1))
+
+
+def test_switch_link_on_post_result_opens_get_page(preview):
+    # POST 결과 화면(오류 재표시·접수 화면)의 언어 전환은 POST 전용 경로가 아니라 그 화면의 GET 주소로 간다(405 방지).
+    client, deps = preview
+    client.cookies.set(i18n.COOKIE, "en")
+    page = client.get("/applications/app-20261103-p01").text
+    token = re.search(r'name="csrf" value="([0-9a-f]{64})"', page).group(1)
+    loan = deps.monitoring.loans["app-20261103-p03"]
+    seller = loan["applicant_id"]
+    cases = [
+        ("/applications/app-20261103-p01/decision", {"state": "stale", "decision": "approve"},
+         "/applications/app-20261103-p01?lang=ko"),
+        ("/loans/app-20261103-p03/replay", {}, "/loans/app-20261103-p03?lang=ko"),
+        (f"/borrower/{seller}/plan", {"loan_id": loan["id"], "offer_id": "nope"}, f"/borrower/{seller}/plans?lang=ko"),
+    ]
+    for path, form, expected in cases:
+        client.get("/?lang=en")
+        resp = client.post(path, data={"csrf": token, **form})
+        assert resp.status_code in (202, 409), path
+        href = _ko_link(resp.text)
+        assert href == expected
+        assert client.get(href).status_code == 200
+
+
+def test_switch_link_without_get_page_falls_back_to_home():
+    with i18n.request_path("POST", "/applications/x/decision", ()):
+        assert i18n.lang_url("ko") == "/?lang=ko"
+        with i18n.page_url("/apply?applicant_id=s-1&since=x"):
+            assert i18n.lang_url("ko") == "/apply?applicant_id=s-1&lang=ko"
+    with i18n.request_path("GET", "/loans", (("lang", "en"),)), i18n.page_url("/elsewhere"):
+        assert i18n.lang_url("ko") == "/loans?lang=ko"
+
+
 def test_button_context_differs_from_status(preview):
     client, _ = preview
     assert "> Approve</label>" in client.get("/applications/app-20261103-p01?lang=en").text

@@ -181,6 +181,23 @@ CUSTOMER = principal(CREDIT_OFFICER, oid="oid-seller", name="김셀러")
 HOME = "/borrower/seller-dailylook-01"
 
 
+def test_privacy_timestamps_are_shown_in_kst(env):
+    client, _, privacy = env
+    privacy.grievances[("app-2", "grv-abc123")]["submitted_at"] = "2026-11-02T02:00:00+00:00"
+    pages = {
+        "/grievances": OFFICER, "/grievances/app-2/grv-abc123": OFFICER, "/grievances/app-2/grv-done01": OFFICER,
+        f"{HOME}/grievances": CUSTOMER, "/consents/c-0/proof": OFFICER, f"{HOME}/consents/c-0/proof": CUSTOMER,
+        f"{HOME}/consents": CUSTOMER, "/applications/app-2": OFFICER,
+    }
+    for path, headers in pages.items():
+        page = client.get(path, headers=headers).text
+        assert not re.search(r"\d{4}-\d\d-\d\dT\d\d:\d\d", re.sub(r"<script.*?</script>", "", page, flags=re.S)), path
+    assert "2026-11-02 11:00" in client.get("/grievances", headers=OFFICER).text
+    assert "2026-11-02 12:00" in client.get("/grievances/app-2/grv-done01", headers=OFFICER).text
+    assert "2026-11-02 10:00" in client.get("/consents/c-0/proof", headers=OFFICER).text
+    assert "2027-01-30 09:00" in client.get(f"{HOME}/consents", headers=CUSTOMER).text
+
+
 def test_officer_sidebar_links_customer_console_and_grievances(env):
     client, _, _ = env
     page = client.get("/", headers=OFFICER).text
@@ -708,6 +725,18 @@ def test_invalid_grievance_decisions_are_rejected(env, fields):
     client, queue, _ = env
     path = "/grievances/app-2/grv-abc123"
     assert post(client, OFFICER, f"{path}/decision", path, **fields).status_code == 422
+    assert queue.sent == []
+
+
+@pytest.mark.parametrize("fields, message", [
+    ({"amount_usd": "12.345"}, "소수 둘째 자리까지"),
+    ({"amount_cents": "500000"}, "USD로 입력"),
+])
+def test_grievance_amount_errors_are_localized(env, fields, message):
+    client, queue, _ = env
+    path = "/grievances/app-2/grv-abc123"
+    r = post(client, OFFICER, f"{path}/decision", path, outcome="rereview", new_decision="approve", reason="x", **fields)
+    assert r.status_code == 422 and message in r.text
     assert queue.sent == []
 
 

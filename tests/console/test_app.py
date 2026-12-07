@@ -563,6 +563,42 @@ def test_login_routes_absent_when_demo_login_off(env, demo_env):
         assert 'href="/logout"' not in client.get("/", headers=headers).text
 
 
+def test_demo_login_limits_failed_attempts_per_client(login_env):
+    # 데모 비밀번호 대입 방지: 같은 클라이언트(App Gateway가 넘긴 X-Forwarded-For 첫 주소)의 실패가 10분에 10번이면 막는다.
+    client, now = login_env
+    attacker = {"X-Forwarded-For": "203.0.113.7:51000, 10.0.0.4"}
+    form = {"username": "demo.officer", "password": "", "next": "/"}
+    for _ in range(10):
+        assert client.post("/login", data=form, headers=attacker).status_code == 422
+    blocked = client.post("/login", data=form | {"password": "x"}, headers=attacker)
+    assert blocked.status_code == 429 and "로그인 시도가 너무 많습니다" in blocked.text
+    assert "set-cookie" not in blocked.headers
+    assert client.post("/login", data=form | {"password": "x"},
+                       headers={"X-Forwarded-For": "198.51.100.2"}).status_code == 303
+    now["t"] += timedelta(minutes=10)
+    assert client.post("/login", data=form | {"password": "x"}, headers=attacker).status_code == 303
+
+
+def test_demo_session_ends_when_demo_password_changes(make_usd_doc, usd_raw, key):
+    from console.auth import Principal
+    demo = Principal(user_id="demo-operator", name="데모 사용자", roles=frozenset({CREDIT_OFFICER}))
+
+    def console(password):
+        deps = ConsoleDeps(store=FakeStore([make_usd_doc()]), raw=usd_raw, queue=FakeQueue(), pseudonym_key=key,
+                           demo_principal=demo, demo_login=True, demo_password=password)
+        return TestClient(create_app(deps), follow_redirects=False, base_url="https://testserver",
+                          cookies={"ama_locale_v2": "ko"})
+
+    old, new = secrets.token_urlsafe(16), secrets.token_urlsafe(16)
+    first = console(old)
+    assert login(first, password=old).status_code == 303
+    session = first.cookies["ama_demo_session"]
+    for password, status in ((old, 200), (new, 303)):
+        other = console(password)
+        other.cookies.set("ama_demo_session", session)
+        assert other.get("/").status_code == status
+
+
 def test_decision_sent_page_forwards_to_detail_until_the_decision_lands(env, make_usd_doc):
     client, _ = env
     resp = decide(client, OFFICER, csrf(client, OFFICER))

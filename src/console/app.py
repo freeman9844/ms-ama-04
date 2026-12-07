@@ -44,8 +44,11 @@ from console.auth import (
     DEMO_SESSION_COOKIE,
     DEMO_SESSION_TTL_S,
     PRINCIPAL_HEADER,
+    LoginThrottle,
     Principal,
+    client_address,
     csrf_token,
+    demo_login_key,
     demo_session_token,
     parse_principal,
     safe_next,
@@ -429,7 +432,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
     templates.globals["mt_js_version"] = hashlib.sha256((HERE / "static" / "mt.js").read_bytes()).hexdigest()[:10]
     # 레플리카가 여러 개여도 같은 토큰을 쓰도록 가명처리 키에서 파생한다.
     csrf_key = hmac.new(deps.pseudonym_key, b"console-csrf", hashlib.sha256).digest()
-    login_key = hmac.new(deps.pseudonym_key, b"console-demo-login", hashlib.sha256).digest()
+    login_key = demo_login_key(deps.pseudonym_key, deps.demo_password)
+    login_throttle = LoginThrottle()
     login_on = deps.demo_principal is not None and deps.demo_login
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     app.add_middleware(i18n.LocaleMiddleware)
@@ -445,7 +449,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         return response
 
     def render(name: str, user: Principal | None, status_code: int = 200, texts: PageTexts | None = None,
-               **ctx: Any) -> HTMLResponse:
+               page_url: str | None = None, **ctx: Any) -> HTMLResponse:
+        """page_url: 이 화면의 GET 주소. POST 결과로 그릴 때 언어 전환 링크가 POST 전용 경로(405)로 가지 않게 한다."""
         csrf = csrf_token(csrf_key, user.user_id) if user else ""
 
         def draw() -> str:
@@ -454,7 +459,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
                                                        origination_open=deps.usd_origination_enabled, **ctx)
 
         page = texts or PageTexts(Pseudonymizer(deps.pseudonym_key), allow_pending=False)
-        with page_scope(page):
+        with page_scope(page), i18n.page_url(page_url):
             html = draw()
         script = grant_script(page, user)
         if script:
@@ -583,6 +588,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         consents = deps.privacy.consents_for_application(doc["application_id"]) if deps.privacy else None
         texts = page_texts(raw, doc["application_id"], translation_scope("applications", doc))
         return render("detail.html", user, status_code, texts=texts,
+                      page_url=f"/applications/{quote(doc['application_id'], safe='')}",
                       v=view, ui=detail_summary(view), panels=assessment_panels(view),
                       op=opinion_panel(view), history=review_history(doc, published=bool(view["assessment"])),
                       in_progress=in_progress, state=state,
@@ -595,7 +601,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         return JSONResponse({"status": "ok"})
 
     def login_page(next_url: str, status_code: int = 200, error: str | None = None) -> HTMLResponse:
-        return render("login.html", None, status_code, next_url=next_url, login_id=DEMO_LOGIN_ID, error=error,
+        return render("login.html", None, status_code, page_url="/login?" + urlencode({"next": next_url}),
+                      next_url=next_url, login_id=DEMO_LOGIN_ID, error=error,
                       password_required=deps.demo_password is not None)
 
     @app.get("/login", response_class=HTMLResponse)
@@ -610,13 +617,19 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             raise HTTPException(404)
         form = await _form(request)
         target = safe_next(form.get("next"))
+        client = client_address(request.headers.get("x-forwarded-for"), request.client.host if request.client else None)
+        now = deps.clock().timestamp()
+        if login_throttle.blocked(client, now):
+            return login_page(target, 429, error=_("Too many sign-in attempts. Try again in a few minutes."))
         password = form.get("password", "")
         if deps.demo_password is not None:
             password_ok = hmac.compare_digest(password.encode(), deps.demo_password.encode())
         else:
             password_ok = bool(password)
         if form.get("username", "").strip() != DEMO_LOGIN_ID or not password_ok:
+            login_throttle.fail(client, now)
             return login_page(target, 422, error=_("Incorrect user ID or password."))
+        login_throttle.clear(client)
         response = RedirectResponse(target, status_code=303)
         response.set_cookie(DEMO_SESSION_COOKIE, demo_session_token(login_key, int(deps.clock().timestamp())),
                             max_age=DEMO_SESSION_TTL_S, path="/", secure=True, httponly=True, samesite="lax")
@@ -659,9 +672,10 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
     def submit(posted: Posted = Depends(decider_form)):
         user, form = posted.user, posted.form
         if code := validate_request(form, DEMO_APPLICANTS):
-            return render("new.html", user, 422, error=_(APPLY_ERRORS[code]), form=form)
+            return render("new.html", user, 422, page_url="/applications/new", error=_(APPLY_ERRORS[code]), form=form)
         if not deps.usd_origination_enabled:
-            return render("new.html", user, 503, error=_("New USD applications are not open yet."), form=form)
+            return render("new.html", user, 503, page_url="/applications/new",
+                          error=_("New USD applications are not open yet."), form=form)
         req = start(form, "console")
         return RedirectResponse(f"/applications/{quote(req.application_id, safe='')}", status_code=303)
 
@@ -684,6 +698,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
 
     def apply_form(user: Principal, status_code: int = 200, **ctx: Any) -> HTMLResponse:
         return render("apply.html", user, status_code, consent_items=CONSENT_ITEMS, purpose=CONSENT_PURPOSE,
+                      page_url="/apply?" + urlencode({"applicant_id": ctx.get("applicant_id") or ""}),
                       ttl_days=CONSENT_TTL_DAYS, auto_adjust_terms=AUTO_ADJUST_TERMS_VERSION, **ctx)
 
     @app.get("/apply", response_class=HTMLResponse)
@@ -784,7 +799,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         except Exception:
             release_decision(application_id, state)
             raise
-        return render("sent.html", user, 202, application_id=application_id, decision=decision, since=state)
+        return render("sent.html", user, 202, page_url=f"/applications/{quote(application_id, safe='')}",
+                      application_id=application_id, decision=decision, since=state)
 
     @app.post("/applications/{application_id}/chat")
     async def officer_chat(application_id: str, request: Request) -> JSONResponse:
@@ -920,7 +936,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
     def loan_sent(user: Principal, loan: dict[str, Any], message: str, note: str | None = None,
                   alerts: list[dict[str, Any]] | None = None) -> HTMLResponse:
         """alerts는 라우트가 이미 읽었으면 넘겨 받아 경보 조회를 한 번만 한다."""
-        return render("loan_sent.html", user, 202, loan_id=loan["id"], message=message, note=note,
+        return render("loan_sent.html", user, 202, page_url=f"/loans/{quote(loan['id'], safe='')}",
+                      loan_id=loan["id"], message=message, note=note,
                       since=state_tag(loan, loan_alerts(loan) if alerts is None else alerts))
 
     def loan_page(user: Principal, loan: dict[str, Any], status_code: int = 200,
@@ -941,7 +958,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         contacts = monitoring_store().get_contacts(loan["id"], mon["replay_id"]) if mon.get("replay_id") else None
         view = loan_view(loan, alerts, raw, deps.pseudonym_key, restore=user.can_restore, contacts=contacts)
         blocked = replay_in_progress(mon, deps.clock())
-        return render("loan.html", user, status_code, texts=page_texts(raw, loan["id"], translation_scope("loans", loan)), v=view, ui=loan_summary(view),
+        return render("loan.html", user, status_code, page_url=path, texts=page_texts(raw, loan["id"], translation_scope("loans", loan)), v=view, ui=loan_summary(view),
                       replay_blocked=blocked,
                       replay_held=replay_held(mon), weeks_left=WEEKS - (mon.get("paused_week") or 0), **ctx)
 
@@ -1108,7 +1125,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         return deps.privacy
 
     def sent(user: Principal, message: str, back_url: str, back_label: str, **ctx: Any) -> HTMLResponse:
-        return render("privacy_sent.html", user, 202, message=message, back_url=back_url, back_label=back_label, **ctx)
+        return render("privacy_sent.html", user, 202, page_url=back_url, message=message, back_url=back_url,
+                      back_label=back_label, **ctx)
 
     def customer_sent(user: Principal, applicant_id: str, page: str, message: str) -> HTMLResponse:
         back = {"plans": _("Back to repayment plan"), "consents": _("Back to consents"), "grievances": _("Back to grievance")}[page]
@@ -1141,7 +1159,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         current = [c for c in consents if latest_id is None or c.get("application_id") == latest_id]
         past = [c for c in consents if c not in current]
         return render(
-            BORROWER_PAGES[page], user, status_code,
+            BORROWER_PAGES[page], user, status_code, page_url=borrower_url(applicant_id, page),
             applicant_id=applicant_id, consents=current, past_consents=past, rows=rows,
             applications=applications, grievances=grievances,
             plans=borrower_plans(loans) if page in {"plans", "notices"} else [], **ctx,
@@ -1385,7 +1403,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             if doc.get("decision"):
                 doc["decision"] = decision_for_display(doc["decision"], mask)
             doc["reply"] = entered_text_for_display(doc.get("reply"), ("title", "body"), mask)
-        return render("grievance.html", user, status_code, texts=texts, g=doc, **ctx)
+        return render("grievance.html", user, status_code, texts=texts, g=doc,
+                      page_url=f"/grievances/{quote(owner, safe='')}/{quote(str(doc.get('grievance_id') or ''), safe='')}", **ctx)
 
     @app.get("/grievances/{application_id}/{grievance_id}", response_class=HTMLResponse)
     def grievance(application_id: str, grievance_id: str, request: Request) -> HTMLResponse:
@@ -1409,14 +1428,14 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
 
         record = doc.get("record") or {}
         if not is_usd(record):
-            return invalid("Grievance record product mismatch.")
+            return invalid(_("Grievance record product mismatch."))
         if has_foreign_money(form) or "amount_cents" in form:
-            return invalid("Enter the amount in USD.")
+            return invalid(_("Enter the amount in USD."))
         amount_text = form.get("amount_usd", "").strip()
         try:
             amount = parse_usd_cents(amount_text) if amount_text else None
         except ValueError:
-            return invalid("Enter a dollar amount with at most two decimal places.")
+            return invalid(_("Enter a dollar amount with at most two decimal places."))
         if amount_text and amount is None:
             return invalid(_(DECISION_ERRORS["invalid_payload"]))
         try:

@@ -19,7 +19,7 @@
 {% endif %}
 {% for g in grievances %}
 <article class="grievance">
-  <h3>{{ g.application_id }} <span class="status g-{{ g.status }}">{{ g.status|grievance_status }}</span> <small>{{ g.grievance_id }} · {{ g.submitted_at }}</small></h3>
+  <h3>{{ g.application_id }} <span class="status g-{{ g.status }}">{{ g.status|grievance_status }}</span> <small>{{ g.grievance_id }} · {{ g.submitted_at|kst }}</small></h3>
   <p class="quote">{{ g.text|mt_ref(g.application_id) }}</p>
   {% if g|archived_reply %}
   <p>{{ _("The reply based on a historical opinion is retained in the audit record.") }}</p>

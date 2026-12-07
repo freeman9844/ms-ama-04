@@ -211,6 +211,20 @@ def test_auditor_sees_officer_entered_reasons_as_pseudonyms(setup, mask, raw_pre
         assert memo in officer, memo
 
 
+def test_loan_page_shows_decision_times_in_kst(setup, mask):
+    case = make_case(mask, restructure_status="approved")
+    case["restructure"].update(reason="메모", officer_id="oid-officer", decided_at="2026-11-02T00:00:00+00:00")
+    done = make_proposal_case(mask, status="rejected", officer_id="oid-officer", decided_at=NOW.isoformat(),
+                              decision_reason="메모")
+    done["id"] = done["case_id"] = "rc-rp-1-i2"
+    loan = plan_loan(change_status="declined", holds=(), status="awaiting_resume")
+    loan["repayment"]["plan_change"].update(officer_id="oid-officer", decided_at=NOW.isoformat(), reason="메모")
+    client, *_ = setup(loan=loan, alerts=[case, done])
+    page = client.get("/loans/app-1", headers=OFFICER).text
+    assert not re.search(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", re.sub(r"<script.*?</script>", "", page, flags=re.S))
+    assert "2026-11-02 09:00" in page
+
+
 def test_loan_without_replay_skips_alert_lookup(setup):
     client, _, store, _ = setup(loan=make_loan(status=None))
     page = client.get("/loans/app-1", headers=OFFICER).text

@@ -8,8 +8,8 @@
 <h1>{{ g.grievance_id }} <span class="status g-{{ g.status }}">{{ g.status|grievance_status }}</span></h1>
 <dl class="facts">
   <dt>{{ _("Applicant") }}</dt><dd>{{ sl.applicant(g.applicant_id, user.can_restore) }}</dd>
-  <dt>{{ _("Received") }}</dt><dd>{{ g.submitted_at }}</dd>
-  {% if g.resolved_at %}<dt>{{ _("Resolution") }}</dt><dd>{{ g.resolved_at }}</dd>{% endif %}
+  <dt>{{ _("Received") }}</dt><dd>{{ g.submitted_at|kst }}</dd>
+  {% if g.resolved_at %}<dt>{{ _("Resolution") }}</dt><dd>{{ g.resolved_at|kst }}</dd>{% endif %}
 </dl>
 <section>
 <h2>{{ _("Grievance details") }}</h2>
@@ -54,7 +54,7 @@
 {% endif %}
 {% if g.decision_attempts %}
 <details><summary>{{ _("Rejected resolution attempts: %(n)s", n=g.decision_attempts|length) }}</summary>
-<ul>{% for at in g.decision_attempts %}<li>{{ at.at }} {{ at.error }}</li>{% endfor %}</ul></details>
+<ul>{% for at in g.decision_attempts %}<li>{{ at.at|kst }} {{ at.error }}</li>{% endfor %}</ul></details>
 {% endif %}
 {% if g.status == "pending_officer" and user.can_decide %}
 {% if error %}<p class="error" role="alert">{{ _(error) }}{% if error_code %} ({{ error_code }}){% endif %}</p>{% endif %}

@@ -5,7 +5,7 @@
 {% endif %}
 {% if d.decision_attempts %}
 <details><summary>{{ _("Rejected decision attempts (%(n)s)", n=d.decision_attempts|length) }}</summary>
-<ul>{% for at in d.decision_attempts %}<li>{{ at.at }} {{ at.error }}</li>{% endfor %}</ul></details>
+<ul>{% for at in d.decision_attempts %}<li>{{ at.at|kst }} {{ at.error }}</li>{% endfor %}</ul></details>
 {% endif %}
 {% if v.decidable and user.can_decide %}
 {% if error %}<p class="error" role="alert">{{ error }}{% if error_code %} ({{ error_code }}){% endif %}</p>{% endif %}

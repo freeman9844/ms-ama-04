@@ -56,7 +56,7 @@
 {% for p in aa_plans %}{% set a = p.auto_adjust %}
 <article class="plan">
 <h3>{{ p.loan_id }} <span class="status">{{ _("Turned on") if a.state == "on" else _("Turned off") }}</span></h3>
-<p>{{ _("Terms %(version)s · agreed on %(date)s", version=a.terms_version, date=(a.consented_at or "")[:10]) }}{% if a.withdrawn_at %} · {{ _("Turned off on %(date)s", date=a.withdrawn_at[:10]) }}{% endif %}</p>
+<p>{{ _("Terms %(version)s · agreed on %(date)s", version=a.terms_version, date=((a.consented_at or "")|kst)[:10]) }}{% if a.withdrawn_at %} · {{ _("Turned off on %(date)s", date=(a.withdrawn_at|kst)[:10]) }}{% endif %}</p>
 {% if p.auto_changes %}
 <table>
   <thead><tr><th>{{ pgettext("plan", "Change") }}</th><th>{{ _("Previous schedule") }}</th><th>{{ pgettext("plan", "New schedule") }}</th><th>{{ _("Effective from") }}</th></tr></thead>

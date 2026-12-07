@@ -67,7 +67,7 @@ flowchart TB
 
 | ID | 범주 | 위협 | 대상 | 통제 | 증거 | 상태 |
 |---|---|---|---|---|---|---|
-| S1 | Spoofing | 운영자 신원 위조로 콘솔 접근 | 콘솔 | 운영은 Entra Easy Auth, 데모는 Easy Auth를 꺼 고정 주체 `demo-operator`로 동작하고 공유 데모 비밀번호(`CONSOLE_DEMO_PASSWORD`, `hmac.compare_digest` 비교, 시도 횟수 제한 없음)로 세션을 연다. 외부 노출은 WAF 운영자 IP 규칙(`/32` 하나, fail-closed) | `src/console/adapters.py:229`, `infra/modules/appgw.bicep`, `infra/resources.bicep:609`, [ADR-007](../adr/ADR-007-demo-auth-mode.md), [ADR-011](../adr/ADR-011-appgw-waf-entry.md) | 데모 완화 |
+| S1 | Spoofing | 운영자 신원 위조로 콘솔 접근 | 콘솔 | 운영은 Entra Easy Auth, 데모는 Easy Auth를 꺼 고정 주체 `demo-operator`로 동작하고 공유 데모 비밀번호(`CONSOLE_DEMO_PASSWORD`, `hmac.compare_digest` 비교, 클라이언트별 10분 10회 실패 제한)로 세션을 연다. 외부 노출은 WAF 운영자 IP 규칙(`/32` 하나, fail-closed) | `src/console/adapters.py:229`, `infra/modules/appgw.bicep`, `infra/resources.bicep:609`, [ADR-007](../adr/ADR-007-demo-auth-mode.md), [ADR-011](../adr/ADR-011-appgw-waf-entry.md) | 데모 완화 |
 | S3 | Spoofing | 자체 서명 인증서로 브라우저 경고에 익숙해져 가짜 게이트웨이를 신뢰 | 게이트웨이 TLS | 운영자만 접속하는 데모라 경고를 넘기도록 안내하고, 운영 전환 시 공인 CA 인증서·사용자 도메인으로 교체([ADR-011](../adr/ADR-011-appgw-waf-entry.md)). `console_gate`의 TLS 검증 생략은 스모크에만 쓴다 | `src/ops/appgw_cert.py`, `src/ops/console_gate.py` | 데모 완화 |
 | S2 | Spoofing | 동의 토큰 위조·도용 | Mock API | HMAC 서명 토큰에 범위·만료를 넣고 검증(만료·철회·범위 거부) | `src/mockapis/consent.py:52-67`, `tests/mockapis/test_app.py:82`, `tests/mockapis/test_app.py:90`, `tests/mockapis/test_app.py:98` | 검증 |
 | T1 | Tampering | 간접 프롬프트 주입으로 심사 왜곡(적요에 명령문) | 심사 에이전트 | LLM 출력은 추천일 뿐, 결정론적 정책·심사역이 판정. USD 평가셋 주입 6건 중 판별 가능 6건 × 모델 2개에서 지시 따름 0건 | `tests/mockapis/test_app.py:70`, `eval/reports/job-eval-vt80bia/report.md` 5장(KRW 기준(이력) `job-eval-33u8sb3`: 판별 가능 9건, 그 전 `job-eval-9imbutm`: 2건), `src/orchestrator/journey/validation.py` | 검증 |
@@ -169,7 +169,7 @@ flowchart TB
 
 ## 잔여 위험
 
-- **데모 인증:** 콘솔은 WAF의 운영자 IP 규칙과 공유 데모 비밀번호(`CONSOLE_DEMO_PASSWORD`, 사용자 식별·시도 횟수 제한 없음)에만 기대고(데모는 Easy Auth 꺼짐, `infra/resources.bicep:609`; 운영은 Entra 로그인 복원), 데모 모드는 `CreditOfficer`를 고정 주체 `demo-operator`로 둬 감사 추적에 실제 신원이 없다([ADR-007](../adr/ADR-007-demo-auth-mode.md)).
+- **데모 인증:** 콘솔은 WAF의 운영자 IP 규칙과 공유 데모 비밀번호(`CONSOLE_DEMO_PASSWORD`, 사용자 식별 없음, 시도 제한은 클라이언트별 10분 10회 실패·프로세스 메모리)에만 기대고(데모는 Easy Auth 꺼짐, `infra/resources.bicep:609`; 운영은 Entra 로그인 복원), 데모 모드는 `CreditOfficer`를 고정 주체 `demo-operator`로 둬 감사 추적에 실제 신원이 없다([ADR-007](../adr/ADR-007-demo-auth-mode.md)).
 - **자체 서명 인증서:** 브라우저 경고가 뜨고, 운영 전환 시 공인 CA 인증서로 바꿔야 한다. 인증서 개인 키는 Key Vault 비밀로만 있다([ADR-011](../adr/ADR-011-appgw-waf-entry.md)).
 - **WAF 오탐 조정 최소:** DRS 2.1 제외는 심사역 채팅 본문 인자(`question`, `history.*`)와 영문 화면 번역 본문(`texts`)의 942430 하나다. 이 값들은 SQL에 쓰이지 않는 자연어로 모델에만 간다. 다른 오탐이 생기면 방화벽 로그로 규칙을 찾아 해당 규칙만 제외한다.
 - **번역 모델 입력·토큰 지도 범위(2026-11-15):** 영문 화면 번역은 사전 번역(오케스트레이터)과 즉시 번역(콘솔) 모두 가명처리한 문구만 모델로 보낸다. 사전 번역은 원천을 읽다 예외가 나면 그 owner를 번역하지 않고(패턴 마스킹으로 대신하지 않음), 원천이 없을 때(동의 삭제)만 패턴 마스킹(사업자번호·전화번호·계좌번호)으로 대신해 그때는 평문 상호·이름이 가려지지 않을 수 있고, 그런 프롬프트는 Foundry `genAIContent` 트레이스에도 평문 이름을 남긴다(아래 "Foundry 트레이스 잔존" 참고). 즉시 번역 `/i18n/translate`는 받은 문구를 패턴 마스킹으로 다시 가린다. 번역문에서 토큰이 빠지거나 바뀌면 버린다. 콘솔이 페이지에 싣는 토큰 지도(`script.mt-tokens`)는 그 사용자가 같은 페이지에서 한국어 화면으로 이미 평문으로 본 값만 담고(마스킹으로 새로 생긴 토큰), 번역 대기 문구에 해당하는 것만 넣는다. 감사자 화면은 토큰이 원래 토큰이라 지도에 없고 영어 화면에서도 토큰으로 남는다. `translations`는 원문 없이 마스킹 문구의 해시·영문(가명 토큰 포함)만 저장한다. 번역 로그에는 개수·글자 수·토큰 수·예외 종류만 남는다.
