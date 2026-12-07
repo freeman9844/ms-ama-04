@@ -1474,3 +1474,15 @@ python -m ops smoke
 - **확인:** 콘솔 컨테이너에서 위 대출의 일지를 계산해 열린 사건 `basis_breach` 24주 연속, 26주차 칩 24·25주차 23·22를 확인했습니다.
 - **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지.
 - **되돌릴 때:** PR #78 머지 커밋 `258fb29`로 `ops deploy console`을 다시 합니다.
+
+## 2026-12-07 전체 리뷰 수정 배포(PR #84–#87, 프로비저닝 포함)
+
+- **범위(`b0389eb`):**
+  - #85: Container Apps 세 앱(`ca-console`·`ca-policy`·`ca-mockapi`)에 `/healthz` Startup·Liveness·Readiness 프로브. CI에 ruff(`F`·`E9`)·`az bicep lint`, 야간 `tests/infra` 워크플로를 더했습니다.
+  - #86: `process_week` 주차 저장을 etag `replace`로 바꿔 동시 쓰기 유실과 같은 주차 중복 커밋을 막습니다(충돌 시 다시 읽어 주차 처리 몫 필드만 얹음).
+  - #87: POST 결과 화면 언어 전환 405, 이의 결정 오류 문구 번역, `/system` 24시간 창 시간대, 화면 시각 KST 표시, 데모 로그인 시도 제한(10분 10회)과 비밀번호 변경 시 세션 무효화.
+  - #84: 문서 정합성(증거 색인·README 단계표·경로·접미사 마스킹·물결표).
+- **배포 순서:** `window open --acr` → `ops deploy console --provision`(이미지 `20261207023234`, 프로비저닝 5분, 리비전 `ca-console--0000101`·`ca-policy--0000035`·`ca-mockapi--0000042` 모두 Healthy, 트래픽 100%) → `ops deploy orchestrator`(첫 시도는 SCM 연결 끊김으로 실패, 재시도 성공. 출구 IP가 창 IP와 달라 임시 `operator-egress` 규칙을 넣고 뒤에 지움) → `window close` → `ops smoke` `job-smoke-67napec` 성공.
+- **확인:** 세 앱 모두 프로브 3종이 걸린 채 Healthy입니다(콘솔 인증 계층이 `/healthz` 프로브를 막지 않음). SCM 접근 제한은 `Deny all`만 남았습니다. 네 PR을 합친 상태에서 전체 테스트 3582개 통과.
+- **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. App Gateway 실행 중(smoke가 시작).
+- **되돌릴 때:** PR #83 머지 커밋 `9df1c6b`로 `ops deploy console --provision`과 `ops deploy orchestrator`를 다시 합니다.
