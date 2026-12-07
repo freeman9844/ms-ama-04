@@ -1,7 +1,7 @@
 {
   "status": "IMAGE_RECEIVED_VERIFIED",
   "at": "2026-11-30T09:45:22.084552+00:00",
-  "endpoint": "https://aisdiagtmp-gaz7.openai.azure.com/openai/v1/images/generations",
+  "endpoint": "https://aisdiagtmp-<suffix>.openai.azure.com/openai/v1/images/generations",
   "parameters": {
     "model": "gpt-image-2.5-sunburst",
     "n": 1,
@@ -13,7 +13,7 @@
   "spec_sha256": "c70a942c359d07faf2cd5f85ba6eecd38ac2a998e6d7fe334b97f5f43af06b39",
   "spec_author": "MainAgent code (write_spec_v4_en.py / write_spec_v4_en_agents.py per output dir), not a model",
   "references": [],
-  "reference_note": "No reference image: plain generations call (temporary eastus2 account aisdiagtmp-gaz7, deleted after the run)",
+  "reference_note": "No reference image: plain generations call (temporary eastus2 account aisdiagtmp-<suffix>, deleted after the run)",
   "http_status": 200,
   "client_request_id": "d4bebf93-9d27-4092-b8c4-60260d5a67f5",
   "server_request_id": "9c816873-2e1a-4876-93e0-51de5b4fdb5f",

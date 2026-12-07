@@ -1249,7 +1249,7 @@ az network application-gateway waf-policy custom-rule match-condition add -g rg-
 
 `/`와 `/loans`가 200인지 확인한다.
 
-- [ ] **Step 5: 라이브 질의** — 세션 폴더(`C:/Users/jungwoonlee/.copilot/session-state/05f1ca1b-6073-417d-bfb1-6b546f82cb58/files/officer_chat_live.py`, 커밋하지 않음)에 httpx 스크립트를 만든다. 자체 서명 인증서라 `verify=False`. 흐름:
+- [ ] **Step 5: 라이브 질의** — 세션 폴더(`<home>/.copilot/session-state/<session-id>/files/officer_chat_live.py`, 커밋하지 않음)에 httpx 스크립트를 만든다. 자체 서명 인증서라 `verify=False`. 흐름:
   1. `GET /`에서 상태가 "심사역 결정 대기"인 신청 ID를 하나 고른다. 없으면 `/applications/new`로 데모 셀러 신청을 넣고 결정 대기가 될 때까지 기다린다.
   2. 상세 페이지에서 `data-csrf`를 읽는다.
   3. 추천 질문 3개와 "대표자 주소는?"을 차례로 `POST /applications/{id}/chat`(앞선 답을 history로)한다.

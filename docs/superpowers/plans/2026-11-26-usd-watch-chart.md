@@ -15,7 +15,7 @@
 
 ## Global Constraints
 
-- 모든 경로는 worktree `C:\Users\jungwoonlee\orca\projects\ama-agent-04\.worktrees\watch-chart`(브랜치 `feat/usd-watch-chart`, main `574b591`에서 분기) 기준이다.
+- 모든 경로는 worktree `<repo>\.worktrees\watch-chart`(브랜치 `feat/usd-watch-chart`, main `574b591`에서 분기) 기준이다.
   - 테스트는 거기서 `..\..\.venv\Scripts\python.exe -m pytest <대상> -q`로 돌린다.
 - KRW 화면·경로(`/legacy`)와 일지 필드가 없는 옛 USD 재생 화면의 마크업은 바뀌지 않는다.
 - 새 클라이언트 스크립트나 차트 라이브러리는 금지다. 갱신은 기존 meta refresh만 쓴다.

@@ -1139,7 +1139,7 @@ APIM·연결만 만들고 앱은 아직 직접 호출(`AI_GATEWAY=off`)합니다
 - [ ] **Step 3: 관문 실행**
 
   ```powershell
-  $env:PYTHONIOENCODING='utf-8'; .\.venv\Scripts\python $env:USERPROFILE\.copilot\session-state\05f1ca1b-6073-417d-bfb1-6b546f82cb58\files\gateway_gate.py
+  $env:PYTHONIOENCODING='utf-8'; .\.venv\Scripts\python $env:USERPROFILE\.copilot\session-state\<session-id>\files\gateway_gate.py
   ```
   판정:
   1. **관문 1(필수):** `gate1_happy.ok == true`. 실패하면:

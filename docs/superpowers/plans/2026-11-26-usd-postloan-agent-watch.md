@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- 모든 경로는 worktree `C:\Users\jungwoonlee\orca\projects\ama-agent-04\.worktrees\agent-watch` 기준이다. 테스트는 거기서 `..\..\.venv\Scripts\python.exe -m pytest <대상> -q`로 돌린다.
+- 모든 경로는 worktree `<repo>\.worktrees\agent-watch` 기준이다. 테스트는 거기서 `..\..\.venv\Scripts\python.exe -m pytest <대상> -q`로 돌린다.
 - KRW 사후 모니터링은 바꾸지 않는다. KRW 경로(`seen_triggers` 기반 새 트리거 조사)와 기존 KRW 테스트는 그대로 통과해야 한다.
 - 승인 근거(`approval_basis`, `basis_breach`) 로직과 승인 근거 카드는 바꾸지 않는다. `basis_breach`는 정산 데이터원의 강한 신호로 분류만 한다.
 - 관찰(`watch`)과 해소는 경보 문서·차주 연락·추심 입력·`alert.raised`를 만들지 않는다. USD에서 `low` 심각도는 쓰지 않는다.

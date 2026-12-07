@@ -687,7 +687,7 @@ print(src, dst); assert dst >= src
   3. `## 상위 Spec 위험(§7)` — 위험별 현재 상태
   4. `## 운영 전환 체크리스트` — 체크박스 목록: Entra 복원(ADR-007), App Gateway WAF, Data Zone/PTU(ADR-002), 분산 서킷, 다중 리전, 실데이터 법률 검토, 공정성 표본 확대, `agent_assessment_mismatch` 원인 분석, Prompt Shields(Task 7 결과에 따라)
 
-- [ ] **Step 4: `evidence.md`** — 루브릭(`C:/Users/jungwoonlee/orca/projects/ama-agents-01/ama-rubric-01.md`의 A1~A7, B3, B6, B7 기준 이름을 그대로)별 표: 기준 / 주장 / 증거(문서·코드·테스트·보고서 링크). 끝에 `## 실측 보고서 색인` 표: 보고서 / 무엇 / 날짜 / 링크 — P6a 평가(`eval/reports/job-eval-9imbutm/report.md`), P6b load(`ops/reports/load-20261102110233/report.md`), fault 2건(`ops/reports/fault-20261102111447/`, `ops/reports/fault-20261102111750/`), 단계별 smoke·배포 기록(deploy-history), 리허설(`docs/demo/rehearsal.md` — Task 9에서 생기므로 이 Task에서는 텍스트만, Task 9 Step 5에서 링크로 바꿈).
+- [ ] **Step 4: `evidence.md`** — 루브릭(`<home>/orca/projects/ama-agents-01/ama-rubric-01.md`의 A1~A7, B3, B6, B7 기준 이름을 그대로)별 표: 기준 / 주장 / 증거(문서·코드·테스트·보고서 링크). 끝에 `## 실측 보고서 색인` 표: 보고서 / 무엇 / 날짜 / 링크 — P6a 평가(`eval/reports/job-eval-9imbutm/report.md`), P6b load(`ops/reports/load-20261102110233/report.md`), fault 2건(`ops/reports/fault-20261102111447/`, `ops/reports/fault-20261102111750/`), 단계별 smoke·배포 기록(deploy-history), 리허설(`docs/demo/rehearsal.md` — Task 9에서 생기므로 이 Task에서는 텍스트만, Task 9 Step 5에서 링크로 바꿈).
 
 - [ ] **Step 5: 역링크** — threat-model 잔여 위험 절과 architecture 운영 아키텍처 절에 limitations 링크.
 

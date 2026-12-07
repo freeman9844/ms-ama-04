@@ -18,7 +18,7 @@
 - 받은 안내 표시 조건: `status == "sent"`이고 `by`가 `BORROWER_NOTICE_BY`인 연락. `on <= today` 조건만 뺀다.
 - 보류(`deferred`)·건너뜀(`skipped`) 연락을 발송처럼 보이게 하지 않는다. 고객 화면에 심사역 ID·내부 사유가 나오지 않는다.
 - 화면 문구는 영어 원문을 `_()`로 쓰고 `src/console/locales/ko/customer.json`에 한국어를 더한다(`tests/console/test_i18n.py`가 확인).
-- 테스트 명령(작업 트리 루트에서): `C:\Users\jungwoonlee\orca\projects\ama-agent-04\.venv\Scripts\python.exe -m pytest <대상> -q`. 아래에서는 `PY -m pytest`로 줄인다. 기준: `tests\console\test_privacy.py`+`test_i18n.py` 156건 통과.
+- 테스트 명령(작업 트리 루트에서): `<repo>\.venv\Scripts\python.exe -m pytest <대상> -q`. 아래에서는 `PY -m pytest`로 줄인다. 기준: `tests\console\test_privacy.py`+`test_i18n.py` 156건 통과.
 - 문서는 한국어. 마크다운 범위 물결표는 `\~`, 표 셀 안 `|`는 `\|`로 쓴다.
 - 커밋 메시지 끝에 트레일러 두 줄:
   `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`

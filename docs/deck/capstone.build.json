@@ -42,7 +42,7 @@
   "font_ea": null,
   "output": "capstone.pptx"
  },
- "template": "C:\\Users\\jungwoonlee\\.copilot\\installed-plugins\\msdeck\\msdeck\\templates\\edge-base.pptx",
+ "template": "<home>\\.copilot\\installed-plugins\\msdeck\\msdeck\\templates\\edge-base.pptx",
  "template_profile": "edge",
  "output": "docs\\deck\\capstone.pptx",
  "slides": [
