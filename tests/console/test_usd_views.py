@@ -164,7 +164,7 @@ def test_shared_detail_navigation_and_native_values(lang, fake_raw, raw_profile)
     path = f"/applications/{doc['id']}?lang={lang}"
     html = client.get(path).text
     panes = detail_panels(html)
-    assert "2026-11-03T08:00:00Z" in html and "SLA" in html and 'data-default-tab="tab-decision"' in html
+    assert "2026-11-03 17:00" in html and "SLA" in html and 'data-default-tab="tab-decision"' in html
     assert ("Timeline" if lang == "en" else "타임라인") in html
     assert "$5000" in panes["tab-summary"] and "$6000" in panes["tab-summary"] and "summary-officer" not in html
     assert "class=\"chart columns\"" in panes["tab-cashflow"]
@@ -1211,7 +1211,7 @@ def test_servicing_decisions_keep_the_original_officer_reason():
     deps.monitoring = fixtures.MemoryMonitoring([loan], [case])
     page = TestClient(create_app(deps)).get("/loans/loan").text
     for actor in ("plan-officer", "collection-officer", "restructure-officer"):
-        assert f"{actor} · 2026-10-01 · 승인</p>" in page
+        assert f"{actor} · 2026-10-01 00:00 · 승인</p>" in page
 
 
 def test_usd_consent_management_available_during_monitoring_outage(monkeypatch):

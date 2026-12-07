@@ -7,7 +7,7 @@
 <dl class="facts">
   <dt>{{ _("Reason") }}</dt><dd>{{ p.reason|reason_label }} ({{ p.trigger }})</dd>
   <dt>{{ _("Requested by") }}</dt><dd>{{ p.requested_by }}</dd>
-  <dt>{{ _("Deleted at") }}</dt><dd>{{ p.deleted_at }}</dd>
+  <dt>{{ _("Deleted at") }}</dt><dd>{{ p.deleted_at|kst }}</dd>
   <dt>{{ _("Attempts") }}</dt><dd>{{ _("%(n)s×", n=p.attempts) }}</dd>
   <dt>{{ _("Event") }}</dt><dd>{{ _("Published") if p.event_published else (p.event_error or _("Not published")) }}</dd>
 </dl>

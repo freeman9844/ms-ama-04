@@ -9,6 +9,7 @@ import binascii
 import hashlib
 import hmac
 import json
+import threading
 from dataclasses import dataclass
 
 CREDIT_OFFICER = "CreditOfficer"
@@ -18,6 +19,9 @@ PRINCIPAL_HEADER = "x-ms-client-principal"
 DEMO_LOGIN_ID = "demo.officer"
 DEMO_SESSION_COOKIE = "ama_demo_session"
 DEMO_SESSION_TTL_S = 28800
+LOGIN_FAILURE_LIMIT = 10
+LOGIN_FAILURE_WINDOW_S = 600
+LOGIN_THROTTLE_MAX_CLIENTS = 4096
 
 _ROLE_CLAIMS = {"roles", "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"}
 _OID_CLAIMS = ("http://schemas.microsoft.com/identity/claims/objectidentifier", "oid")
@@ -92,6 +96,56 @@ def verify_demo_session(key: bytes, token: str | None, now: int) -> bool:
         return False
     issued_at = int(issued)
     return hmac.compare_digest(_demo_signature(key, issued_at), signature) and 0 <= now - issued_at < DEMO_SESSION_TTL_S
+
+
+def demo_login_key(pseudonym_key: bytes, demo_password: str | None) -> bytes:
+    """데모 세션 서명 키. 데모 비밀번호를 바꾸면 키가 달라져 이미 발급한 세션이 모두 끝난다.
+    레플리카가 여러 개여도 같은 키를 쓰도록 가명처리 키에서 파생한다."""
+    label = b"console-demo-login"
+    if demo_password is not None:
+        label += b":" + hashlib.sha256(demo_password.encode()).digest()
+    return hmac.new(pseudonym_key, label, hashlib.sha256).digest()
+
+
+def client_address(forwarded_for: str | None, peer: str | None) -> str:
+    """로그인 시도 제한에 쓰는 클라이언트 주소. App Gateway 뒤에서는 X-Forwarded-For 첫 주소(포트 제외), 없으면 직접 연결한 주소."""
+    first = (forwarded_for or "").split(",", 1)[0].strip()
+    if first.startswith("["):
+        first = first[1:].split("]", 1)[0]
+    elif first.count(":") == 1:
+        first = first.split(":", 1)[0]
+    return first or peer or "unknown"
+
+
+class LoginThrottle:
+    """데모 비밀번호 대입 방지. 클라이언트별로 최근 window_s초의 실패가 limit번이면 그 동안 로그인을 막는다.
+    프로세스 메모리라 레플리카 하나(maxReplicas 1)를 전제하고, 기억하는 클라이언트 수는 max_clients로 묶는다."""
+
+    def __init__(self, limit: int = LOGIN_FAILURE_LIMIT, window_s: float = LOGIN_FAILURE_WINDOW_S,
+                 max_clients: int = LOGIN_THROTTLE_MAX_CLIENTS):
+        self.limit, self.window_s, self.max_clients = limit, window_s, max_clients
+        self._failures: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def _recent(self, client: str, now: float) -> list[float]:
+        return [t for t in self._failures.get(client, ()) if 0 <= now - t < self.window_s]
+
+    def blocked(self, client: str, now: float) -> bool:
+        with self._lock:
+            return len(self._recent(client, now)) >= self.limit
+
+    def fail(self, client: str, now: float) -> None:
+        with self._lock:
+            if client not in self._failures and len(self._failures) >= self.max_clients:
+                for key in [k for k in self._failures if not self._recent(k, now)]:
+                    del self._failures[key]
+                if len(self._failures) >= self.max_clients:
+                    del self._failures[min(self._failures, key=lambda k: self._failures[k][-1])]
+            self._failures[client] = [*self._recent(client, now), now][-self.limit:]
+
+    def clear(self, client: str) -> None:
+        with self._lock:
+            self._failures.pop(client, None)
 
 
 def safe_next(target: str | None) -> str:

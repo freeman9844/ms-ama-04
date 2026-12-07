@@ -30,7 +30,7 @@
 <h2>{{ _("Timeline") }}</h2>
 {{ ch.stepper(ui.steps, _("Application progress")) }}
 <details><summary>{{ _("Status history (%(n)s)", n=(d.timeline or [])|length) }}</summary>
-<ol class="timeline">{% for t in d.timeline %}<li><span class="status s-{{ t.status }}">{{ t.status|status_label }}</span> {{ t.at }}</li>{% endfor %}</ol>
+<ol class="timeline">{% for t in d.timeline %}<li><span class="status s-{{ t.status }}">{{ t.status|status_label }}</span> {{ t.at|kst }}</li>{% endfor %}</ol>
 </details>
 </section>
 <section class="card">
@@ -41,7 +41,7 @@
   {% if d.sla %}{% if d.status == "escalated" %}<dt>{{ _("Closes undecided at") }}</dt><dd>{{ d.sla.deadline|kst }} ({{ _("SLA breached") }})</dd>{% else %}<dt>{{ _("SLA deadline") }}</dt><dd>{{ d.sla.deadline|kst }}{% if d.sla.escalated %} ({{ _("Overdue") }}){% endif %}</dd>{% endif %}{% endif %}
   {% if d.flags %}<dt>{{ _("Flags") }}</dt><dd>{% for f in d.flags %}<span class="chip warn">{{ f }}</span>{% endfor %}</dd>{% endif %}
   {% if ui.gateway_blocks %}<dt>{{ _("AI gateway") }}</dt><dd>{% for b in ui.gateway_blocks %}<span class="chip warn">{{ _("Content blocked · %(b)s", b=b) }}</span>{% endfor %}</dd>{% endif %}
-  {% if d.withdrawal %}<dt>{{ _("Revoke consent") }}</dt><dd>{{ d.withdrawal.consent_id }} · {{ d.withdrawal.requested_by }} · {{ d.withdrawal.at }}</dd>{% endif %}
+  {% if d.withdrawal %}<dt>{{ _("Revoke consent") }}</dt><dd>{{ d.withdrawal.consent_id }} · {{ d.withdrawal.requested_by }} · {{ d.withdrawal.at|kst }}</dd>{% endif %}
   {% if d.error %}<dt>{{ _("Error") }}</dt><dd class="error" role="alert">{{ d.error.stage }}: {{ d.error.message }}</dd>{% endif %}
 </dl>
 </section>
@@ -62,7 +62,7 @@
 <dl class="facts">
   <dt>{{ _("Requested amount") }}</dt><dd>{{ money(o.requested) }}{% if o.tenor %} / {{ _("%(n)s months", n=o.tenor) }}{% endif %}</dd>
   {% if o.approved is not none %}<dt>{{ _("Approved amount") }}</dt><dd><strong>{{ money(o.approved) }}</strong></dd>{% endif %}
-  {% if o.at %}<dt>{{ _("Decided at") }}</dt><dd>{{ o.at }}</dd>{% endif %}
+  {% if o.at %}<dt>{{ _("Decided at") }}</dt><dd>{{ o.at|kst }}</dd>{% endif %}
 </dl>
 </section>
 {% endif %}
@@ -403,7 +403,7 @@
 {% elif v.pii == "unavailable" %}<p class="pii">{{ _("Source data is missing, so pseudonym tokens could not be restored.") }}</p>
 {% else %}<p class="pii">{{ _("Showing pseudonyms (the auditor role cannot see real names).") }}</p>{% endif %}
 {% if consents is not none %}{% include "_consents.html" %}
-{% elif d.consent %}<section class="card"><p>{{ _("Consent %(id)s · scopes %(scopes)s · expires %(at)s", id=d.consent.consent_id, scopes=(d.consent.scopes or [])|join(", "), at=d.consent.expires_at) }}</p></section>
+{% elif d.consent %}<section class="card"><p>{{ _("Consent %(id)s · scopes %(scopes)s · expires %(at)s", id=d.consent.consent_id, scopes=(d.consent.scopes or [])|join(", "), at=d.consent.expires_at|kst) }}</p></section>
 {% else %}<p class="note">{{ _("No consent records.") }}</p>{% endif %}
 </section>
 

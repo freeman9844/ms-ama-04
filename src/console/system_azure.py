@@ -5,7 +5,7 @@ azure.* 는 함수 안에서 import한다(콘솔 이미지 import 시점에는 S
 """
 import re
 from collections.abc import Mapping
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -13,6 +13,7 @@ import httpx
 from console.adapters import ALERTS, APPLICATIONS, CONSENTS, GRIEVANCES, LOANS, REAL_ONLY
 from console.system_quality import QualityInputs
 from console.system_service import Links, SystemHealth
+from journey.models import KST
 
 ARM = "https://management.azure.com"
 ARM_SCOPE = f"{ARM}/.default"
@@ -20,24 +21,33 @@ HEALTH_API = "2024-02-01"
 TIMEOUT_S = 10
 MAX_PAGES = 50
 _HEALTH_MARKER = re.compile(r"/providers/Microsoft\.ResourceHealth", re.IGNORECASE)
+_KST_SUFFIX = "+09:00"
+
+
+def _since(field: str) -> str:
+    """field >= since. Cosmos는 시각 문자열을 사전순으로 비교하므로 같은 오프셋끼리 비교한다.
+    대출·경보·동의·이의 시각은 오케스트레이터 시계(KST, +09:00)로, 신청 상태 전이는 오케스트레이션 시각(UTC)으로 쓴다."""
+    return (f"(({field} >= @since AND ENDSWITH({field}, '{_KST_SUFFIX}')) "
+            f"OR ({field} >= @since_utc AND NOT ENDSWITH({field}, '{_KST_SUFFIX}')))")
+
 
 _APPLICATIONS_QUERY = (
     "SELECT c.underwriting.classification AS classification, c.assessment.review AS review, "
     "IS_OBJECT(c.assessment_run) AS has_run, "
     "(IS_DEFINED(c.assessment) AND NOT IS_NULL(c.assessment)) AS has_assessment, c.flags "
-    f"FROM c WHERE c.updated_at >= @since AND {REAL_ONLY}"
+    f"FROM c WHERE {_since('c.updated_at')} AND {REAL_ONLY}"
 )
 # 주간 기록에는 시각이 없어 최근 기간에 갱신된 대출의 주간 기록 전체를 센다.
 _LOANS_QUERY = (
     "SELECT w.watch.agent, w.watch.stage, w.watch.base_stage, w.watch.kind "
-    f"FROM c JOIN w IN c.monitoring.weeks WHERE c.updated_at >= @since AND {REAL_ONLY}"
+    f"FROM c JOIN w IN c.monitoring.weeks WHERE {_since('c.updated_at')} AND {REAL_ONLY}"
 )
 _ALERTS_QUERY = (
     "SELECT c.proposal.by AS by, c.proposal.autonomy.mode AS mode FROM c "
-    f"WHERE c.kind = 'repayment_case' AND c.collections.at >= @since AND {REAL_ONLY}"
+    f"WHERE c.kind = 'repayment_case' AND {_since('c.collections.at')} AND {REAL_ONLY}"
 )
-_CONSENTS_QUERY = f"SELECT VALUE n.source FROM c JOIN n IN c.notices WHERE n.at >= @since AND {REAL_ONLY}"
-_GRIEVANCES_QUERY = f"SELECT VALUE c.reply.source FROM c WHERE c.reply.at >= @since AND {REAL_ONLY}"
+_CONSENTS_QUERY = f"SELECT VALUE n.source FROM c JOIN n IN c.notices WHERE {_since('n.at')} AND {REAL_ONLY}"
+_GRIEVANCES_QUERY = f"SELECT VALUE c.reply.source FROM c WHERE {_since('c.reply.at')} AND {REAL_ONLY}"
 
 
 class AzureSystemSource:
@@ -100,7 +110,8 @@ class AzureSystemSource:
     def _query(self, container: str, query: str, since: datetime) -> list[Any]:
         return list(self.db.get_container_client(container).query_items(
             query=query,
-            parameters=[{"name": "@since", "value": since.isoformat()}],
+            parameters=[{"name": "@since", "value": since.astimezone(KST).isoformat()},
+                        {"name": "@since_utc", "value": since.astimezone(UTC).isoformat()}],
             enable_cross_partition_query=True,
         ))
 

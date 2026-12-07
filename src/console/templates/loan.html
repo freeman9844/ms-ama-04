@@ -7,13 +7,13 @@
 <p>{{ c.reason|mt }}</p>
 {% if c.contacts %}<table>
   <thead><tr><th>{{ _("Date") }}</th><th>{{ _("Script") }}</th><th>{{ _("Status") }}</th><th>{{ _("Reason") }}</th></tr></thead>
-  <tbody>{% for x in c.contacts %}<tr><td>{{ x.at }}</td><td>{{ x.script_id }}</td><td>{{ x.status }}</td><td>{{ x.reason or "" }}</td></tr>{% endfor %}</tbody>
+  <tbody>{% for x in c.contacts %}<tr><td>{{ x.at|kst }}</td><td>{{ x.script_id }}</td><td>{{ x.status }}</td><td>{{ x.reason or "" }}</td></tr>{% endfor %}</tbody>
 </table>{% endif %}
 {%- endmacro %}
 {% macro restructure_block(doc_id, rs, decidable) -%}
 <h3>{{ _("Restructuring consultation request") }} <small>{{ rs.status }}</small></h3>
 <p>{{ rs.category }} · {{ rs.note|mt }}</p>
-{% if rs.officer_id %}<p>{{ rs.officer_id }} · {{ rs.decided_at }} · {{ rs.reason }}</p>{% endif %}
+{% if rs.officer_id %}<p>{{ rs.officer_id }} · {{ rs.decided_at|kst }} · {{ rs.reason }}</p>{% endif %}
 {% if decidable and user.can_decide and replay_blocked %}
 <p><small>{{ _("You can decide on restructuring once the replay finishes.") }}</small></p>
 {% elif decidable and user.can_decide %}
@@ -123,8 +123,8 @@
 <p>{{ p.status|proposal_label }}</p>
 {% elif p.status != "pending_officer" %}
 {% if p.decided_by == "agent" %}<p><span class="chip ok">{{ _("Sent by agent (auto, pre-approved script)") }}</span></p>{% else %}<h4>{{ _("Officer decision") }}</h4>{% endif %}
-<p>{{ p.status|proposal_label }}{% if p.officer_id %} · {{ p.officer_id }}{% endif %} · {{ p.decided_at }}{% if p.decision_reason %} · {{ p.decision_reason }}{% endif %}</p>
-{% if p.contact %}<p>{{ _("Delivery result") }}: {{ p.contact.status|contact_status_label }}{% if p.contact.reason %} ({{ p.contact.reason|contact_reason_label }}){% endif %} · {{ p.contact.at }}</p>
+<p>{{ p.status|proposal_label }}{% if p.officer_id %} · {{ p.officer_id }}{% endif %} · {{ p.decided_at|kst }}{% if p.decision_reason %} · {{ p.decision_reason }}{% endif %}</p>
+{% if p.contact %}<p>{{ _("Delivery result") }}: {{ p.contact.status|contact_status_label }}{% if p.contact.reason %} ({{ p.contact.reason|contact_reason_label }}){% endif %} · {{ p.contact.at|kst }}</p>
 <blockquote>{{ (p.sent_text or p.contact.text)|mt_ref }}</blockquote>{% endif %}
 {% elif decidable and user.can_decide and replay_blocked %}
 <p><small>{{ _("You can decide once the replay pauses.") }}</small></p>
@@ -216,7 +216,7 @@
   <dt>{{ _("Applicant") }}</dt><dd>{{ sl.applicant(l.applicant_id, user.can_restore) }} · {{ l.industry|dt }}</dd>
   <dt>{{ _("Loan") }}</dt><dd>{{ l.amount_cents|usd_cents }} / {{ _("%(n)s months", n=l.tenor_months) }} · {{ l.decision }} · {{ l.approved_at|kst }} KST</dd>
   <dt>{{ _("Baseline") }}</dt><dd>{{ _("Avg weekly revenue %(revenue)s · cash buffer %(days)s days", revenue=l.baseline.avg_weekly_revenue_cents|usd_cents, days=l.baseline.cash_buffer_days) }}</dd>
-  {% if m.replay_id %}<dt>{{ _("Replay") }}</dt><dd>{{ m.replay_id }} · {{ m.mode }} · {{ _("%(done)s/%(total)s weeks", done=m.processed_week, total=replay_weeks) }} · {{ _("Started %(at)s", at=m.started_at) }}{% if m.resumed_at %} · {{ _("Resumed %(n)s times", n=m.resumed_at|length) }}{% endif %}{% if m.stopped_at %} · {{ _("Stopped %(at)s", at=m.stopped_at) }}{% endif %}</dd>{% endif %}
+  {% if m.replay_id %}<dt>{{ _("Replay") }}</dt><dd>{{ m.replay_id }} · {{ m.mode }} · {{ _("%(done)s/%(total)s weeks", done=m.processed_week, total=replay_weeks) }} · {{ _("Started %(at)s", at=m.started_at|kst) }}{% if m.resumed_at %} · {{ _("Resumed %(n)s times", n=m.resumed_at|length) }}{% endif %}{% if m.stopped_at %} · {{ _("Stopped %(at)s", at=m.stopped_at|kst) }}{% endif %}</dd>{% endif %}
   {% if m.error %}<dt>{{ _("Error") }}</dt><dd class="error">{{ m.error|replay_error_label }}</dd>{% endif %}
   <dt>{{ _("Automatic schedule adjustment") }}</dt><dd>{{ _("Turned on") if v.auto_adjust == "on" else _("Turned off") if v.auto_adjust == "off" else _("Not consented") }}</dd>
 </dl>
@@ -303,8 +303,8 @@
 <td>{% if op["items"] %}{{ plan_items(op["items"]) }}{% else %}{{ _("Current schedule unchanged") }}{% endif %}</td></tr>
 {% endfor %}</tbody>
 </table>
-{% if o.responded_at %}<p>{{ _("Customer response") }}: {{ o.responded_at }}</p>{% endif %}
-{% if o.expired_at %}<p>{{ _("Continue without customer response") }}: {{ o.expired_by }} · {{ o.expired_at }}</p>{% endif %}
+{% if o.responded_at %}<p>{{ _("Customer response") }}: {{ o.responded_at|kst }}</p>{% endif %}
+{% if o.expired_at %}<p>{{ _("Continue without customer response") }}: {{ o.expired_by }} · {{ o.expired_at|kst }}</p>{% endif %}
 {% if o.status == "open" and user.can_decide and replay_blocked %}
 <p><small>{{ _("Once the replay pauses, you can continue without a customer response.") }}</small></p>
 {% elif o.status == "open" and user.can_decide %}{% set locked = " disabled" if watch_url else "" %}
@@ -320,7 +320,7 @@
 <section id="plan-change" class="card">
 <h2>{{ _("Plan change request") }} <small>{{ pc.option|plan_option_label }} · {{ pc.status|plan_change_label }}</small></h2>
 {% if pc.validation_error == "ambiguous_scheduled_debit" %}<p class="error">{{ _("The plan was not approved because scheduled debits cannot be distinguished from additional repayments. The schedule is unchanged. Decline the request or start a new replay with installment identifiers.") }}</p>{% endif %}
-<p class="note">{{ _("Plan the customer chose at %(at)s. If approved, the repayment schedule changes as below; transactions and results for weeks already revealed stay the same.", at=pc.requested_at) }}</p>
+<p class="note">{{ _("Plan the customer chose at %(at)s. If approved, the repayment schedule changes as below; transactions and results for weeks already revealed stay the same.", at=pc.requested_at|kst) }}</p>
 <table>
   <thead><tr><th>{{ _("Current") }}</th><th>{{ _("After change") }}</th></tr></thead>
   <tbody><tr>
@@ -328,7 +328,7 @@
     <td>{% for a in pc.after %}{{ a.label }} {{ a.due_on }} · {{ a.amount_cents|usd_cents }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
   </tr></tbody>
 </table>
-{% if pc.status != "pending_officer" %}<p>{{ pc.status|plan_change_label }} · {{ pc.officer_id }} · {{ pc.decided_at }}{% if pc.reason %} · {{ pc.reason }}{% endif %}</p>
+{% if pc.status != "pending_officer" %}<p>{{ pc.status|plan_change_label }} · {{ pc.officer_id }} · {{ pc.decided_at|kst }}{% if pc.reason %} · {{ pc.reason }}{% endif %}</p>
 {% elif v.plan_decidable and user.can_decide and replay_blocked %}
 <p><small>{{ _("You can decide once the replay pauses.") }}</small></p>
 {% elif v.plan_decidable and user.can_decide %}{% set locked = " disabled" if watch_url else "" %}
@@ -353,7 +353,7 @@
 <tr><td>{{ h.option|plan_option_label }}</td>
 <td>{% for b in h.before %}{{ b.label }} {{ b.due_on }} · {{ b.amount_cents|usd_cents }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
 <td>{% for a in h.after %}{{ a.label }} {{ a.due_on }} · {{ a.amount_cents|usd_cents }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
-<td>{{ h.applied_from }}</td><td>{% if h.decided_by == "auto" %}{{ _("Applied automatically (pre-consented, %(v)s)", v=h.consent_terms_version) }}{% else %}{{ h.officer_id }}{% endif %} · {{ h.decided_at }}</td></tr>
+<td>{{ h.applied_from }}</td><td>{% if h.decided_by == "auto" %}{{ _("Applied automatically (pre-consented, %(v)s)", v=h.consent_terms_version) }}{% else %}{{ h.officer_id }}{% endif %} · {{ h.decided_at|kst }}</td></tr>
 {% endfor %}</tbody>
 </table>
 </section>
@@ -423,7 +423,7 @@
 <ul class="followups">{% for f in links %}
   <li><a href="#{{ f.case_id }}">{{ _("Installment %(no)s missed-payment collections", no=f.no) }}</a>{% if f.decision %} · {{ _("Collections agent") }} {{ f.decision }}{% else %} · {{ _("Waiting for the collections agent") }}{% endif %}
   {% if f.proposal %} · {{ _("Collections proposal") }} {{ f.proposal|proposal_label }}{% endif %}
-  {% for x in f.contacts %} · {{ x.at }} {{ x.script_id }} {{ x.status }}{% endfor %}
+  {% for x in f.contacts %} · {{ x.at|kst }} {{ x.script_id }} {{ x.status }}{% endfor %}
   {% if f.restructure %} · {{ _("Restructuring consultation request") }} {{ f.restructure }}{% endif %}</li>
 {% endfor %}</ul>
 {% elif not a.auto_contacts %}<p class="note">{{ _("For officer review · no borrower contact made for this alert") }}</p>{% endif %}

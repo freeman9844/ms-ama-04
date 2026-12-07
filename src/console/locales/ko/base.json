@@ -17,5 +17,6 @@
   "Ask the operator for the demo password.": "데모 비밀번호는 운영자에게 받으세요.",
   "A demo account is pre-filled.": "데모 계정이 미리 입력돼 있습니다.",
   "Incorrect user ID or password.": "아이디 또는 비밀번호가 올바르지 않습니다.",
+  "Too many sign-in attempts. Try again in a few minutes.": "로그인 시도가 너무 많습니다. 몇 분 뒤에 다시 시도하세요.",
   "Machine translation · original: %(t)s": "기계 번역 · 원문: %(t)s"
 }

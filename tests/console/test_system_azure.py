@@ -112,12 +112,26 @@ def test_cosmos_quality_projects_five_sources_with_real_only_and_since():
     for name, container in db.containers.items():
         [call] = container.calls
         assert REAL_ONLY in call["query"]
-        assert call["parameters"] == [{"name": "@since", "value": since.isoformat()}]
         assert call["enable_cross_partition_query"] is True
     assert q.apps == [{"name": "applications"}] and q.ew_lines == [{"name": "loans"}]
     assert q.proposals == [{"name": "alerts"}]
     assert "c.underwriting.classification AS classification" in db.containers["applications"].calls[0]["query"]
     assert "JOIN w IN c.monitoring.weeks" in db.containers["loans"].calls[0]["query"]
+
+
+def test_cosmos_quality_since_compares_within_same_offset():
+    # Cosmos는 시각 문자열을 사전순으로 비교한다. 대출·경보·동의·이의 시각은 KST(+09:00)로, 신청 상태 전이는
+    # 오케스트레이션 시각(UTC)으로 쓰므로 UTC 기준값 하나로 비교하면 KST 문서는 24시간이 아니라 33시간 창이 된다.
+    db = Db()
+    AzureSystemSource(workspace_id="w", scope="/s", credential=None, db=db).cosmos_quality(datetime(2026, 12, 3, tzinfo=UTC))
+    fields = {"applications": "c.updated_at", "loans": "c.updated_at", "alerts": "c.collections.at",
+              "consents": "n.at", "grievances": "c.reply.at"}
+    for name, field in fields.items():
+        [call] = db.containers[name].calls
+        assert call["parameters"] == [{"name": "@since", "value": "2026-12-03T09:00:00+09:00"},
+                                      {"name": "@since_utc", "value": "2026-12-03T00:00:00+00:00"}]
+        assert f"({field} >= @since AND ENDSWITH({field}, '+09:00'))" in call["query"], name
+        assert f"({field} >= @since_utc AND NOT ENDSWITH({field}, '+09:00'))" in call["query"], name
 
 
 def test_has_run_ignores_null_assessment_run():
