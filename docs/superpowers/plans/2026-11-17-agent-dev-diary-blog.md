@@ -14,7 +14,7 @@
 
 - 블로그의 모든 것은 `blog/` 안에 둔다. 예외는 `.github/workflows/blog-pages.yml` 하나. `blog/` 파일은 저장소의 다른 경로를 참조하지 않는다. 코드·커밋 링크는 `https://github.com/freeman9844/ms-ama-04/...` 절대 URL로만.
 - 사이트 주소 `https://freeman9844.github.io/ms-ama-04/`, `_config.yml`의 `baseurl: /ms-ama-04`, `timezone: Asia/Seoul`, `future: true`, `theme: minima`.
-- 원자료와 날짜별 자료 묶음은 커밋하지 않는다. 출력 위치는 세션 폴더 `%USERPROFILE%\.copilot\session-state\05f1ca1b-6073-417d-bfb1-6b546f82cb58\files\blog-digest\`. 실제 값 차단 목록(`denylist.txt`)도 같은 폴더에만 둔다.
+- 원자료와 날짜별 자료 묶음은 커밋하지 않는다. 출력 위치는 세션 폴더 `%USERPROFILE%\.copilot\session-state\<session-id>\files\blog-digest\`. 실제 값 차단 목록(`denylist.txt`)도 같은 폴더에만 둔다.
 - 익명: 실명·사용자명·회사 이름·회사 계정 이름·과정 이름을 쓰지 않는다. 과정은 "an internal architect program's capstone" / "사내 아키텍트 과정의 캡스톤 과제"로만. Azure·Microsoft 제품명(예: Microsoft Foundry)은 쓸 수 있다.
 - 다른 시도는 "Attempt 1~7" / "시도 1~7"로만 부르고 폴더 이름·저장소 링크를 쓰지 않는다. 질의응답 세션(26b23252…)은 저자 발언과 에이전트 답만 쓴다.
 - 이미 공개된 식별자(리소스 해시 접미사, Job ID 등)도 글에서는 `func-<hash>`, `<job-id>`, `<subscription-id>`, `<my-ip>` 같은 자리표시로 쓴다.

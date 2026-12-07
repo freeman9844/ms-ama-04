@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - 모든 사용자 안내 및 Superpowers 문서·대본은 한국어로 작성하며, 제품명·UI 원문 라벨(`Eligible`, `Refer to officer`, `R103`, `S003`, `Settlement reconciliation`, `Metric signals`, `Policy decision`, `Agent opinion`, `Officer decision`, `Approve`, `Approved`)은 원문 그대로 유지한다.
-- 원본 입력 영상은 세션 녹화 폴더(`C:\Users\jungwoonlee\.copilot\session-state\11113382-9e3c-461d-9e36-778baeb6ce9a\files\recordings\snackbox-loan-e2e-recording.mp4`, `1440×900`, `110.36초`)이며 절대 덮어쓰지 않는다.
+- 원본 입력 영상은 세션 녹화 폴더(`<home>\.copilot\session-state\<session-id>\files\recordings\snackbox-loan-e2e-recording.mp4`, `1440×900`, `110.36초`)이며 절대 덮어쓰지 않는다.
 - 영상(`.mp4`, `.webm`)과 `.srt`, 임시 PNG 및 임시 패키지는 Git 저장소에 커밋하지 않고 세션 녹화 폴더에 저장하거나 작업 후 정리한다.
 - 하단 전용 자막 바 규격: 폭 `1440px` × 높이 `110px` (최종 `1440×1010`), 배경 `#0F172A`, 상단 `1px` 구분선 `#334155`, 폰트 `Malgun Gothic Bold` `27px`, 색상 `#FFFFFF`, 중앙 정렬, 최대 `2줄`, 좌우 여백 각 `60px` (텍스트 최대 폭 `1320px`), 줄간격 `10px`.
 - 저장소 마크다운 문서(`docs/demo/recording/*.md`, `docs/superpowers/**/*.md`)에서는 코드 블록 밖의 쌍 `~`를 반드시 `\~`로 이스케이프하고, `pytest tests/docs/test_docs.py`가 통과해야 한다.
@@ -42,8 +42,8 @@
 ### Task 1: 실제 영상 타임코드 실측, 한글 `.srt` 원본 및 대본 문서 작성
 
 **Files:**
-- Create (세션 폴더): `C:\Users\jungwoonlee\.copilot\session-state\11113382-9e3c-461d-9e36-778baeb6ce9a\files\recordings\snackbox-loan-e2e-recording.ko.srt`
-- Create (세션 폴더): `C:\Users\jungwoonlee\.copilot\session-state\11113382-9e3c-461d-9e36-778baeb6ce9a\files\recordings\burn_subtitles.py` (검증/파싱 함수 먼저 작성)
+- Create (세션 폴더): `<home>\.copilot\session-state\<session-id>\files\recordings\snackbox-loan-e2e-recording.ko.srt`
+- Create (세션 폴더): `<home>\.copilot\session-state\<session-id>\files\recordings\burn_subtitles.py` (검증/파싱 함수 먼저 작성)
 - Create (저장소): `docs/demo/recording/snackbox-loan-e2e-subtitles.md`
 
 **Interfaces:**
@@ -72,7 +72,7 @@
 
 - [ ] **Step 2: `burn_subtitles.py`에 `parse_srt`와 `validate_cues` 구현 및 검증 실행**
 
-  `C:\Users\jungwoonlee\.copilot\session-state\11113382-9e3c-461d-9e36-778baeb6ce9a\files\recordings\burn_subtitles.py`에 아래 시그니처를 구현한다:
+  `<home>\.copilot\session-state\<session-id>\files\recordings\burn_subtitles.py`에 아래 시그니처를 구현한다:
   - `parse_srt(path: Path) -> list[SubtitleCue]`
   - `validate_cues(cues: list[SubtitleCue], duration_sec: float, font_path: Path, font_size: int = 27, max_width: int = 1320, max_lines: int = 2, min_gap: float = 0.08) -> None`
   - 검증 규칙(실패 시 명확한 `ValueError` 발생):
@@ -107,8 +107,8 @@
 ### Task 2: 하단 전용 자막 바(`110px`, `1440×1010`) 번인 MP4 생성 및 시각 QA
 
 **Files:**
-- Modify (세션 폴더): `C:\Users\jungwoonlee\.copilot\session-state\11113382-9e3c-461d-9e36-778baeb6ce9a\files\recordings\burn_subtitles.py`
-- Create (세션 폴더): `C:\Users\jungwoonlee\.copilot\session-state\11113382-9e3c-461d-9e36-778baeb6ce9a\files\recordings\snackbox-loan-e2e-recording-ko-sub.mp4`
+- Modify (세션 폴더): `<home>\.copilot\session-state\<session-id>\files\recordings\burn_subtitles.py`
+- Create (세션 폴더): `<home>\.copilot\session-state\<session-id>\files\recordings\snackbox-loan-e2e-recording-ko-sub.mp4`
 
 **Interfaces:**
 - Consumes: Task 1의 `parse_srt`, `validate_cues`, `snackbox-loan-e2e-recording.ko.srt`, 원본 `snackbox-loan-e2e-recording.mp4`
