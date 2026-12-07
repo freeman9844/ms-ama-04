@@ -1,0 +1,54 @@
+name: Infra Tests
+
+# tests/infra(Bicep을 PSRule for Azure로 펼쳐 리소스 속성을 검사)는 느려서 Tests 워크플로에서 뺐다.
+# 오프라인 전개만 하므로 Azure 로그인·비밀이 필요 없다. 매일 03:00 KST, 수동 실행, infra를 바꾸는 PR에서 돈다.
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'infra/**'
+      - 'tests/infra/**'
+      - '.github/workflows/infra-tests.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  infra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -e '.[dev]'
+      # 테스트는 PATH의 bicep을, expand.ps1은 BICEP_PATH를 쓴다. ubuntu 러너에는 bicep이 PATH에 이미 있다.
+      - name: Install Bicep
+        run: |
+          if ! command -v bicep > /dev/null; then
+            az bicep install
+            echo "$HOME/.azure/bin" >> "$GITHUB_PATH"
+          fi
+          BICEP="$(command -v bicep || echo "$HOME/.azure/bin/bicep")"
+          "$BICEP" --version
+          echo "BICEP_PATH=$BICEP" >> "$GITHUB_ENV"
+      - name: Install PSRule for Azure
+        shell: pwsh
+        run: |
+          Install-Module PSRule -RequiredVersion 2.9.0 -Scope CurrentUser -Force
+          Install-Module PSRule.Rules.Azure -RequiredVersion 1.47.0 -Scope CurrentUser -Force
+      - name: Run infra tests
+        env:
+          RUN_INFRA_TESTS: '1'
+        run: python -m pytest tests/infra -q -p no:warnings

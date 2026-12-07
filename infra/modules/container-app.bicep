@@ -19,9 +19,20 @@ param secretEnv object = {}
 param authClientId string = ''
 @description('false면 authConfigs를 남긴 채 Easy Auth를 끕니다(데모 모드). 증분 배포는 리소스를 지우지 않으므로 끄기로 표현합니다.')
 param authEnabled bool = true
+@description('인증 없이 200을 주는 상태 확인 경로(예: /healthz). 있으면 startup·liveness·readiness HTTP 프로브를 겁니다. 자리표시 이미지(http.server)에는 이 경로가 없어 걸지 않습니다.')
+param healthPath string = ''
 
 var placeholder = empty(image)
 var secretItems = filter(items(secretEnv), s => !empty(s.value))
+var targetPort = 8000
+// 콜드 스타트(OTel·SDK 초기화)가 느려도 죽이지 않도록 startup 프로브가 최대 약 110초(10 + 10초 x 10회)를 기다리고,
+// 그 뒤 liveness·readiness가 이어받습니다. Easy Auth는 인그레스 경로에만 있어 프로브(레플리카 직접 호출)는 거치지 않습니다.
+var healthGet = { path: healthPath, port: targetPort, scheme: 'HTTP' }
+var probes = placeholder || empty(healthPath) ? null : [
+  { type: 'Startup', httpGet: healthGet, initialDelaySeconds: 10, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 10 }
+  { type: 'Liveness', httpGet: healthGet, initialDelaySeconds: 10, periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3 }
+  { type: 'Readiness', httpGet: healthGet, initialDelaySeconds: 10, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3 }
+]
 
 resource app 'Microsoft.App/containerApps@2024-03-01' = {
   name: name
@@ -38,7 +49,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
       activeRevisionsMode: 'Single'
       ingress: {
         external: true
-        targetPort: 8000
+        targetPort: targetPort
         transport: 'auto'
         allowInsecure: false
       }
@@ -53,6 +64,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
           name: serviceName
           image: placeholder ? 'mcr.microsoft.com/azurelinux/base/python:3.12' : image
           command: placeholder ? [ 'python3', '-m', 'http.server', '8000' ] : null
+          probes: probes
           env: concat(
             [ { name: 'AZURE_CLIENT_ID', value: identityClientId } ],
             envVars,

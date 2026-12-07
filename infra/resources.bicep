@@ -522,6 +522,7 @@ module caPolicy 'modules/container-app.bicep' = {
     identityClientId: identities.outputs.appsClientId
     registryServer: acr.outputs.loginServer
     image: policyImage
+    healthPath: '/healthz'
     envVars: [
       { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
       { name: 'OTEL_SERVICE_NAME', value: 'policy' }
@@ -559,6 +560,7 @@ module caMockapi 'modules/container-app.bicep' = {
     identityClientId: identities.outputs.mockapiClientId
     registryServer: acr.outputs.loginServer
     image: mockapiImage
+    healthPath: '/healthz'
     envVars: [
       { name: 'MOCK_AUTHORITY_URL', value: 'https://${names.stFunc}.blob.${storageSuffix}/consent-authority' }
       { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
@@ -661,6 +663,8 @@ module caConsole 'modules/container-app.bicep' = {
     identityClientId: identities.outputs.consoleClientId
     registryServer: acr.outputs.loginServer
     image: consoleImage
+    // /healthz는 인증 의존성·IP 필터 없이 200을 줍니다(src/console/app.py).
+    healthPath: '/healthz'
     authClientId: consoleAuth.outputs.clientId
     authEnabled: consoleAuthEnabled
     envVars: concat([

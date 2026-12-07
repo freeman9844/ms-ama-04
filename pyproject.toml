@@ -35,3 +35,10 @@ packages = [
 pythonpath = ["src", "src/orchestrator"]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib"
+
+# CI 린트(.github/workflows/tests.yml): 실제 버그(pyflakes F, 구문 오류 E9)만 막는다. 스타일 규칙은 켜지 않는다.
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["F", "E9"]

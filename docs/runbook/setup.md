@@ -39,6 +39,7 @@ The deployed `mockapis.main:app` instead requires a private durable grant author
 - `az provider register -n Microsoft.App --wait`, `az provider register -n Microsoft.CognitiveServices --wait`
 - 오프라인 IaC 테스트: `Install-Module PSRule.Rules.Azure -Scope CurrentUser` 후
   `$env:RUN_INFRA_TESTS = '1'; .\.venv\Scripts\python -m pytest tests/infra -q`
+  (CI는 `.github/workflows/infra-tests.yml`로 매일·infra 변경 PR마다 같은 테스트를 돌린다. 로그인 불필요)
 
 ## 최초 배포
 

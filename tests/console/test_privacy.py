@@ -2,7 +2,6 @@
 import base64
 import json
 import re
-import sys
 from datetime import datetime
 
 import pytest

@@ -100,6 +100,20 @@ def test_acr_image_pulled_with_app_identity(variant):
     assert registry["identity"].endswith("/id-apps-amatest")
 
 
+def test_real_images_get_healthz_probes(variant, closed):
+    for name in ("ca-policy", "ca-mockapi", "ca-console"):
+        probes = {p["type"]: p for p in _container(variant, name)["probes"]}
+        assert set(probes) == {"Startup", "Liveness", "Readiness"}, name
+        for probe in probes.values():
+            assert probe["httpGet"] == {"path": "/healthz", "port": 8000, "scheme": "HTTP"}
+            assert probe["failureThreshold"] >= 3 and probe["periodSeconds"] >= 10
+        # 느린 콜드 스타트를 죽이지 않도록 startup 프로브가 100초 넘게 기다립니다.
+        startup = probes["Startup"]
+        assert startup["initialDelaySeconds"] + startup["periodSeconds"] * startup["failureThreshold"] >= 100
+        # 자리표시 이미지(python http.server)에는 /healthz가 없으므로 프로브를 걸지 않습니다.
+        assert not _container(closed, name).get("probes"), name
+
+
 def test_mock_consent_secret_is_app_secret(closed, opened):
     props = closed.one(APP, "ca-mockapi")["properties"]
     assert [s["name"] for s in props["configuration"]["secrets"]] == ["mock-consent-secret"]
