@@ -3582,3 +3582,137 @@ def test_withdraw_during_replay_start_is_kept(mock_app, monkeypatch, outcome):
     doc = loan(deps)
     assert doc["auto_adjust"]["withdrawn_at"] == NOW.isoformat()
     assert doc["monitoring"]["status"] == {"ok": "replaying", "error": "failed", "consent_ended": "stopped"}[outcome]
+
+
+# --- 주차 저장의 동시 수정(etag) ---
+
+
+def _week_writes(deps, monkeypatch):
+    """대출 문서 쓰기(주차 저장)와 etag 교체 시도를 기록한다. MemoryStore.replace는 self.upsert로 쓴다."""
+    writes, replaces = [], []
+    real_upsert, real_replace = deps.store.upsert, deps.store.replace
+
+    def upsert(container, document):
+        if container == LOANS:
+            writes.append((document.get("monitoring") or {}).get("processed_week"))
+        return real_upsert(container, document)
+
+    def replace_doc(container, document, etag):
+        if container == LOANS:
+            replaces.append(etag)
+        return real_replace(container, document, etag)
+
+    monkeypatch.setattr(deps.store, "upsert", upsert)
+    monkeypatch.setattr(deps.store, "replace", replace_doc)
+    return writes, replaces
+
+
+def _during_week(monkeypatch, action):
+    """주차 처리 도중(대출 문서를 읽은 뒤·저장 전, 조사·연락 사이) 한 번 action을 실행한다."""
+    real, done = monitoring_module._repayment_week, []
+
+    def wrapped(deps, *a, **k):
+        if not done:
+            done.append(True)
+            action(deps)
+        return real(deps, *a, **k)
+
+    monkeypatch.setattr(monitoring_module, "_repayment_week", wrapped)
+    return done
+
+
+def _sb_replay_until(mock_app, week, **loan_fields):
+    deps = make_deps(mock_app, events=Outbox())
+    approved_loan(deps, **loan_fields)
+    rid = replay(deps)["replay_id"]
+    for w in range(1, week):
+        process_week(deps, LOAN, rid, w)
+    return deps, rid
+
+
+def test_week_commit_uses_etag_without_conflict(mock_app, monkeypatch):
+    deps, rid = _sb_replay_until(mock_app, 4)
+    etag = loan(deps)["_etag"]
+    writes, replaces = _week_writes(deps, monkeypatch)
+    entry = process_week(deps, LOAN, rid, 4)
+    assert entry["repayment"]["reminders"] == [1]
+    assert replaces == [etag] and writes == [4]  # 끼어든 쓰기가 없으면 처음 읽은 etag로 한 번에 저장한다
+    doc = loan(deps)
+    assert doc["monitoring"]["processed_week"] == 4 and doc["monitoring"]["weeks"][-1] == entry
+    assert doc["repayment"]["schedule"][0]["reminded_on"] == "2026-11-29"
+
+
+def test_week_commit_keeps_concurrent_writes_to_fields_it_does_not_own(mock_app, monkeypatch):
+    deps, rid = _sb_replay_until(mock_app, 4, auto_adjust=AA)
+    change = {"change_id": "pc-concurrent", "status": "declined", "reason": "test"}
+
+    def concurrent(deps):
+        assert withdraw(deps) is True  # 고객 끄기(auto_adjust)
+
+        def mutate(doc):  # 콘솔 결정이 쓰는 repayment.plan_change와 다른 핸들러의 최상위 필드
+            doc["repayment"]["plan_change"] = change
+            doc["officer_note"] = "keep me"
+
+        monitoring_module.update_doc(deps.store, LOANS, LOAN, LOAN, mutate)
+
+    done = _during_week(monkeypatch, concurrent)
+    writes, _ = _week_writes(deps, monkeypatch)
+    entry = process_week(deps, LOAN, rid, 4)
+    assert done == [True] and entry is not None and writes.count(4) == 1
+    doc = loan(deps)
+    assert doc["auto_adjust"]["withdrawn_at"] == NOW.isoformat()
+    assert doc["repayment"]["plan_change"] == change and doc["officer_note"] == "keep me"
+    # 이번 주차가 쓴 필드(monitoring, repayment.schedule)는 그대로 남는다
+    assert doc["monitoring"]["processed_week"] == 4 and doc["monitoring"]["weeks"][-1] == entry
+    assert doc["repayment"]["schedule"][0]["reminded_on"] == "2026-11-29"
+
+
+@pytest.mark.parametrize("race", ["same_week_committed", "replay_stopped"])
+def test_week_commit_drops_result_when_superseded(mock_app, monkeypatch, race):
+    deps, rid = _sb_replay_until(mock_app, 4)
+
+    def concurrent(deps):
+        if race == "same_week_committed":
+            # 세션 잠금이 LLM 처리 중 만료돼 같은 주차가 다른 인스턴스에 재전달되고 먼저 저장된다
+            assert process_week(deps, LOAN, rid, 4) is not None
+        else:
+            def stop(doc):  # 동의 철회(_stop_withdrawn_replay) 등으로 재생이 멈춘다
+
+                doc["monitoring"].update(status="stopped", stopped_at=NOW.isoformat())
+
+            monitoring_module.update_doc(deps.store, LOANS, LOAN, LOAN, stop)
+
+    done = _during_week(monkeypatch, concurrent)
+    writes, _ = _week_writes(deps, monkeypatch)
+    assert process_week(deps, LOAN, rid, 4) is None  # 늦게 끝난 쪽은 결과를 버린다
+    assert done == [True]
+    mon = loan(deps)["monitoring"]
+    if race == "same_week_committed":
+        assert writes.count(4) == 1 and mon["processed_week"] == 4 and len(mon["weeks"]) == 4
+        assert [w["week"] for w in mon["weeks"]] == [1, 2, 3, 4]
+        assert [c["ref"] for c in contacts(deps, rid)].count(f"{rid}-i1") == 1
+    else:
+        assert writes.count(4) == 0 and mon["status"] == "stopped" and mon["processed_week"] == 3
+
+
+def test_inline_failure_record_keeps_concurrent_write(mock_app, monkeypatch):
+    armed = []
+
+    def clock():
+        if armed:
+            armed.clear()
+            assert withdraw(deps) is True  # 실패를 기록하려고 다시 읽은 뒤·쓰기 전에 끄기가 저장된다
+        return NOW
+
+    deps = replace(make_deps(mock_app), clock=clock)
+    approved_loan(deps, auto_adjust=AA)
+
+    def boom(*args, **kwargs):
+        armed.append(True)
+        raise RuntimeError("foundry down")
+
+    monkeypatch.setattr(monitoring_module, "process_week", boom)
+    replay(deps)
+    doc = loan(deps)
+    assert doc["monitoring"]["status"] == "failed" and "foundry down" in doc["monitoring"]["error"]
+    assert doc["auto_adjust"]["withdrawn_at"] == NOW.isoformat()
