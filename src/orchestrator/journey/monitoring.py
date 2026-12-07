@@ -23,6 +23,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Mapping
+from copy import deepcopy
 from datetime import date, timedelta
 from typing import Any
 from uuid import uuid4
@@ -60,6 +61,7 @@ from agents.repayment_plan import AmbiguousScheduledDebit, apply_change, apply_p
 from journey.activities import (
     _USD_TRANSACTIONS,
     ENDED_CONSENT,
+    Conflict,
     ConsentEnded,
     Deps,
     _drop_if_consent_ended,
@@ -468,19 +470,34 @@ def _run_weeks(deps: Deps, loan_id: str, replay_id: str, first_week: int) -> Non
             if _after_week(deps, loan_id, replay_id, week, ids[0] if ids else None) != "next":
                 break
     except Exception as e:  # noqa: BLE001 - 큐 재시도는 26주를 처음부터 다시 돌린다(LLM 비용). 실패를 기록하고 콘솔에서 다시 시작한다
-        loan = deps.store.read(LOANS, loan_id, loan_id)
-        if loan and (loan.get("monitoring") or {}).get("replay_id") == replay_id:
-            if loan["monitoring"].get("status") == "completed":
-                # 완료 뒤 부수 작업(상환 완료 정산)의 실패는 재생 결과를 바꾸지 않는다.
-                log.exception("완료된 재생의 후속 처리 실패: %s %s", loan_id, replay_id)
-                return
+        outcome = None
+
+        def mark(loan: dict[str, Any]) -> bool | None:
+            # 다시 읽은 뒤 끼어든 쓰기(고객 끄기 등)를 덮지 않게 etag로 쓴다. 충돌하면 update_doc가 다시 읽고 다시 판단한다.
+            nonlocal outcome
+            outcome = None
+            mon = loan.get("monitoring") or {}
+            if mon.get("replay_id") != replay_id:
+                return False
+            if mon.get("status") == "completed":
+                outcome = "completed"
+                return False
             loan["updated_at"] = deps.clock().isoformat()
             if isinstance(e, ConsentEnded):
-                loan["monitoring"].update(status="stopped", error="monitoring_consent_ended", stopped_at=loan["updated_at"])
+                mon.update(status="stopped", error="monitoring_consent_ended", stopped_at=loan["updated_at"])
             else:
-                log.exception("인라인 재생 실패: %s %s", loan_id, replay_id)
-                loan["monitoring"].update(status="failed", error=f"{type(e).__name__}: {e}"[:300])
-            deps.store.upsert(LOANS, loan)
+                mon.update(status="failed", error=f"{type(e).__name__}: {e}"[:300])
+            outcome = "recorded"
+
+        try:
+            update_doc(deps.store, LOANS, loan_id, loan_id, mark)
+        except Conflict:
+            log.warning("동시 수정이 이어져 인라인 재생 실패를 기록하지 못함: %s %s", loan_id, replay_id)
+        if outcome == "completed":
+            # 완료 뒤 부수 작업(상환 완료 정산)의 실패는 재생 결과를 바꾸지 않는다.
+            log.exception("완료된 재생의 후속 처리 실패: %s %s", loan_id, replay_id)
+        elif outcome == "recorded" and not isinstance(e, ConsentEnded):
+            log.exception("인라인 재생 실패: %s %s", loan_id, replay_id)
 
 
 WRITE_ATTEMPTS = 3  # 동시 수정(etag 불일치) 때 다시 읽고 판단하는 횟수
@@ -613,6 +630,7 @@ def process_week(deps: Deps, loan_id: str, replay_id: str, week: int) -> dict[st
         return None
     if week != mon["processed_week"] + 1:
         raise OutOfOrder(f"{loan_id} {week}주차 앞 주차 미처리({mon['processed_week']})")
+    base_repayment = deepcopy(loan.get("repayment"))  # 저장 충돌 때 이번 주차가 바꾼 상환 원장 키만 다시 얹는다
 
     try:
         _, txns, mask = _mask_and_flow(deps, loan)
@@ -661,14 +679,60 @@ def process_week(deps: Deps, loan_id: str, replay_id: str, week: int) -> dict[st
     if week == WEEKS and not (_week_cases(entry) or pending_holds(loan, None)):
         mon["status"] = "completed"
     loan["updated_at"] = deps.clock().isoformat()
-    _keep_stored_auto_adjust(deps, loan_id, loan)
-    deps.store.upsert(LOANS, loan)
+    if not _commit_week(deps, loan_id, replay_id, week, loan, base_repayment):
+        return None
     if deps.events is not None:
         if entry["alert_id"]:
             _publish_alert(deps, loan_id, entry["alert_id"])
     if mon["status"] == "completed":
         _settle_payoff(deps, loan_id)
     return entry
+
+
+def _commit_week(deps: Deps, loan_id: str, replay_id: str, week: int, loan: dict[str, Any],
+                 base_repayment: dict[str, Any] | None) -> bool:
+    """주차 결과를 처음 읽은 etag로 저장한다. 조사(LLM)·연락 사이에 다른 쓰기가 끼어들었으면 다시 읽어 판단한다.
+
+    - 같은 주차를 다른 인스턴스가 먼저 저장했거나(세션 잠금 만료 뒤 재전달) 재생이 멈췄·바뀌었으면 결과를 버리고 False.
+      경보·추심 건·연락은 재시도와 같은 ID·ref로 썼으므로 저장된 쪽과 겹치지 않는다.
+    - 아니면 _merge_week로 이번 주차가 쓰는 필드만 새 문서에 얹어 다시 시도한다(WRITE_ATTEMPTS번).
+    """
+    doc = loan
+    for _ in range(WRITE_ATTEMPTS):
+        if deps.store.replace(LOANS, doc, doc.get("_etag")):
+            return True
+        fresh = deps.store.read(LOANS, loan_id, loan_id)
+        mon = (fresh or {}).get("monitoring") or {}
+        if mon.get("replay_id") != replay_id or mon.get("status") != "replaying":
+            log.info("주차 처리 중 재생이 바뀌어 결과를 버림: %s %s 주차 %s (%s)", loan_id, replay_id, week, mon.get("status"))
+            return False
+        if mon.get("processed_week") != week - 1:
+            log.info("다른 처리가 이미 저장한 주차라 결과를 버림: %s %s 주차 %s (저장된 주차 %s)",
+                     loan_id, replay_id, week, mon.get("processed_week"))
+            return False
+        doc = _merge_week(fresh, loan, base_repayment)  # type: ignore[arg-type]
+    raise RuntimeError(f"동시 수정이 이어져 주차 결과를 기록하지 못함: {loan_id} 주차 {week}")
+
+
+def _merge_week(fresh: dict[str, Any], ours: dict[str, Any], base_repayment: dict[str, Any] | None) -> dict[str, Any]:
+    """저장소의 새 문서에 주차 처리가 쓰는 필드만 얹는다.
+
+    주차 처리 몫: monitoring 전체(같은 재생·같은 주차 앞이면 다른 핸들러는 쓰지 않는다)와 updated_at, repayment 안에서
+    이번 주차가 바꾼 키(schedule 안내·납부·미납, 2단계 offer, 자동 조정 plan_history). 나머지(auto_adjust 끄기,
+    결정 핸들러의 plan_change·offer 응답, repaid_at 등)는 저장소 값을 따른다.
+    """
+    doc = {**fresh, "monitoring": ours["monitoring"], "updated_at": ours["updated_at"]}
+    led, base = ours.get("repayment"), base_repayment or {}
+    if led is not None and led != base_repayment:
+        merged = dict(fresh.get("repayment") or {})
+        for key in set(led) | set(base):
+            if led.get(key) != base.get(key):
+                if key in led:
+                    merged[key] = led[key]
+                else:
+                    merged.pop(key, None)
+        doc["repayment"] = merged
+    return doc
 
 
 JOURNAL_LINES = 6  # 조사 에이전트에 주는 최근 사건 일지 줄 수(evals.usd_scenes와 같다)
@@ -1489,7 +1553,7 @@ def _withdraw_auto_adjust(deps: Deps, msg: AutoAdjustWithdraw) -> bool:
 
 
 def _keep_stored_auto_adjust(deps: Deps, loan_id: str, loan: dict[str, Any]) -> None:
-    """처리 도중(주차·재생 시작) 들어온 끄기를 etag 없는 저장이 덮어쓰지 않게 저장소의 auto_adjust를 이어받는다."""
+    """처리 도중(재생 시작, 주차의 단계 결정) 들어온 끄기를 따르도록 저장소의 auto_adjust를 이어받는다(재생 시작은 etag 없이 저장한다)."""
     stored = deps.store.read(LOANS, loan_id, loan_id)
     if stored and stored.get("auto_adjust") is not None:
         loan["auto_adjust"] = stored["auto_adjust"]
