@@ -7,7 +7,7 @@ from typing import Any, Protocol
 from console import translate
 from console.i18n import _
 from opsmetrics.fairness import gap_pp_from_env
-from opsmetrics.labels import AXIS_LABELS, STEP_LABELS
+from opsmetrics.labels import AXIS_LABELS, STEP_LABELS  # noqa: F401 - 화면 용어 테스트(test_ops_page)가 여기서 가져간다
 from opsmetrics.prices import load_prices
 from opsmetrics.projection import archetype_of
 from opsmetrics.summary import summarize
