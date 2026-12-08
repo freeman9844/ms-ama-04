@@ -1228,7 +1228,7 @@ python -m ops smoke
 
 - **범위:** 심사 의견 개선 2·5·6·7번입니다. 부하 Job의 비용 가드 한도를 `--budget`(`OPS_BUDGET_USD`, 기본 $8, 최대 $30)으로 올릴 수 있게 했고, USD 데이터 수집을 결정적 단계로 계측하도록 고쳤습니다(`AGENT_STEPS = {classify, assess}`, `agent_fallback` 플래그 제거). 조기경보 리드 백테스트(`src/evals/usd_lead_time.py`)를 더했습니다.
 - **배포 순서:** `window open --acr` → `ops deploy eval`(`eval:20261130104320`) → `ops load --budget 20` → `ops deploy orchestrator`(계측 수정) → `ops smoke` 성공(`job-smoke-cqruc5t`, 이 PC IP의 콘솔 WAF 403만 실패) → **`window close`**.
-- **부하(`load-20261130104720`, USD 균형 48건):** p95 3.5분(n=46), 건당 AI $0.2126(전체 $10.2051), 월 고정비 $822.74(Cost Management 11-22\~28 × 30), 월 1,000건 건당 $1.04. 신용 평가 failed 11번은 모두 근거·독립 검토 미통과(429 아님)이고 9건은 재시도로 회복, 2건은 `failed`·`assessment_unavailable`로 끝났습니다(fail-closed). 보고서의 단계 성공률 61.4%는 수정 전 계측(수집 48건 degraded)이고 에이전트 단계만 다시 세면 89.5%(94/105)입니다. 공정성은 세 축 모두 7.1%p입니다.
+- **부하(`load-20261130104720`, USD 균형 48건):** p95 3.5분(n=46), 건당 AI $0.2126(전체 $10.2051), 월 고정비 $822.74(Cost Management 11-22\~28 × 30), 월 1,000건 건당 $1.04. 신용 평가 failed 11번은 모두 근거·독립 검토 미통과(429 아님)이고 7건(실패 7번)은 재시도로 회복, 2건(실패 4번)은 `failed`·`assessment_unavailable`로 끝났습니다(fail-closed). 보고서의 단계 성공률 61.4%는 수정 전 계측(수집 48건 degraded)이고 에이전트 단계만 다시 세면 89.5%(94/105)입니다. 공정성은 세 축 모두 7.1%p입니다.
 - **조기경보 리드(`usd-lead-20261130193232`, 로컬, 모델 호출 없음):** 252경로 중 첫 미납 39경로, watch 이상 39/39 포착, 평균 57.0일(중앙값 63), 정밀도 0.219. high 이상은 36/39, 33.3일, 0.643입니다.
 - **확인:** 계측 수정은 단위 테스트로 확인했습니다. 수정 뒤 신청의 `journey.step` 기록은 App Insights 조회가 비어 직접 보지 못했습니다.
 - **끝 상태:** 창 닫힘(ACR 공개 Disabled). 인프라 변경 없음(쓰지 않는 `DATA_ASSEMBLY_MODEL`·`gw-data-assembly`는 그대로, [한계](../limitations.md#에이전트모델)).
