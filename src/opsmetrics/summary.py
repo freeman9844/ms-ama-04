@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from opsmetrics.assess import assess_diagnostics
 from opsmetrics.cost import ai_cost, unit_economics
 from opsmetrics.fairness import DEFAULT_GAP_PP, fairness
 from opsmetrics.insights import decision_funnel, flag_counts, reason_code_counts, sla_status, step_latency, throughput
@@ -33,4 +34,5 @@ def summarize(
         "flags": flag_counts(docs),
         "throughput": throughput(docs),
         "sla": sla_status(docs),
+        "assess_diagnostics": assess_diagnostics(docs),
     }

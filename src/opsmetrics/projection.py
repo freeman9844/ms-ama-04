@@ -3,6 +3,7 @@
 import re
 from typing import Any
 
+from opsmetrics.assess import clean_attempts
 from shared.opinions import CURRENT, opinion_state
 from shared.product_context import require_product
 
@@ -45,4 +46,5 @@ def project(doc: dict[str, Any]) -> dict[str, Any]:
         "policy_override": isinstance(officer, dict) and officer.get("policy_override") is True,
         "requested_amount_cents": doc.get("requested_amount_cents"),
         "sla_escalated": isinstance(doc.get("sla"), dict) and doc["sla"].get("escalated") is True,
+        "assessment_attempts": clean_attempts(doc.get("assessment_attempts")),
     }
