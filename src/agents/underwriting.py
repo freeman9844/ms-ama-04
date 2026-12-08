@@ -56,6 +56,8 @@ REVIEWER_UNAVAILABLE = "reviewer_unavailable"
 CONTRACT_INVALID = "contract_invalid"
 ROUND_ERROR_CODES = (ANALYST_UNAVAILABLE, REVIEWER_UNAVAILABLE)
 ERROR_CODES = frozenset({POLICY_UNKNOWN, *ROUND_ERROR_CODES, CONTRACT_INVALID, FLAG_REVIEW_NOT_PASSED})
+# 분석가·검토자 호출마다 게이트웨이 429와 연결 단계 오류를 다시 보낼 최대 횟수.
+ASSESS_THROTTLE_RETRIES = 3
 CATEGORIES = [c.value for c in Category]
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 _EVIDENCE_ID = re.compile(EVIDENCE_ID_PATTERN)
@@ -287,6 +289,7 @@ def analyst_spec(model: str) -> AgentSpec:
         output_name="analyst_draft",
         output_schema=ANALYST_OUTPUT_SCHEMA,
         output_model=AnalystDraft,
+        throttle_retries=ASSESS_THROTTLE_RETRIES,
     )
 
 
@@ -299,6 +302,7 @@ def reviewer_spec(model: str) -> AgentSpec:
         output_name="review",
         output_schema=REVIEWER_OUTPUT_SCHEMA,
         output_model=ReviewerOutput,
+        throttle_retries=ASSESS_THROTTLE_RETRIES,
     )
 
 

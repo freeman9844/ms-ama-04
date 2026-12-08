@@ -425,7 +425,10 @@ def _gateway_agents(responses, sleeps, **kw):
             return httpx.Response(200, json={"version": "1"})
         if request.url.path.endswith("/conversations"):
             return httpx.Response(200, json={"id": "conv-1"})
-        return responses.pop(0)
+        item = responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
 
     client = httpx.Client(transport=httpx.MockTransport(handle))
     return FoundryAgents(BASE, lambda: "tok", client=client, sleep=sleeps.append, **kw)
@@ -492,6 +495,53 @@ def test_spec_throttle_retries_recover_after_three_429s():
     run = a.run(dataclasses.replace(SPEC, throttle_retries=5), "신청", {})
     assert run.output.status == "ok"
     assert sleeps == [1.0, 2.0, 4.0]
+
+
+def test_connect_timeout_is_retried_with_backoff():
+    sleeps = []
+    responses = [httpx.ConnectTimeout("t"), done({"status": "ok"})]
+    a = _gateway_agents(responses, sleeps)
+    assert a._call("POST", "/openai/v1/responses", {}, throttle_retries=3)["status"] == "completed"
+    assert sleeps == [1.0] and responses == []
+
+
+def test_connect_error_exhausts_shared_budget_then_raises_agent_error():
+    sleeps = []
+    responses = [httpx.Response(429), httpx.ConnectError("c"), httpx.ConnectError("c"), done({"status": "ok"})]
+    a = _gateway_agents(responses, sleeps)
+    with pytest.raises(AgentError) as info:
+        a._call("POST", "/openai/v1/responses", {}, "conv-1", throttle_retries=2)
+    assert str(info.value) == "POST /openai/v1/responses: ConnectError"
+    assert info.value.conversation_id == "conv-1"
+    assert sleeps == [1.0, 2.0] and len(responses) == 1
+
+
+@pytest.mark.parametrize("error", [httpx.ReadTimeout("r"), httpx.RemoteProtocolError("p")])
+def test_errors_after_request_may_have_reached_server_are_not_retried(error):
+    sleeps = []
+    responses = [error, done({"status": "ok"})]
+    a = _gateway_agents(responses, sleeps)
+    with pytest.raises(AgentError):
+        a._call("POST", "/openai/v1/responses", {}, throttle_retries=3)
+    assert sleeps == [] and len(responses) == 1
+
+
+def test_424_is_not_retried():
+    sleeps = []
+    responses = [httpx.Response(424, json={"error": {"message": "RequestTimedOut"}}), done({"status": "ok"})]
+    a = _gateway_agents(responses, sleeps)
+    with pytest.raises(AgentError):
+        a._call("POST", "/openai/v1/responses", {}, throttle_retries=3)
+    assert sleeps == [] and len(responses) == 1
+
+
+def test_probe_mode_does_not_retry_connect_errors():
+    sleeps = []
+    responses = [httpx.ConnectTimeout("t"), done({"status": "ok"})]
+    a = _gateway_agents(responses, sleeps, retry_throttle=False)
+    with pytest.raises(AgentError):
+        a._call("POST", "/openai/v1/responses", {}, throttle_retries=3)
+    assert sleeps == [] and len(responses) == 1
 
 
 def test_context_length_400_is_not_throttled():
