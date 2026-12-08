@@ -46,3 +46,4 @@ def test_malformed_values_fall_back_to_zero_and_empty():
     ]}
     assert summarize_attempt({"error_code": "Traceback: secret", "rounds": "x"}, passed=False) == {
         "outcome": "unknown", "rounds": []}
+    assert summarize_attempt({"error_code": ["review_not_passed"]}, passed=False) == {"outcome": "unknown", "rounds": []}

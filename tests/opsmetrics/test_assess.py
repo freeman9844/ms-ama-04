@@ -1,5 +1,7 @@
+from agents.assess_summary import AGENTS_DISABLED, ERROR_CODES, summarize_attempt
 from agents.underwriting import REVIEW_CATEGORIES as AGENT_CATEGORIES
-from opsmetrics.assess import REVIEW_CATEGORIES, assess_diagnostics, clean_attempts
+from agents.underwriting import ROUND_ERROR_CODES
+from opsmetrics.assess import ERRORS, OUTCOMES, REVIEW_CATEGORIES, assess_diagnostics, clean_attempts
 
 
 def _doc(steps, attempts=None, reached=True):
@@ -15,6 +17,14 @@ def ROUND(**kw):
 
 def test_review_categories_match_agents():
     assert REVIEW_CATEGORIES == AGENT_CATEGORIES
+
+
+def test_outcomes_and_errors_match_agents():
+    # activity_failed는 오케스트레이터가 활동 예외에 붙인다.
+    assert OUTCOMES == ERROR_CODES | {"passed", AGENTS_DISABLED, "unknown", "activity_failed"}
+    rounds = [{"round": 1, "analyst_error": "x"}, {"round": 2, "reviewer_error": "x"}]
+    emitted = [r["error"] for r in summarize_attempt({"rounds": rounds}, passed=False)["rounds"]]
+    assert tuple(emitted) == ERRORS == ROUND_ERROR_CODES
 
 
 def test_rates_come_from_steps_even_without_attempts():

@@ -677,9 +677,22 @@ def test_review_codes_are_text_free_categories(cases):
 def test_review_codes_mark_coverage_and_language(cases):
     partial = SUPPORTED | {"verdicts": [SUPPORTED["verdicts"][0]], "feedback": "근거와 맞다"}
     r = run_assess(context(cases), FakeRunner([GOOD] * MAX_ROUNDS, [partial] * MAX_ROUNDS))
-    codes = r.record["rounds"][0]["review_codes"]
-    assert codes["categories"] == ["coverage", "claims", "language"]
-    assert codes["rejected_metric_ids"] == ["M:cash_buffer_days"]
+    entry = r.record["rounds"][0]
+    # A missing verdict is a review gap (coverage), not a rejected claim: no metric IDs.
+    assert entry["review_codes"]["categories"] == ["coverage", "language"]
+    assert entry["review_codes"]["rejected_metric_ids"] == []
+    assert entry["review_issues"] == [
+        "Review coverage: one verdict per claim and officer check is required.", "claims[1]: missing verdict.",
+        "Review language: reasons and feedback must be in English."]
+
+
+def test_missing_check_verdict_is_coverage_without_rejected_index(cases):
+    r = run_assess(context(cases), FakeRunner([WITH_CHECK] * MAX_ROUNDS, [SUPPORTED] * MAX_ROUNDS))
+    entry = r.record["rounds"][0]
+    assert entry["review_codes"] == {"categories": ["coverage"], "rejected_metric_ids": [],
+                                     "summary_phrase": False, "rejected_checks": []}
+    assert entry["review_issues"] == [
+        "Review coverage: one verdict per claim and officer check is required.", "officer_checks[0]: missing verdict."]
 
 
 UNGROUNDED = {**copy.deepcopy(GOOD), "claims": [

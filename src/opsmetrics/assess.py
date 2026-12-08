@@ -9,7 +9,8 @@ from typing import Any
 
 from opsmetrics.slo import _reached_at
 
-# agents.underwriting.REVIEW_CATEGORIES와 같은 값. 운영 Job 이미지가 agents 패키지에 의존하지 않도록 따로 둔다.
+# agents.underwriting의 범주·오류 코드와 같은 값(tests/opsmetrics/test_assess.py가 맞춰 본다).
+# 투영이 agents 패키지에 기대지 않고 스스로 화이트리스트를 갖도록 따로 둔다.
 REVIEW_CATEGORIES = ("summary", "approval_score", "coverage", "claims", "officer_checks", "language")
 ERRORS = ("analyst_unavailable", "reviewer_unavailable")
 CATEGORIES = ("grounding", *REVIEW_CATEGORIES, "contract", *ERRORS)

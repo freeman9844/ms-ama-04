@@ -3,11 +3,13 @@
 import re
 from typing import Any
 
-from agents.underwriting import REVIEW_CATEGORIES
-
-ERROR_CODES = frozenset(
-    {"policy_unknown", "analyst_unavailable", "reviewer_unavailable", "contract_invalid", "review_not_passed"}
+from agents.underwriting import (
+    ANALYST_UNAVAILABLE,
+    ERROR_CODES,
+    REVIEW_CATEGORIES,
+    REVIEWER_UNAVAILABLE,
 )
+
 AGENTS_DISABLED = "agents_disabled"
 _METRIC_ID = re.compile(r"^[A-Z]{1,3}:[A-Za-z0-9_.:-]{1,64}$")
 
@@ -29,8 +31,9 @@ def _outcome(record: Any, passed: bool) -> str:
         return "passed"
     if not isinstance(record, dict):
         return "unknown"
-    if record.get("error_code") in ERROR_CODES:
-        return record["error_code"]
+    code = record.get("error_code")
+    if isinstance(code, str) and code in ERROR_CODES:
+        return code
     return AGENTS_DISABLED if record.get("error") == AGENTS_DISABLED else "unknown"
 
 
@@ -49,9 +52,9 @@ def _round(entry: dict[str, Any]) -> dict[str, Any]:
         "contract": _count(entry.get("contract_issues")),
     }
     if "analyst_error" in entry:
-        out["error"] = "analyst_unavailable"
+        out["error"] = ANALYST_UNAVAILABLE
     elif "reviewer_error" in entry:
-        out["error"] = "reviewer_unavailable"
+        out["error"] = REVIEWER_UNAVAILABLE
     return out
 
 
