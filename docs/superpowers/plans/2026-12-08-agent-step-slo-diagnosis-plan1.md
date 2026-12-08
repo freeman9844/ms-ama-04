@@ -55,7 +55,7 @@
 **Interfaces:**
 - Produces:
   - `REVIEW_CATEGORIES = ("summary", "approval_score", "coverage", "claims", "officer_checks", "language")`
-  - `_review_codes(draft: AnalystDraft, review: ReviewerOutput) -> dict[str, Any]` → `{"categories": list[str], "rejected_metric_ids": list[str], "summary_phrase": bool, "rejected_checks": list[int]}`. `categories`는 `REVIEW_CATEGORIES` 순서, 반려·누락이 하나라도 있는 범주만. `rejected_metric_ids`는 반려·누락된 claim의 `metric_ids` 합집합(정렬). `summary_phrase`는 요약 반려에서 `_phrase(...)`가 빈 문자열이 아닐 때 True. `rejected_checks`는 반려·누락된 확인 항목 인덱스.
+  - `_review_codes(draft: AnalystDraft, review: ReviewerOutput) -> dict[str, Any]` → `{"categories": list[str], "rejected_metric_ids": list[str], "summary_phrase": bool, "rejected_checks": list[int]}`. `categories`는 `REVIEW_CATEGORIES` 순서, 반려·누락이 하나라도 있는 범주만. `rejected_metric_ids`는 반려된 claim의 `metric_ids` 합집합(정렬). `summary_phrase`는 요약 반려에서 `_phrase(...)`가 빈 문자열이 아닐 때 True. `rejected_checks`는 반려된 확인 항목 인덱스. 판정이 빠진 claim·확인 항목은 `coverage`로만 세고 지표 ID·인덱스를 더하지 않는다(검토자 출력 결함, 스펙 §2).
   - 라운드 항목 `entry["review_codes"]`(검토를 받은 라운드에만).
   - `record["error_code"]`(평가 없을 때만): `"policy_unknown"` | `"analyst_unavailable"` | `"reviewer_unavailable"` | `"contract_invalid"` | `"review_not_passed"`. 마지막 라운드에 `analyst_error`면 analyst, `reviewer_error`면 reviewer, `contract_issues`면 contract, 그 밖은 review_not_passed. 기존 `record["error"]` 문구는 그대로 둔다.
 
@@ -259,7 +259,7 @@ Expected: `48 39 46 0`(docs.json 구조가 다르면 키를 맞춰 같은 값을
 
 **Interfaces:**
 - Consumes: `summary["assess_diagnostics"]`(없으면 절 생략 — 이전 metrics.json 재렌더 호환).
-- Produces: `### 신용 평가 진단` 절. 한 줄 요약 `첫 시도 통과 {first_pass}/{applications}({rate}), 심사역 도달 {reached}/{applications}({rate}).` → `recorded == 0`이면 `시도별 기록 없음(계측 전 실행).` → 아니면 표 `| 반려 범주 | 문제 라운드 | 비중 | 수정 대상(≥20%) |`(범주 한국어 이름, `fix`에 있으면 `●`) + `시도 결과: code n, …` + `반려 지표 상위: M:dscr(2), …`.
+- Produces: `### 신용 평가 진단` 절. 한 줄 요약 `첫 시도 통과 {first_pass}/{applications}({rate}), 심사역 도달 {reached}/{applications}({rate}).` → `recorded == 0`이면 `시도별 기록 없음(계측 전 실행).` → 아니면 표 `| 반려 범주 | 문제 라운드 | 비중 | 수정 대상 |`(범주 한국어 이름, `fix`에 있으면 `●`; 표본이 작아 경향으로만 읽는다는 문장, 20% 이상 범주가 없어 최다 범주로 대체했으면 그 설명 한 줄) + `시도 결과: code n, …` + `반려 지표 상위: M:dscr(2), …`.
   - 한국어 이름: grounding 근거 검사, summary 요약, approval_score 점수, coverage 검토 누락, claims 주장, officer_checks 확인 항목, language 검토 언어, contract 출력 계약, analyst_unavailable 분석가 호출 실패, reviewer_unavailable 검토자 호출 실패.
 
 - [ ] **Step 1: 실패 테스트.** 기록 있는 요약 → 표 머리·`| 주장 | 3 | 60.0% | ● |` 줄 포함; `recorded=0` → "시도별 기록 없음" 포함·표 없음; 키 없음 → "신용 평가 진단" 없음.

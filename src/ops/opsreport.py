@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from opsmetrics.assess import FIX_SHARE
 from opsmetrics.summary import BASIS
 
 # 보고서는 한국어 문서다. opsmetrics.labels는 콘솔 원문(영어)이라 보고서용 한국어 이름을 따로 둔다.
@@ -63,11 +64,16 @@ def _assess(s: dict[str, Any]) -> list[str]:
              f"심사역 도달 {d['reached_officer']}/{n}({_pct(d['reach_rate'])}).", ""]
     if not d["recorded"]:
         return lines + ["시도별 기록 없음(계측 전 실행)."]
-    lines += [f"비중은 문제 라운드 {d['problem_rounds']}개 대비입니다(한 라운드가 여러 범주에 들 수 있음).", "",
-              "| 반려 범주 | 문제 라운드 | 비중 | 수정 대상(≥20%) |", "|---|---|---|---|"]
+    lines += [f"비중은 문제 라운드 {d['problem_rounds']}개 대비입니다(한 라운드가 여러 범주에 들 수 있음). "
+              "표본이 작아 경향으로만 읽습니다.", "",
+              "| 반려 범주 | 문제 라운드 | 비중 | 수정 대상 |", "|---|---|---|---|"]
     for c, count in d["categories"].items():
         mark = "●" if c in d["fix"] else ""
         lines.append(f"| {ASSESS_CATEGORY_NAMES.get(c, c)} | {count} | {_pct(d['shares'].get(c))} | {mark} |")
+    if d["fix"] and all((d["shares"].get(c) or 0) < FIX_SHARE for c in d["fix"]):
+        lines += ["", f"{FIX_SHARE:.0%} 이상인 범주가 없어 가장 많은 범주 하나를 수정 대상으로 표시했습니다."]
+    else:
+        lines += ["", f"수정 대상은 비중 {FIX_SHARE:.0%} 이상인 범주입니다."]
     outcomes = ", ".join(f"{code} {k}" for code, k in d["outcomes"].items()) or "—"
     metric_ids = ", ".join(f"{m}({k})" for m, k in d["top_metric_ids"]) or "—"
     return lines + ["", f"시도 결과: {outcomes}.", f"반려 지표 상위: {metric_ids}."]
