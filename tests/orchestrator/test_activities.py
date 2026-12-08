@@ -470,6 +470,7 @@ def test_assess_credit_returns_assessment_and_records_foundry_artifacts(deps, mo
     assert a["schema_version"] == "2" and "proposed_structure" not in a
     assert (a["recommendation"], a["review"]["passed"], a["models"]["analyst"]) == ("approve", True, "gpt-5.6-sol")
     assert result["flags"] == [] and result["record"]["rounds"][0]["grounding_issues"] == []
+    assert result["attempt"]["outcome"] == "passed"
     assert seen["settlement"] == payload["underwriting"]["pg_ledger"]
     assert runner.names == [ANALYST_AGENT, REVIEWER_AGENT] and runner.deleted == ["cntr_1"]
     doc = deps.store.read("consents", consent["consent_id"], consent["consent_id"])
@@ -501,6 +502,7 @@ def test_assess_credit_without_agents_is_unavailable(deps):
     _, payload = assess_input(deps)
     result = assess_credit(deps, payload)
     assert (result["assessment"], result["flags"]) == (None, [FLAG_ASSESSMENT_UNAVAILABLE])
+    assert result["attempt"] == {"outcome": "agents_disabled", "rounds": []}
 
 
 def test_unreported_assessment_result_is_not_evidence_of_empty_inventory(deps, monkeypatch):

@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from pydantic import TypeAdapter
 
+from agents.assess_summary import summarize_attempt
 from agents.classify import Category, classify
 from agents.data_assembly import assemble, build_pseudonymizer
 from agents.features import compute_usd_underwriting
@@ -497,7 +498,9 @@ def evaluate_policy(deps: Deps, features: dict[str, Any]) -> dict[str, Any]:
 
 def assess_credit(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     if deps.agents is None:
-        return {"assessment": None, "flags": [FLAG_ASSESSMENT_UNAVAILABLE], "record": {"error": "agents_disabled"}}
+        record = {"error": "agents_disabled"}
+        return {"assessment": None, "flags": [FLAG_ASSESSMENT_UNAVAILABLE], "record": record,
+                "attempt": summarize_attempt(record, passed=False)}
     uw = payload["underwriting"]
     product = _product(uw)
     if product != _product(uw["features"]) or product != _product(payload["policy"]):
@@ -529,6 +532,7 @@ def assess_credit(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
         "assessment": result.assessment.model_dump(mode="json") if result.assessment else None,
         "flags": result.flags,
         "record": result.record,
+        "attempt": summarize_attempt(result.record, passed=result.assessment is not None),
     }
 
 
