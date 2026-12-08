@@ -57,8 +57,11 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 
 ## 문서 지도
 
+> **처음이라면 [개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/)부터 읽기를 권한다.** 과제 해석부터 배포·측정·발표 준비까지 에이전트와 함께 만든 33일(2026-10-26\~12-06)을 영문·한글 33편으로 기록했다. 아래 문서들이 왜 이런 모양이 됐는지가 거기 있다.
+
 | 문서 | 내용 |
 |---|---|
+| ⭐ **[개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/)** · [English](https://freeman9844.github.io/ms-ama-04/en/) · [한국어](https://freeman9844.github.io/ms-ama-04/ko/) | **먼저 읽을 문서.** 에이전트와 함께 만든 과정을 날짜별로 기록한 영문·한글 글 33편(day-01\~33), 백서 웹판 포함([원본](blog/README.md)) |
 | [비즈니스 케이스](docs/business-case.md) | 마켓 셀러 데이터 논지·네 가지 한계와 요구사항, 이해관계자·사업 목표와 데모 측정값 대조, 단위 경제, 미추진 비용, 사업 대안, 세 주체 가치, 파일럿 지표 |
 | [아키텍처](docs/architecture.md) | 컨테이너·네트워크·신청 흐름·사후 흐름·계약·장애 도메인·확장 경로 |
 | [에이전트](docs/agents.md) | 에이전트별 역할·도구·가드레일과 공통 런타임 |
@@ -71,7 +74,6 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [발표 장표](docs/deck/capstone.pptx) · [English](docs/deck/capstone.en.pptx) · [대본](docs/deck/capstone.script.md) | 캡스톤 발표 40장과 장별 발표 대본(약 64분). 영문 장표는 같은 레이아웃에 화면·발표자 노트를 영어로 옮긴 판 |
 | [데모 대본](docs/demo/demo-script.md) · [폴백](docs/demo/fallback.md) · [리허설 체크리스트](docs/demo/rehearsal-checklist.md) · [예상 질문](docs/demo/qa-bank.md) · [영상 녹화 플레이북](docs/demo/postloan-video-spec.md) | USD·영문 콘솔 기준 2분 라이브 데모 장면, 장애 시 대체 경로, 리허설 시간·판정 기준, 심사 질의응답 대비, 사후 26주 에이전트 자동 녹화·편집 명세 |
 | [다국어(i18n)](src/console/locales/README.md) | 영어 원문·한국어 카탈로그 구조, 번역 규칙, 새 언어 추가 방법 |
-| [개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/) | 에이전트와 함께 만든 과정을 날짜별로 기록한 영문·한글 글([원본](blog/README.md)) |
 | [환경 준비](docs/runbook/setup.md) | 로컬 개발, Azure 준비, 최초 배포, 데모 모드 |
 | [배포](docs/runbook/deploy.md) | 배포 창, 구성요소별 배포, 운영자 IP 변경 대응 |
 | [USD 전환 승인 절차](docs/runbook/usd-cutover.md) | 신규 접수 기본 차단, 소비자 교체·검증 및 롤백(이력) |
@@ -83,7 +85,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 ## 알려진 한계(요약)
 
 - 실데이터·실사용자 대신 모의 API와 합성 데이터로 전 구간을 돌린 데모다(마이데이터·홈택스·PG·마켓은 Mock API).
-- 콘솔 인증은 데모 모드(Easy Auth 꺼짐, WAF 운영자 IP 규칙 + 데모 비밀번호 로그인)이고 심사역 ID가 고정 값이라 감사 추적에 실제 신원이 없다. 로그인(`/login`)은 공유 비밀번호 한 개를 확인할 뿐 사용자 인증이 아니며 시도 횟수 제한이 없다([ADR-007](docs/adr/ADR-007-demo-auth-mode.md)).
+- 콘솔 인증은 데모 모드(Easy Auth 꺼짐, WAF 운영자 IP 규칙 + 데모 비밀번호 로그인)이고 심사역 ID가 고정 값이라 감사 추적에 실제 신원이 없다. 로그인(`/login`)은 공유 비밀번호 한 개를 확인할 뿐 사용자 인증이 아니며, 시도 제한은 클라이언트별 10분 10회 실패(프로세스 메모리, `X-Forwarded-For` 신뢰)뿐이다([ADR-007](docs/adr/ADR-007-demo-auth-mode.md)).
 - 측정 표본이 작아(부하 48건, USD 심사 평가 17건) 수치는 경향으로만 읽는다. USD 부하 48건(`load-20261130104720`)에서 에이전트 단계 성공률은 89.5%(94/105)로 SLO 99%에 못 미쳤다. 신용 평가가 독립 검토를 11번 통과하지 못했고 9건은 재시도로 회복했다.
 - 대출 기간은 6\~12개월(기본 6개월)이고, 사후 재생은 26주(상환 6회차까지, 12개월 대출의 7회차 이후는 예정으로 남음)다. 조기경보 리드 타임은 USD 합성 900경로 백테스트(셀러 12 × 시나리오 9 × 충격 시점 0·28·56일 × 시드 3, 첫 미납 258건, 2026-12-02 eBay·Qoo10 채널과 플랫폼별 반품·취소율 반영 재실행)에서 watch 이상 평균 67.9일(중앙값 67일, 정밀도 0.354)이다. 평균은 목표 60\~90일 안이지만 시나리오 구성에 좌우되고(시나리오별 14.2\~89.2일, 충격 시점 0·28·56일별 75.1·64.1·64.7일), 무충격 경로의 watch 오경보율은 0.396(57건 모두 market_blip, high 0.0)이다. 결정적 탐지기만 쟀고 실제 부도 이력은 없다([`usd-lead-20261202113554`](eval/reports/usd-lead-20261202113554/report.md)).
 - USD 거래 분류는 규칙 `classify-v1`으로 먼저 나누고, 규칙이 못 푼 적요만 Decision-1.1 + luna 폴백으로 분류한다(2026-11-30 복원). 규칙 키워드 밖 영문 은행 적요 144건 정확도는 규칙만 쓸 때 22.2%에서 84.7%가 됐지만, 4대보험류 적요 4건이 `tax`로 가는 라벨 공백과 고금리 대출 적요 2건 누락이 남았다([ADR-005](docs/adr/ADR-005-classification-model.md), [`job-eval-xv9ktac`](eval/reports/job-eval-xv9ktac/report.md)).
@@ -140,3 +142,5 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | APIM 콘텐츠 안전 한도 | 메시지 합계 6만 자 이하일 때만 `llm-content-safety` 실행, 초과 요청은 모델 배포 필터 `Microsoft.DefaultV2`만 적용해 심사 도우미 긴 자유 질문 차단 해소(PR #77) | [ADR-010](docs/adr/ADR-010-ai-gateway.md) · [기록](docs/runbook/deploy-history.md#2026-12-06-심사-도우미-this-question-cannot-be-answered-수정pr-77) |
 | 감시 일지 연속 신호 | 감시 일지 신호 칩에 같은 신호 `N weeks in a row`(N주 연속), 열린 사건 머리말에 지속 신호·연속 주 수 표시(PR #79) | [기록](docs/runbook/deploy-history.md#2026-12-06-감시-일지-같은-신호-n주-연속-표시pr-79-콘솔만) |
 | 발표 덱·데모 녹화 | 덱 35장 → 40장(본편 27·부록 13, 영문 콘솔 실제 화면·시스템 상태 장)(PR #81), 사후 모니터링 데모 영상 녹화 플레이북(PR #82), 개별 데모 녹화 가이드·Mapo Snack Box E2E 한글 자막 대본(PR #83) | [발표 스크립트](docs/deck/capstone.script.md) · [영상 녹화 플레이북](docs/demo/postloan-video-spec.md) · [녹화 가이드](docs/demo/recording/README.md) · [녹화 가이드 Spec](docs/superpowers/specs/2026-12-04-modular-demo-recording-guides-design.md) · [자막 Spec](docs/superpowers/specs/2026-12-06-snackbox-ko-subtitles-design.md) |
+| 전체 리뷰 반영 | Container Apps `/healthz` 프로브 3종, CI ruff·`az bicep lint`·야간 `tests/infra`(PR #85), 주차 저장 etag 동시성(PR #86), 콘솔 언어 전환 405·KST 표시·데모 로그인 시도 제한(PR #87), 문서 정합성·배포 기록·ruff 수정(PR #84, #88\~89) | [기록](docs/runbook/deploy-history.md#2026-12-07-전체-리뷰-수정-배포pr-8487-프로비저닝-포함) |
+| 영문 덱·비즈니스 케이스 | 발표 장표 영문판(PR #90), README·비즈니스 케이스를 "마켓 셀러 데이터로 심사한다" 논지와 네 가지 한계로 정렬(PR #91) | [영문 장표](docs/deck/capstone.en.pptx) · [비즈니스 케이스](docs/business-case.md) · [Spec](docs/superpowers/specs/2026-12-08-business-case-thesis-design.md) |
