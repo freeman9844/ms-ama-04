@@ -15,7 +15,7 @@
 
 - USD 부하(2026-11-30, 예산 가드 $20)의 모델별 비용: `gpt-5.6-sol` 519회(입력 1,360,351·출력 225,709 토큰) $9.9556, `gpt-5.6-luna` 107회 $0.2495, `decision-1-1` 48회(운영 계량 토큰 0) — 합계 $10.2051. 분석가 호출이 신청당 약 10.8회(입력 약 28K 토큰)로 USD 전환 전 7.1회보다 많다. 신용 평가가 독립 검토를 통과하지 못해 다시 시도한 11번(7건은 재시도로 회복해 각 1번, 2건은 두 번 모두 실패해 `failed`로 각 2번)이 포함됐다.
 - 고정비가 $671.36 → $822.74로 오른 것은 측정 창(11-20\~26 → 11-22\~28)의 차이다. 리소스별 원인은 나누지 않았다.
-- 30일 실제 청구(약 $896)와 측정 고정비의 대조, 별도 그룹의 SRE Agent(상시 약 $292/월), 12월 일별 비용 증가는 [월 고정비](#월-고정비)의 "실제 청구와의 대조"에 있다.
+- 30일 실제 청구(약 $896)와 측정 고정비의 대조, 별도 그룹의 SRE Agent(2027-01-03 면제 종료 뒤 상시 약 $292/월, 정가 추정), 12월 일별 비용 증가는 [월 고정비](#월-고정비)의 "실제 청구와의 대조"에 있다.
 - 아래 24건 실측($0.0423)과 월 $304.73은 게이트웨이·App Gateway 도입 전의 **초기 값(이력)**이다.
 
 ## 계산식
@@ -72,7 +72,7 @@
 - 측정값(최신): **월 $822.74**(`ops/reports/load-20261130104720/report.md` 2장). Cost Management 실측 2026-11-22\~11-28 일평균(7일) × 30이고 Foundry Models는 제외했다. APIM·Functions always ready·App Gateway WAF v2가 모두 들어 있다. 직전 측정은 월 $671.36(`ops/reports/load-20261128063941/report.md`, 2026-11-20\~11-26, Service Bus 끈 상태)이다. Service Bus Premium을 켜 두면 월 약 $677이 더 든다.
 - 교차 확인: 2026-11-04\~11-27(24일) 리소스 그룹 실제 청구는 $592.30(30일 환산 약 $740, Foundry Models·Tools 포함)이다. 큰 항목은 App Gateway $142.34, VNet(Private Endpoint) $66.00, Functions $60.24, Defender $58.74, AI Search $58.08, Foundry Models $44.94, ACR $40.83, APIM $36.06, Foundry Tools $35.24, Container Apps $28.73이다.
 - 실제 청구와의 대조(2026-12-08 조회): 2026-11-07\~12-06(30일) `rg-amalend` 실제 청구는 약 $896이고 Foundry Models $72가 들어 있다. 이를 빼면 약 $824로 측정 고정비 $822.74(Foundry Models 제외 정의)와 거의 같다. 차이는 정의 차이이며 빠진 비용이 아니다. 서비스별(USD, 30일)은 App Gateway 195, VNet 84, Defender 83, Functions 81, Service Bus 77, AI Search 73, Foundry Models 72, Foundry Tools 59, ACR 51, APIM 47, Container Apps 35, Log Analytics 28, 기타 약 12다.
-- SRE Agent는 별도: 리소스 그룹 `rg-amalend-sre`(`sre-amalend`·`log-sre-amalend`·`appi-sre-amalend`·`id-sre-amalend`)의 Azure SRE Agent는 위 청구와 측정 고정비 어디에도 들어 있지 않다. 2026-12-09 확인 때도 리소스가 있어 상시 약 $292/월이 계속 더 나간다. 심사 뒤 끄는 순서는 [운영](runbook/operate.md#심사-뒤-절감-순서)에 있다.
+- SRE Agent는 별도: 리소스 그룹 `rg-amalend-sre`(`sre-amalend`·`log-sre-amalend`·`appi-sre-amalend`·`id-sre-amalend`)의 Azure SRE Agent는 위 청구와 측정 고정비 어디에도 들어 있지 않다. 2026-12-09 확인 때도 리소스가 있다. 2027-01-03 07:25 UTC까지는 상시 실행 요금이 면제되어 활성 사용 요금만 내고([배포 기록](runbook/deploy-history.md#2026-12-04-azure-sre-agent-추가pr-73)), 면제가 끝나면 상시 약 $292/월이 더해진다. 이 금액은 청구액이 아니라 정가 추정(4 AAU/시간 × $0.10, 아래 표)이다. 심사 뒤 끄는 순서는 [운영](runbook/operate.md#심사-뒤-절감-순서)에 있다.
 - 12월 증가(원인 미확인): 2026-12-01\~12-07 `rg-amalend` 일별 실제 청구는 $25.49에서 $51.81 사이이고 일평균 약 $41.7(월 환산 약 $1,250, 2026-12-09 조회)이다. 위 30일 평균(약 $29.9/일)보다 높다. 리소스별 원인은 아직 나누지 않았다.
 - 이전 측정값(이력): 월 $304.73(`ops/reports/load-20261102110233/report.md` 2장). Cost Management 2026-10-25\~10-31 중 데이터가 있는 하루(10-31) × 30이고, APIM·Functions always ready·App Gateway가 생기기 전 값이다(`docs/runbook/deploy-history.md:578`). 아래 물량별 단가 첫 표는 이 값 기준이다.
 - 한계: 일시 정지(`ops pause`)·배포 창 여닫기·Defender 요금에 따라 달라진다(`docs/runbook/deploy-history.md:604`).
