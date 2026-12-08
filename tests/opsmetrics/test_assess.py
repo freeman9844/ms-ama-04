@@ -1,5 +1,5 @@
 from agents.underwriting import REVIEW_CATEGORIES as AGENT_CATEGORIES
-from opsmetrics.assess import REVIEW_CATEGORIES, assess_diagnostics
+from opsmetrics.assess import REVIEW_CATEGORIES, assess_diagnostics, clean_attempts
 
 
 def _doc(steps, attempts=None, reached=True):
@@ -51,3 +51,12 @@ def test_fix_falls_back_to_largest_category_and_counts_errors():
     assert max(d["shares"].values()) < 0.20
     assert d["fix"] == ["reviewer_unavailable"]
     assert d["outcomes"] == {"reviewer_unavailable": 1, "activity_failed": 1}
+
+
+def test_unhashable_codes_do_not_crash():
+    attempts = [{"attempt": 1, "outcome": ["x"], "rounds": [ROUND(review=[["claims"], {"a": 1}], error={"e": 1})]},
+                {"attempt": 2, "outcome": {"o": 1}, "rounds": []}]
+    assert [a["outcome"] for a in clean_attempts(attempts)] == ["unknown", "unknown"]
+    assert clean_attempts(attempts)[0]["rounds"][0]["review"] == []
+    d = assess_diagnostics([_doc(["failed"], attempts)])
+    assert d["outcomes"] == {"unknown": 2} and d["problem_rounds"] == 0

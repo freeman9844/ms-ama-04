@@ -28,6 +28,15 @@ def _int(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
+def _code(value: Any, allowed: frozenset[str] | tuple[str, ...]) -> bool:
+    # 문자열만 비교한다: 리스트·dict 같은 비해시 값이 frozenset 멤버십에서 TypeError를 내지 않게.
+    return isinstance(value, str) and value in allowed
+
+
+def _outcome(a: dict[str, Any]) -> str:
+    return a["outcome"] if _code(a.get("outcome"), OUTCOMES) else "unknown"
+
+
 def is_metric_id(value: Any) -> bool:
     # fullmatch: `$`는 끝 줄바꿈 앞에서도 맞으므로 쓰지 않는다.
     return isinstance(value, str) and METRIC_ID.fullmatch(value) is not None
@@ -37,13 +46,13 @@ def _clean_round(r: dict[str, Any]) -> dict[str, Any]:
     out = {
         "round": _int(r.get("round")),
         "grounding": _int(r.get("grounding")),
-        "review": [c for c in _list(r.get("review")) if c in REVIEW_CATEGORIES],
+        "review": [c for c in _list(r.get("review")) if _code(c, REVIEW_CATEGORIES)],
         "rejected_metric_ids": [m for m in _list(r.get("rejected_metric_ids")) if is_metric_id(m)],
         "summary_phrase": r.get("summary_phrase") is True,
         "rejected_checks": [i for i in _list(r.get("rejected_checks")) if isinstance(i, int) and not isinstance(i, bool)],
         "contract": _int(r.get("contract")),
     }
-    if r.get("error") in ERRORS:
+    if _code(r.get("error"), ERRORS):
         out["error"] = r["error"]
     return out
 
@@ -52,19 +61,19 @@ def clean_attempts(value: Any) -> list[dict[str, Any]]:
     """투영용 시도 요약. 허용 키만 남기고 범주·오류·결과는 정해진 값만, 지표 ID는 패턴에 맞는 것만 둔다."""
     return [
         {"attempt": _int(a.get("attempt")),
-         "outcome": a.get("outcome") if a.get("outcome") in OUTCOMES else "unknown",
+         "outcome": _outcome(a),
          "rounds": [_clean_round(r) for r in _list(a.get("rounds")) if isinstance(r, dict)]}
         for a in _list(value) if isinstance(a, dict)
     ]
 
 
 def _round_categories(r: dict[str, Any]) -> set[str]:
-    found = {c for c in _list(r.get("review")) if c in REVIEW_CATEGORIES}
+    found = {c for c in _list(r.get("review")) if _code(c, REVIEW_CATEGORIES)}
     if _int(r.get("grounding")) > 0:
         found.add("grounding")
     if _int(r.get("contract")) > 0:
         found.add("contract")
-    if r.get("error") in ERRORS:
+    if _code(r.get("error"), ERRORS):
         found.add(r["error"])
     return found
 
@@ -87,7 +96,7 @@ def assess_diagnostics(docs: list[dict[str, Any]]) -> dict[str, Any]:
         attempts = [a for a in _list(p.get("assessment_attempts")) if isinstance(a, dict)]
         recorded += bool(attempts)
         for a in attempts:
-            outcomes[a.get("outcome") if a.get("outcome") in OUTCOMES else "unknown"] += 1
+            outcomes[_outcome(a)] += 1
             for r in _list(a.get("rounds")):
                 if not isinstance(r, dict):
                     continue
