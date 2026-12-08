@@ -197,9 +197,11 @@ def review_history(doc: Mapping[str, Any], *, published: bool) -> dict[str, Any]
     last = _last_assess_step(doc)
     if not published and last.get("outcome") == "failed" and (code := last.get("detail")):
         # A thrown retry leaves the preceding assessment_run in the document. A returned failure's
-        # step code is the leading safe token of record.error, or "error" for a non-ASCII message.
+        # step code is record.error_code, or (older documents) the leading safe token of record.error,
+        # or "error" for a non-ASCII message.
         error = str(run.get("error") or "").lstrip()
-        if not (error.startswith(code) or (code == "error" and error and not error[0].isascii())):
+        if not (run.get("error_code") == code or error.startswith(code)
+                or (code == "error" and error and not error[0].isascii())):
             return None
     rounds = sorted((r for r in run.get("rounds") or ()
                      if isinstance(r, Mapping) and type(r.get("round")) is int), key=lambda r: r["round"])
