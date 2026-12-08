@@ -215,3 +215,11 @@ python -m ops sre down --confirm rg-amalend-sre   # 본 그룹의 역할 할당 
 | Application Gateway WAF v2 | 약 $370 | 콘솔 진입점, 상시([ADR-011](../adr/ADR-011-appgw-waf-entry.md)) |
 
 월 고정비의 실측 추정은 최신 `ops/reports/load-20261130104720/report.md`(Cost Management 2026-11-22\~11-28 일평균 × 30, 월 $822.74)를 봅니다. 위 표와 집계 방식이 달라 직접 비교하지 않습니다([비용 모델](../cost-model.md#월-고정비)).
+
+### 심사 뒤 절감 순서
+
+심사가 끝나면 데모에 꼭 필요하지 않은 것부터 끕니다. App Gateway 금액은 [비용 모델](../cost-model.md#월-고정비)의 실제 청구 대조(2026-12-08 조회) 기준이고, SRE Agent 금액은 정가 추정입니다.
+
+1. **SRE Agent 삭제:** `python -m ops sre down --confirm rg-amalend-sre`. 별도 그룹 `rg-amalend-sre`는 측정 고정비에 들어 있지 않습니다. 2027-01-03 07:25 UTC까지는 상시 실행 요금이 면제되어 활성 사용 요금만 내지만, 면제가 끝나면 상시 약 $292/월(정가 추정, [비용 모델](../cost-model.md#월-고정비) 표)이 더해지고 중지해도 과금됩니다. 데모에 필수가 아니므로 면제가 끝나기 전에 가장 먼저 지웁니다. 다시 만들 때는 `python -m ops sre up`입니다([Azure SRE Agent](#azure-sre-agent선택)).
+2. **App Gateway 중지:** `az network application-gateway stop -g rg-amalend -n <이름>`(이름은 `az network application-gateway list -g rg-amalend --query "[].name" -o tsv`). 30일 실측 약 $195로 `rg-amalend`에서 가장 큰 항목입니다. 콘솔 진입점이 사라지므로 데모를 모두 마친 뒤에 멈춥니다. 다시 열 때는 `python -m ops smoke`가 멈춘 App Gateway를 시작합니다([smoke](#smoke)).
+3. **Service Bus 일시 정지:** `python -m ops pause`. Service Bus Premium을 지우고, 복구는 `python -m ops resume`입니다([일시 정지·재개](#일시-정지재개)).
