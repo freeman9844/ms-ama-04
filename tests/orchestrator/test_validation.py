@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from journey.entry import handle_start
 from journey.models import UsdOfficerDecision, UsdStartRequest
+from journey.orchestration import JOURNEY_VERSION
 from journey.validation import parse_start_request, validate_officer_decision
 from shared.contracts import USD_V1
 
@@ -110,3 +111,10 @@ def test_krw_message_is_rejected():
     client = AsyncMock()
     assert asyncio.run(handle_start(client, json.dumps(krw))) is None
     client.start_new.assert_not_called()
+
+
+def test_handle_start_stamps_journey_version():
+    client = AsyncMock()
+    client.get_status.return_value = None
+    asyncio.run(handle_start(client, json.dumps(START | {"journey_version": 1})))
+    assert client.start_new.await_args.args[2]["journey_version"] == JOURNEY_VERSION == 2

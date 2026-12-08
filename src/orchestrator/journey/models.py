@@ -103,6 +103,8 @@ class _StartRequest(BaseModel):
     submitted_at: datetime | None = None
     source: Literal["console", "customer", "load", "fault"] | None = None
     run_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._-]{1,64}$")
+    # 재생 호환 게이트. entry가 새 인스턴스에 현재 버전을 찍고, 배포 전 인스턴스 입력에는 없어 1로 읽힌다.
+    journey_version: int = Field(default=1, ge=1)
 
     @field_validator("submitted_at")
     @classmethod

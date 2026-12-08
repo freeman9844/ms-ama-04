@@ -51,6 +51,7 @@ class FakeContext:
 
     def create_timer(self, fire_at):
         task = FakeTask("timer", payload=fire_at)
+        task.created_at = self.current_utc_datetime
         self.timers.append(task)
         return task
 
@@ -81,6 +82,12 @@ def drive(ctx, orchestrator=None, *, on_wait=None):
         except StopIteration as stop:
             return stop.value
         value, error = None, None
+        if isinstance(yielded, FakeTask) and yielded.kind == "timer":
+            # 단독 타이머(백오프 대기)는 곧바로 발화한 것으로 보고 시계를 그 시각으로 옮긴다.
+            ctx.calls.append(yielded)
+            ctx.current_utc_datetime = yielded.input
+            value = yielded
+            continue
         if isinstance(yielded, FakeTask):
             ctx.calls.append(yielded)
             if yielded.name == "save_document":

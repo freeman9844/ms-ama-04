@@ -9,7 +9,7 @@ import pytest
 from journey.activities import ACTIVITIES
 from journey.consent import CONSENT_ACTIVITIES, LIFECYCLE_ORCHESTRATOR
 from journey.entry import handle_decision, handle_start, should_start
-from journey.orchestration import EVENT_OFFICER_DECISION, ORCHESTRATOR
+from journey.orchestration import EVENT_OFFICER_DECISION, JOURNEY_VERSION, ORCHESTRATOR
 from shared.contracts import USD_V1
 
 ROOT = Path(__file__).resolve().parents[2] / "src" / "orchestrator"
@@ -58,7 +58,8 @@ def test_start_new_instance_uses_application_id():
     assert run(handle_start(client, json.dumps(START))) == "app-1"
     name, instance_id, payload = client.started[0]
     assert (name, instance_id) == (ORCHESTRATOR, "app-1")
-    assert payload == {**START, "sla_hours": 24.0, "close_hours": 168.0, "auto_adjust_consent": False}
+    assert payload == {**START, "sla_hours": 24.0, "close_hours": 168.0, "auto_adjust_consent": False,
+                       "journey_version": JOURNEY_VERSION}
 
 
 def test_duplicate_start_is_ignored():
