@@ -1486,3 +1486,19 @@ python -m ops smoke
 - **확인:** 세 앱 모두 프로브 3종이 걸린 채 Healthy입니다(콘솔 인증 계층이 `/healthz` 프로브를 막지 않음). SCM 접근 제한은 `Deny all`만 남았습니다. 네 PR을 합친 상태에서 전체 테스트 3582개 통과.
 - **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. App Gateway 실행 중(smoke가 시작).
 - **되돌릴 때:** PR #83 머지 커밋 `9df1c6b`로 `ops deploy console --provision`과 `ops deploy orchestrator`를 다시 합니다.
+## 2026-12-08 신용 평가 실패 원인 계측과 기준선 측정(브랜치 `agent-slo-diagnosis`)
+
+- **범위:** 신용 평가 검토 라운드마다 반려 범주·반려 지표 ID·실패 코드를 원문 없이 기록하고, 신청 문서에 시도별 요약(`assess_attempts`)을 누적합니다. `ops metrics` 보고서에 `### 신용 평가 진단` 절을 더했습니다. 콘솔 심사 이력은 새 `error_code`도 읽습니다.
+- **첫 회차(무효):** 워크트리에서 `ops`를 실행했지만 venv의 editable 설치가 main 체크아웃 `src`를 가리켜 `ops.deploy.ROOT`가 main이었습니다. 그래서 계측 없는 main 코드(`6fc5cbf`)가 배포·측정됐습니다(`load-20261208173750`).
+  - 결과는 에이전트 단계 성공률 59.8%(신용 평가 ok 25/74), 미도달 23건이었습니다.
+  - App Insights 기준 원인은 Foundry ModelGateway `424 RequestTimedOut`(서비스 과부하) 59건, `httpx.ConnectTimeout` 11건, APIM `OpenAITokenLimitExceeded` 18건이었습니다. 인프라 과부하였고 검토 반려가 아니었습니다. AI 비용은 $6.76입니다.
+- **워크트리 배포 주의:** 워크트리에서 배포할 때는 `$env:PYTHONPATH="$PWD\src"`를 지정하고, `python -c "import ops.deploy as d; print(d.ROOT)"`로 워크트리 경로인지 확인합니다.
+- **배포 순서(두 번째):** `window open --acr` → `ops deploy eval`(`20261208175725`) → `ops deploy orchestrator`(`func-<접미사>`) → `ops deploy console`(`20261208180258`) → `ops smoke` `job-smoke-6cv3mhw` 성공 → `ops load --count 48 --budget 20`(`load-20261208180755`, `job-ops-prxv3j4`) → `window close`.
+- **결과(`load-20261208180755`):**
+  - 에이전트 단계 성공률 100.0%(96/96, 목표 ≥ 99% 충족), 접수 → 대기열 p95 2.6분, 미도달 0건.
+  - 신용 평가 첫 시도 통과 48/48, 심사역 도달 48/48입니다.
+  - 검토 문제 라운드 23개 중 주장 18(78.3%)·요약 15(65.2%)·근거 검사 1(4.3%)이 나왔고, 나머지 범주는 0이었습니다. 자동 규칙(비중 ≥ 20%)상 수정 대상은 주장·요약입니다.
+  - AI 비용은 $12.60(신청당 $0.26, 캐시 할인 미반영 상한)입니다.
+- **해석:** 11/30 기준선 89.5%, 오늘 첫 회차 59.8%, 두 번째 100%로 회차 간 편차가 큽니다. 표본이 48건이라 경향으로만 읽습니다. 처리 중이던 문서는 시도 요약에 `unknown`이 남을 수 있습니다.
+- **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. App Gateway 실행 중(smoke가 시작).
+- **되돌릴 때:** main `6fc5cbf`에서 `ops deploy eval`·`ops deploy orchestrator`·`ops deploy console`을 다시 합니다(계측 필드는 기존 읽기 경로와 호환).

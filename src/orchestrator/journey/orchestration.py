@@ -244,7 +244,9 @@ def _assess(
     ctx: Any, retry: Any, doc: dict[str, Any], consent_id: str, underwriting: dict[str, Any], tags: dict[str, str]
 ) -> Generator[Any, Any, str | None]:
     """정책 결과를 근거로 분석·검토 에이전트를 돌린다. 평가가 없으면 한 번 더 시도하고, 그래도 없으면 오류 문구를 돌려준다."""
-    for _ in range(ASSESS_ATTEMPTS):
+    # 시도마다 원문 없는 요약을 남긴다. assessment_run은 마지막 시도만 남으므로 실패 원인 진단은 이 목록으로 한다.
+    attempts = doc.setdefault("assessment_attempts", [])
+    for attempt in range(1, ASSESS_ATTEMPTS + 1):
         started = _now(ctx)
         try:
             # 활동 재시도 정책 대신 여기서 센다: 반성 루프가 활동 안에 있고, 결과가 '평가 없음'인 경우도 다시 시도한다.
@@ -263,8 +265,15 @@ def _assess(
             )
         except Exception as e:  # noqa: BLE001
             doc["steps"].append(failed_record("assess", started, _now(ctx), e))
+            attempts.append({"attempt": attempt, "outcome": "activity_failed", "rounds": []})
             continue
         result = _metered(doc, "assess", result, started, _now(ctx))
+        summary = result.get("attempt")
+        attempts.append(
+            {"attempt": attempt, **summary}
+            if isinstance(summary, dict)
+            else {"attempt": attempt, "outcome": "unknown", "rounds": []}
+        )
         doc["assessment"] = result.get("assessment")
         doc["assessment_run"] = result.get("record")
         if doc["assessment"] is not None:

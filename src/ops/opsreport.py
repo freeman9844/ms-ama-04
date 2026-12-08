@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from opsmetrics.assess import FIX_SHARE
 from opsmetrics.summary import BASIS
 
 # 보고서는 한국어 문서다. opsmetrics.labels는 콘솔 원문(영어)이라 보고서용 한국어 이름을 따로 둔다.
@@ -10,6 +11,11 @@ STEP_NAMES = {"consent": "동의", "assemble": "데이터 수집", "classify": "
               "policy": "정책 판정", "assess": "신용 평가"}
 AXIS_NAMES = {"industry": "업종", "region": "지역", "business_age_band": "업력"}
 BASIS_NAMES = {BASIS: "합성 데이터 기준"}
+ASSESS_CATEGORY_NAMES = {
+    "grounding": "근거 검사", "summary": "요약", "approval_score": "점수", "coverage": "검토 누락", "claims": "주장",
+    "officer_checks": "확인 항목", "language": "검토 언어", "contract": "출력 계약",
+    "analyst_unavailable": "분석가 호출 실패", "reviewer_unavailable": "검토자 호출 실패",
+}
 
 
 def _pct(x: float | None) -> str:
@@ -46,6 +52,31 @@ def _slo(s: dict[str, Any]) -> list[str]:
     for step, c in sorted(ag["by_step"].items()):
         lines.append(f"| {STEP_NAMES.get(step, step)} | {c['ok']} | {c['degraded']} | {c['failed']} |")
     return lines
+
+
+def _assess(s: dict[str, Any]) -> list[str]:
+    d = s.get("assess_diagnostics")
+    if not d:
+        return []
+    n = d["applications"]
+    lines = ["", "### 신용 평가 진단", "",
+             f"첫 시도 통과 {d['first_pass']}/{n}({_pct(d['first_pass_rate'])}), "
+             f"심사역 도달 {d['reached_officer']}/{n}({_pct(d['reach_rate'])}).", ""]
+    if not d["recorded"]:
+        return lines + ["시도별 기록 없음(계측 전 실행)."]
+    lines += [f"비중은 문제 라운드 {d['problem_rounds']}개 대비입니다(한 라운드가 여러 범주에 들 수 있음). "
+              "표본이 작아 경향으로만 읽습니다.", "",
+              "| 반려 범주 | 문제 라운드 | 비중 | 수정 대상 |", "|---|---|---|---|"]
+    for c, count in d["categories"].items():
+        mark = "●" if c in d["fix"] else ""
+        lines.append(f"| {ASSESS_CATEGORY_NAMES.get(c, c)} | {count} | {_pct(d['shares'].get(c))} | {mark} |")
+    if d["fix"] and all((d["shares"].get(c) or 0) < FIX_SHARE for c in d["fix"]):
+        lines += ["", f"{FIX_SHARE:.0%} 이상인 범주가 없어 가장 많은 범주 하나를 수정 대상으로 표시했습니다."]
+    else:
+        lines += ["", f"수정 대상은 비중 {FIX_SHARE:.0%} 이상인 범주입니다."]
+    outcomes = ", ".join(f"{code} {k}" for code, k in d["outcomes"].items()) or "—"
+    metric_ids = ", ".join(f"{m}({k})" for m, k in d["top_metric_ids"]) or "—"
+    return lines + ["", f"시도 결과: {outcomes}.", f"반려 지표 상위: {metric_ids}."]
 
 
 def _cost(s: dict[str, Any]) -> list[str]:
@@ -122,5 +153,5 @@ def render(data: dict[str, Any]) -> str:
             lines += ["예산 가드로 제출 중단: 표본 신청이 끝나지 않아 비용을 추정할 수 없음", ""]
         else:
             lines += [f"예산 가드로 제출 중단: 예상 {_usd(guard.get('projected_usd'))}", ""]
-    lines += _slo(s) + _cost(s) + _fairness(s) + _faults(data.get("faults") or [])
+    lines += _slo(s) + _assess(s) + _cost(s) + _fairness(s) + _faults(data.get("faults") or [])
     return "\n".join(lines) + "\n"

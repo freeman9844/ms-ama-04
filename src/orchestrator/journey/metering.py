@@ -87,7 +87,8 @@ def outcome_of(step: str, result: Any) -> tuple[str, str | None]:
         if result.get("status") != "complete":
             return "degraded", f"status={result.get('status')}"
     if step == "assess" and result.get("assessment") is None:
-        error = (result.get("record") or {}).get("error")
+        record = result.get("record") or {}
+        error = record.get("error_code") or record.get("error")
         return "failed", safe_detail(str(error)) if error else None
     return "ok", None
 

@@ -212,6 +212,30 @@ def test_assessment_retry_recovers_and_reaches_officer(run_journey):
     assert [s["outcome"] for s in doc["steps"] if s["step"] == "assess"] == ["failed", "ok"]
 
 
+def test_assessment_attempts_accumulate_across_retries(run_journey):
+    first = {**UNAVAILABLE, "attempt": {"outcome": "review_not_passed", "rounds": [{"round": 1}]}}
+    second = {**ASSESSED, "attempt": {"outcome": "passed", "rounds": [{"round": 1}]}}
+    calls = iter([first, second])
+    _, ctx = run_journey(START, acts(assess_credit=lambda _: next(calls)), [("event", APPROVE)])
+    assert ctx.saved[-1]["assessment_attempts"] == [
+        {"attempt": 1, "outcome": "review_not_passed", "rounds": [{"round": 1}]},
+        {"attempt": 2, "outcome": "passed", "rounds": [{"round": 1}]},
+    ]
+
+
+def test_activity_exception_is_an_attempt(run_journey):
+    _, ctx = run_journey(START, acts(assess_credit=boom), [])
+    assert [a["outcome"] for a in ctx.saved[-1]["assessment_attempts"]] == ["activity_failed"] * ASSESS_ATTEMPTS
+
+
+def test_attempt_numbers_continue_after_exception_and_missing_summary(run_journey):
+    _, ctx = run_journey(START, acts(assess_credit=sequence(boom, ASSESSED)), [("event", APPROVE)])
+    assert ctx.saved[-1]["assessment_attempts"] == [
+        {"attempt": 1, "outcome": "activity_failed", "rounds": []},
+        {"attempt": 2, "outcome": "unknown", "rounds": []},
+    ]
+
+
 def test_incomplete_data_skips_underwriting_and_waits_for_officer(run_journey):
     incomplete = {**COMPLETE, "status": "incomplete", "missing_sources": ["transactions"], "flags": []}
     result, ctx = run_journey(

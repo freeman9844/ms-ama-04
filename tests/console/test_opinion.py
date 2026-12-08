@@ -106,6 +106,18 @@ def test_failed_analyst_round_shows_error():
     assert (row["outcome"], row["tone"]) == ("분석 실패", "red") and "HTTP 400 bad" not in str(row)
 
 
+@pytest.mark.parametrize("record", [
+    {"error_code": "review_not_passed", "error": "The opinion did not pass grounding or independent review."},
+    {"error_code": "analyst_unavailable"},
+])
+def test_failed_history_matches_step_error_code(record):
+    run = {**record, "rounds": [{"round": 1, "analyst_error": "analyst_unavailable"}]}
+    failed = {"step": "assess", "outcome": "failed", "detail": record["error_code"]}
+    assert review_history({"assessment_run": run, "steps": [failed]}, published=False)["rows"][0]["n"] == 1
+    thrown = {"step": "assess", "outcome": "failed", "detail": "RuntimeError"}
+    assert review_history({"assessment_run": run, "steps": [failed, thrown]}, published=False) is None
+
+
 def test_usage_uses_last_assess_step_by_model(make_doc):
     steps = [
         {"step": "assess", "outcome": "failed", "duration_ms": 2000, "usage": []},

@@ -49,6 +49,13 @@ OFFICER_CHECK_PREFIXES = (
 )
 FLAG_ASSESSMENT_UNAVAILABLE = "assessment_unavailable"
 FLAG_REVIEW_NOT_PASSED = "review_not_passed"
+# record.error_code values. Round-level codes are also what assess_summary records per round.
+POLICY_UNKNOWN = "policy_unknown"
+ANALYST_UNAVAILABLE = "analyst_unavailable"
+REVIEWER_UNAVAILABLE = "reviewer_unavailable"
+CONTRACT_INVALID = "contract_invalid"
+ROUND_ERROR_CODES = (ANALYST_UNAVAILABLE, REVIEWER_UNAVAILABLE)
+ERROR_CODES = frozenset({POLICY_UNKNOWN, *ROUND_ERROR_CODES, CONTRACT_INVALID, FLAG_REVIEW_NOT_PASSED})
 CATEGORIES = [c.value for c in Category]
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 _EVIDENCE_ID = re.compile(EVIDENCE_ID_PATTERN)
@@ -563,37 +570,73 @@ def _phrase(phrase: str, text: str) -> str:
     return f' Unsupported phrase: "{hay[at:at + len(needle)]}".' if at >= 0 else ""
 
 
-def _review_issues(draft: AnalystDraft, review: ReviewerOutput) -> list[str]:
-    verdicts = {v.claim_index: v for v in review.verdicts}
-    issues = [] if review.summary_supported else [
-        "summary: remove conclusions not established by the cited claims; qualify uncertainties and distinguish "
-        "pending settlements from cash." + _phrase(review.summary_unsupported_phrase, draft.summary)]
+REVIEW_CATEGORIES = ("summary", "approval_score", "coverage", "claims", "officer_checks", "language")
+
+
+def _review_findings(draft: AnalystDraft, review: ReviewerOutput) -> tuple[list[str], dict[str, Any]]:
+    """One traversal yields the analyst-facing issues and text-free codes, so the two never diverge."""
+    issues: list[str] = []
+    categories: set[str] = set()
+    metric_ids: set[str] = set()
+    rejected_checks: list[int] = []
+    summary_phrase = ""
+
+    def reject(category: str, issue: str) -> None:
+        categories.add(category)
+        issues.append(issue)
+
+    if not review.summary_supported:
+        summary_phrase = _phrase(review.summary_unsupported_phrase, draft.summary)
+        reject("summary", "summary: remove conclusions not established by the cited claims; qualify uncertainties "
+               "and distinguish pending settlements from cash." + summary_phrase)
     if not review.score_supported:
-        issues.append("approval_score: align the score with the strength of the cited evidence within the "
-                      "recommendation band.")
+        reject("approval_score", "approval_score: align the score with the strength of the cited evidence within "
+               "the recommendation band.")
     if len(review.verdicts) != len(draft.claims) or len(review.check_verdicts) != len(draft.officer_checks):
-        issues.append("Review coverage: one verdict per claim and officer check is required.")
+        reject("coverage", "Review coverage: one verdict per claim and officer check is required.")
+    # A missing verdict is a reviewer-output defect (coverage), not a rejected claim or check.
+    verdicts = {v.claim_index: v for v in review.verdicts}
     for i, claim in enumerate(draft.claims):
         v = verdicts.get(i)
         if v is None:
-            issues.append(f"claims[{i}]: missing verdict.")
-        elif not v.supported:
-            issues.append(f"claims[{i}]: the cited evidence does not establish this claim. Recheck the cited "
-                          "metric's meaning; narrow the claim or replace it with a supported observation."
-                          + _phrase(v.unsupported_phrase, claim.text))
+            reject("coverage", f"claims[{i}]: missing verdict.")
+            continue
+        if v.supported:
+            continue
+        metric_ids.update(claim.metric_ids)
+        reject("claims", f"claims[{i}]: the cited evidence does not establish this claim. Recheck the cited "
+               "metric's meaning; narrow the claim or replace it with a supported observation."
+               + _phrase(v.unsupported_phrase, claim.text))
     check_verdicts = {v.check_index: v for v in review.check_verdicts}
     for i, chk in enumerate(draft.officer_checks):
         v = check_verdicts.get(i)
         if v is None:
-            issues.append(f"officer_checks[{i}]: missing verdict.")
-        elif not v.supported:
-            issues.append(f"officer_checks[{i}]: cite the settlement or marketplace evidence that calls for this "
-                          "verification; do not present an unverified concern as fact."
-                          + _phrase(v.unsupported_phrase, chk.text))
+            reject("coverage", f"officer_checks[{i}]: missing verdict.")
+            continue
+        if v.supported:
+            continue
+        rejected_checks.append(i)
+        reject("officer_checks", f"officer_checks[{i}]: cite the settlement or marketplace evidence that calls for "
+               "this verification; do not present an unverified concern as fact."
+               + _phrase(v.unsupported_phrase, chk.text))
     comments = [review.feedback, *(v.reason for v in (*review.verdicts, *review.check_verdicts))]
     if any(s and not usd_language.english(s) for s in comments):
-        issues.append("Review language: reasons and feedback must be in English.")
-    return issues
+        reject("language", "Review language: reasons and feedback must be in English.")
+    codes = {
+        "categories": [c for c in REVIEW_CATEGORIES if c in categories],
+        "rejected_metric_ids": sorted(metric_ids),
+        "summary_phrase": bool(summary_phrase),
+        "rejected_checks": rejected_checks,
+    }
+    return issues, codes
+
+
+def _error_code(last: Mapping[str, Any]) -> str:
+    if "analyst_error" in last:
+        return ANALYST_UNAVAILABLE
+    if "reviewer_error" in last:
+        return REVIEWER_UNAVAILABLE
+    return CONTRACT_INVALID if last.get("contract_issues") else FLAG_REVIEW_NOT_PASSED
 
 
 def _to_assessment(
@@ -671,7 +714,7 @@ def assess(
     if ctx.policy.get("decision") not in ("eligible", "refer", "ineligible"):
         if checkpoint:
             checkpoint([], [], True)  # No remote call was attempted.
-        record = {"rounds": [], "models": models, "error": "Unknown policy decision"}
+        record = {"rounds": [], "models": models, "error": "Unknown policy decision", "error_code": POLICY_UNKNOWN}
         return AssessmentResult(None, [FLAG_ASSESSMENT_UNAVAILABLE], record, [], [])
     draft: AnalystDraft | None = None
     issues: list[str] = []
@@ -683,7 +726,7 @@ def assess(
         rounds.append(entry)
         run, error = session.run(analyst, _analyst_input(ctx, draft, issues), ctx.handlers())
         if run is None:
-            entry["analyst_error"] = "analyst_unavailable"
+            entry["analyst_error"] = ANALYST_UNAVAILABLE
             break
         entry["analyst"] = usd_language.run_record(run, ctx.product)
         draft = run.output
@@ -693,10 +736,10 @@ def assess(
             continue
         review, error = session.run(reviewer, _reviewer_input(ctx, draft), {})
         if review is None:
-            entry["reviewer_error"] = "reviewer_unavailable"
+            entry["reviewer_error"] = REVIEWER_UNAVAILABLE
             break
         entry["reviewer"] = usd_language.run_record(review, ctx.product)
-        issues = _review_issues(draft, review.output)
+        issues, entry["review_codes"] = _review_findings(draft, review.output)
         entry["review_issues"] = issues
         if not issues:
             try:
@@ -709,6 +752,8 @@ def assess(
 
     record = {"rounds": rounds, "models": models}
     flags = [] if assessment else [FLAG_ASSESSMENT_UNAVAILABLE]
+    if assessment is None:
+        record["error_code"] = _error_code(rounds[-1] if rounds else {})
     if draft is not None and assessment is None:
         record["error"] = "The opinion did not pass grounding or independent review."
         flags.append(FLAG_REVIEW_NOT_PASSED)

@@ -1,0 +1,1 @@
+{"run_id": "load-20261208180755", "mode": "load", "submitted": 48, "reached": 48, "unreached": [], "aborted": false, "guard": {"sample": 3, "per_application_usd": 0.31129846666666666, "projected_usd": 14.942326399999999, "limit_usd": 20.0, "unpriced_calls": 0, "reason": null}}

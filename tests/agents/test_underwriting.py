@@ -457,6 +457,7 @@ def test_unrecognized_policy_never_publishes_an_opinion(cases):
     ctx = replace(ctx, policy={**ctx.policy, "decision": "unknown"})
     r = run_assess(ctx, FakeRunner([GOOD] * MAX_ROUNDS, [SUPPORTED]))
     assert r.assessment is None and r.flags == [FLAG_ASSESSMENT_UNAVAILABLE]
+    assert r.record["error_code"] == "policy_unknown"
 
 
 @pytest.mark.parametrize("changes", [{"recommendation": "conditional"}, {"proposed_structure": None}])
@@ -516,6 +517,8 @@ def test_invalid_publication_contract_does_not_silently_truncate_reviewed_text(c
     r = run_assess(context(cases), FakeRunner([bad, GOOD], [SUPPORTED, SUPPORTED]))
     assert r.assessment.review.rounds == 2 and r.assessment.claims[0].text == GOOD["claims"][0]["text"]
     assert r.record["rounds"][0]["contract_issues"]
+    failed = run_assess(context(cases), FakeRunner([bad] * MAX_ROUNDS, [SUPPORTED] * MAX_ROUNDS))
+    assert failed.assessment is None and failed.record["error_code"] == "contract_invalid"
 
 
 def test_summary_rejection_alone_returns_reason_to_analyst(cases):
@@ -656,3 +659,55 @@ def test_hard_policy_failure_precedes_evidence_referral_on_retry(cases):
 def test_draft_without_claims_is_unavailable(cases):
     r = run_assess(context(cases), FakeRunner([{**copy.deepcopy(GOOD), "claims": []}] * MAX_ROUNDS))
     assert r.assessment is None and FLAG_ASSESSMENT_UNAVAILABLE in r.flags
+
+
+def test_review_codes_are_text_free_categories(cases):
+    rejected = CHECK_OK | {
+        "summary_supported": False, "summary_unsupported_phrase": "COMFORTABLY covers", "feedback": "private",
+        "verdicts": [{"claim_index": 0, "supported": False, "reason": "private"}, SUPPORTED["verdicts"][1]],
+        "check_verdicts": [{"check_index": 0, "supported": False, "reason": "private"}],
+    }
+    r = run_assess(context(cases), FakeRunner([WITH_CHECK, WITH_CHECK], [rejected, CHECK_OK]))
+    codes = r.record["rounds"][0]["review_codes"]
+    assert codes == {"categories": ["summary", "claims", "officer_checks"], "rejected_metric_ids": ["M:dscr"],
+                     "summary_phrase": True, "rejected_checks": [0]}
+    assert "private" not in json.dumps(codes)
+
+
+def test_review_codes_mark_coverage_and_language(cases):
+    partial = SUPPORTED | {"verdicts": [SUPPORTED["verdicts"][0]], "feedback": "근거와 맞다"}
+    r = run_assess(context(cases), FakeRunner([GOOD] * MAX_ROUNDS, [partial] * MAX_ROUNDS))
+    entry = r.record["rounds"][0]
+    # A missing verdict is a review gap (coverage), not a rejected claim: no metric IDs.
+    assert entry["review_codes"]["categories"] == ["coverage", "language"]
+    assert entry["review_codes"]["rejected_metric_ids"] == []
+    assert entry["review_issues"] == [
+        "Review coverage: one verdict per claim and officer check is required.", "claims[1]: missing verdict.",
+        "Review language: reasons and feedback must be in English."]
+
+
+def test_missing_check_verdict_is_coverage_without_rejected_index(cases):
+    r = run_assess(context(cases), FakeRunner([WITH_CHECK] * MAX_ROUNDS, [SUPPORTED] * MAX_ROUNDS))
+    entry = r.record["rounds"][0]
+    assert entry["review_codes"] == {"categories": ["coverage"], "rejected_metric_ids": [],
+                                     "summary_phrase": False, "rejected_checks": []}
+    assert entry["review_issues"] == [
+        "Review coverage: one verdict per claim and officer check is required.", "officer_checks[0]: missing verdict."]
+
+
+UNGROUNDED = {**copy.deepcopy(GOOD), "claims": [
+    {**GOOD["claims"][0], "text": "Debt service coverage is 4.5."}, GOOD["claims"][1]]}
+
+
+@pytest.mark.parametrize("analyst, reviewer, code", [
+    ([AgentError("HTTP 500", "c")], [], "analyst_unavailable"),
+    ([GOOD], [AgentError("HTTP 429", "c")], "reviewer_unavailable"),
+    ([UNGROUNDED] * MAX_ROUNDS, [], "review_not_passed"),
+])
+def test_failed_assessment_has_error_code(cases, analyst, reviewer, code):
+    r = run_assess(context(cases), FakeRunner(analyst, reviewer))
+    assert r.assessment is None and r.record["error_code"] == code
+
+
+def test_passed_assessment_has_no_error_code(cases):
+    assert "error_code" not in run_assess(context(cases), FakeRunner([GOOD], [SUPPORTED])).record

@@ -73,6 +73,18 @@ def test_outcome_of(step, result, outcome):
     assert outcome_of(step, result)[0] == outcome
 
 
+@pytest.mark.parametrize(
+    ("record", "detail"),
+    [
+        ({"error": "The opinion did not pass...", "error_code": "review_not_passed"}, "review_not_passed"),
+        ({"error": "agents_disabled"}, "agents_disabled"),
+        ({}, None),
+    ],
+)
+def test_assess_failure_detail_prefers_error_code(record, detail):
+    assert outcome_of("assess", {"assessment": None, "record": record}) == ("failed", detail)
+
+
 def test_run_metered_strips_tags_wraps_agents_and_meters():
     seen = {}
 

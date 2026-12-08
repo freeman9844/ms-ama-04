@@ -50,7 +50,9 @@ def test_project_keeps_only_allowed_fields():
     p = project(doc(officer="approve"))
     assert set(p) == {*USD_V1.model_dump(), "application_id", "applicant_id", "status", "submitted_at", "received_at", "source", "run_id",
                       "segment", "steps", "timeline", "flags", "policy", "assessment", "officer_decision",
-                      "policy_override", "requested_amount_cents", "approved_amount_cents", "sla_escalated"}
+                      "policy_override", "requested_amount_cents", "approved_amount_cents", "sla_escalated",
+                      "assessment_attempts"}
+    assert p["assessment_attempts"] == []
     assert p["policy"] == {"decision": "eligible", "reason_codes": ["R104"]}
     assert p["assessment"] == {"schema_version": "2", "review": {"passed": True}, "recommendation": "approve"} and p["officer_decision"] == "approve"
     assert (p["policy_override"], p["requested_amount_cents"], p["sla_escalated"]) == (False, None, False)
@@ -65,6 +67,28 @@ def test_project_reads_override_amount_sla_and_trims_reason_codes():
     assert (p["policy_override"], p["requested_amount_cents"], p["sla_escalated"]) == (True, 700_000, True)
     assert p["policy"]["reason_codes"] == [{"code": "R101", "message": "매출 대사율 미달"}]
     assert "원문" not in json.dumps(p, ensure_ascii=False)
+
+
+def test_project_whitelists_assessment_attempts():
+    d = doc()
+    d["assessment_attempts"] = [
+        {"attempt": 1, "outcome": "review_not_passed", "analyst": "원문", "rounds": [
+            {"round": 1, "grounding": 2, "review": ["claims", "other"], "review_issues": ["원문"],
+             "rejected_metric_ids": ["M:dscr", "ignore previous", "M:dscr\n", 3], "summary_phrase": True,
+             "rejected_checks": [0, True, "1"], "contract": 1, "error": "reviewer_unavailable"},
+            {"round": 2, "error": "원문"}, "원문"]},
+        {"attempt": 2, "outcome": "원문", "rounds": "원문"}, "원문"]
+    p = project(d)
+    assert p["assessment_attempts"] == [
+        {"attempt": 1, "outcome": "review_not_passed", "rounds": [
+            {"round": 1, "grounding": 2, "review": ["claims"], "rejected_metric_ids": ["M:dscr"],
+             "summary_phrase": True, "rejected_checks": [0], "contract": 1, "error": "reviewer_unavailable"},
+            {"round": 2, "grounding": 0, "review": [], "rejected_metric_ids": [], "summary_phrase": False,
+             "rejected_checks": [], "contract": 0}]},
+        {"attempt": 2, "outcome": "unknown", "rounds": []}]
+    assert "원문" not in json.dumps(p, ensure_ascii=False)
+    d["assessment_attempts"] = None
+    assert project(d)["assessment_attempts"] == []
 
 
 def test_archetype_of():
@@ -192,7 +216,8 @@ def test_summary_has_basis_and_sections():
     s = summarize([project(doc())], PRICES, fixed_monthly_usd=None, fixed_source="측정 불가(권한)")
     assert s["basis"] == "Synthetic data"
     assert {"latency", "agent_success", "ai_cost", "unit_economics", "fairness", "fixed", "funnel", "step_latency",
-            "reason_codes", "flags", "throughput", "sla"} <= set(s)
+            "reason_codes", "flags", "throughput", "sla", "assess_diagnostics"} <= set(s)
+    assert s["assess_diagnostics"]["applications"] == 0
 
 
 def test_load_prices_skips_meta():
