@@ -279,6 +279,21 @@ def test_v2_content_failures_stop_at_two_without_wait(run_journey):
     assert ctx.saved[-1]["error"]["message"] == "No reviewed assessment after 2 attempts."
 
 
+def test_v2_permanent_call_failures_stop_at_two_without_wait(run_journey):
+    permanent = {**UNAVAILABLE, "attempt": {"outcome": "analyst_unavailable", "rounds": [], "permanent": True}}
+    result, ctx = run_journey(V2, acts(assess_credit=lambda _: permanent), [])
+    assert result["status"] == "failed" and len(ctx.called("assess_credit")) == 2 and not ctx.timers
+    assert [a.get("permanent") for a in ctx.saved[-1]["assessment_attempts"]] == [True, True]
+
+
+def test_v2_permanent_then_transient_failure_still_waits(run_journey):
+    permanent = {**UNAVAILABLE, "attempt": {"outcome": "reviewer_unavailable", "rounds": [], "permanent": True}}
+    seq = sequence(permanent, failed_with("analyst_unavailable"), ASSESSED)
+    result, ctx = run_journey(V2, acts(assess_credit=seq), [("event", APPROVE)])
+    assert result["status"] == "approved" and len(ctx.called("assess_credit")) == 3
+    assert waits(ctx) == [60.0]
+
+
 def test_v2_three_transient_failures_fail_after_three_without_trailing_wait(run_journey):
     result, ctx = run_journey(V2, acts(assess_credit=boom), [])
     assert result["status"] == "failed" and len(ctx.called("assess_credit")) == 3

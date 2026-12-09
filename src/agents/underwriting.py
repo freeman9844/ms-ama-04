@@ -56,6 +56,12 @@ REVIEWER_UNAVAILABLE = "reviewer_unavailable"
 CONTRACT_INVALID = "contract_invalid"
 ROUND_ERROR_CODES = (ANALYST_UNAVAILABLE, REVIEWER_UNAVAILABLE)
 ERROR_CODES = frozenset({POLICY_UNKNOWN, *ROUND_ERROR_CODES, CONTRACT_INVALID, FLAG_REVIEW_NOT_PASSED})
+# 호출 실패의 종류(record.error_kind, 라운드의 *_error_kind). "permanent"는 기다려도 풀리지 않는 오류다:
+# 콘텐츠 차단, 요청 자체의 4xx(408·424·429 제외), 모델 출력 문제(도구 라운드 한도·스키마 불일치).
+# 나머지(연결·읽기 오류, 429, 424, 5xx, 응답 상태 오류, 예상치 못한 예외)는 "transient"로 두어 여정이 기다렸다 다시 한다.
+ERROR_TRANSIENT = "transient"
+ERROR_PERMANENT = "permanent"
+_PERMANENT_ERROR = re.compile(r"^content_blocked:|: HTTP 4(?!08|24|29)\d\d\b|도구 호출 라운드 한도|출력이 스키마와 맞지 않음")
 # 분석가·검토자 호출마다 게이트웨이 429와 연결 단계 오류를 다시 보낼 최대 횟수.
 ASSESS_THROTTLE_RETRIES = 3
 CATEGORIES = [c.value for c in Category]
@@ -635,6 +641,11 @@ def _review_findings(draft: AnalystDraft, review: ReviewerOutput) -> tuple[list[
     return issues, codes
 
 
+def error_kind(error: str | None) -> str:
+    """에이전트 호출 오류 문구를 일시 장애와 영구 오류로 가른다. 모르는 문구는 일시 장애로 본다."""
+    return ERROR_PERMANENT if error and _PERMANENT_ERROR.search(error) else ERROR_TRANSIENT
+
+
 def _error_code(last: Mapping[str, Any]) -> str:
     if "analyst_error" in last:
         return ANALYST_UNAVAILABLE
@@ -731,6 +742,7 @@ def assess(
         run, error = session.run(analyst, _analyst_input(ctx, draft, issues), ctx.handlers())
         if run is None:
             entry["analyst_error"] = ANALYST_UNAVAILABLE
+            entry["analyst_error_kind"] = error_kind(error)
             break
         entry["analyst"] = usd_language.run_record(run, ctx.product)
         draft = run.output
@@ -741,6 +753,7 @@ def assess(
         review, error = session.run(reviewer, _reviewer_input(ctx, draft), {})
         if review is None:
             entry["reviewer_error"] = REVIEWER_UNAVAILABLE
+            entry["reviewer_error_kind"] = error_kind(error)
             break
         entry["reviewer"] = usd_language.run_record(review, ctx.product)
         issues, entry["review_codes"] = _review_findings(draft, review.output)
@@ -757,7 +770,10 @@ def assess(
     record = {"rounds": rounds, "models": models}
     flags = [] if assessment else [FLAG_ASSESSMENT_UNAVAILABLE]
     if assessment is None:
-        record["error_code"] = _error_code(rounds[-1] if rounds else {})
+        last = rounds[-1] if rounds else {}
+        record["error_code"] = _error_code(last)
+        if record["error_code"] in ROUND_ERROR_CODES:
+            record["error_kind"] = last.get("analyst_error_kind") or last.get("reviewer_error_kind")
     if draft is not None and assessment is None:
         record["error"] = "The opinion did not pass grounding or independent review."
         flags.append(FLAG_REVIEW_NOT_PASSED)

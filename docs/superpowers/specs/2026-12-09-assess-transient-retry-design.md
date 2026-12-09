@@ -62,6 +62,7 @@ SLO를 실제로 무너뜨린 것은 과부하다. 그래서 상위 설계 §5.2
   - 기본 상한은 `ASSESS_ATTEMPTS = 2` 그대로 둔다.
   - 방금 끝난 시도가 일시 장애이면 상한을 `ASSESS_MAX_ATTEMPTS = 3`까지 연장한다.
   - 내용 실패(`review_not_passed`·`contract_invalid`)와 `policy_unknown`은 지금처럼 2회로 끝난다.
+  - **후속(2026-12-09 남은 과제):** 호출 장애라도 기다려도 풀리지 않는 오류는 일시 장애에서 뺀다. `underwriting.error_kind`가 오류 문구로 `permanent`(콘텐츠 차단 `content_blocked:`, 408·424·429를 뺀 HTTP 4xx, 도구 호출 라운드 한도, 출력 스키마 불일치)와 `transient`(나머지, 모르는 문구 포함)를 가르고, 기록의 `error_kind`가 `permanent`이면 시도 요약에 `permanent: true`가 붙는다. 이 시도는 내용 실패처럼 대기·연장이 없다. 표시가 없는 옛 활동 결과는 일시 장애로 읽혀 재생이 같다.
 - **대기:**
   - 일시 장애 뒤 다음 시도 전에 `ctx.create_timer(ctx.current_utc_datetime + 대기)`로 기다린다.
   - 대기는 `ASSESS_BACKOFF_S * 2**(k-1)`초이고 `ASSESS_BACKOFF_S = 60`이다(첫 재시도 60초, 둘째 120초). k는 직전 일시 장애가 몇 번째였는지다.
