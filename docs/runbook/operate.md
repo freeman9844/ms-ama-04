@@ -214,7 +214,7 @@ python -m ops sre down --confirm rg-amalend-sre   # 본 그룹의 역할 할당 
 | 모델, Functions, Container Apps, Cosmos serverless | 사용량 기반 | 유휴 시 거의 0 |
 | Application Gateway WAF v2 | 약 $370 | 콘솔 진입점, 상시([ADR-011](../adr/ADR-011-appgw-waf-entry.md)) |
 
-월 고정비의 실측 추정은 최신 `ops/reports/load-20261130104720/report.md`(Cost Management 2026-11-22\~11-28 일평균 × 30, 월 $822.74)를 봅니다. 위 표와 집계 방식이 달라 직접 비교하지 않습니다([비용 모델](../cost-model.md#월-고정비)).
+월 고정비의 실측 추정은 최신 `ops/reports/load-20261209004615/report.md`(Cost Management 2026-12-01\~12-07 일평균 × 30, 월 $1,195.40, 2026-12-03 재개 뒤 켜 둔 Service Bus Premium 포함)를 봅니다. 직전 값은 `ops/reports/load-20261130104720/report.md`(11-22\~11-28, 월 $822.74)입니다. 위 표와 집계 방식이 달라 직접 비교하지 않습니다([비용 모델](../cost-model.md#월-고정비)).
 
 ### 심사 뒤 절감 순서
 
