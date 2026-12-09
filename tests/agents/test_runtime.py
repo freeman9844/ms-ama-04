@@ -399,7 +399,9 @@ def test_delete_conversation_network_error_is_failed():
     def down(request):
         raise httpx.ConnectError("down")
 
-    client = FoundryAgents(BASE, lambda: "tok", client=httpx.Client(transport=httpx.MockTransport(down)))
+    client = FoundryAgents(
+        BASE, lambda: "tok", client=httpx.Client(transport=httpx.MockTransport(down)), sleep=lambda _: None
+    )
     assert client.delete_conversation("conv_a") == "failed"
     assert client.conversation_exists("conv_a") is None
 
