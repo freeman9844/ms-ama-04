@@ -37,6 +37,8 @@ DEFAULT_RETRY_AFTER_S = 1.0
 # 429 지수 백오프: n번째(0부터) 재시도 전 max(retry-after, 1·2^n)초를 기다리고 상한은 30초다(5회면 최소 1·2·4·8·16초).
 BACKOFF_BASE_S = 1.0
 MAX_BACKOFF_S = 30.0
+# 연결 수립 제한. 기본 클라이언트의 읽기·쓰기 제한(120초)을 연결에도 쓰면 연결 재시도 한 번이 2분이 된다.
+CONNECT_TIMEOUT_S = 10.0
 # 연결 단계 오류(ConnectError·ConnectTimeout)는 요청이 서버에 도달하지 않았으므로 다시 보내도 입력이 중복되지 않는다.
 # 429와 같은 재시도 횟수(throttle_retries)를 나눠 쓰고 대기는 1·2^n초(상한 30초)다.
 # 소문자 부분 문자열. AI 게이트웨이(APIM llm-content-safety·llm-token-limit)와 모델 자체 필터의 오류 본문을 가른다.
@@ -270,7 +272,7 @@ class FoundryAgents:
     ) -> None:
         self._base = project_endpoint.rstrip("/")
         self._token = token
-        self._client = client or httpx.Client(timeout=timeout)
+        self._client = client or httpx.Client(timeout=httpx.Timeout(timeout, connect=CONNECT_TIMEOUT_S))
         self._sleep = sleep
         # False면 429·연결 오류를 다시 보내지 않고 바로 올린다(게이트웨이 프로브).
         self._retry_throttle = retry_throttle

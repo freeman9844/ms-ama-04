@@ -80,7 +80,7 @@ class FakeFoundry:
 
 
 def agents(fake: FakeFoundry) -> FoundryAgents:
-    return FoundryAgents(BASE, lambda: "tok", client=httpx.Client(transport=httpx.MockTransport(fake)))
+    return FoundryAgents(BASE, lambda: "tok", client=httpx.Client(transport=httpx.MockTransport(fake)), sleep=lambda _: None)
 
 
 def test_definition_has_function_tools_and_strict_json_schema():
@@ -163,7 +163,6 @@ def test_round_limit_raises_with_conversation_id():
         done("not json"),
         done({"status": 1}),
         done({"status": "complete"}, status="incomplete"),
-        httpx.ConnectError("down"),
     ],
 )
 def test_failures_raise_agent_error_with_conversation_id(final):
@@ -172,11 +171,30 @@ def test_failures_raise_agent_error_with_conversation_id(final):
     assert err.value.conversation_id == "conv_1"
 
 
+def test_connect_failure_after_retry_budget_keeps_conversation_id():
+    # 기본 재시도 1회: 첫 시도와 재시도가 모두 연결 오류여야 소진 경로를 지난다.
+    fake = FakeFoundry(httpx.ConnectError("down"), httpx.ConnectError("down"))
+    with pytest.raises(AgentError) as err:
+        agents(fake).run(SPEC, "x", {})
+    assert str(err.value) == "POST /openai/v1/responses: ConnectError"
+    assert err.value.conversation_id == "conv_1"
+    assert fake.responses == []
+
+
+def test_default_client_bounds_connect_timeout_but_keeps_read_timeout():
+    t = FoundryAgents(BASE, lambda: "tok")._client.timeout
+    assert (t.connect, t.read, t.write, t.pool) == (10.0, 120.0, 120.0, 120.0)
+    t = FoundryAgents(BASE, lambda: "tok", timeout=30.0)._client.timeout
+    assert (t.connect, t.read) == (10.0, 30.0)
+
+
 def test_failure_before_conversation_has_no_conversation_id():
     def down(_request):
         raise httpx.ConnectError("down")
 
-    client = FoundryAgents(BASE, lambda: "tok", client=httpx.Client(transport=httpx.MockTransport(down)))
+    client = FoundryAgents(
+        BASE, lambda: "tok", client=httpx.Client(transport=httpx.MockTransport(down)), sleep=lambda _: None
+    )
     with pytest.raises(AgentError) as err:
         client.run(SPEC, "x", {})
     assert err.value.conversation_id is None
