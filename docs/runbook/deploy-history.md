@@ -1523,3 +1523,9 @@ python -m ops smoke
 - **변경:** 에이전트 런타임 기본 클라이언트의 연결 제한을 120초에서 10초(`CONNECT_TIMEOUT_S`)로 줄였습니다. 응답 대기 제한은 120초 그대로입니다. 연결 단계 재시도 3회를 모두 써도 호출 하나가 약 47초 안에 끝납니다.
 - **배포 순서:** `window open --acr` → `ops deploy orchestrator`(`func-<접미사>`) → `ops smoke` `job-smoke-a5p8ylo` 성공 → `window close`.
 - **되돌릴 때:** 이 브랜치의 `611c07f`에서 `ops deploy orchestrator`를 다시 합니다(`journey_version` 처리는 같아 재생 위험 없음).
+
+### 2026-12-09 (3) — 영구 호출 오류 분류
+
+- **변경:** 신용 평가 호출 오류를 일시(기다리면 풀릴 수 있음)와 영구(content_blocked·4xx·도구 라운드 한도·스키마 불일치)로 나눴습니다. 마지막 시도가 영구 오류면 journey v2도 백오프·연장 없이 2회에서 끝냅니다. 예전 결과에는 `permanent` 키가 없어 재생 경로는 그대로입니다.
+- **배포 순서:** `window open --acr` → `ops deploy orchestrator`(`func-<접미사>`) → `ops smoke` 1차는 Entra 토큰 503으로 실패, `window close` 중 `az rest` PATCH가 멈춰 프로세스를 끊고 다시 닫음 → `window open` → `ops smoke` `job-smoke-s6um2zu` 성공 → `window close`.
+- **되돌릴 때:** `65d7954`(main, #95)에서 `ops deploy orchestrator`를 다시 합니다(새 키가 없으면 기존 판정과 같아 재생 위험 없음).
