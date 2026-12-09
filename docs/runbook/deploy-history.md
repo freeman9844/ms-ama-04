@@ -1517,3 +1517,9 @@ python -m ops smoke
   - AI 비용은 $13.46(신청당 $0.28, 캐시 할인 미반영 상한)입니다.
 - **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. App Gateway 실행 중(smoke가 시작).
 - **되돌릴 때:** main `1e6e93d`에서 `ops deploy orchestrator`를 다시 합니다. 되돌린 코드의 시작 입력 모델은 `extra="forbid"`라 `journey_version`이 든 인스턴스(이 배포 뒤 시작된 신청 전부, 심사역 대기 포함)를 재생할 때 검증 오류가 납니다. 처리 중인 신청이 없을 때 되돌리거나, 되돌리기 전에 `journey_version` 필드만 받아 주는 호환 패치를 먼저 배포합니다.
+
+### 2026-12-09 (2) — 연결 제한 10초 반영
+
+- **변경:** 에이전트 런타임 기본 클라이언트의 연결 제한을 120초에서 10초(`CONNECT_TIMEOUT_S`)로 줄였습니다. 응답 대기 제한은 120초 그대로입니다. 연결 단계 재시도 3회를 모두 써도 호출 하나가 약 47초 안에 끝납니다.
+- **배포 순서:** `window open --acr` → `ops deploy orchestrator`(`func-<접미사>`) → `ops smoke` `job-smoke-a5p8ylo` 성공 → `window close`.
+- **되돌릴 때:** 이 브랜치의 `611c07f`에서 `ops deploy orchestrator`를 다시 합니다(`journey_version` 처리는 같아 재생 위험 없음).
