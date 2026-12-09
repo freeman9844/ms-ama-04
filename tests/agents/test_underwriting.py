@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from agents.classify import classify
 from agents.data_assembly import build_pseudonymizer
 from agents.features import compute_usd_underwriting
-from agents.runtime import AgentError, AgentRun
+from agents.runtime import AgentError, AgentRun, GatewayBlocked
 from agents.underwriting import (
     ANALYST_AGENT,
     ANALYST_INSTRUCTIONS,
@@ -28,6 +28,7 @@ from agents.underwriting import (
     analyst_spec,
     assess,
     check_grounding,
+    error_kind,
     reviewer_spec,
 )
 from mockapis.demo import build_usd_cases
@@ -652,6 +653,42 @@ def test_reviewer_failure_is_not_a_pass(cases):
     assert runner.names() == [ANALYST_AGENT, REVIEWER_AGENT]
     assert r.assessment is None and FLAG_REVIEW_NOT_PASSED in r.flags
     assert r.record["rounds"][-1]["reviewer_error"] == "reviewer_unavailable"
+
+
+@pytest.mark.parametrize("message, kind", [
+    ("content_blocked: POST /openai/v1/responses", "permanent"),
+    ("POST /openai/v1/responses: HTTP 400 context_length_exceeded", "permanent"),
+    ("POST /agents/x/versions: HTTP 403 forbidden", "permanent"),
+    ("도구 호출 라운드 한도(6) 초과", "permanent"),
+    ("출력이 스키마와 맞지 않음", "permanent"),
+    ("POST /openai/v1/responses: ConnectError", "transient"),
+    ("POST /openai/v1/responses: ReadTimeout", "transient"),
+    ("rate_limited: POST /openai/v1/responses", "transient"),
+    ("POST /openai/v1/responses: HTTP 424 CustomerManagedDownstreamError", "transient"),
+    ("POST /openai/v1/responses: HTTP 408 timeout", "transient"),
+    ("POST /openai/v1/responses: HTTP 503 busy", "transient"),
+    ("응답 상태 failed", "transient"),
+    ("예상치 못한 오류: KeyError", "transient"),
+    ("ClientAuthenticationError: token", "transient"),
+])
+def test_error_kind_separates_waitable_failures(message, kind):
+    assert error_kind(message) == kind
+
+
+def test_round_failure_records_error_kind(cases):
+    r = run_assess(context(cases), FakeRunner([GOOD], [GatewayBlocked("content_blocked: POST /x", "conv_r")]))
+    assert r.record["rounds"][-1]["reviewer_error_kind"] == "permanent"
+    assert r.record["error_kind"] == "permanent"
+    r = run_assess(context(cases), FakeRunner([AgentError("POST /x: ConnectError", "conv_e")]))
+    assert r.record["rounds"][0]["analyst_error_kind"] == "transient"
+    assert (r.record["error_code"], r.record["error_kind"]) == ("analyst_unavailable", "transient")
+
+
+def test_content_failure_has_no_error_kind(cases):
+    bad = copy.deepcopy(GOOD)
+    bad["claims"][0]["text"] = "Debt service coverage is 4.5."
+    r = run_assess(context(cases), FakeRunner([bad] * MAX_ROUNDS))
+    assert r.record["error_code"] == "review_not_passed" and "error_kind" not in r.record
 
 
 def test_hard_policy_failure_precedes_evidence_referral_on_retry(cases):

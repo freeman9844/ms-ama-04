@@ -301,7 +301,9 @@ def _assess(
                 yield from _advance(ctx, retry, doc, Status.ASSESSED)
                 return None
         # 버전 1(배포 전 인스턴스)은 타이머 없이 2회로 끝난다. 기록에 없는 타이머를 내면 재생이 깨진다.
-        if version >= 2 and attempts[-1].get("outcome") in _TRANSIENT:
+        # permanent 표시가 없는 옛 활동 결과는 예전처럼 일시 장애로 읽혀 재생이 같다.
+        last = attempts[-1]
+        if version >= 2 and last.get("outcome") in _TRANSIENT and last.get("permanent") is not True:
             limit = ASSESS_MAX_ATTEMPTS
             transient += 1
             if attempt < limit:

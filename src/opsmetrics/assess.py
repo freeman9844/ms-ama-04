@@ -63,7 +63,8 @@ def clean_attempts(value: Any) -> list[dict[str, Any]]:
     return [
         {"attempt": _int(a.get("attempt")),
          "outcome": _outcome(a),
-         "rounds": [_clean_round(r) for r in _list(a.get("rounds")) if isinstance(r, dict)]}
+         "rounds": [_clean_round(r) for r in _list(a.get("rounds")) if isinstance(r, dict)],
+         **({"permanent": True} if a.get("permanent") is True else {})}
         for a in _list(value) if isinstance(a, dict)
     ]
 

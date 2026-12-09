@@ -32,6 +32,14 @@ def test_passed_attempt():
     assert summarize_attempt({"rounds": []}, passed=True)["outcome"] == "passed"
 
 
+def test_permanent_round_error_is_marked():
+    record = {"error_code": "reviewer_unavailable", "error_kind": "permanent", "rounds": []}
+    assert summarize_attempt(record, passed=False) == {"outcome": "reviewer_unavailable", "rounds": [], "permanent": True}
+    for other in ({**record, "error_kind": "transient"}, {"error_code": "analyst_unavailable", "rounds": []},
+                  {"error_code": "review_not_passed", "error_kind": "permanent", "rounds": []}):
+        assert "permanent" not in summarize_attempt(other, passed=False)
+
+
 def test_malformed_values_fall_back_to_zero_and_empty():
     record = {"error_code": "contract_invalid", "rounds": [
         "junk",

@@ -70,3 +70,7 @@ def test_unhashable_codes_do_not_crash():
     assert clean_attempts(attempts)[0]["rounds"][0]["review"] == []
     d = assess_diagnostics([_doc(["failed"], attempts)])
     assert d["outcomes"] == {"unknown": 2} and d["problem_rounds"] == 0
+def test_permanent_flag_survives_projection_only_when_true():
+    attempts = [{"attempt": 1, "outcome": "analyst_unavailable", "rounds": [], "permanent": True},
+                {"attempt": 2, "outcome": "analyst_unavailable", "rounds": [], "permanent": "yes"}]
+    assert [a.get("permanent") for a in clean_attempts(attempts)] == [True, None]

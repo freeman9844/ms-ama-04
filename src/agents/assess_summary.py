@@ -6,8 +6,10 @@ from typing import Any
 from agents.underwriting import (
     ANALYST_UNAVAILABLE,
     ERROR_CODES,
+    ERROR_PERMANENT,
     REVIEW_CATEGORIES,
     REVIEWER_UNAVAILABLE,
+    ROUND_ERROR_CODES,
 )
 
 AGENTS_DISABLED = "agents_disabled"
@@ -59,6 +61,12 @@ def _round(entry: dict[str, Any]) -> dict[str, Any]:
 
 
 def summarize_attempt(record: Any, *, passed: bool) -> dict[str, Any]:
-    """`outcome`과 라운드별 개수·코드만 남긴다. 반려 문구·검토 사유·분석가 문장은 담지 않는다."""
+    """`outcome`과 라운드별 개수·코드만 남긴다. 반려 문구·검토 사유·분석가 문장은 담지 않는다.
+
+    호출 실패가 기다려도 풀리지 않는 종류면 `permanent: True`를 붙인다. 여정은 이 시도에 백오프를 쓰지 않는다.
+    """
     rounds = _list(record.get("rounds")) if isinstance(record, dict) else []
-    return {"outcome": _outcome(record, passed), "rounds": [_round(e) for e in rounds if isinstance(e, dict)]}
+    out = {"outcome": _outcome(record, passed), "rounds": [_round(e) for e in rounds if isinstance(e, dict)]}
+    if out["outcome"] in ROUND_ERROR_CODES and record.get("error_kind") == ERROR_PERMANENT:
+        out["permanent"] = True
+    return out
