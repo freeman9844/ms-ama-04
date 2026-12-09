@@ -22,6 +22,13 @@ def _pct(x: float | None) -> str:
     return "—" if x is None else f"{x * 100:.1f}%"
 
 
+def _pct_vs(x: float | None, target: float) -> str:
+    """목표와 다른 값이 소수 첫째 자리 반올림으로 목표와 같아 보이면(98.97% → 99.0%) 둘째 자리까지 쓴다."""
+    if x is not None and x != target and _pct(x) == _pct(target):
+        return f"{x * 100:.2f}%"
+    return _pct(x)
+
+
 def _num(x: float | None, nd: int = 1) -> str:
     return "—" if x is None else f"{x:.{nd}f}"
 
@@ -42,7 +49,7 @@ def _slo(s: dict[str, Any]) -> list[str]:
         f"| 접수 → 심사역 대기열 p95 | ≤ {_num(lat['target_min'], 0)}분 | {_num(lat['p95_min'])}분 "
         f"(p50 {_num(lat['p50_min'])}, 최대 {_num(lat['max_min'])}, n={lat['n']}) | "
         f"{_verdict(lat['met'], lat['insufficient'])} |",
-        f"| 에이전트 단계 성공률 | ≥ {_pct(ag['target'])} | {_pct(ag['rate'])} (ok {ag['ok']}/{ag['total']}, "
+        f"| 에이전트 단계 성공률 | ≥ {_pct(ag['target'])} | {_pct_vs(ag['rate'], ag['target'])} (ok {ag['ok']}/{ag['total']}, "
         f"degraded {ag['degraded']}, failed {ag['failed']}) | {_verdict(ag['met'], ag['total'] == 0)} |",
         "",
         f"미도달 {lat['unreached']}건, 접수 시각 대체 {lat['received_only']}건. p95는 nearest-rank입니다. "

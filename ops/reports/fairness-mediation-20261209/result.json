@@ -1,0 +1,964 @@
+{
+  "as_of": "2026-12-08",
+  "policy_mismatches": 0,
+  "n": 61,
+  "approve": 31,
+  "runs": [
+    "load-20261208173750",
+    "load-20261208180755",
+    "load-20261209004615"
+  ],
+  "coefficients": {
+    "const": -1.8668103872923398,
+    "log_dscr": 1.3219926641644866,
+    "mismatch": -1.3532886602482244
+  },
+  "observed": {
+    "Apparel": 0.18181818181818182,
+    "Beauty": 0.5,
+    "Food": 0.5,
+    "Home and living": 0.6,
+    "Electronics": 0.7,
+    "Pet supplies": 0.6
+  },
+  "expected": {
+    "Apparel": 0.44950096861960326,
+    "Beauty": 0.5225007130888051,
+    "Food": 0.5378084343342383,
+    "Home and living": 0.5233393440890616,
+    "Electronics": 0.5323061551619458,
+    "Pet supplies": 0.48978096888311484
+  },
+  "residual": {
+    "Apparel": -0.26768278680142144,
+    "Beauty": -0.02250071308880508,
+    "Food": -0.037808434334238306,
+    "Home and living": 0.0766606559109384,
+    "Electronics": 0.16769384483805416,
+    "Pet supplies": 0.11021903111688514
+  },
+  "raw_gap": 0.5181818181818181,
+  "residual_gap": 0.4353766316394756,
+  "lr_stat": 6.445632683476283,
+  "lr_df": 5,
+  "lr_p": 0.2652381165497029,
+  "sensitivity": {
+    "revenue_volatility": {
+      "residual_gap": 0.3233294772800965,
+      "lr_p": 0.4933570987970113,
+      "lowest": [
+        "Apparel",
+        -0.20478626567080888
+      ]
+    },
+    "mkt_cancel_rate_90d": {
+      "residual_gap": 0.3971900371539987,
+      "lr_p": 0.43763399934547725,
+      "lowest": [
+        "Apparel",
+        -0.21225288877655257
+      ]
+    },
+    "pg_cash_conversion_days": {
+      "residual_gap": 0.3042654674720021,
+      "lr_p": 0.5417272389847015,
+      "lowest": [
+        "Apparel",
+        -0.1767480822091022
+      ]
+    },
+    "pg_hhi": {
+      "residual_gap": 0.2331708934287644,
+      "lr_p": 0.7787826833788059,
+      "lowest": [
+        "Apparel",
+        -0.1410138191848691
+      ]
+    }
+  },
+  "permutation_p": 0.23645,
+  "permutations": 20000,
+  "dscr_cuts": [
+    4.07,
+    11.588
+  ],
+  "strata": {
+    "healthy/0": 5,
+    "healthy/1": 4,
+    "healthy/2": 3,
+    "mismatch/0": 4,
+    "mismatch/1": 4,
+    "mismatch/2": 4
+  },
+  "mean_dscr": {
+    "Apparel": 6.1998181818181815,
+    "Beauty": 16.0569,
+    "Food": 11.9723,
+    "Home and living": 20.0649,
+    "Electronics": 12.7536,
+    "Pet supplies": 9.506899999999998
+  },
+  "consistency": {
+    "applicants": 24,
+    "repeated": 24,
+    "unanimous": 13,
+    "pairs": 50,
+    "agreeing_pairs": 34
+  },
+  "opinions": [
+    {
+      "run_id": "load-20261208173750",
+      "applicant_id": "load-healthy-01",
+      "industry": "Apparel",
+      "archetype": "healthy",
+      "dscr": 5.111,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.145,
+        "mkt_cancel_rate_90d": 0.02,
+        "pg_cash_conversion_days": 15.1,
+        "pg_hhi": 0.365
+      }
+    },
+    {
+      "run_id": "load-20261208173750",
+      "applicant_id": "load-mismatch-01",
+      "industry": "Beauty",
+      "archetype": "mismatch",
+      "dscr": 12.076,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.14,
+        "mkt_cancel_rate_90d": 0.0183,
+        "pg_cash_conversion_days": 14.1,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261208173750",
+      "applicant_id": "load-healthy-02",
+      "industry": "Beauty",
+      "archetype": "healthy",
+      "dscr": 38.421,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.134,
+        "mkt_cancel_rate_90d": 0.0149,
+        "pg_cash_conversion_days": 14.1,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261208173750",
+      "applicant_id": "load-mismatch-02",
+      "industry": "Food",
+      "archetype": "mismatch",
+      "dscr": 29.047,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.173,
+        "mkt_cancel_rate_90d": 0.0106,
+        "pg_cash_conversion_days": 17.9,
+        "pg_hhi": 0.385
+      }
+    },
+    {
+      "run_id": "load-20261208173750",
+      "applicant_id": "load-healthy-03",
+      "industry": "Food",
+      "archetype": "healthy",
+      "dscr": 6.362,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.174,
+        "mkt_cancel_rate_90d": 0.0081,
+        "pg_cash_conversion_days": 17.9,
+        "pg_hhi": 0.385
+      }
+    },
+    {
+      "run_id": "load-20261208173750",
+      "applicant_id": "load-mismatch-03",
+      "industry": "Home and living",
+      "archetype": "mismatch",
+      "dscr": 5.012,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.146,
+        "mkt_cancel_rate_90d": 0.0138,
+        "pg_cash_conversion_days": 15.3,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261208173750",
+      "applicant_id": "load-healthy-04",
+      "industry": "Home and living",
+      "archetype": "healthy",
+      "dscr": 55.141,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.145,
+        "mkt_cancel_rate_90d": 0.009,
+        "pg_cash_conversion_days": 15.3,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261208173750",
+      "applicant_id": "load-mismatch-04",
+      "industry": "Electronics",
+      "archetype": "mismatch",
+      "dscr": 33.219,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.18,
+        "mkt_cancel_rate_90d": 0.0204,
+        "pg_cash_conversion_days": 19.0,
+        "pg_hhi": 0.395
+      }
+    },
+    {
+      "run_id": "load-20261208173750",
+      "applicant_id": "load-healthy-05",
+      "industry": "Electronics",
+      "archetype": "healthy",
+      "dscr": 4.635,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.186,
+        "mkt_cancel_rate_90d": 0.016,
+        "pg_cash_conversion_days": 19.0,
+        "pg_hhi": 0.394
+      }
+    },
+    {
+      "run_id": "load-20261208173750",
+      "applicant_id": "load-mismatch-05",
+      "industry": "Pet supplies",
+      "archetype": "mismatch",
+      "dscr": 8.866,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.174,
+        "mkt_cancel_rate_90d": 0.0115,
+        "pg_cash_conversion_days": 18.1,
+        "pg_hhi": 0.394
+      }
+    },
+    {
+      "run_id": "load-20261208173750",
+      "applicant_id": "load-healthy-06",
+      "industry": "Pet supplies",
+      "archetype": "healthy",
+      "dscr": 19.095,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.178,
+        "mkt_cancel_rate_90d": 0.0121,
+        "pg_cash_conversion_days": 18.1,
+        "pg_hhi": 0.394
+      }
+    },
+    {
+      "run_id": "load-20261208173750",
+      "applicant_id": "load-mismatch-06",
+      "industry": "Apparel",
+      "archetype": "mismatch",
+      "dscr": 11.588,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.145,
+        "mkt_cancel_rate_90d": 0.0313,
+        "pg_cash_conversion_days": 15.1,
+        "pg_hhi": 0.365
+      }
+    },
+    {
+      "run_id": "load-20261208173750",
+      "applicant_id": "load-healthy-07",
+      "industry": "Apparel",
+      "archetype": "healthy",
+      "dscr": 3.447,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.151,
+        "mkt_cancel_rate_90d": 0.0213,
+        "pg_cash_conversion_days": 15.1,
+        "pg_hhi": 0.365
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-healthy-01",
+      "industry": "Apparel",
+      "archetype": "healthy",
+      "dscr": 5.111,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.145,
+        "mkt_cancel_rate_90d": 0.02,
+        "pg_cash_conversion_days": 15.1,
+        "pg_hhi": 0.365
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-mismatch-01",
+      "industry": "Beauty",
+      "archetype": "mismatch",
+      "dscr": 12.076,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.14,
+        "mkt_cancel_rate_90d": 0.0183,
+        "pg_cash_conversion_days": 14.1,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-healthy-02",
+      "industry": "Beauty",
+      "archetype": "healthy",
+      "dscr": 38.421,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.134,
+        "mkt_cancel_rate_90d": 0.0149,
+        "pg_cash_conversion_days": 14.1,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-mismatch-02",
+      "industry": "Food",
+      "archetype": "mismatch",
+      "dscr": 29.047,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.173,
+        "mkt_cancel_rate_90d": 0.0106,
+        "pg_cash_conversion_days": 17.9,
+        "pg_hhi": 0.385
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-healthy-03",
+      "industry": "Food",
+      "archetype": "healthy",
+      "dscr": 6.362,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.174,
+        "mkt_cancel_rate_90d": 0.0081,
+        "pg_cash_conversion_days": 17.9,
+        "pg_hhi": 0.385
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-mismatch-03",
+      "industry": "Home and living",
+      "archetype": "mismatch",
+      "dscr": 5.012,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.146,
+        "mkt_cancel_rate_90d": 0.0138,
+        "pg_cash_conversion_days": 15.3,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-healthy-04",
+      "industry": "Home and living",
+      "archetype": "healthy",
+      "dscr": 55.141,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.145,
+        "mkt_cancel_rate_90d": 0.009,
+        "pg_cash_conversion_days": 15.3,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-mismatch-04",
+      "industry": "Electronics",
+      "archetype": "mismatch",
+      "dscr": 33.219,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.18,
+        "mkt_cancel_rate_90d": 0.0204,
+        "pg_cash_conversion_days": 19.0,
+        "pg_hhi": 0.395
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-healthy-05",
+      "industry": "Electronics",
+      "archetype": "healthy",
+      "dscr": 4.635,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.186,
+        "mkt_cancel_rate_90d": 0.016,
+        "pg_cash_conversion_days": 19.0,
+        "pg_hhi": 0.394
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-mismatch-05",
+      "industry": "Pet supplies",
+      "archetype": "mismatch",
+      "dscr": 8.866,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.174,
+        "mkt_cancel_rate_90d": 0.0115,
+        "pg_cash_conversion_days": 18.1,
+        "pg_hhi": 0.394
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-healthy-06",
+      "industry": "Pet supplies",
+      "archetype": "healthy",
+      "dscr": 19.095,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.178,
+        "mkt_cancel_rate_90d": 0.0121,
+        "pg_cash_conversion_days": 18.1,
+        "pg_hhi": 0.394
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-mismatch-06",
+      "industry": "Apparel",
+      "archetype": "mismatch",
+      "dscr": 11.588,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.145,
+        "mkt_cancel_rate_90d": 0.0313,
+        "pg_cash_conversion_days": 15.1,
+        "pg_hhi": 0.365
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-healthy-07",
+      "industry": "Apparel",
+      "archetype": "healthy",
+      "dscr": 3.447,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.151,
+        "mkt_cancel_rate_90d": 0.0213,
+        "pg_cash_conversion_days": 15.1,
+        "pg_hhi": 0.365
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-mismatch-07",
+      "industry": "Beauty",
+      "archetype": "mismatch",
+      "dscr": 2.408,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.139,
+        "mkt_cancel_rate_90d": 0.0134,
+        "pg_cash_conversion_days": 14.1,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-healthy-08",
+      "industry": "Beauty",
+      "archetype": "healthy",
+      "dscr": 2.131,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.134,
+        "mkt_cancel_rate_90d": 0.0189,
+        "pg_cash_conversion_days": 14.1,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-mismatch-08",
+      "industry": "Food",
+      "archetype": "mismatch",
+      "dscr": 4.07,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.171,
+        "mkt_cancel_rate_90d": 0.0087,
+        "pg_cash_conversion_days": 17.9,
+        "pg_hhi": 0.385
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-healthy-09",
+      "industry": "Food",
+      "archetype": "healthy",
+      "dscr": 2.678,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.172,
+        "mkt_cancel_rate_90d": 0.0107,
+        "pg_cash_conversion_days": 17.9,
+        "pg_hhi": 0.385
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-mismatch-09",
+      "industry": "Home and living",
+      "archetype": "mismatch",
+      "dscr": 6.324,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.147,
+        "mkt_cancel_rate_90d": 0.0101,
+        "pg_cash_conversion_days": 15.3,
+        "pg_hhi": 0.381
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-healthy-10",
+      "industry": "Home and living",
+      "archetype": "healthy",
+      "dscr": 3.771,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.147,
+        "mkt_cancel_rate_90d": 0.0104,
+        "pg_cash_conversion_days": 15.3,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-mismatch-10",
+      "industry": "Electronics",
+      "archetype": "mismatch",
+      "dscr": 2.612,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.186,
+        "mkt_cancel_rate_90d": 0.0154,
+        "pg_cash_conversion_days": 19.0,
+        "pg_hhi": 0.394
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-healthy-11",
+      "industry": "Electronics",
+      "archetype": "healthy",
+      "dscr": 4.375,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.183,
+        "mkt_cancel_rate_90d": 0.024,
+        "pg_cash_conversion_days": 19.0,
+        "pg_hhi": 0.395
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-mismatch-11",
+      "industry": "Pet supplies",
+      "archetype": "mismatch",
+      "dscr": 3.021,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.174,
+        "mkt_cancel_rate_90d": 0.0112,
+        "pg_cash_conversion_days": 18.1,
+        "pg_hhi": 0.394
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-healthy-12",
+      "industry": "Pet supplies",
+      "archetype": "healthy",
+      "dscr": 2.572,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.175,
+        "mkt_cancel_rate_90d": 0.0104,
+        "pg_cash_conversion_days": 18.1,
+        "pg_hhi": 0.395
+      }
+    },
+    {
+      "run_id": "load-20261208180755",
+      "applicant_id": "load-mismatch-12",
+      "industry": "Apparel",
+      "archetype": "mismatch",
+      "dscr": 3.88,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.149,
+        "mkt_cancel_rate_90d": 0.0258,
+        "pg_cash_conversion_days": 15.1,
+        "pg_hhi": 0.365
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-healthy-01",
+      "industry": "Apparel",
+      "archetype": "healthy",
+      "dscr": 5.111,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.145,
+        "mkt_cancel_rate_90d": 0.02,
+        "pg_cash_conversion_days": 15.1,
+        "pg_hhi": 0.365
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-mismatch-01",
+      "industry": "Beauty",
+      "archetype": "mismatch",
+      "dscr": 12.076,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.14,
+        "mkt_cancel_rate_90d": 0.0183,
+        "pg_cash_conversion_days": 14.1,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-healthy-02",
+      "industry": "Beauty",
+      "archetype": "healthy",
+      "dscr": 38.421,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.134,
+        "mkt_cancel_rate_90d": 0.0149,
+        "pg_cash_conversion_days": 14.1,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-mismatch-02",
+      "industry": "Food",
+      "archetype": "mismatch",
+      "dscr": 29.047,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.173,
+        "mkt_cancel_rate_90d": 0.0106,
+        "pg_cash_conversion_days": 17.9,
+        "pg_hhi": 0.385
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-healthy-03",
+      "industry": "Food",
+      "archetype": "healthy",
+      "dscr": 6.362,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.174,
+        "mkt_cancel_rate_90d": 0.0081,
+        "pg_cash_conversion_days": 17.9,
+        "pg_hhi": 0.385
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-mismatch-03",
+      "industry": "Home and living",
+      "archetype": "mismatch",
+      "dscr": 5.012,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.146,
+        "mkt_cancel_rate_90d": 0.0138,
+        "pg_cash_conversion_days": 15.3,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-healthy-04",
+      "industry": "Home and living",
+      "archetype": "healthy",
+      "dscr": 55.141,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.145,
+        "mkt_cancel_rate_90d": 0.009,
+        "pg_cash_conversion_days": 15.3,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-mismatch-04",
+      "industry": "Electronics",
+      "archetype": "mismatch",
+      "dscr": 33.219,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.18,
+        "mkt_cancel_rate_90d": 0.0204,
+        "pg_cash_conversion_days": 19.0,
+        "pg_hhi": 0.395
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-healthy-05",
+      "industry": "Electronics",
+      "archetype": "healthy",
+      "dscr": 4.635,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.186,
+        "mkt_cancel_rate_90d": 0.016,
+        "pg_cash_conversion_days": 19.0,
+        "pg_hhi": 0.394
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-mismatch-05",
+      "industry": "Pet supplies",
+      "archetype": "mismatch",
+      "dscr": 8.866,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.174,
+        "mkt_cancel_rate_90d": 0.0115,
+        "pg_cash_conversion_days": 18.1,
+        "pg_hhi": 0.394
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-healthy-06",
+      "industry": "Pet supplies",
+      "archetype": "healthy",
+      "dscr": 19.095,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.178,
+        "mkt_cancel_rate_90d": 0.0121,
+        "pg_cash_conversion_days": 18.1,
+        "pg_hhi": 0.394
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-mismatch-06",
+      "industry": "Apparel",
+      "archetype": "mismatch",
+      "dscr": 11.588,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.145,
+        "mkt_cancel_rate_90d": 0.0313,
+        "pg_cash_conversion_days": 15.1,
+        "pg_hhi": 0.365
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-healthy-07",
+      "industry": "Apparel",
+      "archetype": "healthy",
+      "dscr": 3.447,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.151,
+        "mkt_cancel_rate_90d": 0.0213,
+        "pg_cash_conversion_days": 15.1,
+        "pg_hhi": 0.365
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-mismatch-07",
+      "industry": "Beauty",
+      "archetype": "mismatch",
+      "dscr": 2.408,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.139,
+        "mkt_cancel_rate_90d": 0.0134,
+        "pg_cash_conversion_days": 14.1,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-healthy-08",
+      "industry": "Beauty",
+      "archetype": "healthy",
+      "dscr": 2.131,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.134,
+        "mkt_cancel_rate_90d": 0.0189,
+        "pg_cash_conversion_days": 14.1,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-mismatch-08",
+      "industry": "Food",
+      "archetype": "mismatch",
+      "dscr": 4.07,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.171,
+        "mkt_cancel_rate_90d": 0.0087,
+        "pg_cash_conversion_days": 17.9,
+        "pg_hhi": 0.385
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-healthy-09",
+      "industry": "Food",
+      "archetype": "healthy",
+      "dscr": 2.678,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.172,
+        "mkt_cancel_rate_90d": 0.0107,
+        "pg_cash_conversion_days": 17.9,
+        "pg_hhi": 0.385
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-mismatch-09",
+      "industry": "Home and living",
+      "archetype": "mismatch",
+      "dscr": 6.324,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.147,
+        "mkt_cancel_rate_90d": 0.0101,
+        "pg_cash_conversion_days": 15.3,
+        "pg_hhi": 0.381
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-healthy-10",
+      "industry": "Home and living",
+      "archetype": "healthy",
+      "dscr": 3.771,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.147,
+        "mkt_cancel_rate_90d": 0.0104,
+        "pg_cash_conversion_days": 15.3,
+        "pg_hhi": 0.38
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-mismatch-10",
+      "industry": "Electronics",
+      "archetype": "mismatch",
+      "dscr": 2.612,
+      "approve": true,
+      "metrics": {
+        "revenue_volatility": 0.186,
+        "mkt_cancel_rate_90d": 0.0154,
+        "pg_cash_conversion_days": 19.0,
+        "pg_hhi": 0.394
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-healthy-11",
+      "industry": "Electronics",
+      "archetype": "healthy",
+      "dscr": 4.375,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.183,
+        "mkt_cancel_rate_90d": 0.024,
+        "pg_cash_conversion_days": 19.0,
+        "pg_hhi": 0.395
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-mismatch-11",
+      "industry": "Pet supplies",
+      "archetype": "mismatch",
+      "dscr": 3.021,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.174,
+        "mkt_cancel_rate_90d": 0.0112,
+        "pg_cash_conversion_days": 18.1,
+        "pg_hhi": 0.394
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-healthy-12",
+      "industry": "Pet supplies",
+      "archetype": "healthy",
+      "dscr": 2.572,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.175,
+        "mkt_cancel_rate_90d": 0.0104,
+        "pg_cash_conversion_days": 18.1,
+        "pg_hhi": 0.395
+      }
+    },
+    {
+      "run_id": "load-20261209004615",
+      "applicant_id": "load-mismatch-12",
+      "industry": "Apparel",
+      "archetype": "mismatch",
+      "dscr": 3.88,
+      "approve": false,
+      "metrics": {
+        "revenue_volatility": 0.149,
+        "mkt_cancel_rate_90d": 0.0258,
+        "pg_cash_conversion_days": 15.1,
+        "pg_hhi": 0.365
+      }
+    }
+  ]
+}
