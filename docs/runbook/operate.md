@@ -91,7 +91,7 @@ python -m ops fault status                                      # 장애 토글 
 python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>   # report.md·metrics.json
 ```
 
-- `ops load`의 `--count`는 1\~48(기본값은 균형 격자 크기 `len(LOAD_GRID)`), `--interval`은 제출 간격(초, 기본 15)입니다. 결과는 `ops/reports/load-<시각>/`에 저장되며, 최신 측정 실행은 `ops/reports/load-20261130104720/report.md`(USD 균형 48건, `--budget 20`)이고, `load-20261128132033`(USD 전환 전)·`load-20261102110233`(24건)은 이력입니다. 처음 3건(표본)으로 비용 가드가 예상 비용을 계산하고, 한도를 넘거나 대기 시간 안에 끝난 표본이 없어 추정할 수 없으면 나머지 제출을 멈춥니다. 한도는 기본 $8(`BUDGET_GUARD_USD`)이고 `--budget`(Job 환경 변수 `OPS_BUDGET_USD`)으로 $30까지 올립니다. USD 48건은 약 $10이 들어 기본 한도로는 중간에 멈춥니다.
+- `ops load`의 `--count`는 1\~48(기본값은 균형 격자 크기 `len(LOAD_GRID)`), `--interval`은 제출 간격(초, 기본 15)입니다. 결과는 `ops/reports/load-<시각>/`에 저장되며, 최신 측정 실행은 `ops/reports/load-20261209004615/report.md`(USD 균형 48건, `--budget 20`)이고, `load-20261130104720`(USD 첫 균형 48건)·`load-20261128132033`(USD 전환 전)·`load-20261102110233`(24건)은 이력입니다. 처음 3건(표본)으로 비용 가드가 예상 비용을 계산하고, 한도를 넘거나 대기 시간 안에 끝난 표본이 없어 추정할 수 없으면 나머지 제출을 멈춥니다. 한도는 기본 $8(`BUDGET_GUARD_USD`)이고 `--budget`(Job 환경 변수 `OPS_BUDGET_USD`)으로 $30까지 올립니다. USD 48건은 약 $13.5(2026-12-09 $13.46)가 들어 기본 한도로는 중간에 멈춥니다.
 - 단계 성공률(SLO2)은 에이전트 단계(`classify`, `assess`)만 셉니다. 데이터 수집은 결정적 코드라 2026-11-30부터 에이전트 단계에서 뺐습니다(`src/orchestrator/journey/metering.py`). 그 전에 저장된 신청은 수집 단계가 degraded로 남아 있어 `ops metrics`가 그대로 셉니다.
 - `ops fault run <시나리오>`는 장애를 켜고 신청을 제출한 뒤 `finally`에서 원복합니다. 시나리오는 `source-flaky`, `policy-down`입니다.
 - 장애를 수동으로 켜고 끄는 명령(`src/ops/cli.py`): `python -m ops fault source flaky|off`, `python -m ops fault policy on|off`.
