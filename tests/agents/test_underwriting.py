@@ -15,6 +15,7 @@ from agents.underwriting import (
     ANALYST_INSTRUCTIONS,
     ANALYST_OUTPUT_SCHEMA,
     ANALYST_TOOLS,
+    ASSESS_THROTTLE_RETRIES,
     FLAG_ASSESSMENT_UNAVAILABLE,
     FLAG_REVIEW_NOT_PASSED,
     MAX_ROUNDS,
@@ -163,6 +164,12 @@ def test_specs_are_strict_with_tools_and_code_interpreter():
     assert (r.name, r.model, r.tools, r.instructions) == (
         "underwriting-reviewer", "gpt-5.4-mini", (), REVIEWER_INSTRUCTIONS)
     assert_strict(REVIEWER_OUTPUT_SCHEMA)
+
+
+def test_assess_specs_retry_gateway_and_connect_errors_three_times():
+    assert ASSESS_THROTTLE_RETRIES == 3
+    assert analyst_spec("m").throttle_retries == 3
+    assert reviewer_spec("m").throttle_retries == 3
 
 
 def test_analyst_is_told_to_query_and_cite_transactions():

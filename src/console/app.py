@@ -664,8 +664,9 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
                               requested_amount_cents=parse_requested_usd_cents(form["requested_amount_usd"]),
                               requested_tenor_months=_int(form["requested_tenor_months"]), submitted_at=deps.clock(),
                               auto_adjust_consent=source == "customer" and form.get("auto_adjust") == "on")
-        deps.queue.send(START_QUEUE, req.model_dump(
-            mode="json", exclude_none=True, exclude=None if req.auto_adjust_consent else {"auto_adjust_consent"}))
+        # journey_version은 오케스트레이터 entry가 찍는 재생 게이트다. 큐 메시지 계약에는 넣지 않는다.
+        exclude = {"journey_version"} if req.auto_adjust_consent else {"journey_version", "auto_adjust_consent"}
+        deps.queue.send(START_QUEUE, req.model_dump(mode="json", exclude_none=True, exclude=exclude))
         return req
 
     @app.post("/applications")

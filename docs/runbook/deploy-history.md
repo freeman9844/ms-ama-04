@@ -1502,3 +1502,24 @@ python -m ops smoke
 - **해석:** 11/30 기준선 89.5%, 오늘 첫 회차 59.8%, 두 번째 100%로 회차 간 편차가 큽니다. 표본이 48건이라 경향으로만 읽습니다. 처리 중이던 문서는 시도 요약에 `unknown`이 남을 수 있습니다.
 - **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. App Gateway 실행 중(smoke가 시작).
 - **되돌릴 때:** main `6fc5cbf`에서 `ops deploy eval`·`ops deploy orchestrator`·`ops deploy console`을 다시 합니다(계측 필드는 기존 읽기 경로와 호환).
+## 2026-12-09 신용 평가 일시 장애 재시도(브랜치 `assess-transient-retry`)
+
+- **범위:**
+  - 호출 단위: `FoundryAgents._call`이 요청이 서버에 닿지 않은 연결 오류(`httpx.ConnectError`·`httpx.ConnectTimeout`)를 429와 같은 횟수 안에서 다시 보냅니다. 신용 평가 분석·검토 스펙은 재시도 3회입니다.
+  - 시도 단위: 새 인스턴스(`journey_version` 2)는 일시 장애(`analyst_unavailable`·`reviewer_unavailable`·`activity_failed`) 뒤 durable timer로 60초·120초를 기다리고 시도 상한을 3회로 늘립니다. 배포 전에 시작된 인스턴스(버전 1)는 기존대로 대기 없이 2회 시도합니다.
+  - 설계: [spec](../superpowers/specs/2026-12-09-assess-transient-retry-design.md).
+- **배포 순서:** `$env:PYTHONPATH="$PWD\src"`로 `ROOT`가 워크트리인지 확인 → `window open --acr` → `ops deploy orchestrator`(`func-<접미사>`) → `ops smoke` `job-smoke-rybdc7i` 성공 → `ops load --count 48 --budget 20`(`load-20261209004615`, `job-ops-jze69tc`) → `window close`. 콘솔은 큐 메시지 형식이 바뀌지 않아 다시 배포하지 않았습니다.
+- **결과(`load-20261209004615`):**
+  - 에이전트 단계 성공률 96/97(98.97%, 보고서 표기 99.0%, 판정 미달), 접수 → 대기열 p95 2.9분, 미도달 0건.
+  - 실패 1건은 검토 반려(`review_not_passed`)였고 두 번째 시도에서 통과했습니다. 시도 결과는 passed 48, review_not_passed 1이고, 신용 평가 첫 시도 통과 47/48, 심사역 도달 48/48입니다.
+  - 측정 구간에 과부하 오류(424 `RequestTimedOut`·연결 오류·APIM 토큰 한도)는 App Insights 기준 0건이어서, 일시 장애 재시도 경로는 이번 회차에 실행되지 않았습니다. 재시도 동작은 단위·오케스트레이션 테스트로 검증합니다.
+  - 검토 문제 라운드 27개 중 요약 25(92.6%)·주장 17(63.0%)·근거 검사 1(3.7%)입니다.
+  - AI 비용은 $13.46(신청당 $0.28, 캐시 할인 미반영 상한)입니다.
+- **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. App Gateway 실행 중(smoke가 시작).
+- **되돌릴 때:** main `1e6e93d`에서 `ops deploy orchestrator`를 다시 합니다. 되돌린 코드의 시작 입력 모델은 `extra="forbid"`라 `journey_version`이 든 인스턴스(이 배포 뒤 시작된 신청 전부, 심사역 대기 포함)를 재생할 때 검증 오류가 납니다. 처리 중인 신청이 없을 때 되돌리거나, 되돌리기 전에 `journey_version` 필드만 받아 주는 호환 패치를 먼저 배포합니다.
+
+### 2026-12-09 (2) — 연결 제한 10초 반영
+
+- **변경:** 에이전트 런타임 기본 클라이언트의 연결 제한을 120초에서 10초(`CONNECT_TIMEOUT_S`)로 줄였습니다. 응답 대기 제한은 120초 그대로입니다. 연결 단계 재시도 3회를 모두 써도 호출 하나가 약 47초 안에 끝납니다.
+- **배포 순서:** `window open --acr` → `ops deploy orchestrator`(`func-<접미사>`) → `ops smoke` `job-smoke-a5p8ylo` 성공 → `window close`.
+- **되돌릴 때:** 이 브랜치의 `611c07f`에서 `ops deploy orchestrator`를 다시 합니다(`journey_version` 처리는 같아 재생 위험 없음).

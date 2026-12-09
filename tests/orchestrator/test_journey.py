@@ -5,6 +5,7 @@ import pytest
 
 from journey.orchestration import (
     ASSESS_ATTEMPTS,
+    ASSESS_BACKOFF_S,
     FLAG_ASSESSMENT_UNAVAILABLE,
     FLAG_DATA_INCOMPLETE,
     FLAG_MONITORING_UNAVAILABLE,
@@ -234,6 +235,61 @@ def test_attempt_numbers_continue_after_exception_and_missing_summary(run_journe
         {"attempt": 1, "outcome": "activity_failed", "rounds": []},
         {"attempt": 2, "outcome": "unknown", "rounds": []},
     ]
+
+
+V2 = {**START, "journey_version": 2}
+
+
+def failed_with(outcome):
+    return {**UNAVAILABLE, "attempt": {"outcome": outcome, "rounds": []}}
+
+
+def waits(ctx):
+    # 백오프 타이머만 센다. 심사역 대기 타이머는 sla_hours 단위라 훨씬 길다.
+    return [s for s in ((t.input - t.created_at).total_seconds() for t in ctx.timers) if s <= ASSESS_BACKOFF_S * 2]
+
+
+def test_v2_transient_failure_waits_then_recovers(run_journey):
+    result, ctx = run_journey(V2, acts(assess_credit=sequence(failed_with("analyst_unavailable"), ASSESSED)),
+                              [("event", APPROVE)])
+    assert result["status"] == "approved"
+    assert len(ctx.called("assess_credit")) == 2
+    assert waits(ctx) == [60.0]
+
+
+def test_v2_two_transient_failures_extend_to_third_attempt(run_journey):
+    seq = sequence(failed_with("reviewer_unavailable"), boom, ASSESSED)
+    result, ctx = run_journey(V2, acts(assess_credit=seq), [("event", APPROVE)])
+    assert result["status"] == "approved" and len(ctx.called("assess_credit")) == 3
+    assert waits(ctx) == [60.0, 120.0]
+    assert [a["outcome"] for a in ctx.saved[-1]["assessment_attempts"]] == [
+        "reviewer_unavailable", "activity_failed", "unknown"]
+
+
+def test_v2_transient_then_content_failure_uses_extended_limit_without_wait(run_journey):
+    seq = sequence(failed_with("analyst_unavailable"), failed_with("review_not_passed"), ASSESSED)
+    result, ctx = run_journey(V2, acts(assess_credit=seq), [("event", APPROVE)])
+    assert result["status"] == "approved" and len(ctx.called("assess_credit")) == 3
+    assert waits(ctx) == [60.0]
+
+
+def test_v2_content_failures_stop_at_two_without_wait(run_journey):
+    result, ctx = run_journey(V2, acts(assess_credit=lambda _: failed_with("review_not_passed")), [])
+    assert result["status"] == "failed" and len(ctx.called("assess_credit")) == 2 and not ctx.timers
+    assert ctx.saved[-1]["error"]["message"] == "No reviewed assessment after 2 attempts."
+
+
+def test_v2_three_transient_failures_fail_after_three_without_trailing_wait(run_journey):
+    result, ctx = run_journey(V2, acts(assess_credit=boom), [])
+    assert result["status"] == "failed" and len(ctx.called("assess_credit")) == 3
+    assert waits(ctx) == [60.0, 120.0]
+    assert ctx.saved[-1]["error"]["message"] == "No reviewed assessment after 3 attempts."
+
+
+def test_v1_input_keeps_two_immediate_attempts_on_transient_failure(run_journey):
+    result, ctx = run_journey(START, acts(assess_credit=boom), [])
+    assert result["status"] == "failed" and len(ctx.called("assess_credit")) == 2 and not ctx.timers
+    assert ctx.saved[-1]["error"]["message"] == f"No reviewed assessment after {ASSESS_ATTEMPTS} attempts."
 
 
 def test_incomplete_data_skips_underwriting_and_waits_for_officer(run_journey):

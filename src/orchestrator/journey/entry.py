@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from journey.models import OfficerMessage, UsdOfficerDecision, UsdStartRequest
-from journey.orchestration import EVENT_OFFICER_DECISION, ORCHESTRATOR
+from journey.orchestration import EVENT_OFFICER_DECISION, JOURNEY_VERSION, ORCHESTRATOR
 from shared.contracts import MAX_TENOR_MONTHS, MIN_TENOR_MONTHS
 
 log = logging.getLogger("journey.entry")
@@ -36,7 +36,8 @@ async def handle_start(client: Any, body: str) -> str | None:
     if not should_start(status):
         log.info("중복 신청 무시: %s (%s)", req.application_id, status)
         return None
-    return await client.start_new(ORCHESTRATOR, req.application_id, req.model_dump(mode="json", exclude_none=True))
+    payload = {**req.model_dump(mode="json", exclude_none=True), "journey_version": JOURNEY_VERSION}
+    return await client.start_new(ORCHESTRATOR, req.application_id, payload)
 
 
 async def handle_decision(client: Any, body: str) -> bool:

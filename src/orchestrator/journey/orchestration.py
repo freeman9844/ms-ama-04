@@ -12,7 +12,7 @@ from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from agents.underwriting import FLAG_ASSESSMENT_UNAVAILABLE
+from agents.underwriting import FLAG_ASSESSMENT_UNAVAILABLE, ROUND_ERROR_CODES
 from journey.metering import METER_KEY, TAGS_KEY, failed_record, step_records
 from journey.models import KST, WITHDRAWN_EVENT, Status, UsdStartRequest
 from journey.validation import parse_start_request, validate_officer_decision
@@ -26,6 +26,13 @@ FLAG_DATA_INCOMPLETE = "data_incomplete"
 FLAG_POLICY_UNAVAILABLE = "policy_unavailable"
 FLAG_MONITORING_UNAVAILABLE = "monitoring_unavailable"
 ASSESS_ATTEMPTS = 2
+# journey_version 2부터: 일시 장애 뒤 ASSESS_BACKOFF_S·2^(k-1)초 기다리고 시도 상한을 ASSESS_MAX_ATTEMPTS로 늘린다.
+ASSESS_MAX_ATTEMPTS = 3
+ASSESS_BACKOFF_S = 60
+# 시작 입력에 찍는 여정 버전. 배포 전 인스턴스(입력에 없음 = 1)는 기록 재생이 깨지지 않게 옛 동작을 따른다.
+JOURNEY_VERSION = 2
+# 에이전트 호출 자체가 안 된 시도(분석·검토 불가, 활동 예외). 내용 실패와 달리 기다렸다 다시 하면 풀릴 수 있다.
+_TRANSIENT = frozenset({*ROUND_ERROR_CODES, "activity_failed"})
 _FINAL = {
     "approve": Status.APPROVED,
     "conditional": Status.CONDITIONALLY_APPROVED,
@@ -232,7 +239,9 @@ def journey(ctx: Any, retry: Any) -> Steps:
             doc["flags"].append(FLAG_ASSESSMENT_UNAVAILABLE)
         else:
             doc["policy"] = _metered(doc, "policy", result, started, _now(ctx))
-            error = yield from _assess(ctx, retry, doc, consent["consent_id"], underwriting, tags)
+            error = yield from _assess(
+                ctx, retry, doc, consent["consent_id"], underwriting, tags, req.journey_version
+            )
             if error is not None:
                 # 심사역은 에이전트 평가를 근거로 결정한다. 평가 없이 심사역 대기로 넘기지 않는다.
                 return (yield from _fail(ctx, retry, doc, "assess_credit", RuntimeError(error)))
@@ -241,12 +250,23 @@ def journey(ctx: Any, retry: Any) -> Steps:
 
 
 def _assess(
-    ctx: Any, retry: Any, doc: dict[str, Any], consent_id: str, underwriting: dict[str, Any], tags: dict[str, str]
+    ctx: Any,
+    retry: Any,
+    doc: dict[str, Any],
+    consent_id: str,
+    underwriting: dict[str, Any],
+    tags: dict[str, str],
+    version: int,
 ) -> Generator[Any, Any, str | None]:
-    """정책 결과를 근거로 분석·검토 에이전트를 돌린다. 평가가 없으면 한 번 더 시도하고, 그래도 없으면 오류 문구를 돌려준다."""
+    """정책 결과를 근거로 분석·검토 에이전트를 돌린다. 평가가 없으면 다시 시도하고, 끝내 없으면 오류 문구를 돌려준다.
+
+    버전 2부터 일시 장애(_TRANSIENT) 뒤에는 durable timer로 기다리고 시도 상한을 ASSESS_MAX_ATTEMPTS로 늘린다.
+    """
     # 시도마다 원문 없는 요약을 남긴다. assessment_run은 마지막 시도만 남으므로 실패 원인 진단은 이 목록으로 한다.
     attempts = doc.setdefault("assessment_attempts", [])
-    for attempt in range(1, ASSESS_ATTEMPTS + 1):
+    attempt, limit, transient = 0, ASSESS_ATTEMPTS, 0
+    while attempt < limit:
+        attempt += 1
         started = _now(ctx)
         try:
             # 활동 재시도 정책 대신 여기서 센다: 반성 루프가 활동 안에 있고, 결과가 '평가 없음'인 경우도 다시 시도한다.
@@ -266,22 +286,28 @@ def _assess(
         except Exception as e:  # noqa: BLE001
             doc["steps"].append(failed_record("assess", started, _now(ctx), e))
             attempts.append({"attempt": attempt, "outcome": "activity_failed", "rounds": []})
-            continue
-        result = _metered(doc, "assess", result, started, _now(ctx))
-        summary = result.get("attempt")
-        attempts.append(
-            {"attempt": attempt, **summary}
-            if isinstance(summary, dict)
-            else {"attempt": attempt, "outcome": "unknown", "rounds": []}
-        )
-        doc["assessment"] = result.get("assessment")
-        doc["assessment_run"] = result.get("record")
-        if doc["assessment"] is not None:
-            doc["flags"].extend(f for f in result.get("flags", []) if f != FLAG_ASSESSMENT_UNAVAILABLE)
-            yield from _advance(ctx, retry, doc, Status.ASSESSED)
-            return None
+        else:
+            result = _metered(doc, "assess", result, started, _now(ctx))
+            summary = result.get("attempt")
+            attempts.append(
+                {"attempt": attempt, **summary}
+                if isinstance(summary, dict)
+                else {"attempt": attempt, "outcome": "unknown", "rounds": []}
+            )
+            doc["assessment"] = result.get("assessment")
+            doc["assessment_run"] = result.get("record")
+            if doc["assessment"] is not None:
+                doc["flags"].extend(f for f in result.get("flags", []) if f != FLAG_ASSESSMENT_UNAVAILABLE)
+                yield from _advance(ctx, retry, doc, Status.ASSESSED)
+                return None
+        # 버전 1(배포 전 인스턴스)은 타이머 없이 2회로 끝난다. 기록에 없는 타이머를 내면 재생이 깨진다.
+        if version >= 2 and attempts[-1].get("outcome") in _TRANSIENT:
+            limit = ASSESS_MAX_ATTEMPTS
+            transient += 1
+            if attempt < limit:
+                yield ctx.create_timer(_now(ctx) + timedelta(seconds=ASSESS_BACKOFF_S * 2 ** (transient - 1)))
     doc["flags"].append(FLAG_ASSESSMENT_UNAVAILABLE)
-    return f"No reviewed assessment after {ASSESS_ATTEMPTS} attempts."
+    return f"No reviewed assessment after {attempt} attempts."
 
 
 def _await_officer(ctx: Any, retry: Any, doc: dict[str, Any], sla_hours: float, close_hours: float) -> Steps:
