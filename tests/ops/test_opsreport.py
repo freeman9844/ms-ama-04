@@ -58,3 +58,23 @@ def test_assess_section_without_attempt_records_skips_table():
 
 def test_assess_section_omitted_for_old_metrics():
     assert "신용 평가 진단" not in render(_data(drop=True))
+
+
+def _agent(ok, total, target=0.99):
+    rate = ok / total
+    return {"target": target, "rate": rate, "ok": ok, "total": total, "degraded": 0, "failed": total - ok,
+            "met": rate >= target, "by_step": {}}
+
+
+def test_slo_rate_below_target_never_rounds_up_to_target():
+    data = _data()
+    data["summary"]["agent_success"] = _agent(96, 97)
+    report = render(data)
+    assert "| 에이전트 단계 성공률 | ≥ 99.0% | 98.97% (ok 96/97," in report
+    assert "| 미달 |" in report.split("에이전트 단계 성공률")[1].splitlines()[0]
+
+
+def test_slo_rate_keeps_one_decimal_when_distinct_from_target():
+    data = _data()
+    data["summary"]["agent_success"] = _agent(17, 19)
+    assert "| 에이전트 단계 성공률 | ≥ 99.0% | 89.5% (ok 17/19," in render(data)
