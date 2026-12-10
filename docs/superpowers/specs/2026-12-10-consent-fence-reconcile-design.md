@@ -34,10 +34,10 @@ C2 배포 뒤 첫 smoke(`job-smoke-a2dh8em`, 신청 `smoke-20261210-080931`)가 
 
 `assessment_runs` 중 다음 중 하나에 해당하는 펜스가 후보다.
 - `stopped_at` 이후 `FENCE_STOP_GRACE`(30분)가 지났다. 그 사이 서버가 만든 컨테이너는 목록에 살아 있는 상태로 잡힌다(유휴 만료 약 20분). sweep 재시도 한도(5분 × 20회) 안에 들어간다.
-- `started_at`이 `FENCE_STALE_AFTER`(2시간)보다 오래됐다. 작업자가 죽어 `stopped_at`을 못 남긴 경우다. Flex Consumption 기본 실행 한도는 30분이다.
+- `started_at`이 `FENCE_STALE_AFTER`(1시간)보다 오래됐다. 작업자가 죽어 `stopped_at`을 못 남긴 경우다. Flex Consumption 기본 실행 한도(30분)에 중단 유예(30분)를 더한 값이고, sweep 재시도 한도(약 95분) 안에 들어간다.
 - 메타데이터가 없다. 이번 변경 전에 생긴 레거시 펜스다.
 
-실행 중인 펜스(`stopped_at` 없음, 2시간 이내)와 막 중단된 펜스(30분 이내)는 후보가 아니다. 겹친 전달의 보호(`test_overlapping_delivery_cannot_release_other_assessment`)는 그대로다.
+실행 중인 펜스(`stopped_at` 없음, 1시간 이내)와 막 중단된 펜스(30분 이내)는 후보가 아니다. 겹친 전달의 보호(`test_overlapping_delivery_cannot_release_other_assessment`)는 그대로다.
 
 ### 3.3 인벤토리 대조
 
@@ -58,7 +58,11 @@ C2 배포 뒤 첫 smoke(`job-smoke-a2dh8em`, 신청 `smoke-20261210-080931`)가 
 
 ### 3.4 늦게 보고되는 대상
 
-후보로 해제된 시도가 나중에 대상을 보고하면(2시간 넘게 살아 있던 작업자), `_remember_foundry`의 기존 경로가 처리한다. 즉 `foundry_repair_pending`과 세대 증가로 증명을 다시 연다. 새 코드가 필요 없다.
+후보로 해제된 시도가 나중에 대상을 보고하면(1시간 넘게 살아 있던 작업자), `_remember_foundry`의 기존 경로가 처리한다. 즉 `foundry_repair_pending`과 세대 증가로 증명을 다시 연다. 새 코드가 필요 없다.
+
+### 3.5 재시도 한도를 다 쓴 경우
+
+sweep은 증명 `attempts`가 20회(`MAX_SWEEP_DELETION_ATTEMPTS`)에 닿으면 삭제 재시도를 멈춘다. 다른 대상이 모두 확인 삭제됐고 남은 원인이 펜스 대조(`foundry_inventory_pending`)뿐이면, 한도 뒤에도 5분마다 목록 대조만 한다(GET 1회, 원격 삭제 없음). 펜스가 풀리면 `delete_consent_data`를 한 번 불러 증명을 완료한다. 이 수정 전에 한도를 다 쓴 동의(운영 1건)도 이 경로로 풀린다.
 
 ## 4. 안전성 근거
 
