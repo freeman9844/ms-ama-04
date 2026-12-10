@@ -200,6 +200,7 @@ and escalate; never unmask the public routes to run this test.
       `assessment_run_meta` in the consent document.
    3. Wait for the `repair_consent_deletions` timer (every five minutes) to
       retry the deletion.
+
    With Code Interpreter enabled, inspect itemized output for every response
    round: top-level text alone cannot establish the container inventory.
    Retain container IDs from file citations as cleanup targets. A citation
