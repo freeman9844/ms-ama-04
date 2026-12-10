@@ -276,13 +276,24 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
     if not deps.store.replace(LOANS, loan, loan.get("_etag")):
         log.warning("동시 재생 요청 무시: %s", loan_id)
         return None
+
+    def save(**changes: Any) -> bool:
+        """선점 뒤 쓰기. 이 재생 필드만 etag로 바꿔 그사이 다른 쓰기를 덮지 않는다. 다른 재생이 선점했으면 쓰지 않는다."""
+        def mutate(stored: dict[str, Any]) -> bool | None:
+            if (stored.get("monitoring") or {}).get("replay_id") != replay_id:
+                return False
+            stored.update(changes)
+            return None
+
+        stored = update_doc(deps.store, LOANS, loan_id, loan_id, mutate)
+        return bool(stored) and (stored.get("monitoring") or {}).get("replay_id") == replay_id
+
     try:
         grant = _reissue_monitoring_token(deps, consent_id)
         if grant is None:
             log.warning("심사 동의로 토큰을 재발급할 수 없어 재생하지 않음(새 신청 필요): %s", loan_id)
             loan["monitoring"].update(status="failed", error="consent_reissue_unavailable")
-            loan["updated_at"] = deps.clock().isoformat()
-            deps.store.upsert(LOANS, loan)
+            save(monitoring=loan["monitoring"], updated_at=deps.clock().isoformat())
             return None
         if not is_usd(grant):
             raise ValueError("Reissued consent product mismatch")
@@ -308,23 +319,20 @@ def start_replay(deps: Deps, loan_id: str) -> dict[str, Any] | None:
         )
         # 재생마다 원장을 새로 만든다(이전 재생의 납부·미납 판정을 지운다). 상환액은 Mock에 넘긴 값과 같아야 한다.
         loan["repayment"] = usd_schedule(flow_start, loan["amount_cents"], loan["tenor_months"])
-        _keep_stored_auto_adjust(deps, loan_id, loan)
-        deps.store.upsert(LOANS, loan)
+        if not save(monitoring=loan["monitoring"], repayment=loan["repayment"], updated_at=deps.clock().isoformat()):
+            log.warning("재생 시작 중 다른 재생이 선점함: %s %s", loan_id, replay_id)
+            return None
     except ConsentEnded:
         loan["monitoring"].update(status="stopped", consent_id=consent_id, error="monitoring_consent_ended",
                                   stopped_at=deps.clock().isoformat())
-        loan["updated_at"] = loan["monitoring"]["stopped_at"]
-        _keep_stored_auto_adjust(deps, loan_id, loan)
-        deps.store.upsert(LOANS, loan)
+        save(monitoring=loan["monitoring"], updated_at=loan["monitoring"]["stopped_at"])
         return None
     except Exception as e:
         # 선점한 문서가 replaying으로 남으면 30분(REPLAY_GUARD) 동안 콘솔·큐가 막힌다. 실패를 기록하고 원래 예외를 다시 던진다
         # (이 단계는 LLM을 쓰지 않아 큐 재시도가 싸고, 일시 오류는 재시도로 복구된다).
         log.exception("재생 시작 실패: %s %s", loan_id, replay_id)
         loan["monitoring"].update(status="failed", error=f"{type(e).__name__}: {e}"[:300])
-        loan["updated_at"] = deps.clock().isoformat()
-        _keep_stored_auto_adjust(deps, loan_id, loan)
-        deps.store.upsert(LOANS, loan)
+        save(monitoring=loan["monitoring"], updated_at=deps.clock().isoformat())
         raise
     return {"loan_id": loan_id, "replay_id": replay_id, "mode": loan["monitoring"]["mode"]}
 
