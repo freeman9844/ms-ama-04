@@ -1563,3 +1563,13 @@ python -m ops smoke
 - **#106 배포 순서:** `window open` → `ops deploy orchestrator` → `window close` → `ops smoke` `job-smoke-dn8tg5c` 성공.
 - **배포 뒤 관찰:** 목록 호출 권한은 정상(200)이었습니다. 그러나 C2 smoke에서 멈춘 동의 1건은 계속 `fence_reconcile_deferred reason=live_containers count=16`으로 보류됐습니다. 16개는 두 smoke가 만든 컨테이너로, 목록에서는 만료 시각이 한참 지나도 `running`이고 개별 GET은 `expired`였습니다. 또 메타데이터 없는 레거시 펜스라 기준 0으로 프로젝트 전체(약 7,300개)를 읽느라 sweep 한 번에 약 4.5분이 걸렸습니다. 다음 PR에서 개별 GET 확인과 `granted_at` 기준으로 고칩니다.
 - **되돌릴 때:** #106만 되돌리려면 main `ebf8114`, #105까지 되돌리려면 그 앞 커밋 `ebf8114^1`에서 `ops deploy orchestrator`를 다시 합니다. 새 필드(`assessment_run_meta`, `fence_reconciliations`)는 예전 코드가 읽지 않아 무시됩니다.
+
+## 2026-12-10 펜스 대조 개별 확인(PR #107)과 조회 시점 수정
+
+- **#107 범위:** 목록 API의 `status`가 늦게 갱신되므로, 목록에서 살아 있는 후보를 개별 GET(`GET /openai/v1/containers/{id}`)으로 다시 확인합니다(404·`expired`만 사라진 것으로 봄). 메타데이터 없는 레거시 펜스는 `granted_at` − 5분을 기준으로 목록을 읽습니다.
+- **#107 배포 순서:** `window open` → `ops deploy orchestrator`(`func-<접미사>`) → `window close` → `ops smoke` `job-smoke-k8uq8gj` 실패 → `ops smoke` `job-smoke-zgwfaca` 성공.
+- **#107 결과:** C2 smoke에서 멈춘 동의(ref `7675931593c3`)는 12:15 sweep에서 풀렸고 `deletion_retry_exhausted`가 멈췄습니다. sweep 시간은 약 140초에서 2~20초로 줄었습니다.
+- **smoke 실패 원인:** 평가 호출(`/responses`) 1건이 일시적으로 500을 내 그 시도의 펜스가 남았습니다. 펜스는 30분 유예 뒤에만 대조되므로 smoke의 300초 삭제 확인을 넘겼습니다.
+- **배포 뒤 문제:** 그 동의는 30분 뒤에도 풀리지 않았습니다(`fence_reconcile_deferred reason=live_containers container=cntr_6b1a9b60…`, 12:50부터 반복). 두 번째 smoke가 12:30에 만든 컨테이너를 만료 전에 조회했고, 조회가 `last_active_at`을 갱신해 5분마다 만료가 미뤄졌습니다. 목록의 `last_active_at`은 이 갱신을 반영했습니다(13:45 sweep 뒤 13:45:12).
+- **수정:** 목록상 만료 시각(`last_active_at` + `expires_after.minutes` + 5분)이 지난 후보만 개별 조회합니다. 해제 판단은 그대로 개별 GET의 404·`expired`만 씁니다.
+- **되돌릴 때:** #107만 되돌리려면 main `b031854`에서 `ops deploy orchestrator`를 다시 합니다(목록 상태만 써서 멈춘 동의가 다시 풀리지 않을 수 있음).
