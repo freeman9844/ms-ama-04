@@ -129,6 +129,8 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 
 숫자는 `src/console/system_rules.py` 상수 한 곳에만 있고, 경보 4개의 이름·창·KQL은 `src/shared/ops_alerts.json` 하나에서 정합니다(bicep과 콘솔이 같은 파일을 읽으므로 화면과 경보 메일의 기준이 어긋나지 않습니다).
 
+이 4개와 별도로 `alert-law-daily-cap`이 `log-<접미사>` 일일 상한(2 GB) 도달을 알립니다(콘솔 화면에는 없음). 상한에 닿으면 다음 재설정 시각까지 수집이 멈추고, 위 경보와 콘솔 화면도 빈 데이터라 조용해집니다. 급할 때는 `az monitor log-analytics workspace update -g rg-<환경> -n log-<접미사> --quota -1`로 풉니다. 다음 `azd provision`(`ops pause`·`ops resume` 포함)이 상한을 다시 2 GB로 되돌리므로, 원인을 줄인 뒤에 재배포합니다.
+
 | 대상 | 주의(▲) | 이상(■) | 회색 |
 |---|---|---|---|
 | 노드 | Resource Health `Degraded`, 또는 실패율 > 1%(표본 ≥ 20) | Resource Health `Unavailable`, 또는 대응 경보 조건 충족 | Resource Health 상태가 없거나 `Unknown`이면서 표본 < 20. `Available`이면 표본이 적어도 정상(초록)입니다 |

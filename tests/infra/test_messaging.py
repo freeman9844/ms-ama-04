@@ -1,6 +1,24 @@
 SB = "Microsoft.ServiceBus/namespaces"
+DIAG = "Microsoft.Insights/diagnosticSettings"
 ROLE_SB_SENDER = "69a216fc-b8fb-44d8-bc22-1f3c2cd27a39"
 ROLE_SB_RECEIVER = "4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0"
+
+
+def _sb_diagnostics(expanded) -> list[dict]:
+    return [d for d in expanded.of_type(DIAG) if "/sb-" in d.get("scope", "") + "/" + d["name"]]
+
+
+def test_service_bus_logs_and_metrics_go_to_workspace(closed):
+    [diag] = _sb_diagnostics(closed)
+    props = diag["properties"]
+    assert props["workspaceId"].endswith("/workspaces/log-amatest")
+    assert props["logAnalyticsDestinationType"] == "Dedicated"
+    assert props["logs"] == [{"categoryGroup": "allLogs", "enabled": True}]
+    assert props["metrics"] == [{"category": "AllMetrics", "enabled": True}]
+
+
+def test_paused_environment_has_no_service_bus_diagnostics(variant):
+    assert _sb_diagnostics(variant) == []
 
 
 def test_service_bus_is_premium_keyless_and_private(closed):

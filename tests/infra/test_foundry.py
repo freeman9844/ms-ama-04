@@ -38,6 +38,17 @@ def test_account_is_keyless_with_agent_network_injection(closed):
     }}
 
 
+def test_account_audit_and_metrics_go_to_workspace(closed):
+    [diag] = [d for d in closed.of_type("Microsoft.Insights/diagnosticSettings")
+              if "/ais-" in d.get("scope", "") + "/" + d["name"]]
+    props = diag["properties"]
+    assert props["workspaceId"].endswith("/workspaces/log-amatest")
+    # Cognitive Services 로그는 AzureDiagnostics 테이블만 지원합니다.
+    assert "logAnalyticsDestinationType" not in props
+    assert props["logs"] == [{"categoryGroup": "audit", "enabled": True}]
+    assert props["metrics"] == [{"category": "AllMetrics", "enabled": True}]
+
+
 def test_model_deployments_default_to_global_standard(closed):
     deployments = _deployments(closed)
     assert set(deployments) == MODELS

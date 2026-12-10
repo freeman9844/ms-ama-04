@@ -1,4 +1,4 @@
-// 운영 지표: Workbook, 경보 4개(에이전트 단계 실패율, Policy 서킷 open, 게이트웨이 429 비율, 함수 실패), Foundry 프로젝트 → App Insights 트레이스 연결.
+// 운영 지표: Workbook, 경보 4개(에이전트 단계 실패율, Policy 서킷 open, 게이트웨이 429 비율, 함수 실패)와 일일 상한 도달 경보, Foundry 프로젝트 → App Insights 트레이스 연결.
 param location string
 param tags object
 param lawId string
@@ -94,6 +94,33 @@ resource rules 'Microsoft.Insights/scheduledQueryRules@2023-03-15-preview' = [fo
     actions: { actionGroups: hasEmail ? [ group.id ] : [] }
   }
 }]
+
+// 일일 상한(monitoring.bicep)에 닿으면 위 경보 쿼리도 빈 결과라 조용해진다. _LogOperation은 상한 뒤에도 기록되므로 따로 알린다.
+resource capReached 'Microsoft.Insights/scheduledQueryRules@2023-03-15-preview' = {
+  name: 'alert-law-daily-cap'
+  location: location
+  tags: tags
+  properties: {
+    description: 'Log Analytics 일일 상한 도달로 수집 중지. 다음 재설정까지 다른 경보가 울리지 않는다'
+    severity: 2
+    enabled: true
+    scopes: [ lawId ]
+    windowSize: 'PT15M'
+    evaluationFrequency: 'PT15M'
+    criteria: {
+      allOf: [
+        {
+          query: '_LogOperation | where Category =~ "Ingestion" | where Detail contains "OverQuota"'
+          timeAggregation: 'Count'
+          operator: 'GreaterThan'
+          threshold: 0
+          failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 }
+        }
+      ]
+    }
+    actions: { actionGroups: hasEmail ? [ group.id ] : [] }
+  }
+}
 
 resource workbook 'Microsoft.Insights/workbooks@2023-06-01' = {
   name: guid(resourceGroup().id, 'ops-workbook')

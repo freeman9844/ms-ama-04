@@ -1541,3 +1541,16 @@ python -m ops smoke
 - **배포 순서:** `window open` → `ops deploy orchestrator`(`func-<접미사>`) → `ops smoke` `job-smoke-lifo4k5` 성공 → `ops deploy console`은 ACR 창이 닫혀 있어 거부 → `window open --acr` → `ops deploy console`(`console:20261210043306`) → `ops smoke` `job-smoke-nbb2w13` 성공 → `window close`.
 - **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. App Gateway 실행 중(smoke가 시작).
 - **되돌릴 때:** main `a43ad7d`에서 `ops deploy orchestrator`·`ops deploy console`을 다시 합니다. 되돌린 코드는 `journey_version` 3 인스턴스를 받아들이지만 신청 금액 상한을 검사하지 않습니다. 그래서 이 배포 뒤 상한 초과로 거부된 결정 시도가 있는 인스턴스는 재생 결과가 달라질 수 있습니다. 처리 중인 예외 승인이 없을 때 되돌립니다.
+
+## 2026-12-10 인프라 관측 묶음 C2(브랜치 `chore/hardening-c2`)
+
+- **범위:** Service Bus 진단 설정 `to-law`(`allLogs`+`AllMetrics`, 리소스별 테이블), Foundry 계정 진단 설정 `audit-to-law`(`audit`+`AllMetrics`, Cognitive Services가 지원하는 `AzureDiagnostics` 테이블), `log-amalend` 일일 상한 2 GB(31일 평균 0.36 GB/일, 최대 0.92 GB/일), 상한 도달 경보 `alert-law-daily-cap`(`_LogOperation`의 `OverQuota`, 15분). 설계: [spec](../superpowers/specs/2026-12-10-hardening-c-design.md).
+- **what-if:** 같은 환경에서 `az deployment sub what-if`를 브랜치와 main(`8ade806`)으로 각각 돌려 비교했습니다. 브랜치에만 있는 변경은 Create 2건(진단 설정)과 Modify 1건(`workspaceCapping.dailyQuotaGb` `-1 → 2`)입니다. 리소스 Delete는 0건입니다. 나머지 Modify 128건은 main에도 똑같이 나오는 표시 차이(읽기 전용 속성, 계산 전 `reference()`, 배열 순서)입니다.
+- **배포 순서:** `window open`(빠른 경로 31초) → `azd provision --no-prompt`(5분 3초) → `window close` → `ops smoke` `job-smoke-a2dh8em` 실패(30개 중 `consent` 1개: 300초 안에 삭제 증명 미완료) → `ops smoke` `job-smoke-s9rvugh` 성공. 최종 리뷰 뒤 상한 도달 경보를 더해 한 번 더: what-if(기준선 대비 새 Create는 `alert-law-daily-cap` 1건) → `window open` → `azd provision --no-prompt`(5분 46초) → `window close` → `ops smoke` `job-smoke-wly9oy9` 성공.
+- **smoke 실패 원인(이 변경과 무관):** 해당 실행에서 첫 `assess_credit` 시도가 일시 장애로 평가 없이 끝나 재시도됐습니다. 그 시도의 Foundry 실행 펜스(`assessment_runs`)가 풀리지 않아 `delete_consent_data`가 실패 항목 없이 `IncompleteDeletion`을 냈습니다. 펜스 정리는 별도로 고칩니다.
+- **끝 상태:** 창 닫힘. Azure에서 진단 설정 2개, `workspaceCapping.dailyQuotaGb: 2`(`RespectQuota`), 경보 `alert-law-daily-cap`(활성, `ag-ops` 연결)을 확인했습니다. 구독 정책이 만든 `setByPolicy-MCAPSGovernance` 설정은 그대로입니다. azd 환경 값은 배포 전과 같습니다.
+- **수집량 확인:** Service Bus `allLogs`에는 런타임 감사 로그가 들어 있어 하루 뒤 수집량을 봅니다.
+  ```kusto
+  Usage | where TimeGenerated > ago(1d) | summarize GB = sum(Quantity) / 1000 by DataType | order by GB desc
+  ```
+- **되돌릴 때:** 증분 배포라 Bicep에서 빼도 남습니다. `az monitor diagnostic-settings delete --name to-law --resource <sb ID>`, 같은 명령으로 `audit-to-law`(계정 ID)를 지웁니다. 상한은 `az monitor log-analytics workspace update -g rg-amalend -n log-amalend --quota -1`로 풉니다. 상한에 닿으면 그날 수집이 다음 재설정(`quotaNextResetTime`)까지 멈춥니다. 다음 `azd provision`(`ops pause`·`ops resume` 포함)은 상한을 다시 2 GB로 되돌립니다. 경보는 `az monitor scheduled-query delete -g rg-amalend -n alert-law-daily-cap`로 지웁니다.

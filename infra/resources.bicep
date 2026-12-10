@@ -369,6 +369,7 @@ module aiAccount 'modules/foundry/account.bicep' = {
       { principalId: operatorPrincipalId, roleId: role.foundryUser, principalType: 'User' }
       { principalId: operatorPrincipalId, roleId: role.openAiUser, principalType: 'User' }
     ] : [])
+    lawId: monitoring.outputs.lawId
   }
 }
 
@@ -447,6 +448,7 @@ module serviceBus 'modules/servicebus.bicep' = if (serviceBusEnabled) {
       { principalId: identities.outputs.appsPrincipalId, roleId: role.sbSender, principalType: sp }
       { principalId: identities.outputs.smokePrincipalId, roleId: role.sbSender, principalType: sp }
     ]
+    lawId: monitoring.outputs.lawId
   }
 }
 

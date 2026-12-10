@@ -11,6 +11,7 @@ CA = "Microsoft.App/containerApps"
 COSMOS_READER = "00000000-0000-0000-0000-000000000001"
 METRICS_PUBLISHER = "3913510d-42f4-4e42-8a64-420c390055eb"
 ALERTS_JSON = Path(__file__).resolve().parents[2] / "src" / "shared" / "ops_alerts.json"
+CAP_ALERT = "alert-law-daily-cap"
 
 
 def _ops(exp) -> dict:
@@ -80,8 +81,23 @@ def test_functions_service_name(variant):
     assert settings["OTEL_SERVICE_NAME"] == "orchestrator"
 
 
+def _shared_rules(exp) -> list[dict]:
+    return [r for r in exp.of_type("Microsoft.Insights/scheduledQueryRules") if r["name"] != CAP_ALERT]
+
+
+def test_daily_cap_reached_alerts_operator(variant):
+    # 상한에 닿으면 다른 경보 쿼리도 빈 결과라 조용해진다. _LogOperation은 상한 뒤에도 기록된다.
+    [rule] = [r for r in variant.of_type("Microsoft.Insights/scheduledQueryRules") if r["name"] == CAP_ALERT]
+    props = rule["properties"]
+    assert props["criteria"]["allOf"][0]["query"] == \
+        '_LogOperation | where Category =~ "Ingestion" | where Detail contains "OverQuota"'
+    assert props["scopes"][0].endswith("/log-amatest")
+    assert (props["windowSize"], props["evaluationFrequency"], props["enabled"]) == ("PT15M", "PT15M", True)
+    assert props["actions"] == _shared_rules(variant)[0]["properties"]["actions"]
+
+
 def test_alerts_and_workbook(variant):
-    rules = variant.of_type("Microsoft.Insights/scheduledQueryRules")
+    rules = _shared_rules(variant)
     queries = {r["name"]: r["properties"]["criteria"]["allOf"][0]["query"] for r in rules}
     assert any("journey.step" in q for q in queries.values())
     assert any("policy.circuit" in q for q in queries.values())
@@ -96,7 +112,7 @@ def test_alerts_and_workbook(variant):
 
 def test_alert_rules_come_from_shared_json(variant):
     spec = json.loads(ALERTS_JSON.read_text(encoding="utf-8"))
-    rules = {r["name"]: r["properties"] for r in variant.of_type("Microsoft.Insights/scheduledQueryRules")}
+    rules = {r["name"]: r["properties"] for r in _shared_rules(variant)}
     assert set(rules) == {a["name"] for a in spec} and len(spec) == 4
     for a in spec:
         p = rules[a["name"]]
