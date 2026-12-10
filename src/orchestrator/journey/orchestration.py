@@ -344,7 +344,7 @@ def _await_officer(ctx: Any, retry: Any, doc: dict[str, Any], sla_hours: float, 
         if winner is event:
             timer.cancel()
             payload = _json(event.result)
-            decision, error = validate_officer_decision(payload, doc["policy"])
+            decision, error = validate_officer_decision(payload, doc["policy"], doc.get("requested_amount_cents"))
             at = _now(ctx).isoformat()
             if error:
                 recorded = payload if isinstance(payload, dict) else {"raw": str(payload)[:200]}
