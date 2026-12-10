@@ -1,11 +1,23 @@
 import dataclasses
 import json
+import logging
+from unittest.mock import ANY
 
 import httpx
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from agents.runtime import AgentError, AgentSpec, FoundryAgents, GatewayBlocked, GatewayThrottled, THROTTLE_MARKERS, _has, _status_error
+from agents.runtime import (
+    CONTAINER_TEMPLATE,
+    AgentError,
+    AgentSpec,
+    FoundryAgents,
+    GatewayBlocked,
+    GatewayThrottled,
+    THROTTLE_MARKERS,
+    _has,
+    _status_error,
+)
 
 BASE = "https://ais.example/api/projects/proj-lending"
 
@@ -46,13 +58,19 @@ def done(obj, status: str = "completed", tokens: int = 100) -> httpx.Response:
 
 
 class FakeFoundry:
-    def __init__(self, *responses):
+    def __init__(self, *responses, container_status: int = 200, delete_status: int | None = None):
         self.responses = list(responses)
         self.requests: list[dict] = []
+        self.calls: list[tuple[str, str, object]] = []
+        self.container_status = container_status
+        self.delete_status = delete_status
+        self.deleted_containers: list[str] = []
+        self.deleted_conversations: list[str] = []
         self.delete_response = httpx.Response(200, json={"id": "cntr", "object": "container.deleted", "deleted": True})
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
+        self.calls.append((request.method, request.url.path.removeprefix("/api/projects/proj-lending"), body))
         self.requests.append(
             {
                 "method": request.method,
@@ -71,8 +89,21 @@ class FakeFoundry:
             if isinstance(item, Exception):
                 raise item
             return item
-        if request.method == "DELETE" and "/containers/" in request.url.path:
-            return self.delete_response
+        if request.method == "POST" and request.url.path.endswith("/containers"):
+            if self.container_status >= 400:
+                return httpx.Response(self.container_status, json={"error": "boom"})
+            return httpx.Response(200, json={"id": "cntr_pre", "status": "running"})
+        if request.method == "DELETE":
+            tail = request.url.path.rsplit("/", 1)[1]
+            if "/containers/" in request.url.path:
+                self.deleted_containers.append(tail)
+            elif "/conversations/" in request.url.path:
+                self.deleted_conversations.append(tail)
+            if self.delete_status is not None:
+                return httpx.Response(self.delete_status)
+            if "/containers/" in request.url.path:
+                return self.delete_response
+            return httpx.Response(200, json={"deleted": True})
         return httpx.Response(404)
 
     def responses_bodies(self) -> list[dict]:
@@ -694,3 +725,78 @@ def test_run_preserves_gateway_error_type():
     with pytest.raises(GatewayBlocked) as info:
         a.run(SPEC, "입력", {})
     assert info.value.conversation_id == "conv-1"
+
+
+TEMPLATED = dataclasses.replace(SPEC, tools=({"type": "code_interpreter", "container": CONTAINER_TEMPLATE},))
+
+
+def test_definition_declares_container_input_only_for_template():
+    assert TEMPLATED.definition()["structured_inputs"] == {
+        "container_id": {"description": ANY, "required": True, "schema": {"type": "string"}}
+    }
+    plain = dataclasses.replace(SPEC, tools=({"type": "code_interpreter"},))
+    assert "structured_inputs" not in plain.definition()
+    assert "structured_inputs" not in SPEC.definition()
+
+
+def test_templated_run_creates_container_registers_then_responds():
+    fake = FakeFoundry(tool_round(fc("f", "fetch_source", {})), done({"status": "ok"}))
+    seen = []
+    run = agents(fake).run(
+        TEMPLATED, "hi", {"fetch_source": lambda a: {}},
+        register=lambda c, ids: seen.append((c, ids, len(fake.responses_bodies()))),
+    )
+    assert seen == [("conv_1", ["cntr_pre"], 0)]  # 등록 시점에 /responses 호출 0회
+    posts = [p for m, p, _ in fake.calls if m == "POST"]
+    assert posts[1:3] == ["/openai/v1/conversations", "/openai/v1/containers"]
+    create = next(b for m, p, b in fake.calls if p == "/openai/v1/containers")
+    assert create == {"name": "data-assembly", "expires_after": {"anchor": "last_active_at", "minutes": 20}}
+    bodies = fake.responses_bodies()
+    assert len(bodies) == 2 and all(b["structured_inputs"] == {"container_id": "cntr_pre"} for b in bodies)
+    assert run.containers == ("cntr_pre",)
+
+
+class Boom(Exception):
+    pass
+
+
+def _raise_boom(_conversation_id, _container_ids):
+    raise Boom("등록 실패")
+
+
+@pytest.mark.parametrize("delete_status", [None, 500])
+def test_register_failure_deletes_empty_targets_and_reraises_unwrapped(delete_status):
+    fake = FakeFoundry(delete_status=delete_status)
+    with pytest.raises(Boom):
+        agents(fake).run(TEMPLATED, "hi", {}, register=_raise_boom)
+    # 정리 삭제가 실패해도(500) 시도는 하고, 원래 등록 예외가 그대로 올라간다.
+    assert fake.responses_bodies() == []
+    assert fake.deleted_containers == ["cntr_pre"] and fake.deleted_conversations == ["conv_1"]
+
+
+def test_container_create_failure_never_registers_or_responds():
+    fake = FakeFoundry(container_status=500)
+    seen = []
+    with pytest.raises(AgentError) as e:
+        agents(fake).run(TEMPLATED, "hi", {}, register=lambda c, ids: seen.append(c))
+    assert e.value.conversation_id == "conv_1" and e.value.containers == ()
+    assert seen == [] and fake.responses_bodies() == []
+
+
+def test_foreign_container_in_output_is_tracked_and_warned(caplog):
+    body = done({"status": "ok"}).json()
+    body["output"] = [ci("cntr_other"), *body["output"]]
+    fake = FakeFoundry(httpx.Response(200, json=body))
+    with caplog.at_level(logging.WARNING, logger="agents.runtime"):
+        run = agents(fake).run(TEMPLATED, "hi", {}, register=lambda c, ids: None)
+    assert run.containers == ("cntr_pre", "cntr_other")
+    assert [r.getMessage() for r in caplog.records] == ["unexpected_container"]
+
+
+def test_untemplated_spec_creates_no_container_and_sends_no_structured_inputs():
+    fake = FakeFoundry(done({"status": "ok"}))
+    seen = []
+    agents(fake).run(SPEC, "hi", {}, register=lambda c, ids: seen.append((c, ids)))
+    assert not any(p == "/openai/v1/containers" for _, p, _ in fake.calls)
+    assert all("structured_inputs" not in b for b in fake.responses_bodies())
+    assert seen == [("conv_1", [])]
