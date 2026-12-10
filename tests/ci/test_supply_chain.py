@@ -23,16 +23,27 @@ def dockerfiles() -> list[Path]:
     return sorted(found)
 
 
-def test_workflow_actions_pinned_to_sha():
+def unpinned_actions(workflows_dir: Path) -> list[str]:
     bad = []
-    for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+    workflows = [*workflows_dir.glob("*.yml"), *workflows_dir.glob("*.yaml")]
+    for wf in sorted(workflows):
         for n, line in enumerate(wf.read_text(encoding="utf-8").splitlines(), 1):
             m = _USES.match(line)
             if not m or m["ref"].startswith("./"):
                 continue
             if not _SHA_REF.match(m["ref"]) or "# v" not in m["rest"]:
                 bad.append(f"{wf.name}:{n}: {m['ref']}")
+    return bad
+
+
+def test_workflow_actions_pinned_to_sha():
+    bad = unpinned_actions(ROOT / ".github" / "workflows")
     assert not bad, "actions must be pinned to a commit SHA with '# vX.Y.Z':\n" + "\n".join(bad)
+
+
+def test_unpinned_actions_checks_yaml_extension_too(tmp_path):
+    (tmp_path / "extra.yaml").write_text("steps:\n  - uses: some/action@v1\n", encoding="utf-8")
+    assert unpinned_actions(tmp_path) == ["extra.yaml:2: some/action@v1"]
 
 
 def test_dockerfile_base_images_pinned_to_digest():
