@@ -406,7 +406,7 @@ def test_registry_requires_acknowledgement_before_proof_and_notice(mock_client, 
 
 
 @pytest.mark.parametrize("partial", [False, True])
-def test_unknown_assessment_survives_successful_redelivery(mock_client, partial, caplog):
+def test_interrupted_assessment_is_deleted_after_successful_redelivery(mock_client, partial, caplog):
     from agents.runtime import AgentError
     from journey.activities import assess_credit
     from tests.orchestrator.test_activities import UnderwritingRunner, assess_input
@@ -416,7 +416,8 @@ def test_unknown_assessment_survives_successful_redelivery(mock_client, partial,
     cid = grant["consent_id"]
 
     class Interrupted(FoundryRunner):
-        def run(self, *args):
+        def run(self, *args, register):
+            register("conv_partial", ["container_partial"])
             if partial:
                 raise AgentError("synthetic-private-error", "conv_partial", ("container_partial",))
             raise TimeoutError("synthetic-private-error")
@@ -424,17 +425,13 @@ def test_unknown_assessment_survives_successful_redelivery(mock_client, partial,
     worker = replace(deps, agents=Interrupted())
     assert assess_credit(worker, payload)["assessment"] is None
     assert assess_credit(replace(deps, agents=UnderwritingRunner()), payload)["assessment"]
-    with pytest.raises(IncompleteDeletion):
-        delete_consent_data(worker, end(cid))
+    # Both attempts released their fences; the interrupted one had registered its targets before sending data.
+    assert delete_consent_data(worker, end(cid))["complete"]
     proof = deps.store.read(PROOFS_CONTAINER, cid, cid)
-    assert not proof["complete"] and not proof["event_published"]
-    assert proof.get("foundry_inventory_pending") is True
+    assert proof["event_published"] and not proof["foundry_inventory_pending"]
     verified = {i["target"] for i in proof["items"] if i["verified"]}
-    assert {"conv_1", "conv_2"} <= verified
-    if partial:
-        assert {"conv_partial", "container_partial"} <= verified
-    with pytest.raises(LookupError):
-        send_consent_notice(worker, {"consent_id": cid, "kind": "deletion"})
+    assert {"conv_1", "conv_2", "conv_partial", "container_partial"} <= verified
+    assert send_consent_notice(worker, {"consent_id": cid, "kind": "deletion"})["kind"] == "deletion"
     assert "synthetic-private-error" not in caplog.text
 
 
@@ -452,7 +449,7 @@ def test_retry_of_unfinished_legacy_proof_rechecks_absent_registry(mock_client):
     assert registry["outcome"] == "revoked"
 
 
-def test_text_only_analyst_inventory_remains_pending_after_confirmed_redelivery(mock_client):
+def test_text_only_analyst_targets_are_deleted_after_confirmed_redelivery(mock_client):
     from journey.activities import assess_credit
     from tests.agents.test_runtime import FakeFoundry, agents, ci, done, fc, tool_round
     from tests.orchestrator.test_activities import ANALYST_DRAFT, REVIEW, assess_input
@@ -466,13 +463,12 @@ def test_text_only_analyst_inventory_remains_pending_after_confirmed_redelivery(
     good = agents(FakeFoundry(done(ANALYST_DRAFT), done(REVIEW)))
     assert assess_credit(replace(deps, agents=good), payload)["assessment"]
     worker = replace(deps, agents=FoundryRunner())
-    with pytest.raises(IncompleteDeletion):
-        delete_consent_data(worker, end(cid))
+    # The unenumerated output no longer holds the fence: the only container it could use was pre-registered.
+    assert delete_consent_data(worker, end(cid))["complete"]
     proof = deps.store.read(PROOFS_CONTAINER, cid, cid)
-    assert proof["foundry_inventory_pending"] and not proof["complete"]
-    assert {"conv_1", "cntr_known"} <= {i["target"] for i in proof["items"] if i["verified"]}
-    with pytest.raises(LookupError):
-        send_consent_notice(worker, {"kind": "deletion", "consent_id": cid})
+    assert not proof["foundry_inventory_pending"]
+    assert {"conv_1", "cntr_pre"} <= {i["target"] for i in proof["items"] if i["verified"]}
+    assert send_consent_notice(worker, {"kind": "deletion", "consent_id": cid})["kind"] == "deletion"
 
 
 def test_overlapping_delivery_cannot_release_other_assessment(mock_client):
@@ -484,11 +480,11 @@ def test_overlapping_delivery_cannot_release_other_assessment(mock_client):
     cid = grant["consent_id"]
 
     class Overlapping(FoundryRunner):
-        def run(self, *args):
+        def run(self, *args, register):
             assert assess_credit(replace(deps, agents=UnderwritingRunner()), payload)["assessment"]
             with pytest.raises(IncompleteDeletion):
                 delete_consent_data(worker, end(cid))
-            return UnderwritingRunner().run(*args)
+            return UnderwritingRunner().run(*args, register=register)
 
     worker = replace(deps, agents=Overlapping())
     with pytest.raises(ConsentEnded):
@@ -526,11 +522,15 @@ def failed_then_redelivered(mock_client):
     grant, payload = assess_input(deps)
 
     class Transient(FoundryRunner):
-        def run(self, *args):
+        def run(self, *args, register):
+            register("conv_partial", ["container_partial"])
             raise AgentError("POST /openai/v1/responses: HTTP 424", "conv_partial", ("container_partial",))
 
     assert assess_credit(replace(deps, agents=Transient()), payload)["assessment"] is None
     assert assess_credit(replace(deps, agents=UnderwritingRunner()), payload)["assessment"]
+    # Attempts now release their own fences. Leave a stopped pre-registration fence so the inventory
+    # reconciliation below stays covered until it is removed.
+    fenced(deps, grant["consent_id"], {"started_at": NOW.isoformat(), "stopped_at": NOW.isoformat()})
     return deps, grant["consent_id"]
 
 

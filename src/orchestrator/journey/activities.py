@@ -378,7 +378,7 @@ _Result = TypeVar("_Result", bound=_TargetResult)
 def run_consent_agent(
     deps: Deps, consent_id: str, agent: Callable[..., _Result], ctx: Any, **settings: str,
 ) -> _Result:
-    """Fence this delivery before I/O; a later delivery can resolve only its own fence."""
+    """Fence this delivery before I/O and register targets before data is sent; the attempt always drops its fence."""
     if deps.agents is None:
         return agent(ctx, runner=None, **settings)
     run_id = uuid4().hex
@@ -387,70 +387,109 @@ def run_consent_agent(
         if doc.get("status") != "granted":
             raise ConsentEnded(consent_id)
         doc.setdefault("assessment_runs", []).append(run_id)
-        doc.setdefault("assessment_run_meta", {})[run_id] = {"started_at": deps.clock().isoformat()}
+        doc.setdefault("assessment_run_meta", {})[run_id] = {"started_at": deps.clock().isoformat(),
+                                                             "targets": "registered"}
 
     if update_doc(deps.store, "consents", consent_id, consent_id, begin) is None:
         raise ConsentEnded(consent_id)
-    complete: bool | None = None
+
+    def register(conversation_id: str, container_ids: list[str]) -> None:
+        _register_targets(deps, consent_id, conversation_id, container_ids)
 
     def checkpoint(conversations: list[str], containers: list[dict[str, Any]], enumerated: bool) -> None:
-        nonlocal complete
-        complete = enumerated and complete is not False
-        _remember_foundry(deps, consent_id, conversations, containers, run_id=run_id, complete=complete, final=False)
+        # Every target was registered before its /responses call, so enumeration no longer gates the fence.
+        _remember_foundry(deps, consent_id, conversations, containers, run_id=run_id, final=False)
 
     try:
-        result = agent(ctx, runner=deps.agents, checkpoint=checkpoint, **settings)
+        result = agent(ctx, runner=deps.agents, checkpoint=checkpoint, register=register, **settings)
     except BaseException:
-        # No finally: an interrupted producer may have created unreported targets.
-        _mark_stopped(deps, consent_id, run_id)
+        _release_fence(deps, consent_id, run_id)
         raise
-    _remember_foundry(deps, consent_id, result.conversations, getattr(result, "containers", []),
-                      run_id=run_id, complete=complete is True)
+    try:
+        doc = _record_foundry(deps, consent_id, result.conversations, getattr(result, "containers", []),
+                              run_id=run_id, final=True)
+    except Exception:  # noqa: BLE001 - targets are already registered; the stale-fence release covers the fence
+        log.warning("fence_release_deferred")
+        return result
+    _settle_foundry(deps, consent_id, doc, run_id)
     return result
 
 
-def _mark_stopped(deps: Deps, consent_id: str, run_id: str) -> None:
-    """The fence stays; only inventory reconciliation may release a stopped, incompletely enumerated attempt."""
+def _register_targets(deps: Deps, consent_id: str, conversation_id: str, container_ids: list[str]) -> None:
+    """Record targets before any data is sent. An ended consent records nothing."""
     def mutate(doc: dict) -> bool | None:
-        meta = doc.get("assessment_run_meta", {}).get(run_id)
-        if run_id not in doc.get("assessment_runs", []) or meta is None or "stopped_at" in meta:
-            return False
-        meta["stopped_at"] = deps.clock().isoformat()
+        if doc.get("status") != "granted":
+            raise ConsentEnded(consent_id)
+        known = doc.setdefault("foundry_conversations", [])
+        saved = doc.setdefault("foundry_containers", [])
+        ids = {c["id"] for c in saved}
+        changed = False
+        if conversation_id and conversation_id not in known:
+            known.append(conversation_id)
+            changed = True
+        for cid in container_ids:
+            if cid not in ids:
+                saved.append({"id": cid, "deleted": False})
+                ids.add(cid)
+                changed = True
+        return None if changed else False
 
+    if update_doc(deps.store, "consents", consent_id, consent_id, mutate) is None:
+        raise ConsentEnded(consent_id)
+
+
+def _release_fence(deps: Deps, consent_id: str, run_id: str) -> None:
+    """Drop this attempt's fence on the exception path. Never masks the attempt's own exception."""
     try:
-        update_doc(deps.store, "consents", consent_id, consent_id, mutate)
-    except Exception:  # noqa: BLE001 - the stale-fence bound still covers an unmarked attempt
-        log.warning("fence_stop_mark_deferred")
+        _remember_foundry(deps, consent_id, [], [], run_id=run_id)
+    except ConsentEnded:
+        pass
+    except Exception:  # noqa: BLE001 - the stale-fence release covers an unreleased fence
+        log.warning("fence_release_deferred")
 
 
 def _remember_foundry(
     deps: Deps, consent_id: str, conversations: list[str], containers: list[dict[str, Any]], *,
-    run_id: str | None = None, complete: bool = False, final: bool = True,
+    run_id: str | None = None, final: bool = True,
 ) -> None:
-    """Register known targets; only a fully enumerated, stopped producer may release its fence."""
+    """Record targets (`deleted` only moves False→True); a finished attempt (final) drops its own fence."""
     if not conversations and not containers and run_id is None:
         return
+    doc = _record_foundry(deps, consent_id, conversations, containers, run_id=run_id, final=final)
+    _settle_foundry(deps, consent_id, doc, run_id)
 
+
+def _record_foundry(
+    deps: Deps, consent_id: str, conversations: list[str], containers: list[dict[str, Any]], *,
+    run_id: str | None, final: bool,
+) -> dict[str, Any] | None:
     def mutate(consent: dict[str, Any]) -> bool | None:
         known = consent.setdefault("foundry_conversations", [])
         saved = consent.setdefault("foundry_containers", [])
-        before = len(known) + len(saved)
-        known.extend(c for c in conversations if c not in known)
-        ids = {c["id"] for c in saved}
+        changed = False
+        for c in conversations:
+            if c not in known:
+                known.append(c)
+                changed = True
+        by_id = {c["id"]: c for c in saved}
         for c in containers:
-            if c["id"] not in ids:
-                saved.append(c)
-                ids.add(c["id"])
+            entry = by_id.get(c["id"])
+            if entry is None:
+                by_id[c["id"]] = dict(c)
+                saved.append(by_id[c["id"]])
+                changed = True
+            elif c.get("deleted") and not entry.get("deleted"):
+                entry["deleted"] = True
+                changed = True
         runs = consent.get("assessment_runs", [])
-        meta = consent.get("assessment_run_meta", {})
-        if run_id in runs and complete and (final or consent.get("status") in ENDED_CONSENT):
+        if final and run_id in runs:
             runs.remove(run_id)
-            meta.pop(run_id, None)
-        elif run_id in runs and final and not complete and "stopped_at" not in meta.get(run_id, {"stopped_at": None}):
-            meta[run_id]["stopped_at"] = deps.clock().isoformat()
-        elif before == len(known) + len(saved):
+            consent.get("assessment_run_meta", {}).pop(run_id, None)
+            changed = True
+        if not changed:
             return False
         if consent.get("status") in ENDED_CONSENT:
+            # Late targets, or a fence that held a deletion incomplete, reopen the ended consent's deletion.
             notices = consent.get("notices", [])
             prior = [n for n in notices if n["kind"] == "deletion"]
             if prior:
@@ -459,7 +498,10 @@ def _remember_foundry(
             consent.update(foundry_repair_pending=True, deletion_complete=False,
                            foundry_generation=consent.get("foundry_generation", 0) + 1)
 
-    doc = update_doc(deps.store, "consents", consent_id, consent_id, mutate)
+    return update_doc(deps.store, "consents", consent_id, consent_id, mutate)
+
+
+def _settle_foundry(deps: Deps, consent_id: str, doc: dict[str, Any] | None, run_id: str | None) -> None:
     if doc is None and run_id:
         raise ConsentEnded(consent_id)
     if doc and doc.get("status") in ENDED_CONSENT:

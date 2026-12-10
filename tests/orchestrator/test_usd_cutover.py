@@ -28,7 +28,9 @@ from tests.orchestrator.test_monitoring_handlers import NOW, SECRET, Outbox, mak
 
 
 class ScriptedReview:
-    def run(self, spec, text, handlers):
+    def run(self, spec, text, handlers, *, register=None):
+        if register is not None:
+            register("offline-" + spec.name, [])
         if spec.name == ANALYST_AGENT:
             evidence = handlers["get_metrics"]({})
             key = "M:pg_reconciliation_ratio"
