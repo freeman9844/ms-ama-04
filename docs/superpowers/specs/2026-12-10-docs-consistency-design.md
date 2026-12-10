@@ -15,7 +15,7 @@
 3. **11/30 수치 잔재:** `docs/demo/fallback.md:70` 부하 리포트를 `load-20261209004615`로, `docs/demo/qa-bank.md:25` "2건 failed"를 최신 회차 기준으로, `docs/runbook/deploy-history.md:1513` "보고서 표기 99.0%"를 리포트 실제 표기에 맞춘다.
 4. **"세 회차" 모호성:** `qa-bank.md:44`, TL KO `224·228`, EN `223·227`에 합산한 회차 ID를 적는다. 매개 분석은 무효 회차 `load-20261208173750`을 포함하고 뺀 결과도 같다는 점을 이미 `limitations.md`가 적고 있으니 그 표현을 따른다.
 5. **문서 간 어긋남:** TL KO·EN 대응(EN `:188` "약 19% 감소"가 KO에 없음, 59% 설명 KO `:191`·EN `:190` 차이), `limitations.md:60` "집단별 영향 미측정"과 같은 문서 업종 측정 단락의 모순, `limitations.md:14` "+59%" 맥락.
-6. **원화 흔적:** `docs/business-case.md:132·180` CSV 열 `labor_krw_per_hour`·`nonlabor_krw`를 USD 열로, TL EN `:149` 원화 예시를 USD 시대 서술에 맞춘다(KRW 시대 일화임이 분명하면 그 표시만 더한다).
+6. **원화 흔적 — 제외(계획 단계 확인).** `docs/business-case.md:132·180`의 CSV 열 `labor_krw_per_hour`·`nonlabor_krw`는 `ops` 파일럿 계산기의 입력 계약이다(`tests/opsmetrics/test_pilot.py:9`, `tests/opsmetrics/test_officer_pilot.py:5`). 문서만 바꾸면 안내대로 만든 CSV가 거부되므로 코드와 함께 묶음 C로 옮긴다. TL EN `:149` 원화 예시는 이미 "KRW-era synthetic case"로 표시돼 있어 고칠 것이 없다.
 7. **배포 기록:** `docs/runbook/deploy-history.md`에 2026-12-10 묶음 A(PR #98, `25c867f`) 배포를 기존 형식으로 추가(orchestrator `func-gaz7yh2zic7zc`, console `console:20261210043306`, smoke `job-smoke-lifo4k5`·`job-smoke-nbb2w13`, 창 닫음, `JOURNEY_VERSION` 3 재생 호환과 되돌릴 때 주의).
 
 ## 비목표·반목표
