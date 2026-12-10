@@ -189,10 +189,14 @@ and escalate; never unmask the public routes to run this test.
    since the server can keep running an abandoned response, whose attempt
    started more than an hour ago, or which predate the metadata. It lists the
    project's containers (`GET /openai/v1/containers`) created since five
-   minutes before the earliest such fence. It then releases those fences
-   only if every listed container is expired or already tracked for this
-   consent. A failed or malformed listing, or a live container it cannot
-   account for, keeps the fence. Each release is recorded in
+   minutes before the earliest such fence (for fences without metadata,
+   five minutes before the consent's `granted_at`). The listing's `status`
+   lags, so each listed container that is not expired or already tracked
+   for this consent is re-read (`GET /openai/v1/containers/{id}`); only a
+   404 or `expired` counts as gone. The fences are released only if every
+   such container is gone. A failed or malformed listing, an unreadable
+   container, or a live container it cannot account for, keeps the fence.
+   Each release is recorded in
    `fence_reconciliations`. Verify that the orchestrator identity can list
    containers.
    With Code Interpreter enabled, inspect itemized output for every response

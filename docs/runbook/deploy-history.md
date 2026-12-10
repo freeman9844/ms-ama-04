@@ -1554,3 +1554,12 @@ python -m ops smoke
   Usage | where TimeGenerated > ago(1d) | summarize GB = sum(Quantity) / 1000 by DataType | order by GB desc
   ```
 - **되돌릴 때:** 증분 배포라 Bicep에서 빼도 남습니다. `az monitor diagnostic-settings delete --name to-law --resource <sb ID>`, 같은 명령으로 `audit-to-law`(계정 ID)를 지웁니다. 상한은 `az monitor log-analytics workspace update -g rg-amalend -n log-amalend --quota -1`로 풉니다. 상한에 닿으면 그날 수집이 다음 재설정(`quotaNextResetTime`)까지 멈춥니다. 다음 `azd provision`(`ops pause`·`ops resume` 포함)은 상한을 다시 2 GB로 되돌립니다. 경보는 `az monitor scheduled-query delete -g rg-amalend -n alert-law-daily-cap`로 지웁니다.
+
+## 2026-12-10 동의 펜스 대조(PR #105, #106)
+
+- **#105 범위:** 실패한 평가 시도가 남긴 펜스(`assessment_runs`)를 삭제 흐름이 프로젝트 컨테이너 목록(`GET /openai/v1/containers`)과 대조해 풉니다. 시도 메타데이터(`started_at`·`stopped_at`)를 남기고, 멈춘 지 30분 또는 시작한 지 2시간 지난 펜스만 대조합니다. 대조 기록은 동의 문서 `fence_reconciliations`에 남습니다. 설계: [spec](../superpowers/specs/2026-12-10-consent-fence-reconcile-design.md).
+- **#105 배포 순서:** `window open` → `ops deploy orchestrator`(`func-<접미사>`) → `window close` → `ops smoke` `job-smoke-hwxvc5s` 성공.
+- **#106 범위:** 오래된 펜스 기준을 2시간에서 1시간으로 줄였습니다(sweep 재시도 20회 ≈ 95분 안에 들어오게). 재시도 한도를 다 쓴 동의도 남은 원인이 펜스 대조뿐이면 목록 대조만 계속해 펜스가 풀리면 삭제를 마칩니다.
+- **#106 배포 순서:** `window open` → `ops deploy orchestrator` → `window close` → `ops smoke` `job-smoke-dn8tg5c` 성공.
+- **배포 뒤 관찰:** 목록 호출 권한은 정상(200)이었습니다. 그러나 C2 smoke에서 멈춘 동의 1건은 계속 `fence_reconcile_deferred reason=live_containers count=16`으로 보류됐습니다. 16개는 두 smoke가 만든 컨테이너로, 목록에서는 만료 시각이 한참 지나도 `running`이고 개별 GET은 `expired`였습니다. 또 메타데이터 없는 레거시 펜스라 기준 0으로 프로젝트 전체(약 7,300개)를 읽느라 sweep 한 번에 약 4.5분이 걸렸습니다. 다음 PR에서 개별 GET 확인과 `granted_at` 기준으로 고칩니다.
+- **되돌릴 때:** #106만 되돌리려면 main `ebf8114`, #105까지 되돌리려면 그 앞 커밋 `ebf8114^1`에서 `ops deploy orchestrator`를 다시 합니다. 새 필드(`assessment_run_meta`, `fence_reconciliations`)는 예전 코드가 읽지 않아 무시됩니다.
