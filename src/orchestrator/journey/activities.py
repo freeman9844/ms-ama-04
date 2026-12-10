@@ -3,6 +3,7 @@
 활동은 (deps, payload) -> JSON 직렬화 가능한 값. function_app이 Deps를 주입한다.
 """
 
+import logging
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -33,6 +34,7 @@ from shared.repayment import usd_installments
 from shared.usd_source import UsdMarketplace, UsdProfile, UsdSettlement, UsdTaxFiling
 
 CONTAINERS = ("applications", "consents")
+log = logging.getLogger("journey.activities")
 ANALYST_MODEL = "gpt-5.6-sol"
 REVIEWER_MODEL = "gpt-5.6-luna"
 EW_MODEL = "gpt-5.6-luna"
@@ -385,6 +387,7 @@ def run_consent_agent(
         if doc.get("status") != "granted":
             raise ConsentEnded(consent_id)
         doc.setdefault("assessment_runs", []).append(run_id)
+        doc.setdefault("assessment_run_meta", {})[run_id] = {"started_at": deps.clock().isoformat()}
 
     if update_doc(deps.store, "consents", consent_id, consent_id, begin) is None:
         raise ConsentEnded(consent_id)
@@ -395,11 +398,29 @@ def run_consent_agent(
         complete = enumerated and complete is not False
         _remember_foundry(deps, consent_id, conversations, containers, run_id=run_id, complete=complete, final=False)
 
-    result = agent(ctx, runner=deps.agents, checkpoint=checkpoint, **settings)
-    # No finally: an interrupted producer may have created unreported targets.
+    try:
+        result = agent(ctx, runner=deps.agents, checkpoint=checkpoint, **settings)
+    except BaseException:
+        # No finally: an interrupted producer may have created unreported targets.
+        _mark_stopped(deps, consent_id, run_id)
+        raise
     _remember_foundry(deps, consent_id, result.conversations, getattr(result, "containers", []),
                       run_id=run_id, complete=complete is True)
     return result
+
+
+def _mark_stopped(deps: Deps, consent_id: str, run_id: str) -> None:
+    """The fence stays; only inventory reconciliation may release a stopped, incompletely enumerated attempt."""
+    def mutate(doc: dict) -> bool | None:
+        meta = doc.get("assessment_run_meta", {}).get(run_id)
+        if run_id not in doc.get("assessment_runs", []) or meta is None or "stopped_at" in meta:
+            return False
+        meta["stopped_at"] = deps.clock().isoformat()
+
+    try:
+        update_doc(deps.store, "consents", consent_id, consent_id, mutate)
+    except Exception:  # noqa: BLE001 - the stale-fence bound still covers an unmarked attempt
+        log.warning("fence_stop_mark_deferred")
 
 
 def _remember_foundry(
@@ -421,8 +442,12 @@ def _remember_foundry(
                 saved.append(c)
                 ids.add(c["id"])
         runs = consent.get("assessment_runs", [])
+        meta = consent.get("assessment_run_meta", {})
         if run_id in runs and complete and (final or consent.get("status") in ENDED_CONSENT):
             runs.remove(run_id)
+            meta.pop(run_id, None)
+        elif run_id in runs and final and not complete and "stopped_at" not in meta.get(run_id, {"stopped_at": None}):
+            meta[run_id]["stopped_at"] = deps.clock().isoformat()
         elif before == len(known) + len(saved):
             return False
         if consent.get("status") in ENDED_CONSENT:

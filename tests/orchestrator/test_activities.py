@@ -517,6 +517,41 @@ def test_unreported_assessment_result_is_not_evidence_of_empty_inventory(deps, m
     assert {"id": "cntr_returned", "deleted": False} in doc["foundry_containers"]
 
 
+def test_finished_attempt_marks_its_fence_stopped_but_keeps_it(deps, monkeypatch):
+    from agents.underwriting import AssessmentResult
+    grant, payload = assess_input(deps)
+    monkeypatch.setattr(activities, "assess", lambda *a, **kw: AssessmentResult(
+        None, [FLAG_ASSESSMENT_UNAVAILABLE], {}, ["conv_returned"], []))
+    assess_credit(with_deps(deps, agents=UnderwritingRunner()), payload)
+    cid = grant["consent_id"]
+    doc = deps.store.read("consents", cid, cid)
+    (run,) = doc["assessment_runs"]
+    assert set(doc["assessment_run_meta"][run]) == {"started_at", "stopped_at"}
+
+
+def test_interrupted_attempt_marks_its_fence_stopped(deps, monkeypatch):
+    grant, payload = assess_input(deps)
+
+    def crash(*a, **kw):
+        raise RuntimeError("synthetic")
+
+    monkeypatch.setattr(activities, "assess", crash)
+    with pytest.raises(RuntimeError):
+        assess_credit(with_deps(deps, agents=UnderwritingRunner()), payload)
+    cid = grant["consent_id"]
+    doc = deps.store.read("consents", cid, cid)
+    (run,) = doc["assessment_runs"]
+    assert "stopped_at" in doc["assessment_run_meta"][run]
+
+
+def test_complete_attempt_releases_fence_and_its_metadata(deps):
+    grant, payload = assess_input(deps)
+    assert assess_credit(with_deps(deps, agents=UnderwritingRunner()), payload)["assessment"]
+    cid = grant["consent_id"]
+    doc = deps.store.read("consents", cid, cid)
+    assert doc["assessment_runs"] == [] and doc.get("assessment_run_meta", {}) == {}
+
+
 def test_agent_settings_disabled_without_endpoints():
     assert agent_settings({}, lambda scope: "t") == {}
 
