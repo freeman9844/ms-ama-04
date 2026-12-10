@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 _SKIP_DIRS = {".venv", ".worktrees", "node_modules", ".git", ".superpowers"}
 _USES = re.compile(r"^\s*(?:-\s*)?uses:\s*(?P<ref>\S+)(?P<rest>.*)$")
@@ -43,3 +45,20 @@ def test_dockerfile_base_images_pinned_to_digest():
             if m and not _DIGEST.search(m["image"]):
                 bad.append(f"{df.relative_to(ROOT).as_posix()}:{n}: {m['image']}")
     assert not bad, "base images must be pinned by digest:\n" + "\n".join(bad)
+
+
+def _dependabot_dirs() -> dict[str, set[str]]:
+    config = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    dirs: dict[str, set[str]] = {}
+    for update in config["updates"]:
+        listed = update.get("directories") or [update.get("directory")]
+        dirs.setdefault(update["package-ecosystem"], set()).update(listed)
+    return dirs
+
+
+def test_dependabot_covers_all_manifests():
+    dirs = _dependabot_dirs()
+    docker = {"/" + df.parent.relative_to(ROOT).as_posix() for df in dockerfiles()}
+    assert {"/", "/src/orchestrator"} <= dirs.get("pip", set())
+    assert docker <= dirs.get("docker", set()), docker - dirs.get("docker", set())
+    assert {"/"} <= dirs.get("github-actions", set())
