@@ -179,29 +179,27 @@ and escalate; never unmask the public routes to run this test.
    transport and server errors are **pending**, not success. Check repair and
    notice reconciliation. For registry revocation, only HTTP 204 acknowledges
    the durable tombstone; retry 404, unexpected 2xx and transport failures.
-   Assessment, early-warning and collections workers fence each attempt on
-   its consent before calling Foundry. A crash or ambiguous response can leave
-   known targets **and** unknown ones. Keep proof and notice pending until
-   authorized same-project inventory and target reconciliation; neither age,
-   cleanup of known IDs nor successful redelivery clears an earlier fence.
-   The deletion flow performs that reconciliation for fences whose attempt
-   stopped (`assessment_run_meta[run].stopped_at`) at least 30 minutes ago,
-   since the server can keep running an abandoned response, whose attempt
-   started more than an hour ago, or which predate the metadata. It lists the
-   project's containers (`GET /openai/v1/containers`) created since five
-   minutes before the earliest such fence (for fences without metadata,
-   five minutes before the consent's `granted_at`). The listing's `status`
-   lags, so each listed container that is not expired or already tracked
-   for this consent is re-read (`GET /openai/v1/containers/{id}`); only a
-   404 or `expired` counts as gone. Reading a container refreshes its
-   `last_active_at`, so a container is re-read only after its listed
-   `last_active_at` plus `expires_after.minutes` plus five minutes; before
-   that it counts as live. The fences are released only if every
-   such container is gone. A failed or malformed listing, an unreadable
-   container, or a live container it cannot account for, keeps the fence.
-   Each release is recorded in
-   `fence_reconciliations`. Verify that the orchestrator identity can list
-   containers.
+   Assessment, early-warning and collections workers register every Foundry
+   target (conversation, container) on the consent **before** sending any
+   data, so the targets are known up front. Each attempt fences its consent
+   (`assessment_runs`, with `assessment_run_meta[run]` set to
+   `{"started_at": ..., "targets": "registered"}`) and releases the fence as
+   soon as the attempt ends, whether it succeeded or failed. If that release
+   write fails, the original result is kept and `fence_release_deferred` is
+   logged. The deletion flow deletes the registered targets; it does not list
+   the project's containers. A registered fence still present one hour after
+   its `started_at` is released as stale (`FENCE_STALE_AFTER`), and each such
+   release is recorded in `fence_reconciliations` (`reason: stale`). Fences
+   without the `targets: registered` marker predate pre-registration. They are
+   never released automatically; the log shows `fence_legacy_pending
+   ref=<sha12>` instead (`ref` is the first 12 hex characters of the consent
+   ID's SHA-256). To clear one by hand:
+   1. Confirm that the attempt's containers have expired: `last_active_at`
+      plus 20 minutes has passed, or a direct GET returns 404 or `expired`.
+   2. Remove the run from `assessment_runs` and its entry from
+      `assessment_run_meta` in the consent document.
+   3. Wait for the `repair_consent_deletions` timer (every five minutes) to
+      retry the deletion.
    With Code Interpreter enabled, inspect itemized output for every response
    round: top-level text alone cannot establish the container inventory.
    Retain container IDs from file citations as cleanup targets. A citation

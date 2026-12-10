@@ -1,5 +1,7 @@
 # 동의 삭제 펜스 인벤토리 대조 설계
 
+> 이 문서는 `2026-12-10-consent-fence-precreated-container-design.md`로 대체됐다.
+
 ## 1. 문제
 
 C2 배포 뒤 첫 smoke(`job-smoke-a2dh8em`, 신청 `smoke-20261210-080931`)가 동의 삭제 확인에서 실패했다.

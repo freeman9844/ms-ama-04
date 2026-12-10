@@ -373,6 +373,14 @@ def test_consent_check_fails_on_incomplete_proof_timeout_or_lost_record():
         sc.check_consent_deletion(CFG, http, token_for(http), lambda s: None, "smoke-e2e-test")
 
 
+def test_consent_check_timeout_reports_inventory_pending():
+    stuck = ok({**PROOF, "complete": False, "foundry_inventory_pending": True,
+                "items": [{"kind": "conversation", "target": "conv_1", "verified": False}]})
+    http = consent_http(app_doc("approved", consent=CONSENT), stuck)
+    with pytest.raises(sc.CheckFailed, match=r"inventory_pending=True"):
+        sc.check_consent_deletion(CFG, http, token_for(http), lambda s: None, "smoke-e2e-test")
+
+
 def test_withdrawn_application_ends_the_wait():
     http = journey_http(app_doc("withdrawn"))
     with pytest.raises(sc.CheckFailed, match="withdrawn"):

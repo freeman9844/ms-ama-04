@@ -310,7 +310,8 @@ def check_consent_deletion(cfg: dict, http: Http, token: TokenProvider, sleep: C
     else:
         pending = [f"{i.get('kind')}:{i.get('target')}" for i in (proof or {}).get("items", []) if not i.get("verified")]
         raise CheckFailed(f"{attempts * E2E_INTERVAL_SECONDS:.0f}초 안에 삭제 증명이 완료되지 않았습니다"
-                          f"(증명 {'있음' if proof else '없음'}, 미확인 {pending})")
+                          f"(증명 {'있음' if proof else '없음'}, 미확인 {pending}, "
+                          f"inventory_pending={(proof or {}).get('foundry_inventory_pending')})")
     consent = read_doc(cfg, http, token, "consents", consent_id) or {}
     if consent.get("status") != "expired":
         raise CheckFailed(f"동의 상태가 expired가 아닙니다: {consent.get('status')}")
