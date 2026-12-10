@@ -136,7 +136,7 @@ class AgentSpec:
         if self.uses_container_template:
             definition["structured_inputs"] = {
                 CONTAINER_INPUT: {
-                    "description": "이 실행이 쓰는 사전 생성 Code Interpreter 컨테이너 ID",
+                    "description": "ID of the pre-created Code Interpreter container used by this run",
                     "required": True,
                     "schema": {"type": "string"},
                 }

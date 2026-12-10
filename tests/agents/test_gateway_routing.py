@@ -94,6 +94,15 @@ def test_runner_raises_round_limit_for_routed_agents_only():
     assert inner.kwargs == [{"max_rounds": 12}, {"max_rounds": 3}, {}]
 
 
+def test_runner_forwards_register_for_routed_and_direct_agents():
+    inner = Inner()
+    runner = GatewayRunner(inner)
+    register = object()
+    runner.run(Spec("early-warning-investigator", "gpt-5.4"), "t", {}, register=register)
+    runner.run(Spec(JUDGE_AGENT, "gpt-5.4"), "t", {}, register=register)
+    assert [k["register"] for k in inner.kwargs] == [register, register]
+
+
 def test_connections_match_bicep_gateways():
     declared = re.findall(r"\{ name: '(gw-[a-z-]+)', tpm: \d+ \}", RESOURCES.read_text(encoding="utf-8"))
     assert sorted(declared) == sorted(CONNECTIONS.values())

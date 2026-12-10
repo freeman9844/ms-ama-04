@@ -2,6 +2,8 @@ import json
 import re
 from datetime import date
 
+import pytest
+
 from agents.early_warning import EwContext
 from agents.runtime import AgentRun
 from agents.usd_early_warning import (
@@ -148,6 +150,29 @@ class SequencedStage:
 
     def delete_container(self, container_id):
         return True
+
+
+def test_register_is_passed_and_its_error_propagates():
+    class Ended(Exception):
+        pass
+
+    class Registering(ScriptedStage):
+        def run(self, spec, input_text, handlers, *, register=None):
+            register("conv-1", ["cntr-1"])
+            return super().run(spec, input_text, handlers)
+
+    seen = []
+    ctx = usd_ctx([BANK_STRONG, RATING_DROP], "high")
+    investigate_usd(ctx, runner=Registering(out("high").model_dump()), model="gpt",
+                    register=lambda c, ids: seen.append((c, ids)))
+    assert seen[0] == ("conv-1", ["cntr-1"])
+
+    def ended(conversation_id, container_ids):
+        raise Ended()
+
+    with pytest.raises(Ended):
+        investigate_usd(usd_ctx([BANK_STRONG, RATING_DROP], "high"),
+                        runner=Registering(out("high").model_dump()), model="gpt", register=ended)
 
 
 def test_alert_severity_must_match_stage():

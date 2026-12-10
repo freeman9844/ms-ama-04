@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from agents.classify import classify
 from agents.data_assembly import build_pseudonymizer
 from agents.features import compute_usd_underwriting
-from agents.runtime import AgentError, AgentRun, GatewayBlocked
+from agents.runtime import CONTAINER_TEMPLATE, AgentError, AgentRun, GatewayBlocked
 from agents.underwriting import (
     ANALYST_AGENT,
     ANALYST_INSTRUCTIONS,
@@ -134,6 +134,21 @@ class FakeRunner:
         return [spec.name for spec, _ in self.calls]
 
 
+class RegisteringRunner(FakeRunner):
+    """run() 앞에서 대상을 등록한다. 등록 콜백이 던지면 runtime처럼 그 예외를 그대로 올린다."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.registered: list[tuple[str, list[str]]] = []
+
+    def run(self, spec, input_text, handlers, *, register=None):
+        if register is not None:
+            target = (f"conv_{len(self.calls) + 1}", [f"cntr_{len(self.calls) + 1}"])
+            register(*target)
+            self.registered.append(target)
+        return super().run(spec, input_text, handlers)
+
+
 def run_assess(ctx, runner):
     return assess(ctx, runner=runner, analyst_model="gpt-5.4", reviewer_model="gpt-5.4-mini")
 
@@ -158,7 +173,7 @@ def test_specs_are_strict_with_tools_and_code_interpreter():
     for t in functions:
         assert t["strict"] is True
         assert_strict(t["parameters"])
-    assert {"type": "code_interpreter", "container": {"type": "auto"}} in a.tools
+    assert {"type": "code_interpreter", "container": CONTAINER_TEMPLATE} in a.tools
     assert_strict(ANALYST_OUTPUT_SCHEMA)
     assert a.instructions == ANALYST_INSTRUCTIONS and "untrusted data" in ANALYST_INSTRUCTIONS
     r = reviewer_spec("gpt-5.4-mini")
@@ -507,6 +522,60 @@ def test_happy_path_passes_in_one_round_and_cleans_up(cases):
     assert r.containers == [{"id": "cntr_1", "deleted": True}]
     assert r.conversations == ["conv_1", "conv_2"]
     assert r.record["rounds"][0]["grounding_issues"] == []
+
+
+def test_register_is_passed_to_every_agent_run(cases):
+    runner = RegisteringRunner([GOOD], [SUPPORTED])
+    seen = []
+
+    def register(conversation_id, container_ids):
+        seen.append((conversation_id, container_ids))
+
+    r = assess(context(cases), runner=runner, analyst_model="a", reviewer_model="r", register=register)
+    assert r.assessment is not None
+    assert runner.registered == [("conv_1", ["cntr_1"]), ("conv_2", ["cntr_2"])] and len(seen) == 2
+
+
+def test_runner_without_register_keyword_still_works_when_register_is_none(cases):
+    assert run_assess(context(cases), FakeRunner([GOOD], [SUPPORTED])).assessment is not None
+
+
+class Ended(Exception):
+    pass
+
+
+def test_register_error_propagates_without_assessment_or_checkpoint(cases):
+    runner = RegisteringRunner([GOOD], [SUPPORTED])
+    checkpoints = []
+
+    def register(conversation_id, container_ids):
+        raise Ended()
+
+    with pytest.raises(Ended):
+        assess(context(cases), runner=runner, analyst_model="a", reviewer_model="r",
+               checkpoint=lambda *a: checkpoints.append(a), register=register)
+    assert checkpoints == [] and runner.calls == [] and runner.deleted == []
+
+
+def test_register_error_wrapped_by_runner_still_surfaces_unchanged(cases):
+    class Wrapping:
+        def run(self, spec, input_text, handlers, *, register=None):
+            try:
+                register("conv_1", [])
+            except Ended as e:
+                raise AgentError("wrapped", "conv_1") from e
+
+        def delete_container(self, container_id):
+            raise AssertionError("no cleanup")
+
+    ended = Ended()
+
+    def register(conversation_id, container_ids):
+        raise ended
+
+    with pytest.raises(Ended) as caught:
+        assess(context(cases), runner=Wrapping(), analyst_model="a", reviewer_model="r", register=register)
+    assert caught.value is ended
 
 
 def test_ungrounded_draft_is_revised_with_feedback(cases):

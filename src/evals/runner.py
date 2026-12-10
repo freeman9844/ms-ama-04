@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import Any, Protocol
 
 from agents.gateway import DIRECT_AGENTS, GATEWAY_MAX_ROUNDS, gateway_model
-from agents.runtime import AgentError, AgentRun, AgentSpec, ToolHandler
+from agents.runtime import AgentError, AgentRun, AgentSpec, Register, ToolHandler
 from evals.metering import Meter
 
 MAX_NAME = 63
@@ -18,7 +18,7 @@ GATEWAY_ERRORS = ("content_blocked", "rate_limited")
 
 class Agents(Protocol):
     def run(self, spec: AgentSpec, input_text: str, handlers: Mapping[str, ToolHandler], *,
-            max_rounds: int = ...) -> AgentRun: ...
+            max_rounds: int = ..., register: Register | None = ...) -> AgentRun: ...
     def delete_container(self, container_id: str) -> bool: ...
     def delete_conversation(self, conversation_id: str) -> str: ...
 
