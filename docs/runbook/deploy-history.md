@@ -1573,3 +1573,9 @@ python -m ops smoke
 - **배포 뒤 문제:** 그 동의는 30분 뒤에도 풀리지 않았습니다(`fence_reconcile_deferred reason=live_containers container=cntr_6b1a9b60…`, 12:50부터 반복). 두 번째 smoke가 12:30에 만든 컨테이너를 만료 전에 조회했고, 조회가 `last_active_at`을 갱신해 5분마다 만료가 미뤄졌습니다. 목록의 `last_active_at`은 이 갱신을 반영했습니다(13:45 sweep 뒤 13:45:12).
 - **수정:** 목록상 만료 시각(`last_active_at` + `expires_after.minutes` + 5분)이 지난 후보만 개별 조회합니다. 해제 판단은 그대로 개별 GET의 404·`expired`만 씁니다.
 - **되돌릴 때:** #107만 되돌리려면 main `b031854`에서 `ops deploy orchestrator`를 다시 합니다(목록 상태만 써서 멈춘 동의가 다시 풀리지 않을 수 있음).
+
+## 2026-12-10 동의 펜스 배포 결과(PR #108)
+
+- **#108 smoke:** `ops smoke` `job-smoke-m8o900p` 성공.
+- **보류:** 14:10\~14:30 KST 동안 삭제를 보류했고, 그 사이 조회(프로브)는 없었습니다.
+- **해제:** 14:35에 동의 `dc0a2709…`의 펜스를 풀었습니다.

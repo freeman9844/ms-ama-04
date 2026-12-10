@@ -111,7 +111,7 @@ class Outbox:
 
 
 class FailingRunner:
-    def run(self, spec, input_text, handlers):
+    def run(self, spec, input_text, handlers, *, register=None):
         raise AgentError("model down", "conv_x")
 
 
@@ -291,6 +291,45 @@ def test_underwrite_falls_back_to_rules_when_classification_raises(deps, monkeyp
     assert result["category_overrides"] == {} and result["features"] == baseline["features"]
 
 
+class ClassifierRunner:
+    """Captures the consent document at register time; counts calls that reach /responses."""
+
+    def __init__(self, deps, cid):
+        self.deps, self.cid, self.snapshot, self.responses = deps, cid, None, 0
+
+    def run(self, spec, input_text, handlers, *, register=None):
+        if register is not None:
+            register("conv_cls", [])
+            self.snapshot = deepcopy(self.deps.store.read("consents", self.cid, self.cid))
+        self.responses += 1
+        return AgentRun(spec.name, "1", "conv_cls", spec.output_model.model_validate({"items": []}), [], 10, 0)
+
+
+def test_semantic_records_conversation_before_call(deps):
+    consent, _ = assembled(deps)
+    cid = consent["consent_id"]
+    runner = ClassifierRunner(deps, cid)
+    d = with_deps(deps, decider=ScriptedDecider(("cannot_tell", 0.2)), agents=runner)
+    result = underwrite(d, underwrite_input(cid))
+    assert result["classification"]["metrics"]["fallback_items"] == 1
+    assert "conv_cls" in runner.snapshot["foundry_conversations"] and runner.snapshot.get("assessment_runs", []) == []
+    assert deps.store.read("consents", cid, cid)["foundry_conversations"].count("conv_cls") == 1
+
+
+def test_semantic_on_ended_consent_raises_and_never_responds(deps):
+    consent, _ = assembled(deps)
+    cid = consent["consent_id"]
+    end_consent(deps, cid)
+    before = stored_consent(deps, cid)
+    runner = ClassifierRunner(deps, cid)
+    d = with_deps(deps, decider=ScriptedDecider(("cannot_tell", 0.2)), agents=runner)
+    with pytest.raises(activities.ConsentEnded):
+        underwrite(d, underwrite_input(cid))
+    after = stored_consent(deps, cid)
+    assert runner.responses == 0
+    assert after.get("foundry_conversations") == before.get("foundry_conversations")
+
+
 def test_underwrite_records_fallback_conversations_for_deletion(deps):
     consent, _ = assembled(deps)
     cid = consent["consent_id"]
@@ -429,11 +468,13 @@ class UnderwritingRunner:
     def __init__(self):
         self.names, self.deleted = [], []
 
-    def run(self, spec, input_text, handlers):
-        self.names.append(spec.name)
-        n = len(self.names)
+    def run(self, spec, input_text, handlers, *, register=None):
+        n = len(self.names) + 1
         out = ANALYST_DRAFT if spec.name == ANALYST_AGENT else REVIEW
         containers = (f"cntr_{n}",) if spec.name == ANALYST_AGENT else ()
+        if register is not None:
+            register(f"conv_{n}", list(containers))
+        self.names.append(spec.name)  # Only calls that reached /responses.
         return AgentRun(spec.name, "1", f"conv_{n}", spec.output_model.model_validate(out), [], 10, 1, containers)
 
     def delete_container(self, container_id):
@@ -494,8 +535,11 @@ def test_assessment_in_flight_blocks_deletion_notice(deps, monkeypatch):
     monkeypatch.setattr(activities, "assess", finish_after_revoke)
     with pytest.raises(activities.ConsentEnded):
         assess_credit(deps, payload)
+    # Registration is refused once the consent ended, so nothing reaches /responses and the released fence
+    # lets the reopened deletion finish.
     proof = deps.store.read("deletion_proofs", cid, cid)
-    assert not proof["complete"] and any(i["target"] == "conv_1" for i in proof["items"])
+    assert deps.agents.names == [] and proof["complete"]
+    assert not any(i["target"] == "conv_1" for i in proof["items"])
 
 
 def test_assess_credit_without_agents_is_unavailable(deps):
@@ -505,51 +549,202 @@ def test_assess_credit_without_agents_is_unavailable(deps):
     assert result["attempt"] == {"outcome": "agents_disabled", "rounds": []}
 
 
-def test_unreported_assessment_result_is_not_evidence_of_empty_inventory(deps, monkeypatch):
+def stored_consent(deps, cid):
+    return deps.store.read("consents", cid, cid)
+
+
+def end_consent(deps, cid):
+    update_doc(deps.store, "consents", cid, cid, lambda doc: doc.update(status="expired"))
+
+
+class EndsBeforeRegister(UnderwritingRunner):
+    """The consent ends right before the `at`-th call registers its targets."""
+
+    def __init__(self, deps, cid, at):
+        super().__init__()
+        self.deps, self.cid, self.at = deps, cid, at
+        self.deleted_conversations = []
+
+    def run(self, spec, input_text, handlers, *, register=None):
+        if len(self.names) + 1 == self.at:
+            end_consent(self.deps, self.cid)
+        return super().run(spec, input_text, handlers, register=register)
+
+    def delete_conversation(self, conversation_id):
+        self.deleted_conversations.append(conversation_id)
+        return "deleted"
+
+    def conversation_exists(self, conversation_id):
+        return False
+
+
+def lifecycle_deps(deps):
+    from tests.orchestrator.test_consent_lifecycle import MemoryStore as LifecycleStore
+    return with_deps(deps, store=LifecycleStore())
+
+
+def test_fence_is_marked_registered_and_targets_recorded_before_responses(deps):
+    grant, payload = assess_input(deps)
+    cid, snaps = grant["consent_id"], []
+
+    class Snapshot(UnderwritingRunner):
+        def run(self, spec, input_text, handlers, *, register=None):
+            def spy(conversation_id, container_ids):
+                register(conversation_id, container_ids)
+                register(conversation_id, container_ids)  # Idempotent on redelivery of the same targets.
+                snaps.append(stored_consent(deps, cid))
+            return super().run(spec, input_text, handlers, register=spy)
+
+    assert assess_credit(with_deps(deps, agents=Snapshot()), payload)["assessment"]
+    snap = snaps[0]
+    (run,) = snap["assessment_runs"]
+    assert snap["assessment_run_meta"][run]["targets"] == "registered"
+    assert snap["foundry_conversations"] == ["conv_1"]
+    assert snap["foundry_containers"] == [{"id": "cntr_1", "deleted": False}]
+    assert snaps[1]["foundry_conversations"] == ["conv_1", "conv_2"]
+
+
+def test_finished_attempt_releases_fence(deps):
+    grant, payload = assess_input(deps)
+    assert assess_credit(with_deps(deps, agents=UnderwritingRunner()), payload)["assessment"]
+    c = stored_consent(deps, grant["consent_id"])
+    assert c["assessment_runs"] == [] and c["assessment_run_meta"] == {}
+    assert c["foundry_containers"] == [{"id": "cntr_1", "deleted": True}]  # The checkpoint updated `deleted`.
+
+
+def test_unenumerated_result_records_targets_and_releases_fence(deps, monkeypatch):
     from agents.underwriting import AssessmentResult
     grant, payload = assess_input(deps)
     monkeypatch.setattr(activities, "assess", lambda *a, **kw: AssessmentResult(
         None, [FLAG_ASSESSMENT_UNAVAILABLE], {}, ["conv_returned"], [{"id": "cntr_returned", "deleted": False}]))
     assess_credit(with_deps(deps, agents=UnderwritingRunner()), payload)
-    cid = grant["consent_id"]
-    doc = deps.store.read("consents", cid, cid)
-    assert doc["assessment_runs"] and "conv_returned" in doc["foundry_conversations"]
-    assert {"id": "cntr_returned", "deleted": False} in doc["foundry_containers"]
+    c = stored_consent(deps, grant["consent_id"])
+    assert c["assessment_runs"] == [] and c["assessment_run_meta"] == {}
+    assert "conv_returned" in c["foundry_conversations"]
+    assert {"id": "cntr_returned", "deleted": False} in c["foundry_containers"]
 
 
-def test_finished_attempt_marks_its_fence_stopped_but_keeps_it(deps, monkeypatch):
-    from agents.underwriting import AssessmentResult
+def test_interrupted_attempt_releases_fence(deps):
     grant, payload = assess_input(deps)
-    monkeypatch.setattr(activities, "assess", lambda *a, **kw: AssessmentResult(
-        None, [FLAG_ASSESSMENT_UNAVAILABLE], {}, ["conv_returned"], []))
-    assess_credit(with_deps(deps, agents=UnderwritingRunner()), payload)
-    cid = grant["consent_id"]
-    doc = deps.store.read("consents", cid, cid)
-    (run,) = doc["assessment_runs"]
-    assert set(doc["assessment_run_meta"][run]) == {"started_at", "stopped_at"}
+
+    class Interrupted(UnderwritingRunner):
+        def run(self, spec, input_text, handlers, *, register=None):
+            register("conv_1", ["cntr_1"])
+            raise TimeoutError("synthetic")
+
+    assert assess_credit(with_deps(deps, agents=Interrupted()), payload)["assessment"] is None
+    c = stored_consent(deps, grant["consent_id"])
+    assert c["assessment_runs"] == [] and c["assessment_run_meta"] == {}
+    assert "conv_1" in c["foundry_conversations"] and {"id": "cntr_1", "deleted": False} in c["foundry_containers"]
 
 
-def test_interrupted_attempt_marks_its_fence_stopped(deps, monkeypatch):
+def test_crashed_attempt_releases_fence_and_keeps_its_exception(deps, monkeypatch):
     grant, payload = assess_input(deps)
 
     def crash(*a, **kw):
         raise RuntimeError("synthetic")
 
     monkeypatch.setattr(activities, "assess", crash)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="synthetic"):
         assess_credit(with_deps(deps, agents=UnderwritingRunner()), payload)
-    cid = grant["consent_id"]
-    doc = deps.store.read("consents", cid, cid)
-    (run,) = doc["assessment_runs"]
-    assert "stopped_at" in doc["assessment_run_meta"][run]
+    assert stored_consent(deps, grant["consent_id"])["assessment_runs"] == []
 
 
-def test_complete_attempt_releases_fence_and_its_metadata(deps):
+def test_register_on_ended_consent_records_nothing(deps):
+    deps = lifecycle_deps(deps)
     grant, payload = assess_input(deps)
-    assert assess_credit(with_deps(deps, agents=UnderwritingRunner()), payload)["assessment"]
     cid = grant["consent_id"]
-    doc = deps.store.read("consents", cid, cid)
-    assert doc["assessment_runs"] == [] and doc.get("assessment_run_meta", {}) == {}
+    runner = EndsBeforeRegister(deps, cid, at=1)
+    with pytest.raises(activities.ConsentEnded):
+        assess_credit(with_deps(deps, agents=runner), payload)
+    c = stored_consent(deps, cid)
+    assert runner.names == [] and c["assessment_runs"] == []
+    assert "conv_1" not in c.get("foundry_conversations", []) and not c.get("foundry_containers")
+    assert not c.get("foundry_repair_pending")
+
+
+def test_consent_ends_between_analyst_and_reviewer(deps):
+    deps = lifecycle_deps(deps)
+    grant, payload = assess_input(deps)
+    cid = grant["consent_id"]
+    runner = EndsBeforeRegister(deps, cid, at=2)
+    with pytest.raises(activities.ConsentEnded):
+        assess_credit(with_deps(deps, agents=runner), payload)
+    c = stored_consent(deps, cid)
+    assert runner.names == [ANALYST_AGENT] and c["foundry_conversations"] == ["conv_1"]
+    assert c["assessment_runs"] == [] and c["assessment_run_meta"] == {}
+    # Releasing the fence re-runs the deletion that the in-flight attempt held open.
+    assert runner.deleted_conversations == ["conv_1"]
+    assert deps.store.read("deletion_proofs", cid, cid)["complete"] and not c.get("foundry_repair_pending")
+
+
+@pytest.mark.parametrize("raises", [True, False])
+def test_fence_release_write_failure_keeps_original_outcome(deps, monkeypatch, caplog, raises):
+    from agents.underwriting import AssessmentResult
+    grant, payload = assess_input(deps)
+    cid = grant["consent_id"]
+    real, down = activities.update_doc, []
+
+    def flaky(*args, **kwargs):
+        if down:
+            raise RuntimeError("synthetic-cosmos-body")
+        return real(*args, **kwargs)
+
+    def attempt(*a, register, **kw):
+        register("conv_1", ["cntr_1"])
+        down.append(True)
+        if raises:
+            raise TimeoutError("synthetic")
+        return AssessmentResult(None, [FLAG_ASSESSMENT_UNAVAILABLE], {}, ["conv_1"], [])
+
+    monkeypatch.setattr(activities, "update_doc", flaky)
+    monkeypatch.setattr(activities, "assess", attempt)
+    worker = with_deps(deps, agents=UnderwritingRunner())
+    if raises:
+        with pytest.raises(TimeoutError, match="synthetic"):
+            assess_credit(worker, payload)
+    else:
+        assert assess_credit(worker, payload)["assessment"] is None
+    assert "fence_release_deferred RuntimeError" in caplog.text and "synthetic-cosmos-body" not in caplog.text
+    assert "foundry_repair_deferred" not in caplog.text
+    assert cid not in caplog.text
+    c = stored_consent(deps, cid)
+    assert len(c["assessment_runs"]) == 1 and c["foundry_conversations"] == ["conv_1"]
+
+
+def test_repair_failure_after_fence_release_logs_repair_deferred(deps, monkeypatch, caplog):
+    import journey.consent as consent_mod
+    deps = lifecycle_deps(deps)
+    grant, payload = assess_input(deps)
+    cid = grant["consent_id"]
+
+    def broken_repair(*args, **kwargs):
+        raise RuntimeError("synthetic-repair-body")
+
+    monkeypatch.setattr(consent_mod, "repair_foundry", broken_repair)
+    runner = EndsBeforeRegister(deps, cid, at=2)
+    with pytest.raises(activities.ConsentEnded):
+        assess_credit(with_deps(deps, agents=runner), payload)
+    assert "foundry_repair_deferred RuntimeError" in caplog.text
+    assert "fence_release_deferred" not in caplog.text and "synthetic-repair-body" not in caplog.text
+    c = stored_consent(deps, cid)
+    assert c["assessment_runs"] == [] and c["foundry_repair_pending"]
+
+
+def test_register_targets_is_idempotent_and_refuses_ended_consent(deps):
+    deps.store.upsert("consents", {"id": "c1", "status": "granted", "foundry_containers": [{"id": "k", "deleted": True}]})
+    activities._register_targets(deps, "c1", "a", ["k", "n"])
+    activities._register_targets(deps, "c1", "a", ["k", "n"])
+    doc = stored_consent(deps, "c1")
+    assert doc["foundry_conversations"] == ["a"]
+    assert doc["foundry_containers"] == [{"id": "k", "deleted": True}, {"id": "n", "deleted": False}]
+    end_consent(deps, "c1")
+    etag = deps.store.etags[("consents", "c1")]
+    with pytest.raises(activities.ConsentEnded):
+        activities._register_targets(deps, "c1", "b", ["m"])
+    assert deps.store.etags[("consents", "c1")] == etag
+    with pytest.raises(activities.ConsentEnded):
+        activities._register_targets(deps, "missing", "b", [])
 
 
 def test_agent_settings_disabled_without_endpoints():

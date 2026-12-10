@@ -52,6 +52,19 @@ def test_metered_runner_records_usage_and_delegates():
     assert r.delete_conversation("c") == "deleted"
 
 
+def test_metered_runner_forwards_register():
+    seen = {}
+
+    class Kwargs(Runner):
+        def run(self, spec, text, handlers, **kwargs):
+            seen.update(kwargs)
+            return super().run(spec, text, handlers)
+
+    register = object()
+    MeteredRunner(Kwargs()).run(SPEC, "x", {}, register=register)
+    assert seen["register"] is register
+
+
 def test_failed_agent_call_counts_call_only():
     r = MeteredRunner(Runner(fail=True))
     with pytest.raises(RuntimeError):

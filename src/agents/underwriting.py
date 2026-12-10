@@ -19,7 +19,7 @@ from agents.classify import Category
 from agents.evidence import build_catalog
 from agents.features import WATCH_METRICS
 from agents.grounding import close
-from agents.runtime import AgentError, AgentRun, AgentSpec, ToolHandler
+from agents.runtime import CONTAINER_TEMPLATE, AgentError, AgentRun, AgentSpec, Register, ToolHandler
 from agents import usd_language
 from shared.product_context import is_usd, require_product
 from shared.money import format_usd
@@ -129,7 +129,7 @@ ANALYST_TOOLS: tuple[dict[str, Any], ...] = (
             "limit": {"type": "integer"},
         },
     ),
-    {"type": "code_interpreter", "container": {"type": "auto"}},
+    {"type": "code_interpreter", "container": CONTAINER_TEMPLATE},
 )
 
 _CLAIM_SCHEMA = {
@@ -313,7 +313,8 @@ def reviewer_spec(model: str) -> AgentSpec:
 
 
 class AgentRunner(Protocol):
-    def run(self, spec: AgentSpec, input_text: str, handlers: Mapping[str, ToolHandler]) -> AgentRun: ...
+    def run(self, spec: AgentSpec, input_text: str, handlers: Mapping[str, ToolHandler], *,
+            register: Register | None = None) -> AgentRun: ...
     def delete_container(self, container_id: str) -> bool: ...
 
 
@@ -679,9 +680,11 @@ TargetCheckpoint = Callable[[list[str], list[dict[str, Any]], bool], None]
 
 
 class _Session:
-    def __init__(self, runner: AgentRunner, checkpoint: TargetCheckpoint | None = None) -> None:
+    def __init__(self, runner: AgentRunner, checkpoint: TargetCheckpoint | None = None,
+                 register: Register | None = None) -> None:
         self.runner = runner
         self.checkpoint = checkpoint
+        self.register = register
         self.conversations: list[str] = []
         self.containers: list[dict[str, Any]] = []
 
@@ -700,12 +703,29 @@ class _Session:
             self.checkpoint([conversation_id] if conversation_id else [], checked, complete and bool(conversation_id))
 
     def run(self, spec: AgentSpec, text: str, handlers: Mapping[str, ToolHandler]) -> tuple[AgentRun | None, str | None]:
+        kwargs: dict[str, Any] = {}
+        register_error: list[Exception] = []
+        if self.register is not None:
+            register = self.register
+
+            def guarded(conversation_id: str, container_ids: list[str]) -> None:
+                try:
+                    register(conversation_id, container_ids)
+                except Exception as e:
+                    register_error.append(e)
+                    raise
+
+            kwargs["register"] = guarded
         try:
-            run = self.runner.run(spec, text, handlers)
-        except AgentError as e:
-            conversation, containers, error = e.conversation_id, e.containers, str(e)[:300]
+            run = self.runner.run(spec, text, handlers, **kwargs)
         except Exception as e:  # noqa: BLE001 - 토큰 발급 실패 등도 심사 흐름을 멈추지 않는다
-            conversation, containers, error = None, (), f"{type(e).__name__}: {e}"[:300]
+            if register_error:
+                # 런타임이 빈 대상을 이미 지웠다. 끝난 동의를 체크포인트하면 repair 경로가 열리므로 정리하지 않는다.
+                raise register_error[0]
+            if isinstance(e, AgentError):
+                conversation, containers, error = e.conversation_id, e.containers, str(e)[:300]
+            else:
+                conversation, containers, error = None, (), f"{type(e).__name__}: {e}"[:300]
         else:
             self.cleanup(run.conversation_id, run.containers, complete=True)
             return run, None
@@ -722,8 +742,9 @@ def assess(
     reviewer_model: str,
     max_rounds: int = MAX_ROUNDS,
     checkpoint: TargetCheckpoint | None = None,
+    register: Register | None = None,
 ) -> AssessmentResult:
-    session = _Session(runner, checkpoint)
+    session = _Session(runner, checkpoint, register)
     analyst, reviewer = analyst_spec(analyst_model), reviewer_spec(reviewer_model)
     models = {"analyst": analyst_model, "reviewer": reviewer_model}
     if ctx.policy.get("decision") not in ("eligible", "refer", "ineligible"):

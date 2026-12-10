@@ -8,9 +8,11 @@ probe(2026-10-31)로 확인한 REST 형태만 쓴다.
 """
 
 import json
+import logging
 import math
 import time
 from collections.abc import Callable, Mapping
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,6 +21,13 @@ from pydantic import BaseModel, ValidationError
 
 AGENTS_API_VERSION = "v1"
 ToolHandler = Callable[[dict[str, Any]], dict[str, Any]]
+Register = Callable[[str, list[str]], None]
+# 사전 생성한 Code Interpreter 컨테이너를 에이전트 정의의 템플릿 자리에 끼우는 구조화 입력 이름.
+CONTAINER_INPUT = "container_id"
+CONTAINER_TEMPLATE = "{{container_id}}"
+CONTAINER_EXPIRES_AFTER = {"anchor": "last_active_at", "minutes": 20}
+
+log = logging.getLogger(__name__)
 
 
 class AgentError(RuntimeError):
@@ -105,8 +114,12 @@ class AgentSpec:
     # 게이트웨이 429와 연결 단계 오류를 다시 보낼 최대 횟수(지수 백오프). 에이전트 정의에는 들어가지 않는다.
     throttle_retries: int = 1
 
+    @property
+    def uses_container_template(self) -> bool:
+        return any(t.get("type") == "code_interpreter" and t.get("container") == CONTAINER_TEMPLATE for t in self.tools)
+
     def definition(self) -> dict[str, Any]:
-        return {
+        definition: dict[str, Any] = {
             "kind": "prompt",
             "model": self.model,
             "instructions": self.instructions,
@@ -120,6 +133,15 @@ class AgentSpec:
                 }
             },
         }
+        if self.uses_container_template:
+            definition["structured_inputs"] = {
+                CONTAINER_INPUT: {
+                    "description": "ID of the pre-created Code Interpreter container used by this run",
+                    "required": True,
+                    "schema": {"type": "string"},
+                }
+            }
+        return definition
 
 
 @dataclass(frozen=True)
@@ -349,12 +371,43 @@ class FoundryAgents:
         handlers: Mapping[str, ToolHandler],
         *,
         max_rounds: int = 6,
+        register: Register | None = None,
     ) -> AgentRun:
         version = self.ensure_agent(spec)
         conversation_id = self._call("POST", "/openai/v1/conversations", {}, throttle_retries=spec.throttle_retries)["id"]
         containers: list[str] = []
+        container_id: str | None = None
+        with self._tagged(conversation_id, containers):
+            if spec.uses_container_template:
+                created = self._call(
+                    "POST",
+                    "/openai/v1/containers",
+                    {"name": spec.name, "expires_after": CONTAINER_EXPIRES_AFTER},
+                    conversation_id,
+                    throttle_retries=spec.throttle_retries,
+                )
+                container_id = created.get("id")
+                if not isinstance(container_id, str) or not container_id:
+                    raise AgentError("Incomplete container creation")
+                containers.append(container_id)
+        if register is not None:
+            try:
+                register(conversation_id, list(containers))
+            except Exception:
+                # 등록이 안 됐으니 아무도 지우지 않는 대상이다. 정리 실패는 삼키고 원래 예외를 그대로 올린다.
+                for cid in containers:
+                    with suppress(Exception):
+                        self.delete_container(cid)
+                self.delete_conversation(conversation_id)
+                raise
+        with self._tagged(conversation_id, containers):
+            return self._loop(spec, version, conversation_id, input_text, handlers, max_rounds, containers, container_id)
+
+    @staticmethod
+    @contextmanager
+    def _tagged(conversation_id: str, containers: list[str]):
         try:
-            return self._loop(spec, version, conversation_id, input_text, handlers, max_rounds, containers)
+            yield
         except AgentError as e:
             raise type(e)(str(e), conversation_id, tuple(containers)) from e
         except Exception as e:  # noqa: BLE001 - 정리(컨테이너 삭제·대화 기록)에 필요한 ID를 잃지 않는다
@@ -395,44 +448,6 @@ class FoundryAgents:
             return False
         return True if status is not None and 200 <= status < 300 else None
 
-    def container_gone(self, container_id: str) -> bool | None:
-        """Read one container: 404 or expired = gone. The list endpoint can lag and report it running."""
-        try:
-            r = self._client.request("GET", self._base + f"/openai/v1/containers/{container_id}",
-                                     headers={"Authorization": f"Bearer {self._token()}"})
-            if r.status_code == 404:
-                return True
-            status = r.json().get("status") if 200 <= r.status_code < 300 else None
-        except Exception:  # noqa: BLE001 - an unreadable container is unknown, not gone
-            return None
-        return status == "expired" if isinstance(status, str) else None
-
-    def list_containers(self, created_after: int) -> list[dict[str, Any]] | None:
-        """Project containers created at or after `created_after` (unix s), newest first. None = inventory unknown."""
-        found: list[dict[str, Any]] = []
-        after: str | None = None
-        try:
-            while True:
-                query = "limit=100&order=desc" + (f"&after={after}" if after else "")
-                page = self._call("GET", f"/openai/v1/containers?{query}")
-                data = page.get("data")
-                if not isinstance(data, list):
-                    return None
-                for item in data:
-                    if not (isinstance(item, dict) and isinstance(item.get("id"), str)
-                            and isinstance(item.get("created_at"), int) and isinstance(item.get("status"), str)):
-                        return None
-                    if item["created_at"] < created_after:
-                        return found
-                    found.append(item)
-                if not page.get("has_more"):
-                    return found
-                after = page.get("last_id")
-                if not isinstance(after, str) or not after:
-                    return None
-        except Exception:  # noqa: BLE001 - 목록을 다 못 보면 미확인이다
-            return None
-
     def _loop(
         self,
         spec: AgentSpec,
@@ -442,6 +457,7 @@ class FoundryAgents:
         handlers: Mapping[str, ToolHandler],
         max_rounds: int,
         containers: list[str],
+        container_id: str | None = None,
     ) -> AgentRun:
         ref = {"type": "agent_reference", "name": spec.name}
         itemized = any(tool.get("type") == "code_interpreter" for tool in spec.tools)
@@ -451,10 +467,17 @@ class FoundryAgents:
 
         def respond(payload: Any) -> dict[str, Any]:
             body = {"agent_reference": ref, "conversation": conversation_id, "input": payload}
+            if container_id:
+                body["structured_inputs"] = {CONTAINER_INPUT: container_id}
             response = self._call(
                 "POST", "/openai/v1/responses", body, conversation_id, throttle_retries=spec.throttle_retries
             )
-            _collect_containers(response, containers, itemized=itemized)
+            known = len(containers)
+            try:
+                _collect_containers(response, containers, itemized=itemized)
+            finally:
+                if container_id and len(containers) > known:
+                    log.warning("unexpected_container")
             if itemized and response.get("status") != "completed":
                 raise _status_error(response, conversation_id)
             return response

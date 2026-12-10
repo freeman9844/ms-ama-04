@@ -22,7 +22,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from agents import usd_language
-from agents.runtime import AgentSpec, ToolHandler
+from agents.runtime import AgentSpec, Register, ToolHandler
 from agents.underwriting import AgentRunner, TargetCheckpoint, _fn, _Session
 from shared.contracts import HardshipCategory, UsdProduct
 from shared.money import format_usd
@@ -346,10 +346,10 @@ def _fallback(ctx: CollectionsContext, reason: str) -> CollectionsResult:
 
 
 def act(ctx: CollectionsContext, *, runner: AgentRunner | None, model: str,
-        checkpoint: TargetCheckpoint | None = None) -> CollectionsResult:
+        checkpoint: TargetCheckpoint | None = None, register: Register | None = None) -> CollectionsResult:
     if runner is None:
         return _fallback(ctx, "agents_disabled")
-    session = _Session(runner, checkpoint)
+    session = _Session(runner, checkpoint, register)
     text = ctx.mask(f"Review missed installment {ctx.case.installment_no}.")
     run, _ = session.run(collections_spec(model), text, ctx.handlers())
     if run is None:

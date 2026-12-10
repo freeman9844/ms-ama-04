@@ -132,7 +132,9 @@ class ScriptedAgents:
     def stage_agent(self):
         return StageAgents()
 
-    def run(self, spec, input_text, handlers):
+    def run(self, spec, input_text, handlers, *, register=None):
+        if register is not None:
+            register(f"conv-{len(self.calls) + 1}", [])
         self.calls.append(spec.name)
         if spec.name == EW_AGENT:
             run = self.stage_agent().run(spec, input_text, handlers)
@@ -631,9 +633,11 @@ class StageAgents:
     def adjust(self, base, stage):
         return ""
 
-    def run(self, spec, input_text, handlers):
+    def run(self, spec, input_text, handlers, *, register=None):
         if spec.name != EW_AGENT:
             raise RuntimeError("Offline collections fallback")
+        if register is not None:
+            register(f"conv-{self.calls + 1}", [])
         self.calls += 1
         base = handlers["get_baseline"]({})
         stage = self.stage(base)
@@ -2376,9 +2380,10 @@ def test_monitoring_withdrawal_during_remote_call(mock_app, producer, confirmed,
     approved_loan(deps)
 
     class Withdrawing(FoundryRunner):
-        def run(self, spec, text, handlers):
+        def run(self, spec, text, handlers, *, register):
             if spec.name != producer:
-                return ScriptedAgents().run(spec, text, handlers)
+                return ScriptedAgents().run(spec, text, handlers, register=register)
+            register("conv_partial", ["known_partial"])  # Targets are recorded before the remote call.
             cid = loan(deps)["monitoring"]["consent_id"]
             with pytest.raises(IncompleteDeletion):
                 delete_consent_data(worker, end(cid))
@@ -2393,14 +2398,10 @@ def test_monitoring_withdrawal_during_remote_call(mock_app, producer, confirmed,
     assert loan(deps)["monitoring"]["status"] == "stopped"
     cid = loan(deps)["monitoring"]["consent_id"]
     proof = deps.store.read("deletion_proofs", cid, cid)
-    assert proof["complete"] is confirmed and proof["event_published"] is False
-    notice = {"consent_id": cid, "kind": "deletion"}
-    if confirmed:
-        assert send_consent_notice(deps, notice)["kind"] == "deletion"
-    else:
-        assert {"conv_partial", "known_partial"} <= {i["target"] for i in proof["items"] if i["verified"]}
-        with pytest.raises(LookupError):
-            send_consent_notice(deps, notice)
+    # The targets were registered before the remote call and the attempt released its fence on either outcome.
+    assert proof["complete"] is True and proof["event_published"] is False
+    assert {"conv_partial", "known_partial"} <= {i["target"] for i in proof["items"] if i["verified"]}
+    assert send_consent_notice(deps, {"consent_id": cid, "kind": "deletion"})["kind"] == "deletion"
     assert "synthetic-private-error" not in caplog.text
 
 
@@ -2424,8 +2425,9 @@ def test_service_bus_withdrawal_stops_only_matching_delivery(mock_app, monkeypat
     calls = []
 
     class Withdrawing(FoundryRunner):
-        def run(self, spec, text, handlers):
+        def run(self, spec, text, handlers, *, register):
             assert spec.name == producer
+            register("conv_partial", [])
             calls.append(spec.name)
             with pytest.raises(IncompleteDeletion):
                 delete_consent_data(worker, end(cid))
@@ -2561,9 +2563,9 @@ def test_withdrawal_cannot_overwrite_terminal_repayment_delivery(mock_app, monke
     assert len(outbox.sent) == before
 
 
-def test_collections_crash_and_redelivery_cannot_certify_first_attempt(mock_app, monkeypatch):
+def test_collections_crash_and_redelivery_certifies_registered_first_attempt(mock_app, monkeypatch):
     from journey.activities import Conflict
-    from journey.consent import IncompleteDeletion, delete_consent_data
+    from journey.consent import delete_consent_data
     from tests.orchestrator.test_consent_lifecycle import FoundryRunner, MemoryRaw as DeletableRaw, end
 
     deps, _, case = missed_without_agents(mock_app, raw=DeletableRaw())
@@ -2576,11 +2578,12 @@ def test_collections_crash_and_redelivery_cannot_certify_first_attempt(mock_app,
         pass
 
     class Interrupted(FoundryRunner):
-        def run(self, *args):
+        def run(self, *args, register):
             calls.append(True)
             if len(calls) == 1:
+                register("conv_lost", [])
                 raise LostWorker
-            return ScriptedAgents().run(*args)
+            return ScriptedAgents().run(*args, register=register)
 
     worker = replace(deps, agents=Interrupted())
     def deliver():
@@ -2594,8 +2597,10 @@ def test_collections_crash_and_redelivery_cannot_certify_first_attempt(mock_app,
     with pytest.raises(LostWorker):
         deliver()
     assert deliver() and deliver() is None
-    with pytest.raises(IncompleteDeletion):
-        delete_consent_data(worker, end(cid))
+    # The crashed attempt registered its conversation before sending data and released its fence.
+    assert delete_consent_data(worker, end(cid))["complete"]
+    proof = deps.store.read("deletion_proofs", cid, cid)
+    assert "conv_lost" in {i["target"] for i in proof["items"] if i["verified"]}
 
 
 def test_missed_payment_creates_proposal_and_pauses_without_contact(mock_app):
@@ -2609,9 +2614,11 @@ def test_missed_payment_creates_proposal_and_pauses_without_contact(mock_app):
 class FirstMissAgents(ScriptedAgents):
     """Collections: 어려움 신호 없이 사전 승인 스크립트(missed_payment)만 제안한다."""
 
-    def run(self, spec, input_text, handlers):
+    def run(self, spec, input_text, handlers, *, register=None):
         if spec.name == EW_AGENT:
-            return super().run(spec, input_text, handlers)
+            return super().run(spec, input_text, handlers, register=register)
+        if register is not None:
+            register(f"conv-{len(self.calls) + 1}", [])
         self.calls.append(spec.name)
         assert handlers["propose"]({"script_id": "missed_payment", "reason": "The installment did not clear."}) == {"accepted": True}
         output = {"decision": "proposed", "reason": "Proposed a missed payment notice."}

@@ -36,11 +36,9 @@ LIFECYCLE_ORCHESTRATOR = "consent_lifecycle"
 PROOFS_CONTAINER = "deletion_proofs"
 # sweep이 원천 쓰기 없이 끝난 동의의 삭제를 다시 시도하는 상한(증명 attempts 기준). 이후는 운영자 명령으로 처리한다.
 MAX_SWEEP_DELETION_ATTEMPTS = 20
-# 끝나지 않았다고 표시된 시도라도 이보다 오래되면 작업자가 죽은 것으로 보고 인벤토리 대조 후보로 삼는다(Flex 기본 실행 한도 30분).
-FENCE_STALE_AFTER = timedelta(hours=1)  # Function timeout (30 min) + FENCE_STOP_GRACE, inside the sweep attempt cap.
-# A client-side stop does not stop the server-side response, which can still create a container.
-FENCE_STOP_GRACE = timedelta(minutes=30)
-FENCE_CLOCK_SKEW = timedelta(minutes=5)
+# 끝나지 않았다고 표시된 시도라도 이보다 오래되면 작업자가 죽은 것으로 보고 펜스를 푼다. 안전 조건이 아니라
+# "그 작업자가 끝났다"를 보장하는 여유다(Function 실행 한도 30분, sweep 시도 상한 안).
+FENCE_STALE_AFTER = timedelta(hours=1)
 COMMANDS = ("revoke", "expire_now", "remind_now", "purpose_end")
 ACTIVE = ("Running", "Pending")
 # 끝낸 동작 → (삭제 사유, 계기)
@@ -190,10 +188,10 @@ def _retry_deletion(deps: Deps, consent: dict, ref: str) -> None:
 
 
 def _fence_released(deps: Deps, consent: dict, proof: dict) -> bool:
-    """After the attempt cap, keep reconciling (one listing, no remote deletes) when only the fence is left."""
+    """After the attempt cap, keep releasing stale fences (no remote calls) when only the fence is left."""
     if not proof.get("foundry_inventory_pending") or not all(i.get("verified") for i in proof.get("items", [])):
         return False
-    return not _reconcile_fences(deps, consent).get("assessment_runs")
+    return not _release_stale_fences(deps, consent).get("assessment_runs")
 
 
 def sweep_raw_repairs(deps: Deps) -> None:
@@ -282,99 +280,47 @@ def _publish_ended(deps: Deps, proof: dict[str, Any]) -> None:
         proof["event_error"] = _error(e)
 
 
-def _fence_cutoffs(consent: dict, now: datetime) -> dict[str, int]:
-    """Fences eligible for inventory reconciliation → earliest container creation time (unix s) to inspect."""
+def _classify_fences(consent: dict, now: datetime) -> tuple[list[str], list[str]]:
+    """Split a consent's fences into (stale, legacy). A fresh registered fence is in neither."""
     meta = consent.get("assessment_run_meta", {})
-    cutoffs: dict[str, int] = {}
+    stale: list[str] = []
+    legacy: list[str] = []
     for run in consent.get("assessment_runs", []):
         entry = meta.get(run)
         try:
-            started = datetime.fromisoformat(entry["started_at"])
-            stopped = entry.get("stopped_at")
-            eligible = (now - started >= FENCE_STALE_AFTER
-                        or (stopped is not None and now - datetime.fromisoformat(stopped) >= FENCE_STOP_GRACE))
+            registered = entry["targets"] == "registered"
+            age = now - datetime.fromisoformat(entry["started_at"])
         except (KeyError, TypeError, ValueError):
-            cutoffs[run] = _granted_cutoff(consent)  # Legacy or unreadable fence: nothing older than the consent.
+            legacy.append(run)
             continue
-        if eligible:
-            cutoffs[run] = max(0, int((started - FENCE_CLOCK_SKEW).timestamp()))
-    return cutoffs
+        if not registered:
+            legacy.append(run)
+        elif age >= FENCE_STALE_AFTER:
+            stale.append(run)
+    return stale, legacy
 
 
-def _granted_cutoff(consent: dict) -> int:
-    try:
-        return max(0, int((datetime.fromisoformat(consent["granted_at"]) - FENCE_CLOCK_SKEW).timestamp()))
-    except (KeyError, TypeError, ValueError):
-        return 0
+def _release_stale_fences(deps: Deps, consent: dict) -> dict:
+    """Release fences left by a dead worker. Their targets were registered before any data was sent, so no remote call is needed.
 
-
-def _listed_expiry(container: dict) -> datetime | None:
-    """When the listing says this container idles out; None if the listing does not say."""
-    try:
-        minutes = container["expires_after"]["minutes"]
-        active = container["last_active_at"]
-        if not isinstance(active, int) or not isinstance(minutes, int | float):
-            return None
-        return datetime.fromtimestamp(active + minutes * 60, UTC)
-    except (KeyError, TypeError, ValueError, OverflowError, OSError):
-        return None
-
-
-def _confirmed_live(deps: Deps, candidates: list[dict]) -> list[dict]:
-    """The list endpoint's status lags; ask each container itself. One confirmed-live container is enough to defer.
-
-    Retrieving a container refreshes its last_active_at, so a container is read only after its listed idle expiry.
+    A fence without the registered marker predates pre-registration: it is never released here.
     """
-    probe = getattr(deps.agents, "container_gone", None)
-    if probe is None:
-        return candidates
     now = deps.clock()
-    for c in candidates:
-        expiry = _listed_expiry(c)
-        if expiry is not None and now - FENCE_CLOCK_SKEW < expiry:
-            return [c]
-        try:
-            gone = probe(c["id"])
-        except Exception:  # noqa: BLE001 - an unreadable container counts as live
-            gone = None
-        if gone is not True:
-            return [c]
-    return []
-
-
-def _reconcile_fences(deps: Deps, consent: dict) -> dict:
-    """Release stopped fences only when the project holds no live container this consent does not already track."""
-    cutoffs = _fence_cutoffs(consent, deps.clock())
-    lister = getattr(deps.agents, "list_containers", None)
-    if not cutoffs or lister is None:
+    stale, legacy = _classify_fences(consent, now)
+    if legacy:
+        log.warning("fence_legacy_pending ref=%s", hashlib.sha256(consent["id"].encode()).hexdigest()[:12])
+    if not stale:
         return consent
-    cutoff = min(cutoffs.values())
-    try:
-        listed = lister(cutoff)
-    except Exception:  # noqa: BLE001 - an unknown inventory keeps the fence
-        listed = None
-    if listed is None:
-        log.warning("fence_reconcile_deferred reason=inventory_unknown")
-        return consent
-    known = {c["id"] for c in consent.get("foundry_containers", [])}
-    live = [c for c in listed if c.get("status") != "expired" and c.get("id") not in known
-            and c.get("created_at", 0) >= cutoff]
-    live = _confirmed_live(deps, live)
-    if live:
-        log.warning("fence_reconcile_deferred reason=live_containers container=%s", live[0].get("id"))
-        return consent
-    at = deps.clock().isoformat()
 
     def release(doc: dict) -> bool | None:
-        runs, meta = doc.get("assessment_runs", []), doc.get("assessment_run_meta", {})
-        done = [r for r in cutoffs if r in runs]
+        done = _classify_fences(doc, now)[0]
         if not done:
             return False
+        runs, meta = doc["assessment_runs"], doc.get("assessment_run_meta", {})
         for r in done:
             runs.remove(r)
             meta.pop(r, None)
-        doc.setdefault("fence_reconciliations", []).append(
-            {"runs": done, "cutoff": cutoff, "checked": len(listed), "at": at})
+        doc.setdefault("fence_reconciliations", []).append({"runs": done, "reason": "stale", "at": now.isoformat()})
 
     return update_doc(deps.store, "consents", consent["id"], consent["id"], release) or consent
 
@@ -408,7 +354,7 @@ def delete_consent_data(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     if consent is None:
         raise LookupError(f"동의 문서 없음: {consent_id}")
     if consent.get("assessment_runs"):
-        consent = _reconcile_fences(deps, consent)
+        consent = _release_stale_fences(deps, consent)
     container = consent.get("raw_container") or raw_container(consent_id)
     steps: list[tuple[str, str, Callable[[], dict[str, Any]]]] = [
         ("consent_registry", consent_id, lambda: _revoke_registry(deps, consent_id))

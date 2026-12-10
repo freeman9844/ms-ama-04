@@ -274,7 +274,7 @@ def test_reviewed_activity_uses_native_tools_and_masks_source_names():
     seen = []
 
     class Runner:
-        def run(self, spec, text, handlers):
+        def run(self, spec, text, handlers, *, register=None):
             seen.append((spec.definition(), text))
             if handlers:
                 rows = handlers["query_transactions"]({"category": "revenue", "limit": 1})

@@ -277,6 +277,26 @@ def test_agent_error_without_proposal_falls_back():
     assert result.reason == "agent_error"
 
 
+def test_register_is_passed_and_its_error_propagates():
+    class Ended(Exception):
+        pass
+
+    class RegisteringRunner(FakeRunner):
+        def run(self, spec, input_text, handlers, *, register=None):
+            register("conv-c", [])
+            return super().run(spec, input_text, handlers)
+
+    seen = []
+    act(ctx(), runner=RegisteringRunner(), model=MODEL, register=lambda c, ids: seen.append((c, ids)))
+    assert seen == [("conv-c", [])]
+
+    def ended(conversation_id, container_ids):
+        raise Ended()
+
+    with pytest.raises(Ended):
+        act(ctx(), runner=RegisteringRunner(), model=MODEL, register=ended)
+
+
 def test_agent_prompt_names_the_missed_installment():
     runner = FakeRunner(script=[("propose", {**PROPOSE_HARDSHIP, "hardship_category": ""})])
     seen = []

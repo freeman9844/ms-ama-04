@@ -27,7 +27,7 @@ from agents.early_warning import (
     build_alert,
 )
 from agents.incident import base_stage
-from agents.runtime import AgentSpec
+from agents.runtime import AgentSpec, Register
 from agents.underwriting import AgentRunner, TargetCheckpoint, _Session
 from shared.contracts import EarlyWarningAlert
 
@@ -298,10 +298,10 @@ def fallback_stage(ctx: EwContext, reason: str) -> EwResult:
 
 
 def investigate_usd(ctx: EwContext, *, runner: AgentRunner | None, model: str,
-                    checkpoint: TargetCheckpoint | None = None) -> EwResult:
+                    checkpoint: TargetCheckpoint | None = None, register: Register | None = None) -> EwResult:
     if runner is None:
         return fallback_stage(ctx, "agents_disabled")
-    session = _Session(runner, checkpoint)
+    session = _Session(runner, checkpoint, register)
     spec = usd_ew_spec(model)
     codes = ", ".join(f"{s.get('source')}:{s.get('code')}:{s.get('strength')}" for s in ctx.signals) or "none"
     text = ctx.mask(f"Decide the stage for week {ctx.week}. Base stage: {_base(ctx)}. Signals: {codes}.")

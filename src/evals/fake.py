@@ -62,6 +62,8 @@ class FakeAzure:
             cid = self._id("conv")
             self.conversations[cid] = {}
             return httpx.Response(200, json={"id": cid})
+        if path == "/openai/v1/containers" and method == "POST":
+            return httpx.Response(200, json={"id": self._id("cntr")})
         if m := re.fullmatch(r"/openai/v1/(conversations|containers)/([^/]+)", path):
             if method == "DELETE":
                 if self.conversations.pop(m.group(2), None) is None and m.group(1) == "conversations":

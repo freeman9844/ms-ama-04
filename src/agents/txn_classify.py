@@ -24,7 +24,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict
 
 from agents.classify import Category, classify
-from agents.runtime import AgentError, AgentRun, AgentSpec, ToolHandler
+from agents.runtime import AgentError, AgentRun, AgentSpec, Register, ToolHandler
 from shared.contracts import UsdTransaction
 
 # 모델·선택지 기준이 바뀌면 올린다(캐시 키에 들어가 이전 라벨 재사용을 막는다). usd-v1: USD 영문 기준(2026-11-30).
@@ -82,7 +82,9 @@ class Fallback(Protocol):
 
 
 class AgentRunner(Protocol):
-    def run(self, spec: AgentSpec, input_text: str, handlers: Mapping[str, ToolHandler]) -> AgentRun: ...
+    def run(
+        self, spec: AgentSpec, input_text: str, handlers: Mapping[str, ToolHandler], *, register: Register | None = None
+    ) -> AgentRun: ...
 
 
 def normalize(text: str) -> str:
@@ -186,9 +188,10 @@ If you are not sure, choose cannot_tell. Return each input key unchanged."""
 
 
 class LlmFallback:
-    def __init__(self, runner: AgentRunner, model: str) -> None:
-        self._runner, self._model = runner, model
+    def __init__(self, runner: AgentRunner, model: str, register: Register | None = None) -> None:
+        self._runner, self._model, self._register = runner, model, register
         self.conversations: list[str] = []  # 동의 철회 시 지울 Foundry 대화(실패 포함)
+        self.register_error: Exception | None = None  # register가 올린 예외: 분류 오류로 삼키지 않는다
 
     def spec(self) -> AgentSpec:
         return AgentSpec(
@@ -202,8 +205,11 @@ class LlmFallback:
         )
 
     def classify(self, items: list[dict[str, str]]) -> dict[str, str]:
+        kwargs: dict[str, Any] = {}
+        if self._register is not None:
+            kwargs["register"] = self._remembering_register(self._register)
         try:
-            run = self._runner.run(self.spec(), json.dumps({"items": items}, ensure_ascii=False), {})
+            run = self._runner.run(self.spec(), json.dumps({"items": items}, ensure_ascii=False), {}, **kwargs)
         except AgentError as e:
             if e.conversation_id:
                 self.conversations.append(e.conversation_id)
@@ -211,6 +217,16 @@ class LlmFallback:
         self.conversations.append(run.conversation_id)
         keys = {i["key"] for i in items}
         return {i.key: i.label for i in run.output.items if i.key in keys}
+
+    def _remembering_register(self, register: Register) -> Register:
+        def call(conversation_id: str, container_ids: list[str]) -> None:
+            try:
+                register(conversation_id, container_ids)
+            except Exception as e:
+                self.register_error = e
+                raise
+
+        return call
 
 
 @dataclass
@@ -340,6 +356,8 @@ def classify_unresolved(
                 [{"key": g.key, **g.state(industry)} for g in uncertain]
             )
         except Exception:  # noqa: BLE001
+            if getattr(fallback, "register_error", None) is not None:
+                raise fallback.register_error  # 등록이 거절됐다(예: 동의 종료). 분류 오류가 아니라 중단이다.
             m["fallback_errors"] += 1
             labels = {}
         for g in uncertain:
