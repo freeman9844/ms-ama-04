@@ -294,11 +294,33 @@ def _fence_cutoffs(consent: dict, now: datetime) -> dict[str, int]:
             eligible = (now - started >= FENCE_STALE_AFTER
                         or (stopped is not None and now - datetime.fromisoformat(stopped) >= FENCE_STOP_GRACE))
         except (KeyError, TypeError, ValueError):
-            cutoffs[run] = 0  # Legacy or unreadable fence: inspect the whole project.
+            cutoffs[run] = _granted_cutoff(consent)  # Legacy or unreadable fence: nothing older than the consent.
             continue
         if eligible:
             cutoffs[run] = max(0, int((started - FENCE_CLOCK_SKEW).timestamp()))
     return cutoffs
+
+
+def _granted_cutoff(consent: dict) -> int:
+    try:
+        return max(0, int((datetime.fromisoformat(consent["granted_at"]) - FENCE_CLOCK_SKEW).timestamp()))
+    except (KeyError, TypeError, ValueError):
+        return 0
+
+
+def _confirmed_live(deps: Deps, candidates: list[dict]) -> list[dict]:
+    """The list endpoint's status lags; ask each container itself. One confirmed-live container is enough to defer."""
+    probe = getattr(deps.agents, "container_gone", None)
+    if probe is None:
+        return candidates
+    for c in candidates:
+        try:
+            gone = probe(c["id"])
+        except Exception:  # noqa: BLE001 - an unreadable container counts as live
+            gone = None
+        if gone is not True:
+            return [c]
+    return []
 
 
 def _reconcile_fences(deps: Deps, consent: dict) -> dict:
@@ -318,8 +340,9 @@ def _reconcile_fences(deps: Deps, consent: dict) -> dict:
     known = {c["id"] for c in consent.get("foundry_containers", [])}
     live = [c for c in listed if c.get("status") != "expired" and c.get("id") not in known
             and c.get("created_at", 0) >= cutoff]
+    live = _confirmed_live(deps, live)
     if live:
-        log.warning("fence_reconcile_deferred reason=live_containers count=%d", len(live))
+        log.warning("fence_reconcile_deferred reason=live_containers container=%s", live[0].get("id"))
         return consent
     at = deps.clock().isoformat()
 

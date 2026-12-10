@@ -417,6 +417,18 @@ def test_list_containers_unknown_inventory_is_none(page):
     assert client.list_containers(0) is None
 
 
+@pytest.mark.parametrize(("response", "expected"), [
+    (httpx.Response(404), True),
+    (httpx.Response(200, json=container("c1", 150, "expired")), True),
+    (httpx.Response(200, json=container("c1", 150)), False),
+    (httpx.Response(200, json={"id": "c1"}), None),
+    (httpx.Response(500), None),
+])
+def test_container_gone_reads_the_container_itself(response, expected):
+    client, seen = containers_api(response)
+    assert client.container_gone("c1") is expected and len(seen) == 1
+
+
 def conversations_api(status: int, *, get_status: int = 404):
     seen = []
 

@@ -500,13 +500,17 @@ def test_overlapping_delivery_cannot_release_other_assessment(mock_client):
 class Inventory(FoundryRunner):
     """Project container inventory for fence reconciliation."""
 
-    def __init__(self, listed=(), **kw):
+    def __init__(self, listed=(), gone=(), **kw):
         super().__init__(**kw)
-        self.listed, self.cutoffs = listed, []
+        self.listed, self.cutoffs, self.gone, self.probed = listed, [], set(gone), []
 
     def list_containers(self, created_after):
         self.cutoffs.append(created_after)
         return None if self.listed is None else list(self.listed)
+
+    def container_gone(self, container_id):
+        self.probed.append(container_id)
+        return container_id in self.gone
 
 
 def live(cid, offset=60, status="running"):
@@ -562,6 +566,15 @@ def test_unknown_or_live_inventory_keeps_fence(mock_client, listed):
     assert len(doc["assessment_runs"]) == 1 and "fence_reconciliations" not in doc
 
 
+def test_listed_running_container_confirmed_expired_releases_fence(mock_client):
+    # The list endpoint can keep reporting an expired container as running; its own GET is authoritative.
+    deps, cid = failed_then_redelivered(mock_client)
+    runner = Inventory([live("cntr_stale")], gone={"cntr_stale"})
+    later = NOW + consent_module.FENCE_STOP_GRACE
+    assert delete_consent_data(replace(deps, agents=runner, clock=lambda: later), end(cid))["complete"]
+    assert runner.probed == ["cntr_stale"]
+
+
 def fenced(deps, cid, meta):
     def add(doc):
         doc.setdefault("assessment_runs", []).append("run_x")
@@ -581,14 +594,17 @@ def test_running_fence_is_not_reconciled(mock_client):
     assert runner.cutoffs == [] and deps.store.read("consents", cid, cid)["assessment_runs"] == ["run_x"]
 
 
-@pytest.mark.parametrize(("meta", "cutoff"), [
-    ({"started_at": (NOW - timedelta(hours=1)).isoformat()}, int((NOW - timedelta(hours=1, minutes=5)).timestamp())),
-    (None, 0),
+@pytest.mark.parametrize(("meta", "granted_at", "cutoff"), [
+    ({"started_at": (NOW - timedelta(hours=1)).isoformat()}, True, int((NOW - timedelta(hours=1, minutes=5)).timestamp())),
+    (None, True, int(NOW.timestamp()) - 300),
+    (None, False, 0),
 ])
-def test_stale_or_legacy_fence_is_reconciled(mock_client, meta, cutoff):
+def test_stale_or_legacy_fence_is_reconciled(mock_client, meta, granted_at, cutoff):
     deps = make_deps(mock_client)
     cid = granted(deps)["consent_id"]
     fenced(deps, cid, meta)
+    if not granted_at:
+        consent_module.update_doc(deps.store, "consents", cid, cid, lambda doc: doc.pop("granted_at") and None)
     runner = Inventory([])
     assert delete_consent_data(replace(deps, agents=runner), end(cid))["complete"]
     assert runner.cutoffs == [cutoff]

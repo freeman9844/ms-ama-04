@@ -395,6 +395,18 @@ class FoundryAgents:
             return False
         return True if status is not None and 200 <= status < 300 else None
 
+    def container_gone(self, container_id: str) -> bool | None:
+        """Read one container: 404 or expired = gone. The list endpoint can lag and report it running."""
+        try:
+            r = self._client.request("GET", self._base + f"/openai/v1/containers/{container_id}",
+                                     headers={"Authorization": f"Bearer {self._token()}"})
+            if r.status_code == 404:
+                return True
+            status = r.json().get("status") if 200 <= r.status_code < 300 else None
+        except Exception:  # noqa: BLE001 - an unreadable container is unknown, not gone
+            return None
+        return status == "expired" if isinstance(status, str) else None
+
     def list_containers(self, created_after: int) -> list[dict[str, Any]] | None:
         """Project containers created at or after `created_after` (unix s), newest first. None = inventory unknown."""
         found: list[dict[str, Any]] = []

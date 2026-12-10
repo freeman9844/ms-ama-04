@@ -48,13 +48,15 @@ C2 배포 뒤 첫 smoke(`job-smoke-a2dh8em`, 신청 `smoke-20261210-080931`)가 
 `delete_consent_data`는 동의를 끝난 상태로 표시한 뒤, 증명을 계산하기 전에 `_reconcile_fences`를 부른다.
 
 1. 후보가 없거나 runner에 `list_containers`가 없으면 아무것도 하지 않는다.
-2. 기준 시각 = 후보 중 가장 이른 `started_at` − 5분(시계 오차). 레거시 펜스가 있으면 0(프로젝트 전체)이다.
+2. 기준 시각 = 후보 중 가장 이른 `started_at` − 5분(시계 오차). 메타데이터가 없거나 읽을 수 없는 레거시 펜스는 동의 문서의 `granted_at` − 5분을 쓴다(동의 전에 생긴 컨테이너에는 이 동의의 데이터가 없다). `granted_at`도 없으면 0(프로젝트 전체)이다.
 3. `list_containers(기준)`가 `None`이면 보류한다.
 4. 목록에서 `status == "expired"`와 이 동의의 알려진 대상(`foundry_containers`)을 뺀다. 알려진 대상은 같은 호출의 삭제 단계가 지우고 확인한다.
-5. 남은 컨테이너가 하나라도 있으면 보류한다. 다른 동의의 실행 중 컨테이너일 수 있으므로 지우지 않고, 주인이 지우거나 만료될 때까지 기다린다.
+5. 남은 후보는 하나씩 `container_gone(id)`(`GET /openai/v1/containers/{id}`)로 확인한다. 404나 `status == "expired"`만 사라진 것으로 보고, 그 밖의 응답·오류는 살아 있는 것으로 본다. 살아 있는 컨테이너가 하나라도 확인되면 그 자리에서 멈추고 보류한다. 다른 동의의 실행 중 컨테이너일 수 있으므로 지우지 않고, 주인이 지우거나 만료될 때까지 기다린다. runner에 `container_gone`이 없으면 목록 상태만 쓴다.
 6. 남은 것이 없으면, 조건부 쓰기로 후보 `run_id`를 `assessment_runs`와 `assessment_run_meta`에서 뺀다. 그리고 `fence_reconciliations`에 `{runs, cutoff, checked, at}`를 남긴다.
 
 해제 뒤의 흐름은 기존과 같다. 증명은 알려진 대상이 모두 확인 삭제돼야 완료되고, 그 뒤 이벤트와 안내가 나간다.
+
+**운영 관찰(#106 배포 뒤):** 목록 API의 `status`는 늦게 갱신된다. 운영 프로젝트(컨테이너 약 7,300개)에서 smoke가 만든 컨테이너 16개가 `last_active_at` + 20분이 한참 지나도 목록에서는 `running`이었고, 같은 컨테이너의 개별 GET은 `expired`였다. 그래서 목록 상태만으로는 펜스가 풀리지 않았다(`fence_reconcile_deferred reason=live_containers`). 또 레거시 펜스가 기준 0으로 프로젝트 전체를 읽느라 sweep 한 번에 약 4.5분이 걸렸다. 5단계의 개별 확인과 2단계의 `granted_at` 기준은 이 두 문제를 고친다.
 
 ### 3.4 늦게 보고되는 대상
 
@@ -68,11 +70,12 @@ sweep은 증명 `attempts`가 20회(`MAX_SWEEP_DELETION_ATTEMPTS`)에 닿으면 
 
 - **컨테이너:** 동의 데이터가 올라갈 수 있는 미확인 원격 대상은 Code Interpreter 컨테이너뿐이다. 펜스 시작 이후 프로젝트에 살아 있는 컨테이너가 하나도 없다면, 그 시도가 만든 컨테이너도 없다(지워졌거나 만료됐다).
 - **대화:** `FoundryAgents.run`은 대화를 만든 뒤의 모든 실패를 `AgentError(conversation_id, containers)`로 감싸므로 대화 ID는 체크포인트로 기록된다. 대화 생성 요청 자체가 모호하게 실패하면 ID를 모르는 대화가 남을 수 있다. 하지만 입력은 대화 ID를 안 뒤에만 `/responses`로 보내므로 그 대화는 비어 있고 동의 데이터가 없다.
-- **보수성:** 목록 실패, 페이지 이상, 미확인 상태(만료가 아닌 모든 상태)는 모두 보류다. 동시 실행이 많으면 해제가 늦어질 뿐이고 잘못 풀리지는 않는다.
+- **보수성:** 목록 실패, 페이지 이상, 개별 확인 실패, 미확인 상태(만료가 아닌 모든 상태)는 모두 보류다. 동시 실행이 많으면 해제가 늦어질 뿐이고 잘못 풀리지는 않는다.
+- **레거시 기준:** `granted_at`은 동의를 만들 때 한 번만 기록된다. 평가는 동의 뒤에만 시작되므로 그보다 이른 컨테이너에는 이 동의의 데이터가 없다.
 
 ## 5. 영향 범위
 
-- `src/agents/runtime.py`: `list_containers`
+- `src/agents/runtime.py`: `list_containers`, `container_gone`
 - `src/orchestrator/journey/activities.py`: 펜스 메타데이터(`started_at`, `stopped_at`)
 - `src/orchestrator/journey/consent.py`: `_fence_cutoffs`·`_reconcile_fences`, `delete_consent_data` 호출(대조 근거는 동의 문서 `fence_reconciliations`)
 - 문서: `docs/runbook/usd-cutover.md`(펜스 문단), `docs/runbook/troubleshooting.md`(삭제 보류 대응)
@@ -81,14 +84,15 @@ sweep은 증명 `attempts`가 20회(`MAX_SWEEP_DELETION_ATTEMPTS`)에 닿으면 
 
 ## 6. 테스트
 
-- **runtime:** 페이지 넘김, 기준 시각에서 멈춤, HTTP 오류·형식 이상 → `None`.
+- **runtime:** 페이지 넘김, 기준 시각에서 멈춤, HTTP 오류·형식 이상 → `None`. `container_gone`: 404·`expired` → True, `running` → False, 상태 없음·500 → `None`.
 - **activities:** 실패 시도 뒤 `stopped_at`이 기록되고 펜스는 남는다.
 - **consent:**
   - (재현) 일시 실패 → 재시도 성공 → 삭제가, 살아 있는 컨테이너가 없는 인벤토리로 완료된다.
   - 살아 있는 미확인 컨테이너가 있으면 보류된다.
+  - 목록은 `running`이지만 개별 GET이 만료를 확인하면 해제된다.
   - 목록 실패면 보류된다.
   - 실행 중 펜스는 후보가 아니다.
-  - 레거시 펜스는 프로젝트 전체 기준으로 대조한다.
+  - 레거시 펜스는 `granted_at` − 5분 기준으로, `granted_at`이 없으면 프로젝트 전체 기준으로 대조한다.
 - 기존의 "펜스 유지" 테스트는 목록 API가 없는 runner를 쓰므로 그대로 통과해야 한다.
 
 ## 7. 배포
