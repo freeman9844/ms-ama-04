@@ -34,6 +34,8 @@ from shared.product_context import product_tags
 log = logging.getLogger("journey.consent")
 LIFECYCLE_ORCHESTRATOR = "consent_lifecycle"
 PROOFS_CONTAINER = "deletion_proofs"
+# sweep이 원천 쓰기 없이 끝난 동의의 삭제를 다시 시도하는 상한(증명 attempts 기준). 이후는 운영자 명령으로 처리한다.
+MAX_SWEEP_DELETION_ATTEMPTS = 20
 COMMANDS = ("revoke", "expire_now", "remind_now", "purpose_end")
 ACTIVE = ("Running", "Pending")
 # 끝낸 동작 → (삭제 사유, 계기)
@@ -150,17 +152,31 @@ def _finish_writes(doc: dict) -> None:
 
 
 def repair_foundry(deps: Deps, consent: dict) -> None:
+    try:
+        delete_consent_data(deps, _deletion_request(deps, consent))
+    except IncompleteDeletion:
+        pass  # The timer retries the persisted targets, not the assessment.
+
+
+def _deletion_request(deps: Deps, consent: dict) -> dict:
     cid = consent["id"]
     proof = deps.store.read(PROOFS_CONTAINER, cid, cid) or {}
-    request = consent.get("deletion_request") or {
+    return consent.get("deletion_request") or {
         "consent_id": cid, "reason": consent["status"],
         "trigger": proof.get("trigger", _TRIGGERS.get(consent["status"], "timer")),
         "requested_by": proof.get("requested_by", "system"),
     }
-    try:
-        delete_consent_data(deps, request)
-    except IncompleteDeletion:
-        pass  # The timer retries the persisted targets, not the assessment.
+
+
+def _retry_deletion(deps: Deps, consent: dict, ref: str) -> None:
+    """원천 쓰기 없이 끝난 동의의 삭제 미완료(등록부 철회·대화 삭제 실패)를 상한까지 다시 지운다."""
+    cid = consent["id"]
+    proof = deps.store.read(PROOFS_CONTAINER, cid, cid) or {}
+    if proof.get("attempts", 0) >= MAX_SWEEP_DELETION_ATTEMPTS:
+        log.warning("deletion_retry_exhausted ref=%s", ref)
+        return
+    delete_consent_data(deps, _deletion_request(deps, consent))
+    send_consent_notice(deps, {"consent_id": cid, "kind": "deletion"})
 
 
 def sweep_raw_repairs(deps: Deps) -> None:
@@ -178,6 +194,8 @@ def sweep_raw_repairs(deps: Deps) -> None:
             elif consent.get("raw_repair_pending"):
                 if not _repair_raw(deps, consent, consent.get("raw_container") or raw_container(cid)):
                     log.warning("raw_repair_deferred ref=%s reason=unverified", ref)
+            elif consent.get("deletion_complete") is False:
+                _retry_deletion(deps, consent, ref)
             elif consent.get("deletion_notice_pending"):
                 send_consent_notice(deps, {"consent_id": cid, "kind": "deletion"})
         except Exception:  # Per-item retry: never log raw SDK errors or block the rest of the scan.
