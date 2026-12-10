@@ -62,3 +62,9 @@ def test_dependabot_covers_all_manifests():
     assert {"/", "/src/orchestrator"} <= dirs.get("pip", set())
     assert docker <= dirs.get("docker", set()), docker - dirs.get("docker", set())
     assert {"/"} <= dirs.get("github-actions", set())
+
+
+def test_image_scan_matrix_covers_all_dockerfiles():
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "images.yml").read_text(encoding="utf-8"))
+    matrix = set(workflow["jobs"]["scan"]["strategy"]["matrix"]["dockerfile"])
+    assert matrix == {df.relative_to(ROOT).as_posix() for df in dockerfiles()}
