@@ -186,16 +186,27 @@ and escalate; never unmask the public routes to run this test.
    `{"started_at": ..., "targets": "registered"}`) and releases the fence as
    soon as the attempt ends, whether it succeeded or failed. If that release
    write fails, the original result is kept and `fence_release_deferred` is
-   logged. The deletion flow deletes the registered targets; it does not list
+   logged. If the fence is released but the follow-up repair fails,
+   `foundry_repair_deferred` is logged instead: the repair timer retries, so
+   there is no need to wait for the stale release. The deletion flow deletes
+   the registered targets; it does not list
    the project's containers. A registered fence still present one hour after
    its `started_at` is released as stale (`FENCE_STALE_AFTER`), and each such
    release is recorded in `fence_reconciliations` (`reason: stale`). Fences
    without the `targets: registered` marker predate pre-registration. They are
    never released automatically; the log shows `fence_legacy_pending
    ref=<sha12>` instead (`ref` is the first 12 hex characters of the consent
-   ID's SHA-256). To clear one by hand:
-   1. Confirm that the attempt's containers have expired: `last_active_at`
-      plus 20 minutes has passed, or a direct GET returns 404 or `expired`.
+   ID's SHA-256). **Deploy step:** before deploying the orchestrator, run
+   `SELECT VALUE COUNT(1) FROM c WHERE IS_DEFINED(c.assessment_runs) AND ARRAY_LENGTH(c.assessment_runs) > 0`
+   on the Cosmos `consents` container. If the count is not 0, the deploy must
+   stop. A fence that an old instance leaves behind during the deploy is
+   cleared by hand:
+   1. Confirm that at least one hour has passed since
+      `assessment_run_meta[run].started_at` (the Function 30-minute limit, the
+      20-minute idle expiry and a margin). If `started_at` is missing, count
+      the hour from the time the orchestrator deploy completed. Do not check
+      with a direct GET on a container: a GET on a live container can refresh
+      `last_active_at`.
    2. Remove the run from `assessment_runs` and its entry from
       `assessment_run_meta` in the consent document.
    3. Wait for the `repair_consent_deletions` timer (every five minutes) to
