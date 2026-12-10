@@ -111,7 +111,7 @@ class Outbox:
 
 
 class FailingRunner:
-    def run(self, spec, input_text, handlers):
+    def run(self, spec, input_text, handlers, *, register=None):
         raise AgentError("model down", "conv_x")
 
 
@@ -289,6 +289,45 @@ def test_underwrite_falls_back_to_rules_when_classification_raises(deps, monkeyp
                         underwrite_input(consent["consent_id"]))
     assert result["classification"] == {"error": "RuntimeError: decision down"}
     assert result["category_overrides"] == {} and result["features"] == baseline["features"]
+
+
+class ClassifierRunner:
+    """Captures the consent document at register time; counts calls that reach /responses."""
+
+    def __init__(self, deps, cid):
+        self.deps, self.cid, self.snapshot, self.responses = deps, cid, None, 0
+
+    def run(self, spec, input_text, handlers, *, register=None):
+        if register is not None:
+            register("conv_cls", [])
+            self.snapshot = deepcopy(self.deps.store.read("consents", self.cid, self.cid))
+        self.responses += 1
+        return AgentRun(spec.name, "1", "conv_cls", spec.output_model.model_validate({"items": []}), [], 10, 0)
+
+
+def test_semantic_records_conversation_before_call(deps):
+    consent, _ = assembled(deps)
+    cid = consent["consent_id"]
+    runner = ClassifierRunner(deps, cid)
+    d = with_deps(deps, decider=ScriptedDecider(("cannot_tell", 0.2)), agents=runner)
+    result = underwrite(d, underwrite_input(cid))
+    assert result["classification"]["metrics"]["fallback_items"] == 1
+    assert "conv_cls" in runner.snapshot["foundry_conversations"] and runner.snapshot.get("assessment_runs", []) == []
+    assert deps.store.read("consents", cid, cid)["foundry_conversations"].count("conv_cls") == 1
+
+
+def test_semantic_on_ended_consent_raises_and_never_responds(deps):
+    consent, _ = assembled(deps)
+    cid = consent["consent_id"]
+    end_consent(deps, cid)
+    before = stored_consent(deps, cid)
+    runner = ClassifierRunner(deps, cid)
+    d = with_deps(deps, decider=ScriptedDecider(("cannot_tell", 0.2)), agents=runner)
+    with pytest.raises(activities.ConsentEnded):
+        underwrite(d, underwrite_input(cid))
+    after = stored_consent(deps, cid)
+    assert runner.responses == 0
+    assert after.get("foundry_conversations") == before.get("foundry_conversations")
 
 
 def test_underwrite_records_fallback_conversations_for_deletion(deps):

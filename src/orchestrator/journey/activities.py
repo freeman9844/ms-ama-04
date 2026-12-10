@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import partial
 from typing import Any, Protocol, TypeVar
 from uuid import uuid4
 
@@ -518,7 +519,11 @@ def _semantic(
     """(분류 기록, 부채 override, 출금 거래별 의미 라벨). Decision이 없으면 규칙만 쓴다."""
     if deps.decider is None:
         return None, {}, {}
-    fallback = LlmFallback(deps.agents, deps.classifier_model) if deps.agents is not None else None
+    fallback = (
+        LlmFallback(deps.agents, deps.classifier_model, register=partial(_register_targets, deps, consent_id))
+        if deps.agents is not None
+        else None
+    )
     try:
         result = classify_unresolved(
             txns,
@@ -528,6 +533,8 @@ def _semantic(
             fallback=fallback,
             cache=deps.cache,
         )
+    except ConsentEnded:
+        raise
     except Exception as e:  # noqa: BLE001 - 의미 분류 실패는 규칙 분류만으로 진행한다
         return {"error": f"{type(e).__name__}: {e}"[:300]}, {}, {}
     finally:

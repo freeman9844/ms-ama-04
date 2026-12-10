@@ -270,6 +270,50 @@ def test_llm_fallback_returns_known_keys_only():
     assert FALLBACK_SCHEMA["properties"]["items"]["items"]["properties"]["label"]["enum"] == [*LABELS, ABSTAIN]
 
 
+class RegisteringRunner:
+    def __init__(self, output=None):
+        self.output, self.kwargs, self.responses = output or {"items": []}, None, 0
+
+    def run(self, spec, input_text, handlers, **kwargs):
+        self.kwargs = kwargs
+        if kwargs.get("register") is not None:
+            kwargs["register"]("conv_r", [])
+        self.responses += 1
+        return AgentRun(spec.name, "1", "conv_r", FallbackOutput.model_validate(self.output), [], 10, 0)
+
+
+def test_llm_fallback_forwards_register_only_when_given():
+    seen = []
+    runner = RegisteringRunner()
+    LlmFallback(runner, "gpt-5.6-luna", register=lambda c, ids: seen.append((c, ids))).classify(
+        [{"key": "k1", "description": "x"}]
+    )
+    assert seen == [("conv_r", [])] and callable(runner.kwargs["register"])
+    LlmFallback(runner, "gpt-5.6-luna").classify([{"key": "k1", "description": "x"}])
+    assert runner.kwargs == {}
+
+
+def test_register_refusal_stops_classification_instead_of_counting_as_fallback_error():
+    class Ended(RuntimeError):
+        pass
+
+    def refuse(conversation_id, container_ids):
+        raise Ended("consent ended")
+
+    runner = RegisteringRunner()
+    fallback = LlmFallback(runner, "gpt-5.6-luna", register=refuse)
+    with pytest.raises(Ended):
+        run([txn(1, "Haedong Liquor")], FakeDecider(default=("cannot_tell", 0.2)), fallback=fallback)
+    assert runner.responses == 0
+    class Down:
+        def run(self, spec, input_text, handlers, *, register=None):
+            raise AgentError("model down", "conv_e")
+
+    other = LlmFallback(Down(), "gpt-5.6-luna", register=refuse)
+    result = run([txn(1, "Haedong Liquor")], FakeDecider(default=("cannot_tell", 0.2)), fallback=other)
+    assert result.metrics["fallback_errors"] == 1
+
+
 class FailingFallbackRunner:
     def run(self, spec, input_text, handlers):
         raise AgentError("model down", "conv_e")
