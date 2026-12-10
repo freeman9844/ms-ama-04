@@ -1544,7 +1544,7 @@ python -m ops smoke
 
 ## 2026-12-10 인프라 관측 묶음 C2(브랜치 `chore/hardening-c2`)
 
-- **범위:** Service Bus 진단 설정 `to-law`(`allLogs`+`AllMetrics`, 리소스별 테이블), Foundry 계정 진단 설정 `audit-to-law`(`audit`+`AllMetrics`, Cognitive Services가 지원하는 `AzureDiagnostics` 테이블), `log-amalend` 일일 상한 2 GB(31일 평균 0.36 GB/일, 최대 0.92 GB/일). 설계: [spec](../superpowers/specs/2026-12-10-hardening-c-design.md).
+- **범위:** Service Bus 진단 설정 `to-law`(`allLogs`+`AllMetrics`, 리소스별 테이블), Foundry 계정 진단 설정 `audit-to-law`(`audit`+`AllMetrics`, Cognitive Services가 지원하는 `AzureDiagnostics` 테이블), `log-amalend` 일일 상한 2 GB(31일 평균 0.36 GB/일, 최대 0.92 GB/일), 상한 도달 경보 `alert-law-daily-cap`(`_LogOperation`의 `OverQuota`, 15분). 설계: [spec](../superpowers/specs/2026-12-10-hardening-c-design.md).
 - **what-if:** 같은 환경에서 `az deployment sub what-if`를 브랜치와 main(`8ade806`)으로 각각 돌려 비교했습니다. 브랜치에만 있는 변경은 Create 2건(진단 설정)과 Modify 1건(`workspaceCapping.dailyQuotaGb` `-1 → 2`)입니다. 리소스 Delete는 0건입니다. 나머지 Modify 128건은 main에도 똑같이 나오는 표시 차이(읽기 전용 속성, 계산 전 `reference()`, 배열 순서)입니다.
 - **배포 순서:** `window open`(빠른 경로 31초) → `azd provision --no-prompt`(5분 3초) → `window close` → `ops smoke` `job-smoke-a2dh8em` 실패(30개 중 `consent` 1개: 300초 안에 삭제 증명 미완료) → `ops smoke` `job-smoke-s9rvugh` 성공.
 - **smoke 실패 원인(이 변경과 무관):** 해당 실행에서 첫 `assess_credit` 시도가 일시 장애로 평가 없이 끝나 재시도됐습니다. 그 시도의 Foundry 실행 펜스(`assessment_runs`)가 풀리지 않아 `delete_consent_data`가 실패 항목 없이 `IncompleteDeletion`을 냈습니다. 펜스 정리는 별도로 고칩니다.
@@ -1553,4 +1553,4 @@ python -m ops smoke
   ```kusto
   Usage | where TimeGenerated > ago(1d) | summarize GB = sum(Quantity) / 1000 by DataType | order by GB desc
   ```
-- **되돌릴 때:** 증분 배포라 Bicep에서 빼도 남습니다. `az monitor diagnostic-settings delete --name to-law --resource <sb ID>`, 같은 명령으로 `audit-to-law`(계정 ID)를 지웁니다. 상한은 `az monitor log-analytics workspace update -g rg-amalend -n log-amalend --quota -1`로 풉니다. 상한에 닿으면 그날 수집이 다음 재설정(`quotaNextResetTime`)까지 멈춥니다.
+- **되돌릴 때:** 증분 배포라 Bicep에서 빼도 남습니다. `az monitor diagnostic-settings delete --name to-law --resource <sb ID>`, 같은 명령으로 `audit-to-law`(계정 ID)를 지웁니다. 상한은 `az monitor log-analytics workspace update -g rg-amalend -n log-amalend --quota -1`로 풉니다. 상한에 닿으면 그날 수집이 다음 재설정(`quotaNextResetTime`)까지 멈춥니다. 다음 `azd provision`(`ops pause`·`ops resume` 포함)은 상한을 다시 2 GB로 되돌립니다. 경보는 `az monitor scheduled-query delete -g rg-amalend -n alert-law-daily-cap`로 지웁니다.
