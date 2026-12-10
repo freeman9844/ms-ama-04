@@ -62,3 +62,17 @@ def test_legacy_form_does_not_accept_mixed_currency_input():
     form = {**START, "requested_tenor_months": "6", "requested_amount_krw": "500000"}
     for extra in (USD, {"requested_amount_cents": "500000"}):
         assert customer.validate_request(form | extra, ("seller",)) == "amount_invalid"
+
+
+def test_request_bounds_match_every_usd_ruleset():
+    from pathlib import Path
+
+    import yaml
+
+    from shared.money import MAX_REQUEST_CENTS, MIN_REQUEST_CENTS
+
+    rulesets = sorted((Path(__file__).resolve().parents[2] / "src" / "policy" / "rulesets").glob("usd-*.yaml"))
+    assert rulesets
+    for path in rulesets:
+        product = yaml.safe_load(path.read_text(encoding="utf-8"))["product"]
+        assert (product["min_amount_cents"], product["max_amount_cents"]) == (MIN_REQUEST_CENTS, MAX_REQUEST_CENTS), path.name
