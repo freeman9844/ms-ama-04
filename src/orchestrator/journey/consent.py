@@ -308,12 +308,31 @@ def _granted_cutoff(consent: dict) -> int:
         return 0
 
 
+def _listed_expiry(container: dict) -> datetime | None:
+    """When the listing says this container idles out; None if the listing does not say."""
+    try:
+        minutes = container["expires_after"]["minutes"]
+        active = container["last_active_at"]
+        if not isinstance(active, int) or not isinstance(minutes, int | float):
+            return None
+        return datetime.fromtimestamp(active + minutes * 60, UTC)
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
 def _confirmed_live(deps: Deps, candidates: list[dict]) -> list[dict]:
-    """The list endpoint's status lags; ask each container itself. One confirmed-live container is enough to defer."""
+    """The list endpoint's status lags; ask each container itself. One confirmed-live container is enough to defer.
+
+    Retrieving a container refreshes its last_active_at, so a container is read only after its listed idle expiry.
+    """
     probe = getattr(deps.agents, "container_gone", None)
     if probe is None:
         return candidates
+    now = deps.clock()
     for c in candidates:
+        expiry = _listed_expiry(c)
+        if expiry is not None and now - FENCE_CLOCK_SKEW < expiry:
+            return [c]
         try:
             gone = probe(c["id"])
         except Exception:  # noqa: BLE001 - an unreadable container counts as live

@@ -193,7 +193,10 @@ and escalate; never unmask the public routes to run this test.
    five minutes before the consent's `granted_at`). The listing's `status`
    lags, so each listed container that is not expired or already tracked
    for this consent is re-read (`GET /openai/v1/containers/{id}`); only a
-   404 or `expired` counts as gone. The fences are released only if every
+   404 or `expired` counts as gone. Reading a container refreshes its
+   `last_active_at`, so a container is re-read only after its listed
+   `last_active_at` plus `expires_after.minutes` plus five minutes; before
+   that it counts as live. The fences are released only if every
    such container is gone. A failed or malformed listing, an unreadable
    container, or a live container it cannot account for, keeps the fence.
    Each release is recorded in

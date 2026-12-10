@@ -575,6 +575,23 @@ def test_listed_running_container_confirmed_expired_releases_fence(mock_client):
     assert runner.probed == ["cntr_stale"]
 
 
+@pytest.mark.parametrize(("idle_minutes", "probed"), [(10, False), (22, False), (26, True)])
+def test_probe_waits_for_listed_expiry(mock_client, idle_minutes, probed):
+    # Retrieving a container refreshes last_active_at, so probing a live one would keep it alive forever.
+    deps, cid = failed_then_redelivered(mock_client)
+    later = NOW + consent_module.FENCE_STOP_GRACE
+    listed = dict(live("cntr_busy"), last_active_at=int((later - timedelta(minutes=idle_minutes)).timestamp()),
+                  expires_after={"anchor": "last_active_at", "minutes": 20})
+    runner = Inventory([listed], gone={"cntr_busy"})
+    run = lambda: delete_consent_data(replace(deps, agents=runner, clock=lambda: later), end(cid))  # noqa: E731
+    if probed:
+        assert run()["complete"]
+    else:
+        with pytest.raises(IncompleteDeletion):
+            run()
+    assert runner.probed == (["cntr_busy"] if probed else [])
+
+
 def fenced(deps, cid, meta):
     def add(doc):
         doc.setdefault("assessment_runs", []).append("run_x")

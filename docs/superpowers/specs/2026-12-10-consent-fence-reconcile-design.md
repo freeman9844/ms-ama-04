@@ -51,12 +51,14 @@ C2 배포 뒤 첫 smoke(`job-smoke-a2dh8em`, 신청 `smoke-20261210-080931`)가 
 2. 기준 시각 = 후보 중 가장 이른 `started_at` − 5분(시계 오차). 메타데이터가 없거나 읽을 수 없는 레거시 펜스는 동의 문서의 `granted_at` − 5분을 쓴다(동의 전에 생긴 컨테이너에는 이 동의의 데이터가 없다). `granted_at`도 없으면 0(프로젝트 전체)이다.
 3. `list_containers(기준)`가 `None`이면 보류한다.
 4. 목록에서 `status == "expired"`와 이 동의의 알려진 대상(`foundry_containers`)을 뺀다. 알려진 대상은 같은 호출의 삭제 단계가 지우고 확인한다.
-5. 남은 후보는 하나씩 `container_gone(id)`(`GET /openai/v1/containers/{id}`)로 확인한다. 404나 `status == "expired"`만 사라진 것으로 보고, 그 밖의 응답·오류는 살아 있는 것으로 본다. 살아 있는 컨테이너가 하나라도 확인되면 그 자리에서 멈추고 보류한다. 다른 동의의 실행 중 컨테이너일 수 있으므로 지우지 않고, 주인이 지우거나 만료될 때까지 기다린다. runner에 `container_gone`이 없으면 목록 상태만 쓴다.
+5. 남은 후보는 하나씩 확인한다. 컨테이너를 조회하면 `last_active_at`이 갱신되므로(OpenAI 문서: "Any container operation, like retrieving the container, … will automatically refresh the container's `last_active_at` time"), 목록의 `last_active_at` + `expires_after.minutes`에 시계 오차 5분을 더한 시각이 아직 안 지난 후보는 조회하지 않고 살아 있는 것으로 본다. 그 시각이 지났거나 목록에 만료 정보가 없으면 `container_gone(id)`(`GET /openai/v1/containers/{id}`)로 확인한다. 404나 `status == "expired"`만 사라진 것으로 보고, 그 밖의 응답·오류는 살아 있는 것으로 본다. 살아 있는 컨테이너가 하나라도 확인되면 그 자리에서 멈추고 보류한다. 다른 동의의 실행 중 컨테이너일 수 있으므로 지우지 않고, 주인이 지우거나 만료될 때까지 기다린다. runner에 `container_gone`이 없으면 목록 상태만 쓴다.
 6. 남은 것이 없으면, 조건부 쓰기로 후보 `run_id`를 `assessment_runs`와 `assessment_run_meta`에서 뺀다. 그리고 `fence_reconciliations`에 `{runs, cutoff, checked, at}`를 남긴다.
 
 해제 뒤의 흐름은 기존과 같다. 증명은 알려진 대상이 모두 확인 삭제돼야 완료되고, 그 뒤 이벤트와 안내가 나간다.
 
 **운영 관찰(#106 배포 뒤):** 목록 API의 `status`는 늦게 갱신된다. 운영 프로젝트(컨테이너 약 7,300개)에서 smoke가 만든 컨테이너 16개가 `last_active_at` + 20분이 한참 지나도 목록에서는 `running`이었고, 같은 컨테이너의 개별 GET은 `expired`였다. 그래서 목록 상태만으로는 펜스가 풀리지 않았다(`fence_reconcile_deferred reason=live_containers`). 또 레거시 펜스가 기준 0으로 프로젝트 전체를 읽느라 sweep 한 번에 약 4.5분이 걸렸다. 5단계의 개별 확인과 2단계의 `granted_at` 기준은 이 두 문제를 고친다.
+
+**운영 관찰(#107 배포 뒤):** 첫 버전은 목록에서 `running`인 후보를 바로 조회했다. 만료 전(12:50)에 처음 조회된 smoke 컨테이너는 5분마다 조회될 때마다 `last_active_at`이 갱신돼 만료되지 않았고, 같은 id로 계속 보류됐다. 목록의 `last_active_at`은 이 갱신을 반영했다(13:45 sweep 뒤 목록 값 13:45:12). 그래서 5단계는 목록상 만료 시각이 지난 후보만 조회한다. 만료된 컨테이너는 다시 살아나지 않으므로 이 조회는 상태를 바꾸지 않는다.
 
 ### 3.4 늦게 보고되는 대상
 
@@ -90,6 +92,7 @@ sweep은 증명 `attempts`가 20회(`MAX_SWEEP_DELETION_ATTEMPTS`)에 닿으면 
   - (재현) 일시 실패 → 재시도 성공 → 삭제가, 살아 있는 컨테이너가 없는 인벤토리로 완료된다.
   - 살아 있는 미확인 컨테이너가 있으면 보류된다.
   - 목록은 `running`이지만 개별 GET이 만료를 확인하면 해제된다.
+  - 목록상 만료 시각(+5분)이 지나지 않은 후보는 조회하지 않고 보류한다.
   - 목록 실패면 보류된다.
   - 실행 중 펜스는 후보가 아니다.
   - 레거시 펜스는 `granted_at` − 5분 기준으로, `granted_at`이 없으면 프로젝트 전체 기준으로 대조한다.
