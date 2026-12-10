@@ -51,6 +51,11 @@ def test_app_insights_is_workspace_based_and_entra_only(closed):
     assert closed.roles_on("appi-") == {ROLE_METRICS_PUBLISHER}
 
 
+def test_log_analytics_has_daily_cap(closed):
+    law = closed.one("Microsoft.OperationalInsights/workspaces", "log-")
+    assert law["properties"]["workspaceCapping"] == {"dailyQuotaGb": 2}
+
+
 def test_workload_user_assigned_identities(closed):
     names = {r["name"] for r in closed.of_type("Microsoft.ManagedIdentity/userAssignedIdentities")}
     assert names == {"id-orch-amatest", "id-apps-amatest", "id-smoke-amatest", "id-console-amatest", "id-eval-amatest",

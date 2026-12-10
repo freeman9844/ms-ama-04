@@ -13,6 +13,8 @@ resource law 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   properties: {
     sku: { name: 'PerGB2018' }
     retentionInDays: 30
+    // 31일 평균 0.36 GB/일, 부하 시험일 최대 0.92 GB/일. 폭주 로그가 비용을 키우지 않게 2배 넘는 여유로 막습니다.
+    workspaceCapping: { dailyQuotaGb: 2 }
   }
 }
 
