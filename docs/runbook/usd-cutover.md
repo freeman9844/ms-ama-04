@@ -184,6 +184,17 @@ and escalate; never unmask the public routes to run this test.
    known targets **and** unknown ones. Keep proof and notice pending until
    authorized same-project inventory and target reconciliation; neither age,
    cleanup of known IDs nor successful redelivery clears an earlier fence.
+   The deletion flow performs that reconciliation for fences whose attempt
+   stopped (`assessment_run_meta[run].stopped_at`) at least 30 minutes ago,
+   since the server can keep running an abandoned response, whose attempt
+   started more than two hours ago, or which predate the metadata. It lists the
+   project's containers (`GET /openai/v1/containers`) created since five
+   minutes before the earliest such fence. It then releases those fences
+   only if every listed container is expired or already tracked for this
+   consent. A failed or malformed listing, or a live container it cannot
+   account for, keeps the fence. Each release is recorded in
+   `fence_reconciliations`. Verify that the orchestrator identity can list
+   containers.
    With Code Interpreter enabled, inspect itemized output for every response
    round: top-level text alone cannot establish the container inventory.
    Retain container IDs from file citations as cleanup targets. A citation
