@@ -248,6 +248,11 @@ def request_consent(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     purpose = "Working capital loan assessment"
     grant = deps.mock.create_consent(payload["applicant_id"], scopes, purpose, CONSENT_TTL_DAYS, product=product)
     if not is_usd(grant):
+        # 활동 재시도는 새 동의를 만든다. 쓰지 않을 제공기관 동의는 남기지 않는다(정리 실패는 원래 오류를 가리지 않는다).
+        try:
+            deps.mock.revoke(grant["consent_id"])
+        except Exception:  # noqa: BLE001, S110
+            pass
         raise ValueError("Origination consent product mismatch")
     consent_id = grant["consent_id"]
     doc = {
@@ -266,6 +271,16 @@ def request_consent(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
         "event_published": False,
         "event_error": None,
     }
+    try:
+        schedule_lifecycle(deps, doc)
+    except Exception as e:
+        # 수명주기를 못 건 동의는 쓰지 않는다. 큐 전송 실패는 schedule_lifecycle이 이미 거뒀다.
+        if "void_cleanup" not in doc:
+            doc["status"] = "void"
+            doc["lifecycle_error"] = f"{type(e).__name__}: {e}"[:300]
+            _discard_unscheduled(deps, doc)
+        raise
+    # 예약까지 끝난 동의만 알린다. 알림 결과는 문서에 다시 남긴다.
     if deps.events is None:
         doc["event_error"] = "servicebus_disabled"
     else:
@@ -282,7 +297,12 @@ def request_consent(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
             doc["event_published"] = True
         except Exception as e:  # noqa: BLE001 - 알림 실패가 동의 자체를 무효로 하지 않는다
             doc["event_error"] = f"{type(e).__name__}: {e}"[:300]
-    schedule_lifecycle(deps, doc)
+    outcome = {"event_published": doc["event_published"], "event_error": doc["event_error"]}
+    try:
+        # 수명주기 처리기가 이미 쓴 필드를 덮지 않게 알림 결과만 바꾼다.
+        update_doc(deps.store, "consents", consent_id, consent_id, lambda stored: stored.update(outcome))
+    except Exception:  # noqa: BLE001, S110 - 알림 기록 실패가 예약까지 끝난 동의를 무효로 하지 않는다
+        pass
     return {**meta, "consent_id": consent_id, "token": grant["token"], "scopes": scopes, "expires_at": grant["expires_at"]}
 
 

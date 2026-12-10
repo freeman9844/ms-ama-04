@@ -351,6 +351,17 @@ def test_origination_does_not_use_wrong_product_grant(mock_client, monkeypatch):
     assert not deps.store.docs and not deps.queue.sent and not deps.events.sent
 
 
+def test_wrong_product_grant_is_revoked_at_provider(mock_client, monkeypatch):
+    from shared.contracts import USD_V1
+    deps = make_deps(mock_client)
+    create, revoke, revoked = deps.mock.create_consent, deps.mock.revoke, []
+    monkeypatch.setattr(deps.mock, "create_consent", lambda *a, **kw: {
+        k: v for k, v in create(*a, **kw).items() if k not in USD_V1.model_dump()})
+    monkeypatch.setattr(deps.mock, "revoke", lambda cid: revoked.append(cid) or revoke(cid))
+    with pytest.raises(ValueError, match="product mismatch"):
+        request_consent(deps, dict(USD_V1.model_dump(), application_id="app-1", applicant_id="seller-bakery-20"))
+    assert len(revoked) == 1 and not deps.store.docs
+
 def test_deletion_without_agents_is_incomplete_only_when_foundry_items_exist(mock_client):
     deps = make_deps(mock_client)
     cid = granted(deps)["consent_id"]
