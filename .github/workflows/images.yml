@@ -1,0 +1,49 @@
+# Builds every container image and scans it with Trivy, so a fixable CRITICAL/HIGH CVE in a
+# base image or pinned package fails CI before it ships. Read-only token, no secrets.
+name: images
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "requirements*.txt"
+      - ".github/workflows/images.yml"
+      - ".trivyignore"
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 18 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        dockerfile:
+          - src/console/Dockerfile
+          - src/evals/Dockerfile
+          - src/mockapis/Dockerfile
+          - src/ops/Dockerfile.purge
+          - src/policy/Dockerfile
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Build
+        run: docker build -f "${{ matrix.dockerfile }}" -t "scan:${{ github.sha }}" .
+      - name: Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.70.0
+          image-ref: scan:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          vuln-type: os,library
+          exit-code: "1"
+          trivyignores: ${{ hashFiles('.trivyignore') != '' && '.trivyignore' || '' }}

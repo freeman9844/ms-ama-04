@@ -1,6 +1,6 @@
 # 평가 하니스 Job. 빌드 컨텍스트는 저장소 루트입니다: az acr build -f src/evals/Dockerfile .
 # policy·mockapis는 엔진·합성기만 쓰므로 FastAPI 런타임은 필요 없습니다.
-FROM mcr.microsoft.com/azurelinux/base/python:3.12
+FROM mcr.microsoft.com/azurelinux/base/python:3.12@sha256:1c2474330800aa8e2d29a823d4efbf55100360284a5823dd5fd74a14c10d6c37
 RUN python3 -m venv /opt/venv
 COPY requirements-eval.txt /tmp/requirements.txt
 RUN /opt/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt
