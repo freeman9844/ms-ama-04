@@ -187,7 +187,7 @@ and escalate; never unmask the public routes to run this test.
    The deletion flow performs that reconciliation for fences whose attempt
    stopped (`assessment_run_meta[run].stopped_at`) at least 30 minutes ago,
    since the server can keep running an abandoned response, whose attempt
-   started more than two hours ago, or which predate the metadata. It lists the
+   started more than an hour ago, or which predate the metadata. It lists the
    project's containers (`GET /openai/v1/containers`) created since five
    minutes before the earliest such fence. It then releases those fences
    only if every listed container is expired or already tracked for this

@@ -63,8 +63,8 @@
 - 삭제 증명이 `미완료`: 증명의 `items`에서 `검증 실패` 항목과 비고를 봅니다(`agents_disabled`면 Foundry 설정 없음). 오케스트레이션이 재시도하며,
   끝내 실패하면 수명주기 결과가 `deletion_failed`입니다. 같은 동의에 아무 명령이나(예: `consent-commands` 큐에 `{"consent_id": "…", "action": "remind_now", "requested_by": "ops"}` JSON 원문) 다시 보내면 끝난 사유(철회·만료) 그대로 수명주기를 다시 시작해 검증되지 않은 항목만 다시 지웁니다. (P5b)
 - 삭제 증명이 `미완료`인데 실패 항목이 없고 `foundry_inventory_pending`이 참: 동의 문서의 `assessment_runs`에 펜스가 남아 있습니다(에이전트 호출 실패 시도).
-  삭제 흐름은 끝난 지 30분 지난 시도(`assessment_run_meta[run].stopped_at`; 서버가 버려진 응답을 계속 처리할 수 있어서)나 시작 후 2시간 지난 시도를 프로젝트 컨테이너 목록으로 대조해, 펜스 시작 5분 전 이후에 생긴 컨테이너 중 살아 있고 이 동의가 모르는 것이 없을 때만 펜스를 풉니다(`fence_reconciliations` 기록).
-  App Insights에 `fence_reconcile_deferred reason=live_containers`가 보이면 다른 실행의 컨테이너가 끝나거나 만료(유휴 20분)될 때까지 기다립니다. `reason=inventory_unknown`이면 목록 조회 권한·사설망 경로를 확인합니다. 5분 타이머가 다시 시도합니다.
+  삭제 흐름은 끝난 지 30분 지난 시도(`assessment_run_meta[run].stopped_at`; 서버가 버려진 응답을 계속 처리할 수 있어서)나 시작 후 1시간 지난 시도를 프로젝트 컨테이너 목록으로 대조해, 펜스 시작 5분 전 이후에 생긴 컨테이너 중 살아 있고 이 동의가 모르는 것이 없을 때만 펜스를 풉니다(`fence_reconciliations` 기록).
+  App Insights에 `fence_reconcile_deferred reason=live_containers`가 보이면 다른 실행의 컨테이너가 끝나거나 만료(유휴 20분)될 때까지 기다립니다. `reason=inventory_unknown`이면 목록 조회 권한·사설망 경로를 확인합니다. 5분 타이머가 다시 시도합니다. 재시도 한도(20회)를 다 쓴 뒤에도 남은 원인이 펜스뿐이면 타이머는 목록 대조만 계속하고(원격 삭제 재시도 없음), 펜스가 풀리면 삭제를 마칩니다.
 - 이의제기가 목록에 안 보임: 결정 전 신청이나 다른 차주의 신청이면 큐 처리기가 버립니다(App Insights `journey.grievance`). (P5b)
 - 재심사가 `거부된 처리 시도`로 남음: 접수 시점 정책 한도를 넘었거나 사유가 없습니다. (P5b)
 
