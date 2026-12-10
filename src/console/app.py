@@ -203,6 +203,7 @@ DECISION_ERRORS = {
     "override_required": "The policy result is decline. Approving requires override confirmation.",
     "amount_required": "Enter the approved amount.",
     "amount_exceeds_policy": "The approved amount exceeds the policy limit.",
+    "amount_exceeds_request": "The approved amount exceeds the requested amount.",
     "conditional_retired": "Conditional approval is no longer used. Choose approve or decline.",
     **REREVIEW_ERRORS,
 }
@@ -789,7 +790,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         if unexpected.intersection(form) or has_foreign_money(form) or (amount is None and amount_text and kind != "decline"):
             decision, error = None, "invalid_payload"
         else:
-            decision, error = validate_officer_decision(raw_decision, doc.get("policy"))
+            decision, error = validate_officer_decision(raw_decision, doc.get("policy"), doc.get("requested_amount_cents"))
         if error:
             return detail(user, doc, 422, error=_(DECISION_ERRORS.get(error, error)), error_code=error, form=form)
         if not reserve_decision(application_id, state):

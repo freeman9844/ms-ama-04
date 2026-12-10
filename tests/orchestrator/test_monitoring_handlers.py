@@ -1470,6 +1470,47 @@ def test_lost_claim_race_starts_nothing(mock_app):
     assert len(deps.queue.sent) == sent_before and len(outbox.sent) == published_before
 
 
+def write_during_start(deps, monkeypatch, change, then=None):
+    """재생 시작이 흐름을 가져오는 사이 다른 쓰기가 대출 문서를 바꾼다."""
+    fetch = monitoring_module._fetch_account_flow
+
+    def concurrent(*args, **kwargs):
+        stored = deps.store.read(LOANS, LOAN, LOAN)
+        deps.store.upsert(LOANS, change({k: v for k, v in stored.items() if k != "_etag"}))
+        return then() if then else fetch(*args, **kwargs)
+
+    monkeypatch.setattr(monitoring_module, "_fetch_account_flow", concurrent)
+
+
+def test_replay_start_keeps_fields_written_during_start(mock_app, monkeypatch):
+    deps = make_deps(mock_app)
+    approved_loan(deps)
+    write_during_start(deps, monkeypatch, lambda doc: doc | {"officer_note": "kept"})
+    started = monitoring_module.start_replay(deps, LOAN)
+    assert started is not None and loan(deps)["officer_note"] == "kept"
+    assert loan(deps)["monitoring"]["replay_id"] == started["replay_id"] and loan(deps)["repayment"]
+
+
+def test_replay_start_failure_keeps_fields_written_during_start(mock_app, monkeypatch):
+    deps = make_deps(mock_app)
+    approved_loan(deps)
+
+    def fail():
+        raise RuntimeError("flow down")
+
+    write_during_start(deps, monkeypatch, lambda doc: doc | {"officer_note": "kept"}, then=fail)
+    with pytest.raises(RuntimeError, match="flow down"):
+        monitoring_module.start_replay(deps, LOAN)
+    assert loan(deps)["officer_note"] == "kept" and loan(deps)["monitoring"]["status"] == "failed"
+
+
+def test_replay_start_does_not_overwrite_newer_replay(mock_app, monkeypatch):
+    deps = make_deps(mock_app)
+    approved_loan(deps)
+    write_during_start(deps, monkeypatch, lambda doc: doc | {"monitoring": {**doc["monitoring"], "replay_id": "rp-newer"}})
+    assert monitoring_module.start_replay(deps, LOAN) is None
+    assert loan(deps)["monitoring"]["replay_id"] == "rp-newer" and loan(deps)["monitoring"]["consent_id"] is None
+
 def test_concurrent_claim_lets_only_one_replay_through(mock_app):
     deps = make_deps(mock_app, events=Outbox())
     approved_loan(deps)

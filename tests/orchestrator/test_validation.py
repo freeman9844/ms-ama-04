@@ -117,4 +117,24 @@ def test_handle_start_stamps_journey_version():
     client = AsyncMock()
     client.get_status.return_value = None
     asyncio.run(handle_start(client, json.dumps(START | {"journey_version": 1})))
-    assert client.start_new.await_args.args[2]["journey_version"] == JOURNEY_VERSION == 2
+    assert client.start_new.await_args.args[2]["journey_version"] == JOURNEY_VERSION == 3
+
+
+def test_override_amount_cannot_exceed_requested_amount():
+    raw = d(decision="approve", amount_cents=500_001, policy_override=True, reason="소명")
+    assert validate_officer_decision(raw, INELIGIBLE, requested_amount_cents=500_000) == (None, "amount_exceeds_request")
+    assert validate_officer_decision(raw, None, requested_amount_cents=500_000) == (None, "amount_exceeds_request")
+    ok = d(decision="approve", amount_cents=500_000, policy_override=True, reason="소명")
+    decision, error = validate_officer_decision(ok, INELIGIBLE, requested_amount_cents=500_000)
+    assert error is None and decision.amount_cents == 500_000
+
+
+def test_override_without_requested_amount_keeps_product_range_only():
+    raw = d(decision="approve", amount_cents=900_000, policy_override=True, reason="소명")
+    decision, error = validate_officer_decision(raw, INELIGIBLE)
+    assert error is None and decision.amount_cents == 900_000
+
+
+def test_requested_amount_does_not_change_policy_path():
+    raw = d(decision="approve", amount_cents=800_001)
+    assert validate_officer_decision(raw, ELIGIBLE, requested_amount_cents=900_000) == (None, "amount_exceeds_policy")

@@ -351,6 +351,17 @@ def test_origination_does_not_use_wrong_product_grant(mock_client, monkeypatch):
     assert not deps.store.docs and not deps.queue.sent and not deps.events.sent
 
 
+def test_wrong_product_grant_is_revoked_at_provider(mock_client, monkeypatch):
+    from shared.contracts import USD_V1
+    deps = make_deps(mock_client)
+    create, revoke, revoked = deps.mock.create_consent, deps.mock.revoke, []
+    monkeypatch.setattr(deps.mock, "create_consent", lambda *a, **kw: {
+        k: v for k, v in create(*a, **kw).items() if k not in USD_V1.model_dump()})
+    monkeypatch.setattr(deps.mock, "revoke", lambda cid: revoked.append(cid) or revoke(cid))
+    with pytest.raises(ValueError, match="product mismatch"):
+        request_consent(deps, dict(USD_V1.model_dump(), application_id="app-1", applicant_id="seller-bakery-20"))
+    assert len(revoked) == 1 and not deps.store.docs
+
 def test_deletion_without_agents_is_incomplete_only_when_foundry_items_exist(mock_client):
     deps = make_deps(mock_client)
     cid = granted(deps)["consent_id"]
@@ -1124,15 +1135,71 @@ def repair_scan(store, cid):
     def query(sql, enable_cross_partition_query):
         doc = store.read("consents", cid, cid)
         with sqlite3.connect(":memory:") as db:
-            db.execute("CREATE TABLE c (id,status,raw_write_count,raw_repair_pending,deletion_notice_pending,foundry_repair_pending)")
-            db.execute("INSERT INTO c VALUES (?,?,?,?,?,?)", [doc.get(k) for k in
-                       ("id", "status", "raw_write_count", "raw_repair_pending", "deletion_notice_pending", "foundry_repair_pending")])
+            db.execute("CREATE TABLE c (id,status,raw_write_count,raw_repair_pending,deletion_notice_pending,foundry_repair_pending,deletion_complete)")
+            db.execute("INSERT INTO c VALUES (?,?,?,?,?,?,?)", [doc.get(k) for k in
+                       ("id", "status", "raw_write_count", "raw_repair_pending", "deletion_notice_pending", "foundry_repair_pending",
+                        "deletion_complete")])
             return [r[0] for r in db.execute(sql.replace("SELECT VALUE", "SELECT"))]
 
     cosmos = CosmosStore.__new__(CosmosStore)
     cosmos._db = SimpleNamespace(get_container_client=lambda _: SimpleNamespace(query_items=query))
     return cosmos
 
+
+def unfinished_deletion_without_raw_writes(mock_client, monkeypatch):
+    deps = make_deps(mock_client, FoundryRunner(exists=True))  # 대화 삭제 확인 실패
+    cid = consent_for(deps)["consent_id"]  # 수집 전이라 원천 쓰기 없음
+    _remember_foundry(deps, cid, ["conv_a"], [])
+    with pytest.raises(IncompleteDeletion):
+        delete_consent_data(deps, end(cid))
+    doc = deps.store.read("consents", cid, cid)
+    assert doc["deletion_complete"] is False and not doc.get("deletion_request") and not doc.get("raw_write_count")
+    cosmos = repair_scan(deps.store, cid)
+    monkeypatch.setattr(deps.store, "pending_raw_repairs", cosmos.pending_raw_repairs, raising=False)
+    return deps, cid, cosmos
+
+
+def test_sweep_retries_deletion_of_consent_without_raw_writes(mock_client, monkeypatch):
+    deps, cid, cosmos = unfinished_deletion_without_raw_writes(mock_client, monkeypatch)
+    assert cosmos.pending_raw_repairs() == [cid]
+    sweep_raw_repairs(replace(deps, agents=FoundryRunner()))
+    assert deps.store.read(PROOFS_CONTAINER, cid, cid)["complete"] is True
+    consent = deps.store.read("consents", cid, cid)
+    assert consent["deletion_complete"] is True and [n["kind"] for n in consent["notices"]] == ["deletion"]
+    assert cosmos.pending_raw_repairs() == []
+
+
+def test_sweep_stops_retrying_deletion_after_attempt_cap(mock_client, monkeypatch, caplog):
+    deps, cid, _ = unfinished_deletion_without_raw_writes(mock_client, monkeypatch)
+    proof = deps.store.read(PROOFS_CONTAINER, cid, cid)
+    deps.store.upsert(PROOFS_CONTAINER, {k: v for k, v in proof.items() if k != "_etag"} | {"attempts": 20})
+    calls = []
+    monkeypatch.setattr(consent_module, "delete_consent_data", lambda *a: calls.append(a))
+    sweep_raw_repairs(deps)
+    assert not calls and "deletion_retry_exhausted" in caplog.text
+
+
+def test_sweep_settles_flag_when_proof_already_complete(mock_client, monkeypatch):
+    # 증명은 완료로 저장됐지만 동의 문서 표시(finish)만 실패한 경우: 다시 지우지 않고 표시만 맞춘다.
+    deps, cid, cosmos = unfinished_deletion_without_raw_writes(mock_client, monkeypatch)
+    proof = deps.store.read(PROOFS_CONTAINER, cid, cid)
+    deps.store.upsert(PROOFS_CONTAINER, {k: v for k, v in proof.items() if k != "_etag"} | {"complete": True})
+    calls = []
+    monkeypatch.setattr(consent_module, "delete_consent_data", lambda *a: calls.append(a))
+    sweep_raw_repairs(deps)
+    consent = deps.store.read("consents", cid, cid)
+    assert not calls and consent["deletion_complete"] is True
+    assert [n["kind"] for n in consent["notices"]] == ["deletion"] and cosmos.pending_raw_repairs() == []
+
+def test_sweep_prefers_raw_repair_branch_over_deletion_retry(mock_client, monkeypatch):
+    deps, cid, _ = unfinished_deletion_without_raw_writes(mock_client, monkeypatch)
+    doc = deps.store.read("consents", cid, cid)
+    deps.store.upsert("consents", {k: v for k, v in doc.items() if k != "_etag"} | {"raw_repair_pending": True})
+    repaired, deleted = [], []
+    monkeypatch.setattr(consent_module, "_repair_raw", lambda *a: repaired.append(a) or True)
+    monkeypatch.setattr(consent_module, "delete_consent_data", lambda *a: deleted.append(a))
+    sweep_raw_repairs(deps)
+    assert len(repaired) == 1 and not deleted
 
 def test_sweep_rediscovers_failed_notice_without_repeating_deletion(mock_client, monkeypatch):
     deps = make_deps(mock_client, FoundryRunner())

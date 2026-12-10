@@ -137,6 +137,7 @@
   "The policy result is decline. Approving requires override confirmation.": "정책 결과상 거절입니다. 승인하려면 예외 승인 확인이 필요합니다.",
   "Enter the approved amount.": "승인 금액을 입력해야 합니다.",
   "The approved amount exceeds the policy limit.": "승인 금액이 정책 한도를 넘습니다.",
+  "The approved amount exceeds the requested amount.": "승인 금액이 신청 금액을 넘습니다.",
   "Conditional approval is no longer used. Choose approve or decline.": "조건부 승인은 더 이상 쓰지 않습니다. 승인 또는 거절을 고르세요.",
   "The message exceeds %(max)s characters (%(n)s).": "문구가 %(max)s자를 넘습니다(%(n)s자).",
   "Contains the banned phrase '%(phrase)s'.": "금지 표현 '%(phrase)s'이(가) 들어 있습니다.",

@@ -594,6 +594,35 @@ def test_request_consent_fails_closed_when_lifecycle_cannot_be_scheduled(deps):
     assert err.value.status == 401
 
 
+def test_request_consent_does_not_publish_when_lifecycle_fails(deps):
+    d = with_deps(deps, queue=MemoryQueue(fail=True))
+    with pytest.raises(RuntimeError, match="queue down"):
+        consent_for(d)
+    assert not d.events.sent
+
+
+def test_request_consent_cleans_up_when_raw_container_fails(deps, monkeypatch):
+    def broken(container):
+        raise RuntimeError("blob down")
+
+    monkeypatch.setattr(deps.raw, "open_container", broken)
+    with pytest.raises(RuntimeError, match="blob down"):
+        consent_for(deps)
+    ((_, doc),) = [(k, v) for k, v in deps.store.docs.items() if k[0] == "consents"]
+    assert doc["status"] == "void" and "blob down" in doc["lifecycle_error"]
+    assert doc["void_cleanup"]["provider"] == "revoked"
+    assert not deps.events.sent
+
+
+def test_request_consent_revokes_once_when_queue_fails(deps, monkeypatch):
+    d = with_deps(deps, queue=MemoryQueue(fail=True))
+    calls = []
+    revoke = d.mock.revoke
+    monkeypatch.setattr(d.mock, "revoke", lambda cid: calls.append(cid) or revoke(cid))
+    with pytest.raises(RuntimeError):
+        consent_for(d)
+    assert len(calls) == 1
+
 def test_update_doc_retries_on_etag_conflict(deps):
     deps.store.upsert("consents", {"id": "c1", "n": 0})
     deps.store.conflicts = 2
