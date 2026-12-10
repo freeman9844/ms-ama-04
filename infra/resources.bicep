@@ -369,6 +369,7 @@ module aiAccount 'modules/foundry/account.bicep' = {
       { principalId: operatorPrincipalId, roleId: role.foundryUser, principalType: 'User' }
       { principalId: operatorPrincipalId, roleId: role.openAiUser, principalType: 'User' }
     ] : [])
+    lawId: monitoring.outputs.lawId
   }
 }
 

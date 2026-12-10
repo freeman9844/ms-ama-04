@@ -12,6 +12,7 @@ param zoneIds array
 param modelDeployments array
 @description('[{ principalId, roleId, principalType }]')
 param roleAssignments array = []
+param lawId string
 
 var windowOpen = !empty(operatorIp)
 
@@ -54,6 +55,19 @@ resource deployments 'Microsoft.CognitiveServices/accounts/deployments@2025-04-0
     model: { name: m.name, format: m.format, version: m.version }
   }
 }]
+
+// Cognitive Services 로그는 AzureDiagnostics 테이블만 지원해 대상 유형을 두지 않습니다.
+// 요청 본문 로그(RequestResponse)는 개인정보가 들어갈 수 있어 감사 범주만 보냅니다. 계정이 Accepted인 동안을 피해 모델 배포 뒤에 만듭니다.
+resource auditToLaw 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: 'audit-to-law'
+  scope: account
+  dependsOn: [ deployments ]
+  properties: {
+    workspaceId: lawId
+    logs: [ { categoryGroup: 'audit', enabled: true } ]
+    metrics: [ { category: 'AllMetrics', enabled: true } ]
+  }
+}
 
 // 모델 배포 중에는 계정이 Accepted 상태라 PE를 동시에 만들면 실패하므로 배포 뒤에 만듭니다.
 module pe '../pe.bicep' = {
