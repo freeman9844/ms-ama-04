@@ -172,10 +172,15 @@ def _retry_deletion(deps: Deps, consent: dict, ref: str) -> None:
     """원천 쓰기 없이 끝난 동의의 삭제 미완료(등록부 철회·대화 삭제 실패)를 상한까지 다시 지운다."""
     cid = consent["id"]
     proof = deps.store.read(PROOFS_CONTAINER, cid, cid) or {}
-    if proof.get("attempts", 0) >= MAX_SWEEP_DELETION_ATTEMPTS:
+    if proof_is_current(consent, proof):
+        # 증명은 끝났는데 동의 문서 표시만 남은 경우다. 다시 지우지 않고 표시만 맞춘다.
+        update_doc(deps.store, "consents", cid, cid,
+                   lambda doc: doc.update(deletion_complete=True) if proof_is_current(doc, proof) else False)
+    elif proof.get("attempts", 0) >= MAX_SWEEP_DELETION_ATTEMPTS:
         log.warning("deletion_retry_exhausted ref=%s", ref)
         return
-    delete_consent_data(deps, _deletion_request(deps, consent))
+    else:
+        delete_consent_data(deps, _deletion_request(deps, consent))
     send_consent_notice(deps, {"consent_id": cid, "kind": "deletion"})
 
 

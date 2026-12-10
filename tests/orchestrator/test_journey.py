@@ -144,6 +144,22 @@ def test_officer_override_approves_ineligible_and_registers_monitoring(run_journ
     assert ctx.called("register_monitoring")
 
 
+V2_START = {**START, "journey_version": 2}
+OVER_REQUEST = {**APPROVE, "amount_cents": 600_000, "policy_override": True, "reason": "주거래처 계약서로 매출 소명"}
+
+
+def test_v3_override_above_requested_amount_is_rejected(run_journey):
+    result, ctx = run_journey({**START, "journey_version": 3}, acts(evaluate_policy=lambda _: INELIGIBLE),
+                              [("event", OVER_REQUEST), ("event", DECLINE)])
+    assert result["status"] == "declined"
+    assert [a["error"] for a in ctx.saved[-1]["decision_attempts"]] == ["amount_exceeds_request"]
+
+
+def test_pre_v3_instance_keeps_old_override_rule_on_replay(run_journey):
+    # 배포 전 인스턴스는 기록 재생이 깨지지 않게 신청 금액 상한 없이 예전 규칙을 따른다.
+    result, ctx = run_journey(V2_START, acts(evaluate_policy=lambda _: INELIGIBLE), [("event", OVER_REQUEST)])
+    assert result["status"] == "approved" and ctx.saved[-1]["officer_decision"]["amount_cents"] == 600_000
+
 def test_policy_unavailable_fails_closed(run_journey):
     result, ctx = run_journey(START, acts(evaluate_policy=boom), [("event", APPROVE), ("event", DECLINE)])
     doc = ctx.saved[-1]

@@ -30,7 +30,8 @@ ASSESS_ATTEMPTS = 2
 ASSESS_MAX_ATTEMPTS = 3
 ASSESS_BACKOFF_S = 60
 # 시작 입력에 찍는 여정 버전. 배포 전 인스턴스(입력에 없음 = 1)는 기록 재생이 깨지지 않게 옛 동작을 따른다.
-JOURNEY_VERSION = 2
+# journey_version 3부터: 예외 승인 금액을 신청 금액 이하로 제한한다(amount_exceeds_request).
+JOURNEY_VERSION = 3
 # 에이전트 호출 자체가 안 된 시도(분석·검토 불가, 활동 예외). 내용 실패와 달리 기다렸다 다시 하면 풀릴 수 있다.
 _TRANSIENT = frozenset({*ROUND_ERROR_CODES, "activity_failed"})
 _FINAL = {
@@ -246,7 +247,7 @@ def journey(ctx: Any, retry: Any) -> Steps:
                 # 심사역은 에이전트 평가를 근거로 결정한다. 평가 없이 심사역 대기로 넘기지 않는다.
                 return (yield from _fail(ctx, retry, doc, "assess_credit", RuntimeError(error)))
 
-    return (yield from _await_officer(ctx, retry, doc, req.sla_hours, req.close_hours))
+    return (yield from _await_officer(ctx, retry, doc, req.sla_hours, req.close_hours, req.journey_version >= 3))
 
 
 def _assess(
@@ -312,7 +313,9 @@ def _assess(
     return f"No reviewed assessment after {attempt} attempts."
 
 
-def _await_officer(ctx: Any, retry: Any, doc: dict[str, Any], sla_hours: float, close_hours: float) -> Steps:
+def _await_officer(
+    ctx: Any, retry: Any, doc: dict[str, Any], sla_hours: float, close_hours: float, cap_request: bool = True
+) -> Steps:
     started = _now(ctx)
     deadline = started + timedelta(hours=sla_hours)
     # SLA를 넘기면 escalated로 표시하고, 대기 시작부터 close_hours가 지나도 결정이 없으면 미결 종료한다.
@@ -344,7 +347,8 @@ def _await_officer(ctx: Any, retry: Any, doc: dict[str, Any], sla_hours: float, 
         if winner is event:
             timer.cancel()
             payload = _json(event.result)
-            decision, error = validate_officer_decision(payload, doc["policy"], doc.get("requested_amount_cents"))
+            decision, error = validate_officer_decision(
+                payload, doc["policy"], doc.get("requested_amount_cents") if cap_request else None)
             at = _now(ctx).isoformat()
             if error:
                 recorded = payload if isinstance(payload, dict) else {"raw": str(payload)[:200]}

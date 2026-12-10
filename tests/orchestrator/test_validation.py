@@ -117,7 +117,7 @@ def test_handle_start_stamps_journey_version():
     client = AsyncMock()
     client.get_status.return_value = None
     asyncio.run(handle_start(client, json.dumps(START | {"journey_version": 1})))
-    assert client.start_new.await_args.args[2]["journey_version"] == JOURNEY_VERSION == 2
+    assert client.start_new.await_args.args[2]["journey_version"] == JOURNEY_VERSION == 3
 
 
 def test_override_amount_cannot_exceed_requested_amount():

@@ -1179,6 +1179,18 @@ def test_sweep_stops_retrying_deletion_after_attempt_cap(mock_client, monkeypatc
     assert not calls and "deletion_retry_exhausted" in caplog.text
 
 
+def test_sweep_settles_flag_when_proof_already_complete(mock_client, monkeypatch):
+    # 증명은 완료로 저장됐지만 동의 문서 표시(finish)만 실패한 경우: 다시 지우지 않고 표시만 맞춘다.
+    deps, cid, cosmos = unfinished_deletion_without_raw_writes(mock_client, monkeypatch)
+    proof = deps.store.read(PROOFS_CONTAINER, cid, cid)
+    deps.store.upsert(PROOFS_CONTAINER, {k: v for k, v in proof.items() if k != "_etag"} | {"complete": True})
+    calls = []
+    monkeypatch.setattr(consent_module, "delete_consent_data", lambda *a: calls.append(a))
+    sweep_raw_repairs(deps)
+    consent = deps.store.read("consents", cid, cid)
+    assert not calls and consent["deletion_complete"] is True
+    assert [n["kind"] for n in consent["notices"]] == ["deletion"] and cosmos.pending_raw_repairs() == []
+
 def test_sweep_prefers_raw_repair_branch_over_deletion_retry(mock_client, monkeypatch):
     deps, cid, _ = unfinished_deletion_without_raw_writes(mock_client, monkeypatch)
     doc = deps.store.read("consents", cid, cid)
