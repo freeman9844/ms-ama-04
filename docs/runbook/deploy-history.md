@@ -1529,3 +1529,15 @@ python -m ops smoke
 - **변경:** 신용 평가 호출 오류를 일시(기다리면 풀릴 수 있음)와 영구(content_blocked·4xx·도구 라운드 한도·스키마 불일치)로 나눴습니다. 마지막 시도가 영구 오류면 journey v2도 백오프·연장 없이 2회에서 끝냅니다. 예전 결과에는 `permanent` 키가 없어 재생 경로는 그대로입니다.
 - **배포 순서:** `window open --acr` → `ops deploy orchestrator`(`func-<접미사>`) → `ops smoke` 1차는 Entra 토큰 503으로 실패, `window close` 중 `az rest` PATCH가 멈춰 프로세스를 끊고 다시 닫음 → `window open` → `ops smoke` `job-smoke-s6um2zu` 성공 → `window close`.
 - **되돌릴 때:** `65d7954`(main, #95)에서 `ops deploy orchestrator`를 다시 합니다(새 키가 없으면 기존 판정과 같아 재생 위험 없음).
+
+## 2026-12-10 코드 정확성 묶음 A(PR #98)
+
+- **범위:**
+  - 예외 승인 금액은 신청 금액 이하여야 합니다(`amount_exceeds_request`). 오케스트레이터의 재검증은 새 인스턴스(`journey_version` 3)에만 적용하고, 배포 전에 시작된 인스턴스(버전 2 이하)는 재생 결정성을 위해 기존 규칙을 따릅니다.
+  - 동의 발급 요청이 실패하면 항상 정리하고, `granted` 이벤트는 수명주기 예약 뒤에 발행합니다.
+  - 스윕이 원천 쓰기 없이 끝난 동의의 삭제 미완료도 다시 지웁니다(상한 20회). 삭제 증명이 이미 현재 상태면 삭제를 다시 하지 않고 완료 표시만 맞춥니다.
+  - 재생 시작(`start_replay`)이 선점한 뒤의 쓰기를 etag 기반 `update_doc`로 바꿔 동시 변경을 보존합니다.
+  - 설계: [spec](../superpowers/specs/2026-12-10-correctness-fixes-design.md).
+- **배포 순서:** `window open` → `ops deploy orchestrator`(`func-<접미사>`) → `ops smoke` `job-smoke-lifo4k5` 성공 → `ops deploy console`은 ACR 창이 닫혀 있어 거부 → `window open --acr` → `ops deploy console`(`console:20261210043306`) → `ops smoke` `job-smoke-nbb2w13` 성공 → `window close`.
+- **끝 상태:** 창 닫힘. WAF 운영자 IP 규칙 꺼짐(데모 비밀번호) 유지. App Gateway 실행 중(smoke가 시작).
+- **되돌릴 때:** main `a43ad7d`에서 `ops deploy orchestrator`·`ops deploy console`을 다시 합니다. 되돌린 코드는 `journey_version` 3 인스턴스를 받아들이지만 신청 금액 상한을 검사하지 않습니다. 그래서 이 배포 뒤 상한 초과로 거부된 결정 시도가 있는 인스턴스는 재생 결과가 달라질 수 있습니다. 처리 중인 예외 승인이 없을 때 되돌립니다.
