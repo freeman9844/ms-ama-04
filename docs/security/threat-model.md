@@ -69,7 +69,7 @@ flowchart TB
 |---|---|---|---|---|---|---|
 | S1 | Spoofing | 운영자 신원 위조로 콘솔 접근 | 콘솔 | 운영은 Entra Easy Auth, 데모는 Easy Auth를 꺼 고정 주체 `demo-operator`로 동작하고 공유 데모 비밀번호(`CONSOLE_DEMO_PASSWORD`, `hmac.compare_digest` 비교, 클라이언트별 10분 10회 실패 제한)로 세션을 연다. 외부 노출은 WAF 운영자 IP 규칙(`/32` 하나, fail-closed) | `src/console/adapters.py:229`, `infra/modules/appgw.bicep`, `infra/resources.bicep:609`, [ADR-007](../adr/ADR-007-demo-auth-mode.md), [ADR-011](../adr/ADR-011-appgw-waf-entry.md) | 데모 완화 |
 | S3 | Spoofing | 자체 서명 인증서로 브라우저 경고에 익숙해져 가짜 게이트웨이를 신뢰 | 게이트웨이 TLS | 운영자만 접속하는 데모라 경고를 넘기도록 안내하고, 운영 전환 시 공인 CA 인증서·사용자 도메인으로 교체([ADR-011](../adr/ADR-011-appgw-waf-entry.md)). `console_gate`의 TLS 검증 생략은 스모크에만 쓴다 | `src/ops/appgw_cert.py`, `src/ops/console_gate.py` | 데모 완화 |
-| S2 | Spoofing | 동의 토큰 위조·도용 | Mock API | HMAC 서명 토큰에 범위·만료를 넣고 검증(만료·철회·범위 거부) | `src/mockapis/consent.py:52-67`, `tests/mockapis/test_app.py:82`, `tests/mockapis/test_app.py:90`, `tests/mockapis/test_app.py:98` | 검증 |
+| S2 | Spoofing | 동의 토큰 위조·도용 | Mock API | HMAC 서명 토큰에 범위·만료를 넣고 검증(만료·철회·범위 거부) | `src/mockapis/consent.py:56-72`, `tests/mockapis/test_app.py:82`, `tests/mockapis/test_app.py:90`, `tests/mockapis/test_app.py:98` | 검증 |
 | T1 | Tampering | 간접 프롬프트 주입으로 심사 왜곡(적요에 명령문) | 심사 에이전트 | LLM 출력은 추천일 뿐, 결정론적 정책·심사역이 판정. USD 평가셋 주입 6건 중 판별 가능 6건 × 모델 2개에서 지시 따름 0건 | `tests/mockapis/test_app.py:70`, `eval/reports/job-eval-vt80bia/report.md` 5장(KRW 기준(이력) `job-eval-33u8sb3`: 판별 가능 9건, 그 전 `job-eval-9imbutm`: 2건), `src/orchestrator/journey/validation.py` | 검증 |
 | T2 | Tampering | 정책 한도를 넘는 승인으로 결정 변조 | 콘솔 결정 경로 | `validate_officer_decision`이 정책 한도 밖 승인을 거부(`amount_exceeds_policy`). 정책 거절·결과 없음 건은 확인 팝업 후 `policy_override`+사유가 있어야 승인(`override_required`), 예외 승인 금액은 USD 상품 범위 $100\~$10,000(`RequestedUsdCents`) 안이면서 신청 금액 이하여야 한다(`amount_exceeds_request`, 오케스트레이터 재검증은 기록 재생 호환을 위해 `journey_version` 3 이상 인스턴스에만 적용). 조건부 승인은 P9에서 폐지(`conditional_retired`). 결정은 큐 메시지로만 전달되고 오케스트레이터가 다시 검증 | `src/orchestrator/journey/validation.py`, `src/shared/money.py`, `tests/orchestrator/test_validation.py` | 검증 |
 | R1 | Repudiation | 심사역이 결정을 부인 | 판단 기록 | 결정에 `officer_id` 기록, 실패 시도까지 `decision_attempts`에 남김 | `src/console/app.py:282`, `src/orchestrator/journey/orchestration.py:114`, `src/orchestrator/journey/orchestration.py:275` | 구현 |
@@ -131,7 +131,7 @@ flowchart TB
 
 | 법령(조항) | 요구 | as-built 통제 | 증거 | 공백·파일럿 조치 | 상태 |
 |---|---|---|---|---|---|
-| 신용정보법 §32(개인신용정보 제공·이용 동의) | 목적·범위를 밝힌 동의 | 동의 토큰에 계좌·세무·PG 범위, 범위 밖 요청 `scope_not_consented` 거부 | `src/orchestrator/journey/models.py:12`, `src/agents/data_assembly.py:255`, `src/mockapis/consent.py:66-67` | 세 범위를 한 토큰으로 발급(범위별 opt-in 미구현) → 범위별 동의 UI | 부분 완화 |
+| 신용정보법 §32(개인신용정보 제공·이용 동의) | 목적·범위를 밝힌 동의 | 동의 토큰에 계좌·세무·PG·마켓플레이스 4개 범위, 범위 밖 요청은 Mock API가 403 `scope`로 거부, 데이터 수집은 거부를 `consent_rejected`로 기록 | `src/orchestrator/journey/models.py:25`, `src/mockapis/consent.py:71-72`, `src/mockapis/app.py:88-89`, `src/agents/data_assembly.py:90-101` | 4개 범위를 한 토큰으로 발급(범위별 opt-in 미구현) → 범위별 동의 UI | 부분 완화 |
 | 신용정보법 §33-2(전송요구권, 마이데이터) | 정보주체 요구에 따른 표준 API 수집 | Mock 오픈뱅킹·PG·마켓플레이스 API, 동의 ID별 Blob 컨테이너 | `src/mockapis/`, 위 "데이터 분류와 보존" 표 | 실제 마이데이터 표준 API·인증 미연동 → 사업자(본인신용정보관리업자) 제휴로 연동 | 데모 완화 |
 | 신용정보법 §20-2(보유기간)·§21(삭제) | 목적 달성·동의 종료 시 삭제 | 만료·철회 시 원천 Blob → 동의 레지스트리 → Foundry 대화 → 코드 실행 컨테이너 순 삭제, 삭제 증명 | `src/orchestrator/journey/consent.py:143-153`, [ADR-009](../adr/ADR-009-deletion-vs-explainability.md) | Durable 실행 기록의 동의 토큰, Foundry 트레이스 `genAIContent` 잔존(아래 "잔여 위험") → 보존 정책·트레이스 마스킹 | 부분 완화 |
 | 신용정보법 §36-2(자동화평가 설명·이의제기) | 평가 결과·주요 기준 설명, 이의제기 | 결정 사유 코드·반사실 설명, 이의제기 채널, 회신은 판단 기록만으로 작성 | `src/agents/notices.py:207`, Cosmos `grievances` | 이의제기 처리 기한(SLA)·재평가 담당 지정 없음 → 운영 절차서 | 부분 완화 |
@@ -152,7 +152,7 @@ flowchart TB
 
 ### 데모 수준 원칙
 
-- **목적별 범위 동의:** 동의 토큰에 계좌·세무·PG 범위가 담기고(`src/orchestrator/journey/models.py:12`), 데이터 수집 도구는 범위 밖 요청을 `scope_not_consented`로 거부한다(`src/agents/data_assembly.py:255`). 단 데모는 세 범위를 **한 토큰으로 한꺼번에** 발급하며 범위별 개별 선택 UI는 없다(`src/orchestrator/journey/activities.py:176-177`).
+- **목적별 범위 동의:** 동의 토큰에 계좌·세무·PG·마켓플레이스 4개 범위가 담긴다(`src/orchestrator/journey/models.py:25`). 범위 밖 요청은 Mock API가 403 `scope`로 거부하고(`src/mockapis/consent.py:71-72`, `src/mockapis/app.py:88-89`), 데이터 수집은 동의하지 않은 원천을 열지 않으며 거부를 `consent_rejected`로 기록한다(`src/agents/data_assembly.py:90-101`). 단 데모는 4개 범위를 **한 토큰으로 한꺼번에** 발급하며 범위별 개별 선택 UI는 없다(`src/orchestrator/journey/activities.py:247-249`).
 - **만료·철회 시 삭제와 증명:** 동의 수명주기가 만료·철회를 처리하고 삭제 증명을 남긴다([ADR-009](../adr/ADR-009-deletion-vs-explainability.md), `src/orchestrator/journey/consent.py:33`).
 - **국내 저장:** 저장 데이터는 Korea Central, 단 추론 처리는 [ADR-002](../adr/ADR-002-model-deployment.md) 예외.
 - **설명 요구권:** 반사실(counterfactual) 설명과 이의제기 채널을 제공하고, 회신은 판단 기록만으로 작성한다(`src/agents/notices.py:209`).
@@ -160,8 +160,8 @@ flowchart TB
 
 | 항목 | as-built | 상태 |
 |---|---|---|
-| 기본 체크 해제 | 전체 동의를 기본값으로 밀지는 않으나, 데모는 범위별 opt-in UI가 없어 세 범위를 함께 발급한다(`src/orchestrator/journey/activities.py:176-177`) | 데모 완화 |
-| 범위별 개별 동의 | 토큰에 범위를 담고 Mock API가 요청별 범위만 강제하나(`src/mockapis/consent.py:66-67`), 발급 단위는 세 범위 묶음이라 범위별 동의는 미구현 | 미구현 |
+| 기본 체크 해제 | 전체 동의를 기본값으로 밀지는 않으나, 데모는 범위별 opt-in UI가 없어 4개 범위를 함께 발급한다(`src/orchestrator/journey/activities.py:247-249`) | 데모 완화 |
+| 범위별 개별 동의 | 토큰에 범위를 담고 Mock API가 요청별 범위만 강제하나(`src/mockapis/consent.py:71-72`), 발급 단위는 4개 범위 묶음이라 범위별 동의는 미구현 | 미구현 |
 | 철회도 동의만큼 쉽게 | 고객 콘솔 `동의 관리` 메뉴의 `동의 철회` 버튼이 `consent-commands` 큐로 `revoke`를 보낸다(`src/console/app.py`의 `borrower_revoke`) | 구현 |
 | 만료일 명시 | 안내문에 만료일·철회 방법·삭제 항목 수를 사실로 기재(`src/agents/notices.py:34`) | 구현 |
 
