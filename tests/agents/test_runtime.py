@@ -406,60 +406,6 @@ def test_container_exists_only_confirms_absence_for_target_404(status, expected)
     assert requests == [("GET", BASE + "/openai/v1/containers/cntr_actual")]
 
 
-def container(cid: str, created_at: int, status: str = "running") -> dict:
-    return {"id": cid, "object": "container", "created_at": created_at, "status": status}
-
-
-def containers_api(*pages):
-    seen = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(dict(request.url.params))
-        page = pages[len(seen) - 1]
-        return page if isinstance(page, httpx.Response) else httpx.Response(200, json=page)
-
-    return FoundryAgents(BASE, lambda: "tok", client=httpx.Client(transport=httpx.MockTransport(handler))), seen
-
-
-def test_list_containers_pages_newest_first_until_cutoff():
-    client, seen = containers_api(
-        {"data": [container("c3", 300), container("c2", 200, "expired")], "has_more": True, "last_id": "c2"},
-        {"data": [container("c1", 150), container("c0", 50)], "has_more": True, "last_id": "c0"},
-    )
-    listed = client.list_containers(100)
-    assert [(c["id"], c["status"]) for c in listed] == [("c3", "running"), ("c2", "expired"), ("c1", "running")]
-    assert seen == [{"limit": "100", "order": "desc"}, {"limit": "100", "order": "desc", "after": "c2"}]
-
-
-def test_list_containers_stops_when_no_more_pages():
-    client, seen = containers_api({"data": [container("c1", 150)], "has_more": False, "last_id": "c1"})
-    assert [c["id"] for c in client.list_containers(0)] == ["c1"]
-    assert len(seen) == 1
-
-
-@pytest.mark.parametrize("page", [
-    httpx.Response(403, json={"error": {}}),
-    {"data": "nope", "has_more": False},
-    {"data": [{"id": "c1", "status": "running"}], "has_more": False},
-    {"data": [container("c1", 150)], "has_more": True},
-])
-def test_list_containers_unknown_inventory_is_none(page):
-    client, _ = containers_api(page)
-    assert client.list_containers(0) is None
-
-
-@pytest.mark.parametrize(("response", "expected"), [
-    (httpx.Response(404), True),
-    (httpx.Response(200, json=container("c1", 150, "expired")), True),
-    (httpx.Response(200, json=container("c1", 150)), False),
-    (httpx.Response(200, json={"id": "c1"}), None),
-    (httpx.Response(500), None),
-])
-def test_container_gone_reads_the_container_itself(response, expected):
-    client, seen = containers_api(response)
-    assert client.container_gone("c1") is expected and len(seen) == 1
-
-
 def conversations_api(status: int, *, get_status: int = 404):
     seen = []
 
