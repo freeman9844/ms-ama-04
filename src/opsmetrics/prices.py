@@ -7,6 +7,10 @@ from typing import Any
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / "evals" / "prices.json"
 
 
+def read_price_file(path: Path | None = None) -> dict[str, Any]:
+    """원본 그대로(`_source` 같은 메타 키 포함). 평가 리포트가 단가 출처를 쓴다."""
+    return json.loads((path or DEFAULT_PATH).read_text(encoding="utf-8"))
+
+
 def load_prices(path: Path | None = None) -> dict[str, dict[str, Any]]:
-    data = json.loads((path or DEFAULT_PATH).read_text(encoding="utf-8"))
-    return {k: v for k, v in data.items() if isinstance(v, dict)}
+    return {k: v for k, v in read_price_file(path).items() if isinstance(v, dict)}

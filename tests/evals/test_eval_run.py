@@ -267,6 +267,16 @@ def test_report_shows_gateway_line(tmp_path):
     assert "- AI 게이트웨이: 켜짐 (콘텐츠 차단 1건, 토큰 한도 2건)" in on
 
 
+def test_report_records_price_source_from_shared_loader(tmp_path):
+    import evals.__main__ as entry
+    from opsmetrics.prices import read_price_file
+
+    assert entry.load_prices is read_price_file
+    assert main(["--fake", "--suite", "classify", "--out", str(tmp_path)], env={}, log=lambda m: None) == 0
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["prices_source"].startswith("Azure OpenAI Global Standard")
+
+
 def test_detection_rates_use_assessed_rows_only(monkeypatch):
     # 다른 비율처럼 평가서가 있는(ok) 케이스만 분모로 쓴다.
     cases = [c for c in datasets.underwriting_cases() if not c.pair_of][:2]
