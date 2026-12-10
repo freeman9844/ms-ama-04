@@ -104,3 +104,25 @@ def test_pii_scan_ignores_service_ids_under_any_key_but_keeps_real_accounts():
     with meter.scope(model="m"):
         client2.post("https://x/openai/v1/responses", json={"input": "x"})
     assert [r.pii for r in meter.records] == [["ACCOUNT"], []]
+
+
+def test_connect_error_is_retried_once_by_agents_not_transport():
+    # 운영과 같게 연결 오류는 FoundryAgents._call 한 곳에서만 재시도한다. 전송도 재시도하면 이중 재시도다.
+    from agents.runtime import FoundryAgents
+
+    meter = Meter(PRICES, 10)
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if len(calls) == 1:
+            raise httpx.ConnectError("down", request=request)
+        return httpx.Response(200, json={"id": "conv_1"})
+
+    client = httpx.Client(transport=MeteredTransport(meter, httpx.MockTransport(handler), sleep=lambda _: None))
+    agents = FoundryAgents("https://fake", lambda: "t", client=client, sleep=lambda _: None)
+
+    assert agents._call("POST", "/openai/v1/conversations", {})["id"] == "conv_1"
+    assert len(calls) == 2
+    assert [r.error for r in meter.records] == ["ConnectError", None]
+    assert [r.retries for r in meter.records] == [0, 0]

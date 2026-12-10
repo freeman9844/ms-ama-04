@@ -129,16 +129,16 @@ CBO·CRO가 고를 수 있는 길은 넷이다. 숫자는 위 단위 경제와 �
 저장소 루트 PowerShell에서 프로젝트 Python 환경으로 실행한다. 기간 안에 종결된 **모든** 신청을 한 줄씩 담은 로컬 UTF-8 CSV를 준비한다. `application_id`는 가명 키이며 이름·고객번호·거래 원문은 넣지 않는다. 예시는 기관 측정값이 아닌 가정이다.
 
 ```csv
-application_id,outcome,hands_on_minutes,labor_krw_per_hour,nonlabor_krw
-a,funded,30,20000,1000
-b,withdrawn,15,20000,0
+application_id,outcome,hands_on_minutes,labor_usd_per_hour,nonlabor_usd
+a,funded,30,40,2
+b,withdrawn,15,40,0
 ```
 
 ```powershell
-python -m src.opsmetrics.pilot cases.csv --basis hypothetical --fixed-krw 1500
+python -m src.opsmetrics.pilot cases.csv --basis hypothetical --fixed-usd 3
 ```
 
-`outcome`은 `funded`, `declined`, `rejected`, `withdrawn`, `other_unfunded` 중 하나다. 실작업 분은 자료 확인·검토·보완 등 **실제로 작업한** 사람별 시간을 더하고 대기 시간은 뺀다. 복수 심사역이면 시간 가중 시급을 쓴다. 총원가는 각 건의 `분 × 현지 시급 / 60`과 건별 비인건비, 기간 배부 고정비(한 번만)를 합한 값이다. 거절·철회 원가도 두 분자에 들어간다. 예시는 45분·17,500원으로 **전체 신청당** 22.5분·8,750원(2건), **실행당** 45분·17,500원(1건)이다. 실행 0건이면 실행당 값은 `null`이다. 중복 키·필수값 누락은 오류이며 0으로 채우지 않는다. 모든 입력이 기관 실측일 때만 `--basis observed`로 표시한다.
+`outcome`은 `funded`, `declined`, `rejected`, `withdrawn`, `other_unfunded` 중 하나다. 실작업 분은 자료 확인·검토·보완 등 **실제로 작업한** 사람별 시간을 더하고 대기 시간은 뺀다. 복수 심사역이면 시간 가중 시급을 쓴다. 총원가는 각 건의 `분 × 현지 시급 / 60`과 건별 비인건비, 기간 배부 고정비(한 번만)를 합한 값이다. 거절·철회 원가도 두 분자에 들어간다. 예시는 45분·$35.00으로 **전체 신청당** 22.5분·$17.50(2건), **실행당** 45분·$35.00(1건)이다. 실행 0건이면 실행당 값은 `null`이다. 중복 키·필수값 누락은 오류이며 0으로 채우지 않는다. 모든 입력이 기관 실측일 때만 `--basis observed`로 표시한다.
 
 ### 마켓 자료만 바꾸는 합성 짝비교
 
@@ -177,12 +177,12 @@ JSON `pairs`는 가명 셀러별 두 정책 판정·한도·사유와 `limit_del
 한 신청의 자료·정책 버전·정책 판정·한도를 동결해 같은 `evidence_version`으로 두 심사역에게 배정한다. 한 명에게만 AI 의견서를 제공한다. 두 심사역은 상대 판단과 실제 상환 결과를 보지 않으며 모의 판단을 고객에게 반영하지 않는다. 사례마다 군을 무작위 배정하고 심사역별 두 군 참여 수를 균형화한다. 실명·상호·고객 ID·원문 대신 연구용 토큰과 사유 코드만 로컬 UTF-8 CSV에 기록한다.
 
 ```csv
-case_id,evidence_version,policy_result,reviewer,arm,hands_on_minutes,labor_krw_per_hour,nonlabor_krw,requests,errors,decision,override_reason
-a,v1,refer,r1,no_memo,30,20000,0,2,1,refer,
-a,v1,refer,r2,memo,18,20000,150,1,0,eligible,verified_evidence
+case_id,evidence_version,policy_result,reviewer,arm,hands_on_minutes,labor_usd_per_hour,nonlabor_usd,requests,errors,decision,override_reason
+a,v1,refer,r1,no_memo,30,40,0,2,1,refer,
+a,v1,refer,r2,memo,18,40,0.30,1,0,eligible,verified_evidence
 ```
 
-`python -m src.opsmetrics.officer_pilot reviews.csv --basis hypothetical`로 집계한다. 예시는 **합성 검산**으로 두 군의 건당 실작업 시간은 30분과 18분, 건당 변동원가는 10,000원과 6,150원이다. 의견서 생성비는 해당 건의 비인건비에 포함하고 대기 시간과 기간 고정비는 제외한다. `requests`는 추가 자료 요청 횟수, `errors`는 독립 검토자가 동일한 기준으로 확인한 근거 오류 수다. 두 판정 필드는 `eligible`, `refer`, `ineligible` 중 하나다. 정책과 모의 판단이 다를 때만 `verified_evidence`, `missing_evidence`, `policy_exception`, `other` 중 하나를 남긴다.
+`python -m src.opsmetrics.officer_pilot reviews.csv --basis hypothetical`로 집계한다. 예시는 **합성 검산**으로 두 군의 건당 실작업 시간은 30분과 18분, 건당 변동원가는 $20.00과 $12.30이다. 의견서 생성비는 해당 건의 비인건비에 포함하고 대기 시간과 기간 고정비는 제외한다. `requests`는 추가 자료 요청 횟수, `errors`는 독립 검토자가 동일한 기준으로 확인한 근거 오류 수다. 두 판정 필드는 `eligible`, `refer`, `ineligible` 중 하나다. 정책과 모의 판단이 다를 때만 `verified_evidence`, `missing_evidence`, `policy_exception`, `other` 중 하나를 남긴다.
 
 분모는 제출된 사례 중 **서로 다른 심사역의 완전쌍**이다. 한쪽만 제출하면 누락 사례로 별도 집계하고, 어느 쪽도 제출하지 않은 사례는 배정 명부에서 별도로 대조한다. 결과 차이는 `memo − no_memo`이며 음수면 의견서 군의 시간 또는 원가가 낮다. 모든 값이 기관 실측인 경우에만 `--basis observed`를 쓴다.
 

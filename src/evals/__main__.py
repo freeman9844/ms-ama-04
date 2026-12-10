@@ -10,7 +10,6 @@ import secrets
 import sys
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -22,16 +21,13 @@ from evals.judge import Judge
 from evals.metering import Meter
 from evals.runner import EvalRunner
 from evals.suites import classify, early_warning, safety, underwriting
+from opsmetrics.prices import read_price_file as load_prices
 from shared import otel
 
 SUITES = ("classify", "underwriting", "early_warning", "safety")
 # 예전 suite 이름. 기존 Job 인자가 쓸 수 있어 early_warning으로 받는다.
 ALIASES = {"early_warning_usd": "early_warning"}
 DEFAULT_BUDGET_USD = 5.0
-
-
-def load_prices() -> dict[str, Any]:
-    return json.loads(resources.files("evals").joinpath("prices.json").read_text(encoding="utf-8"))
 
 
 def _now() -> str:

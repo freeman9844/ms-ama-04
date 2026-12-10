@@ -23,9 +23,8 @@ ALLOWED_LINES = {
     ("shared/amount_advice.py",
      '_MONEY = rf"(?:(?:[₩$]|KRW|USD)\\s*{_NUMBER}|{_NUMBER}\\s*(?:억|천만|백만|만|천|million|thousand|[mk])?\\s*(?:원|won|krw|dollars?))"'),
     ("shared/product_context.py", '_FOREIGN_UNITS = frozenset({"krw"})'),
-    # 운영 통화(상품이 아니다): Azure 청구 통화와 파일럿 현지 비용 단위. 파일마다 이름 붙은 상수 하나.
+    # 운영 통화(상품이 아니다): Azure 청구 통화. 이름 붙은 상수 하나.
     ("ops/costs.py", 'BILLING_CURRENCY = "KRW"'),
-    ("opsmetrics/pilot.py", 'COST_UNIT = "krw"'),
 }
 
 

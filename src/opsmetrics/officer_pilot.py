@@ -78,12 +78,12 @@ def compare(stream: TextIO, *, basis: str) -> dict:
                 reasons[row["override_reason"]] += 1
         costs.seek(0)
         metrics = pilot.summarize(costs, fixed="0", basis=basis)
-        result[arm] = {k: metrics[k] for k in ("minutes_per_application", "krw_per_application")}
+        result[arm] = {k: metrics[k] for k in ("minutes_per_application", f"{pilot.COST_UNIT}_per_application")}
         result[arm].update(requests=requests if complete else None, errors=errors if complete else None,
                            overrides=sum(reasons.values()) if complete else None, override_reasons=dict(reasons) if complete else None)
     result["memo_minus_no_memo"] = {
         k: str(Decimal(result["memo"][k]) - Decimal(result["no_memo"][k])) if complete else None
-        for k in ("minutes_per_application", "krw_per_application")
+        for k in ("minutes_per_application", f"{pilot.COST_UNIT}_per_application")
     }
     return result
 

@@ -203,7 +203,8 @@ class Meter:
 
 class MeteredTransport(httpx.BaseTransport):
     """retry_status(기본 429·502·503·504)는 지수 백오프로 최대 3회 재시도하고, 최종 응답 하나를 Meter에 기록한다.
-    POST /responses(모델 호출)는 그중 429·503만 재시도한다."""
+    POST /responses(모델 호출)는 그중 429·503만 재시도한다.
+    연결 오류는 재시도하지 않고 기록 후 올린다. 운영과 같게 FoundryAgents._call이 재시도한다(여기서도 하면 이중 재시도)."""
 
     def __init__(
         self,

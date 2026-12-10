@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import TextIO
 
 
-# 파일럿 비용 입력·출력의 운영 통화(현지 인건비·비용). 대출 상품 통화가 아니다. CSV 헤더·JSON 키·CLI 옵션 이름에 쓴다.
-COST_UNIT = "krw"
+# 파일럿 비용 입력·출력 통화. 대출 상품과 같은 USD다. CSV 헤더·JSON 키·CLI 옵션 이름에 쓴다.
+COST_UNIT = "usd"
 LABOR_RATE, NONLABOR, FIXED = f"labor_{COST_UNIT}_per_hour", f"nonlabor_{COST_UNIT}", f"fixed_{COST_UNIT}"
 FIELDS = ("application_id", "outcome", "hands_on_minutes", LABOR_RATE, NONLABOR)
 OUTCOMES = ("funded", "declined", "rejected", "withdrawn", "other_unfunded")
@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=f"""Example (PowerShell, repository root; example cost is hypothetical):
-  python -m src.opsmetrics.pilot cases.csv --basis hypothetical --fixed-{COST_UNIT} 1500
+  python -m src.opsmetrics.pilot cases.csv --basis hypothetical --fixed-{COST_UNIT} 3
 
 UTF-8 CSV header:
   {','.join(FIELDS)}
