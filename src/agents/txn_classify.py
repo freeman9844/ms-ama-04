@@ -228,6 +228,7 @@ class LlmFallback:
 
         return call
 
+
 @dataclass
 class _Group:
     key: str
@@ -354,9 +355,9 @@ def classify_unresolved(
             labels = fallback.classify(
                 [{"key": g.key, **g.state(industry)} for g in uncertain]
             )
-        except Exception as e:  # noqa: BLE001
-            if e is getattr(fallback, "register_error", None):
-                raise  # 등록이 거절됐다(예: 동의 종료). 분류 오류가 아니라 중단이다.
+        except Exception:  # noqa: BLE001
+            if getattr(fallback, "register_error", None) is not None:
+                raise fallback.register_error  # 등록이 거절됐다(예: 동의 종료). 분류 오류가 아니라 중단이다.
             m["fallback_errors"] += 1
             labels = {}
         for g in uncertain:

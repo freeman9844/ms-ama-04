@@ -305,6 +305,7 @@ def test_register_refusal_stops_classification_instead_of_counting_as_fallback_e
     with pytest.raises(Ended):
         run([txn(1, "Haedong Liquor")], FakeDecider(default=("cannot_tell", 0.2)), fallback=fallback)
     assert runner.responses == 0
+
     class Down:
         def run(self, spec, input_text, handlers, *, register=None):
             raise AgentError("model down", "conv_e")
@@ -312,6 +313,25 @@ def test_register_refusal_stops_classification_instead_of_counting_as_fallback_e
     other = LlmFallback(Down(), "gpt-5.6-luna", register=refuse)
     result = run([txn(1, "Haedong Liquor")], FakeDecider(default=("cannot_tell", 0.2)), fallback=other)
     assert result.metrics["fallback_errors"] == 1
+
+
+def test_register_refusal_surfaces_even_when_runner_wraps_the_exception():
+    class Ended(RuntimeError):
+        pass
+
+    def refuse(conversation_id, container_ids):
+        raise Ended("consent ended")
+
+    class WrappingRunner:
+        def run(self, spec, input_text, handlers, *, register=None):
+            try:
+                register("conv_w", [])
+            except Exception as e:
+                raise AgentError("wrapped", "conv_w") from e
+
+    fallback = LlmFallback(WrappingRunner(), "gpt-5.6-luna", register=refuse)
+    with pytest.raises(Ended):
+        run([txn(1, "Haedong Liquor")], FakeDecider(default=("cannot_tell", 0.2)), fallback=fallback)
 
 
 class FailingFallbackRunner:

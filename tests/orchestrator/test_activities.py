@@ -705,10 +705,30 @@ def test_fence_release_write_failure_keeps_original_outcome(deps, monkeypatch, c
             assess_credit(worker, payload)
     else:
         assert assess_credit(worker, payload)["assessment"] is None
-    assert "fence_release_deferred" in caplog.text and "synthetic-cosmos-body" not in caplog.text
+    assert "fence_release_deferred RuntimeError" in caplog.text and "synthetic-cosmos-body" not in caplog.text
+    assert "foundry_repair_deferred" not in caplog.text
     assert cid not in caplog.text
     c = stored_consent(deps, cid)
     assert len(c["assessment_runs"]) == 1 and c["foundry_conversations"] == ["conv_1"]
+
+
+def test_repair_failure_after_fence_release_logs_repair_deferred(deps, monkeypatch, caplog):
+    import journey.consent as consent_mod
+    deps = lifecycle_deps(deps)
+    grant, payload = assess_input(deps)
+    cid = grant["consent_id"]
+
+    def broken_repair(*args, **kwargs):
+        raise RuntimeError("synthetic-repair-body")
+
+    monkeypatch.setattr(consent_mod, "repair_foundry", broken_repair)
+    runner = EndsBeforeRegister(deps, cid, at=2)
+    with pytest.raises(activities.ConsentEnded):
+        assess_credit(with_deps(deps, agents=runner), payload)
+    assert "foundry_repair_deferred RuntimeError" in caplog.text
+    assert "fence_release_deferred" not in caplog.text and "synthetic-repair-body" not in caplog.text
+    c = stored_consent(deps, cid)
+    assert c["assessment_runs"] == [] and c["foundry_repair_pending"]
 
 
 def test_register_targets_is_idempotent_and_refuses_ended_consent(deps):

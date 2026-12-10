@@ -409,8 +409,8 @@ def run_consent_agent(
     try:
         doc = _record_foundry(deps, consent_id, result.conversations, getattr(result, "containers", []),
                               run_id=run_id, final=True)
-    except Exception:  # noqa: BLE001 - targets are already registered; the stale-fence release covers the fence
-        log.warning("fence_release_deferred")
+    except Exception as e:  # noqa: BLE001 - targets are already registered; the stale-fence release covers the fence
+        log.warning("fence_release_deferred %s", type(e).__name__)
         return result
     _settle_foundry(deps, consent_id, doc, run_id)
     return result
@@ -442,11 +442,16 @@ def _register_targets(deps: Deps, consent_id: str, conversation_id: str, contain
 def _release_fence(deps: Deps, consent_id: str, run_id: str) -> None:
     """Drop this attempt's fence on the exception path. Never masks the attempt's own exception."""
     try:
-        _remember_foundry(deps, consent_id, [], [], run_id=run_id)
+        doc = _record_foundry(deps, consent_id, [], [], run_id=run_id, final=True)
+    except Exception as e:  # noqa: BLE001 - the stale-fence release covers an unreleased fence
+        log.warning("fence_release_deferred %s", type(e).__name__)
+        return
+    try:
+        _settle_foundry(deps, consent_id, doc, run_id)
     except ConsentEnded:
         pass
-    except Exception:  # noqa: BLE001 - the stale-fence release covers an unreleased fence
-        log.warning("fence_release_deferred")
+    except Exception as e:  # noqa: BLE001 - the fence is released; the repair timer retries the deletion
+        log.warning("foundry_repair_deferred %s", type(e).__name__)
 
 
 def _remember_foundry(
