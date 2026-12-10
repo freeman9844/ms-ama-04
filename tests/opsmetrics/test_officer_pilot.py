@@ -2,7 +2,7 @@ from io import StringIO
 
 import pytest
 
-HEADER = "case_id,evidence_version,policy_result,reviewer,arm,hands_on_minutes,labor_krw_per_hour,nonlabor_krw,requests,errors,decision,override_reason\n"
+HEADER = "case_id,evidence_version,policy_result,reviewer,arm,hands_on_minutes,labor_usd_per_hour,nonlabor_usd,requests,errors,decision,override_reason\n"
 A = "a,v1,refer,r1,no_memo,30,20000,0,2,1,refer,\n"
 B = "a,v1,refer,r2,memo,18,20000,150,1,0,eligible,verified_evidence\n"
 
@@ -15,12 +15,12 @@ def test_only_complete_matched_reviews_enter_cost_and_quality_comparison():
     assert r["basis"] == "hypothetical"
     assert r["reviewer_assignment"] == "confounded"
     assert r["memo"]["minutes_per_application"] == "18.00"
-    assert r["no_memo"]["krw_per_application"] == "10000.00"
-    assert r["memo"]["krw_per_application"] == "6150.00"
+    assert r["no_memo"]["usd_per_application"] == "10000.00"
+    assert r["memo"]["usd_per_application"] == "6150.00"
     assert (r["memo"]["overrides"], r["memo"]["requests"], r["no_memo"]["errors"]) == (1, 1, 1)
     assert r["memo"]["override_reasons"] == {"verified_evidence": 1}
     empty = officer_pilot.compare(StringIO(HEADER + A), basis="observed")
-    assert empty["memo"]["krw_per_application"] is None
+    assert empty["memo"]["usd_per_application"] is None
     assert empty["memo"]["errors"] is None and empty["no_memo"]["overrides"] is None
     assert empty["reviewer_assignment"] == "unobserved"
     other_a = A.replace("a,v1", "b,v1").replace("r1", "r2")
