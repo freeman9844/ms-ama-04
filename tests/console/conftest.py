@@ -1,4 +1,6 @@
+import threading
 import time
+from collections import defaultdict
 from datetime import date
 
 import pytest
@@ -25,11 +27,22 @@ TXNS = [
 USD_TXNS = TXNS
 
 
+GATE_TIMEOUT_S = 5.0
+
+
 class FakeSource:
-    def __init__(self, logs=None, resources=None, fail=(), delay=None, quality=None):
-        self.rows, self.res, self.fail, self.delay, self.calls = logs or {}, resources or [], set(fail), delay or {}, []
+    """gates[name]이 있으면 logs(name)는 그 Event가 열릴 때까지 막힌다(느린 조회). entered[name]은 진입 시 열린다."""
+
+    def __init__(self, logs=None, resources=None, fail=(), gates=None, quality=None):
+        self.rows, self.res, self.fail, self.calls = logs or {}, resources or [], set(fail), []
+        self.gates: dict[str, threading.Event] = gates or {}
+        self.entered: defaultdict[str, threading.Event] = defaultdict(threading.Event)
         self.spans: dict[str, list] = {}
         self.quality = quality
+
+    def release(self):
+        for gate in self.gates.values():
+            gate.set()
 
     def resources(self):
         if "resources" in self.fail:
@@ -39,7 +52,10 @@ class FakeSource:
     def logs(self, name, kql, timespan):
         self.calls.append(name)
         self.spans.setdefault(name, []).append(timespan)
-        time.sleep(self.delay.get(name, 0))
+        self.entered[name].set()
+        gate = self.gates.get(name)
+        if gate is not None and not gate.wait(GATE_TIMEOUT_S):
+            raise RuntimeError(f"{name} gate never released")
         if name in self.fail:
             raise RuntimeError(f"{name} failed")
         return self.rows.get(name, [])
@@ -48,6 +64,15 @@ class FakeSource:
         if "cosmos" in self.fail:
             raise RuntimeError("cosmos down")
         return self.quality or QualityInputs()
+
+
+def wait_until(pred, timeout=GATE_TIMEOUT_S):
+    """조건이 참이 될 때까지 짧게 폴링한다. 시간 가정이 아니라 상한이다."""
+    deadline = time.monotonic() + timeout
+    while not pred():
+        if time.monotonic() > deadline:
+            raise AssertionError("condition not met in time")
+        time.sleep(0.01)
 
 
 def mask(text: str) -> str:

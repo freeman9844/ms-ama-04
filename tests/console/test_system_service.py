@@ -1,10 +1,9 @@
 import threading
-import time
 from datetime import UTC, datetime, timedelta
 
 from console.system_rules import ALERT_TARGET, Level
 from console.system_service import Links, SystemHealth, _agent_tiles, load_alerts
-from tests.console.conftest import FakeSource
+from tests.console.conftest import FakeSource, wait_until
 
 
 NONE = Links(None, None, None)
@@ -23,10 +22,14 @@ def test_alert_met_raises_node_to_bad():
     assert s.summary(1).data["alerts_met"] == 1 and s.summary(1).data["badge"] is Level.BAD
 
 def test_slow_section_fails_alone():
-    s = SystemHealth(FakeSource(delay={"gateway": 0.5}), Links(None, None, None), timeout=0.1)
-    assert s.agents(1).ok is False
-    assert s.flow(1).ok is True
-    assert s.summary(1).data["partial"] is True
+    src = FakeSource(gates={"gateway": threading.Event()})
+    s = SystemHealth(src, Links(None, None, None), timeout=0.1)
+    try:
+        assert s.agents(1).ok is False
+        assert s.flow(1).ok is True
+        assert s.summary(1).data["partial"] is True
+    finally:
+        src.release()
 
 def test_cache_reuses_within_ttl_and_not_failures():
     now = [datetime(2026, 12, 3, tzinfo=UTC)]
@@ -125,7 +128,7 @@ def test_slow_section_does_not_clobber_a_fresher_gateway_snapshot_stored_meanwhi
     # flow는 gateway 조회 자체는 빨리 끝내지만 느린 requests 때문에 _gateway_keep을 늦게 부른다.
     # 그 사이 agents가 스냅숏 없이 시작해 바뀐 데이터로 먼저 저장을 마친다.
     # flow가 뒤늦게 자신의 (더 오래된) rows로 _gateway_keep을 불러도 agents가 만든 신선한 스냅숏을 덮으면 안 된다.
-    src = FakeSource(logs={"gateway": [_gw("gw-analyst", 100)]}, delay={"requests": 0.3})
+    src = FakeSource(logs={"gateway": [_gw("gw-analyst", 100)]}, gates={"requests": threading.Event()})
     s = SystemHealth(src, NONE, timeout=5)
 
     flow_section = {}
@@ -135,14 +138,19 @@ def test_slow_section_does_not_clobber_a_fresher_gateway_snapshot_stored_meanwhi
 
     t = threading.Thread(target=run_flow)
     t.start()
-    time.sleep(0.1)  # flow의 gateway 조회는 끝났지만(진행 중 목록에서 빠짐) requests 때문에 아직 저장 전이다
-    src.rows["gateway"] = [_gw("gw-analyst", 100, throttled=40)]
-    gateway_calls_before = src.calls.count("gateway")
-    agents_section = s.agents(1)  # 스냅숏이 아직 없으므로 직접 조회해 throttled=40을 먼저 저장한다
-    assert src.calls.count("gateway") == gateway_calls_before + 1
-    row = next(r for r in agents_section.data["rows"] if r["name"] == "underwriting-analyst")
-    assert row["throttled"] == 40
-    version_after_agents = s._gateway_version(1)
+    try:
+        # flow의 gateway 조회는 끝났지만(진행 중 목록에서 빠짐) requests 때문에 아직 저장 전이다
+        assert src.entered["requests"].wait(5)
+        wait_until(lambda: src.calls.count("gateway") == 1 and not any(k[0] == "gateway" for k in s._inflight))
+        src.rows["gateway"] = [_gw("gw-analyst", 100, throttled=40)]
+        gateway_calls_before = src.calls.count("gateway")
+        agents_section = s.agents(1)  # 스냅숏이 아직 없으므로 직접 조회해 throttled=40을 먼저 저장한다
+        assert src.calls.count("gateway") == gateway_calls_before + 1
+        row = next(r for r in agents_section.data["rows"] if r["name"] == "underwriting-analyst")
+        assert row["throttled"] == 40
+        version_after_agents = s._gateway_version(1)
+    finally:
+        src.release()
 
     t.join()  # flow가 깨어나 자신의 오래된(throttled=0) rows로 _gateway_keep을 부른다
     assert s._gateway_version(1) == version_after_agents  # 버전이 늘지 않았다 = 새로 덮어쓰지 않았다
@@ -378,11 +386,16 @@ def test_deployed_resource_names_match_exactly_one_node():
 
 
 def test_in_flight_query_is_reused_while_slow():
-    src = FakeSource(delay={"gateway": 0.4})
+    src = FakeSource(gates={"gateway": threading.Event()})
     s = SystemHealth(src, NONE, timeout=0.05)
-    assert s.agents(1).ok is False
-    assert s.agents(1).ok is False
-    assert src.calls.count("gateway") == 1
-    time.sleep(0.6)
-    assert s.agents(1).ok is False
-    assert src.calls.count("gateway") == 2
+    try:
+        assert s.agents(1).ok is False
+        assert s.agents(1).ok is False
+        assert src.calls.count("gateway") == 1
+        src.release()
+        wait_until(lambda: not any(k[0] == "gateway" for k in s._inflight))
+        src.gates["gateway"] = threading.Event()  # 첫 조회가 끝난 뒤의 새 조회도 느리다
+        assert s.agents(1).ok is False
+        assert src.calls.count("gateway") == 2
+    finally:
+        src.release()
