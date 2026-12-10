@@ -131,7 +131,7 @@ flowchart TB
 
 | 법령(조항) | 요구 | as-built 통제 | 증거 | 공백·파일럿 조치 | 상태 |
 |---|---|---|---|---|---|
-| 신용정보법 §32(개인신용정보 제공·이용 동의) | 목적·범위를 밝힌 동의 | 동의 토큰에 계좌·세무·PG·마켓플레이스 4개 범위, 범위 밖 요청은 Mock API가 403 `scope`로 거부, 데이터 수집은 거부를 `consent_rejected`로 기록 | `src/orchestrator/journey/models.py:25`, `src/mockapis/consent.py:71-72`, `src/mockapis/app.py:88-89`, `src/agents/data_assembly.py:90-101` | 4개 범위를 한 토큰으로 발급(범위별 opt-in 미구현) → 범위별 동의 UI | 부분 완화 |
+| 신용정보법 §32(개인신용정보 제공·이용 동의) | 목적·범위를 밝힌 동의 | 동의 토큰에 계좌·세무·PG·마켓플레이스 4개 범위, 범위 밖 요청은 Mock API가 403 `scope`로 거부, 데이터 수집은 거부를 `consent_rejected`로 기록 | `src/orchestrator/journey/models.py:25`, `src/mockapis/consent.py:71-72`, `src/mockapis/app.py:88-89`, `src/agents/data_assembly.py:90-91, 101, 135` | 4개 범위를 한 토큰으로 발급(범위별 opt-in 미구현) → 범위별 동의 UI | 부분 완화 |
 | 신용정보법 §33-2(전송요구권, 마이데이터) | 정보주체 요구에 따른 표준 API 수집 | Mock 오픈뱅킹·PG·마켓플레이스 API, 동의 ID별 Blob 컨테이너 | `src/mockapis/`, 위 "데이터 분류와 보존" 표 | 실제 마이데이터 표준 API·인증 미연동 → 사업자(본인신용정보관리업자) 제휴로 연동 | 데모 완화 |
 | 신용정보법 §20-2(보유기간)·§21(삭제) | 목적 달성·동의 종료 시 삭제 | 만료·철회 시 원천 Blob → 동의 레지스트리 → Foundry 대화 → 코드 실행 컨테이너 순 삭제, 삭제 증명 | `src/orchestrator/journey/consent.py:143-153`, [ADR-009](../adr/ADR-009-deletion-vs-explainability.md) | Durable 실행 기록의 동의 토큰, Foundry 트레이스 `genAIContent` 잔존(아래 "잔여 위험") → 보존 정책·트레이스 마스킹 | 부분 완화 |
 | 신용정보법 §36-2(자동화평가 설명·이의제기) | 평가 결과·주요 기준 설명, 이의제기 | 결정 사유 코드·반사실 설명, 이의제기 채널, 회신은 판단 기록만으로 작성 | `src/agents/notices.py:207`, Cosmos `grievances` | 이의제기 처리 기한(SLA)·재평가 담당 지정 없음 → 운영 절차서 | 부분 완화 |
@@ -152,7 +152,7 @@ flowchart TB
 
 ### 데모 수준 원칙
 
-- **목적별 범위 동의:** 동의 토큰에 계좌·세무·PG·마켓플레이스 4개 범위가 담긴다(`src/orchestrator/journey/models.py:25`). 범위 밖 요청은 Mock API가 403 `scope`로 거부하고(`src/mockapis/consent.py:71-72`, `src/mockapis/app.py:88-89`), 데이터 수집은 동의하지 않은 원천을 열지 않으며 거부를 `consent_rejected`로 기록한다(`src/agents/data_assembly.py:90-101`). 단 데모는 4개 범위를 **한 토큰으로 한꺼번에** 발급하며 범위별 개별 선택 UI는 없다(`src/orchestrator/journey/activities.py:247-249`).
+- **목적별 범위 동의:** 동의 토큰에 계좌·세무·PG·마켓플레이스 4개 범위가 담긴다(`src/orchestrator/journey/models.py:25`). 범위 밖 요청은 Mock API가 403 `scope`로 거부하고(`src/mockapis/consent.py:71-72`, `src/mockapis/app.py:88-89`), 데이터 수집은 동의하지 않은 원천을 열지 않으며 거부를 `consent_rejected`로 기록한다(`src/agents/data_assembly.py:90-91, 101, 135`). 단 데모는 4개 범위를 **한 토큰으로 한꺼번에** 발급하며 범위별 개별 선택 UI는 없다(`src/orchestrator/journey/activities.py:247-249`).
 - **만료·철회 시 삭제와 증명:** 동의 수명주기가 만료·철회를 처리하고 삭제 증명을 남긴다([ADR-009](../adr/ADR-009-deletion-vs-explainability.md), `src/orchestrator/journey/consent.py:33`).
 - **국내 저장:** 저장 데이터는 Korea Central, 단 추론 처리는 [ADR-002](../adr/ADR-002-model-deployment.md) 예외.
 - **설명 요구권:** 반사실(counterfactual) 설명과 이의제기 채널을 제공하고, 회신은 판단 기록만으로 작성한다(`src/agents/notices.py:209`).
