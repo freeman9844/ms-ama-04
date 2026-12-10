@@ -1510,7 +1510,7 @@ python -m ops smoke
   - 설계: [spec](../superpowers/specs/2026-12-09-assess-transient-retry-design.md).
 - **배포 순서:** `$env:PYTHONPATH="$PWD\src"`로 `ROOT`가 워크트리인지 확인 → `window open --acr` → `ops deploy orchestrator`(`func-<접미사>`) → `ops smoke` `job-smoke-rybdc7i` 성공 → `ops load --count 48 --budget 20`(`load-20261209004615`, `job-ops-jze69tc`) → `window close`. 콘솔은 큐 메시지 형식이 바뀌지 않아 다시 배포하지 않았습니다.
 - **결과(`load-20261209004615`):**
-  - 에이전트 단계 성공률 96/97(98.97%, 보고서 표기 99.0%, 판정 미달), 접수 → 대기열 p95 2.9분, 미도달 0건.
+  - 에이전트 단계 성공률 96/97(98.97%, 판정 미달), 접수 → 대기열 p95 2.9분, 미도달 0건.
   - 실패 1건은 검토 반려(`review_not_passed`)였고 두 번째 시도에서 통과했습니다. 시도 결과는 passed 48, review_not_passed 1이고, 신용 평가 첫 시도 통과 47/48, 심사역 도달 48/48입니다.
   - 측정 구간에 과부하 오류(424 `RequestTimedOut`·연결 오류·APIM 토큰 한도)는 App Insights 기준 0건이어서, 일시 장애 재시도 경로는 이번 회차에 실행되지 않았습니다. 재시도 동작은 단위·오케스트레이션 테스트로 검증합니다.
   - 검토 문제 라운드 27개 중 요약 25(92.6%)·주장 17(63.0%)·근거 검사 1(3.7%)입니다.
