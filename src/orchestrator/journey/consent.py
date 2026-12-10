@@ -37,7 +37,7 @@ PROOFS_CONTAINER = "deletion_proofs"
 # sweep이 원천 쓰기 없이 끝난 동의의 삭제를 다시 시도하는 상한(증명 attempts 기준). 이후는 운영자 명령으로 처리한다.
 MAX_SWEEP_DELETION_ATTEMPTS = 20
 # 끝나지 않았다고 표시된 시도라도 이보다 오래되면 작업자가 죽은 것으로 보고 인벤토리 대조 후보로 삼는다(Flex 기본 실행 한도 30분).
-FENCE_STALE_AFTER = timedelta(hours=2)
+FENCE_STALE_AFTER = timedelta(hours=1)  # Function timeout (30 min) + FENCE_STOP_GRACE, inside the sweep attempt cap.
 # A client-side stop does not stop the server-side response, which can still create a container.
 FENCE_STOP_GRACE = timedelta(minutes=30)
 FENCE_CLOCK_SKEW = timedelta(minutes=5)
@@ -181,12 +181,19 @@ def _retry_deletion(deps: Deps, consent: dict, ref: str) -> None:
         # 증명은 끝났는데 동의 문서 표시만 남은 경우다. 다시 지우지 않고 표시만 맞춘다.
         update_doc(deps.store, "consents", cid, cid,
                    lambda doc: doc.update(deletion_complete=True) if proof_is_current(doc, proof) else False)
-    elif proof.get("attempts", 0) >= MAX_SWEEP_DELETION_ATTEMPTS:
+    elif proof.get("attempts", 0) >= MAX_SWEEP_DELETION_ATTEMPTS and not _fence_released(deps, consent, proof):
         log.warning("deletion_retry_exhausted ref=%s", ref)
         return
     else:
         delete_consent_data(deps, _deletion_request(deps, consent))
     send_consent_notice(deps, {"consent_id": cid, "kind": "deletion"})
+
+
+def _fence_released(deps: Deps, consent: dict, proof: dict) -> bool:
+    """After the attempt cap, keep reconciling (one listing, no remote deletes) when only the fence is left."""
+    if not proof.get("foundry_inventory_pending") or not all(i.get("verified") for i in proof.get("items", [])):
+        return False
+    return not _reconcile_fences(deps, consent).get("assessment_runs")
 
 
 def sweep_raw_repairs(deps: Deps) -> None:

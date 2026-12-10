@@ -582,7 +582,7 @@ def test_running_fence_is_not_reconciled(mock_client):
 
 
 @pytest.mark.parametrize(("meta", "cutoff"), [
-    ({"started_at": (NOW - timedelta(hours=3)).isoformat()}, int((NOW - timedelta(hours=3, minutes=5)).timestamp())),
+    ({"started_at": (NOW - timedelta(hours=1)).isoformat()}, int((NOW - timedelta(hours=1, minutes=5)).timestamp())),
     (None, 0),
 ])
 def test_stale_or_legacy_fence_is_reconciled(mock_client, meta, cutoff):
@@ -1274,6 +1274,34 @@ def test_sweep_stops_retrying_deletion_after_attempt_cap(mock_client, monkeypatc
     monkeypatch.setattr(consent_module, "delete_consent_data", lambda *a: calls.append(a))
     sweep_raw_repairs(deps)
     assert not calls and "deletion_retry_exhausted" in caplog.text
+
+
+def exhausted_fence(mock_client, monkeypatch):
+    deps, cid = failed_then_redelivered(mock_client)
+    with pytest.raises(IncompleteDeletion):
+        delete_consent_data(replace(deps, agents=FoundryRunner()), end(cid))
+    proof = deps.store.read(PROOFS_CONTAINER, cid, cid)
+    assert proof["foundry_inventory_pending"] and all(i["verified"] for i in proof["items"])
+    deps.store.upsert(PROOFS_CONTAINER, {k: v for k, v in proof.items() if k != "_etag"} | {"attempts": 20})
+    monkeypatch.setattr(deps.store, "pending_raw_repairs", repair_scan(deps.store, cid).pending_raw_repairs, raising=False)
+    later = NOW + consent_module.FENCE_STOP_GRACE
+    return replace(deps, clock=lambda: later), cid
+
+
+def test_exhausted_fence_only_deletion_keeps_reconciling_until_complete(mock_client, monkeypatch):
+    deps, cid = exhausted_fence(mock_client, monkeypatch)
+    sweep_raw_repairs(replace(deps, agents=Inventory([])))
+    assert deps.store.read(PROOFS_CONTAINER, cid, cid)["complete"] is True
+    consent = deps.store.read("consents", cid, cid)
+    assert consent["deletion_complete"] is True and [n["kind"] for n in consent["notices"]] == ["deletion"]
+
+
+def test_exhausted_fence_with_live_container_stays_pending(mock_client, monkeypatch, caplog):
+    deps, cid = exhausted_fence(mock_client, monkeypatch)
+    runner = Inventory([live("cntr_other")])
+    sweep_raw_repairs(replace(deps, agents=runner))
+    assert runner.cutoffs and "deletion_retry_exhausted" in caplog.text
+    assert deps.store.read(PROOFS_CONTAINER, cid, cid)["attempts"] == 20
 
 
 def test_sweep_settles_flag_when_proof_already_complete(mock_client, monkeypatch):
