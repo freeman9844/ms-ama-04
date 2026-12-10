@@ -497,6 +497,103 @@ def test_overlapping_delivery_cannot_release_other_assessment(mock_client):
     assert not worker.store.read(PROOFS_CONTAINER, cid, cid)["foundry_inventory_pending"]
 
 
+class Inventory(FoundryRunner):
+    """Project container inventory for fence reconciliation."""
+
+    def __init__(self, listed=(), **kw):
+        super().__init__(**kw)
+        self.listed, self.cutoffs = listed, []
+
+    def list_containers(self, created_after):
+        self.cutoffs.append(created_after)
+        return None if self.listed is None else list(self.listed)
+
+
+def live(cid, offset=60, status="running"):
+    return {"id": cid, "created_at": int(NOW.timestamp()) + offset, "status": status}
+
+
+def failed_then_redelivered(mock_client):
+    from agents.runtime import AgentError
+    from journey.activities import assess_credit
+    from tests.orchestrator.test_activities import UnderwritingRunner, assess_input
+
+    deps = make_deps(mock_client)
+    grant, payload = assess_input(deps)
+
+    class Transient(FoundryRunner):
+        def run(self, *args):
+            raise AgentError("POST /openai/v1/responses: HTTP 424", "conv_partial", ("container_partial",))
+
+    assert assess_credit(replace(deps, agents=Transient()), payload)["assessment"] is None
+    assert assess_credit(replace(deps, agents=UnderwritingRunner()), payload)["assessment"]
+    return deps, grant["consent_id"]
+
+
+def test_transient_failure_then_retry_completes_deletion_after_empty_inventory(mock_client):
+    deps, cid = failed_then_redelivered(mock_client)
+    runner = Inventory([live("cntr_old", offset=-3600), live("cntr_gone", status="expired"), live("container_partial")])
+    # The server may still be running the abandoned response, so a just-stopped fence waits out the grace period.
+    with pytest.raises(IncompleteDeletion):
+        delete_consent_data(replace(deps, agents=runner), end(cid))
+    assert runner.cutoffs == []
+    later = NOW + consent_module.FENCE_STOP_GRACE
+    proof = delete_consent_data(replace(deps, agents=runner, clock=lambda: later), end(cid))
+    assert proof["complete"]
+    assert runner.cutoffs == [int(NOW.timestamp()) - 300]
+    stored = deps.store.read(PROOFS_CONTAINER, cid, cid)
+    assert not stored["foundry_inventory_pending"] and stored["event_published"]
+    doc = deps.store.read("consents", cid, cid)
+    assert doc["assessment_runs"] == [] and doc["assessment_run_meta"] == {}
+    (entry,) = doc["fence_reconciliations"]
+    assert (len(entry["runs"]), entry["checked"]) == (1, 3)
+
+
+@pytest.mark.parametrize("listed", [None, [live("cntr_other")]])
+def test_unknown_or_live_inventory_keeps_fence(mock_client, listed):
+    deps, cid = failed_then_redelivered(mock_client)
+    runner = Inventory(listed)
+    later = NOW + consent_module.FENCE_STOP_GRACE
+    with pytest.raises(IncompleteDeletion):
+        delete_consent_data(replace(deps, agents=runner, clock=lambda: later), end(cid))
+    assert runner.cutoffs == [int(NOW.timestamp()) - 300]
+    assert deps.store.read(PROOFS_CONTAINER, cid, cid)["foundry_inventory_pending"]
+    doc = deps.store.read("consents", cid, cid)
+    assert len(doc["assessment_runs"]) == 1 and "fence_reconciliations" not in doc
+
+
+def fenced(deps, cid, meta):
+    def add(doc):
+        doc.setdefault("assessment_runs", []).append("run_x")
+        if meta is not None:
+            doc.setdefault("assessment_run_meta", {})["run_x"] = meta
+
+    consent_module.update_doc(deps.store, "consents", cid, cid, add)
+
+
+def test_running_fence_is_not_reconciled(mock_client):
+    deps = make_deps(mock_client)
+    cid = granted(deps)["consent_id"]
+    fenced(deps, cid, {"started_at": (NOW - timedelta(minutes=30)).isoformat()})
+    runner = Inventory([])
+    with pytest.raises(IncompleteDeletion):
+        delete_consent_data(replace(deps, agents=runner), end(cid))
+    assert runner.cutoffs == [] and deps.store.read("consents", cid, cid)["assessment_runs"] == ["run_x"]
+
+
+@pytest.mark.parametrize(("meta", "cutoff"), [
+    ({"started_at": (NOW - timedelta(hours=3)).isoformat()}, int((NOW - timedelta(hours=3, minutes=5)).timestamp())),
+    (None, 0),
+])
+def test_stale_or_legacy_fence_is_reconciled(mock_client, meta, cutoff):
+    deps = make_deps(mock_client)
+    cid = granted(deps)["consent_id"]
+    fenced(deps, cid, meta)
+    runner = Inventory([])
+    assert delete_consent_data(replace(deps, agents=runner), end(cid))["complete"]
+    assert runner.cutoffs == [cutoff]
+
+
 def test_delete_unknown_consent_raises(mock_client):
     with pytest.raises(LookupError):
         delete_consent_data(make_deps(mock_client), end("nope"))

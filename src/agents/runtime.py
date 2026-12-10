@@ -395,6 +395,32 @@ class FoundryAgents:
             return False
         return True if status is not None and 200 <= status < 300 else None
 
+    def list_containers(self, created_after: int) -> list[dict[str, Any]] | None:
+        """Project containers created at or after `created_after` (unix s), newest first. None = inventory unknown."""
+        found: list[dict[str, Any]] = []
+        after: str | None = None
+        try:
+            while True:
+                query = "limit=100&order=desc" + (f"&after={after}" if after else "")
+                page = self._call("GET", f"/openai/v1/containers?{query}")
+                data = page.get("data")
+                if not isinstance(data, list):
+                    return None
+                for item in data:
+                    if not (isinstance(item, dict) and isinstance(item.get("id"), str)
+                            and isinstance(item.get("created_at"), int) and isinstance(item.get("status"), str)):
+                        return None
+                    if item["created_at"] < created_after:
+                        return found
+                    found.append(item)
+                if not page.get("has_more"):
+                    return found
+                after = page.get("last_id")
+                if not isinstance(after, str) or not after:
+                    return None
+        except Exception:  # noqa: BLE001 - 목록을 다 못 보면 미확인이다
+            return None
+
     def _loop(
         self,
         spec: AgentSpec,

@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
@@ -36,6 +36,11 @@ LIFECYCLE_ORCHESTRATOR = "consent_lifecycle"
 PROOFS_CONTAINER = "deletion_proofs"
 # sweep이 원천 쓰기 없이 끝난 동의의 삭제를 다시 시도하는 상한(증명 attempts 기준). 이후는 운영자 명령으로 처리한다.
 MAX_SWEEP_DELETION_ATTEMPTS = 20
+# 끝나지 않았다고 표시된 시도라도 이보다 오래되면 작업자가 죽은 것으로 보고 인벤토리 대조 후보로 삼는다(Flex 기본 실행 한도 30분).
+FENCE_STALE_AFTER = timedelta(hours=2)
+# A client-side stop does not stop the server-side response, which can still create a container.
+FENCE_STOP_GRACE = timedelta(minutes=30)
+FENCE_CLOCK_SKEW = timedelta(minutes=5)
 COMMANDS = ("revoke", "expire_now", "remind_now", "purpose_end")
 ACTIVE = ("Running", "Pending")
 # 끝낸 동작 → (삭제 사유, 계기)
@@ -270,6 +275,61 @@ def _publish_ended(deps: Deps, proof: dict[str, Any]) -> None:
         proof["event_error"] = _error(e)
 
 
+def _fence_cutoffs(consent: dict, now: datetime) -> dict[str, int]:
+    """Fences eligible for inventory reconciliation → earliest container creation time (unix s) to inspect."""
+    meta = consent.get("assessment_run_meta", {})
+    cutoffs: dict[str, int] = {}
+    for run in consent.get("assessment_runs", []):
+        entry = meta.get(run)
+        try:
+            started = datetime.fromisoformat(entry["started_at"])
+            stopped = entry.get("stopped_at")
+            eligible = (now - started >= FENCE_STALE_AFTER
+                        or (stopped is not None and now - datetime.fromisoformat(stopped) >= FENCE_STOP_GRACE))
+        except (KeyError, TypeError, ValueError):
+            cutoffs[run] = 0  # Legacy or unreadable fence: inspect the whole project.
+            continue
+        if eligible:
+            cutoffs[run] = max(0, int((started - FENCE_CLOCK_SKEW).timestamp()))
+    return cutoffs
+
+
+def _reconcile_fences(deps: Deps, consent: dict) -> dict:
+    """Release stopped fences only when the project holds no live container this consent does not already track."""
+    cutoffs = _fence_cutoffs(consent, deps.clock())
+    lister = getattr(deps.agents, "list_containers", None)
+    if not cutoffs or lister is None:
+        return consent
+    cutoff = min(cutoffs.values())
+    try:
+        listed = lister(cutoff)
+    except Exception:  # noqa: BLE001 - an unknown inventory keeps the fence
+        listed = None
+    if listed is None:
+        log.warning("fence_reconcile_deferred reason=inventory_unknown")
+        return consent
+    known = {c["id"] for c in consent.get("foundry_containers", [])}
+    live = [c for c in listed if c.get("status") != "expired" and c.get("id") not in known
+            and c.get("created_at", 0) >= cutoff]
+    if live:
+        log.warning("fence_reconcile_deferred reason=live_containers count=%d", len(live))
+        return consent
+    at = deps.clock().isoformat()
+
+    def release(doc: dict) -> bool | None:
+        runs, meta = doc.get("assessment_runs", []), doc.get("assessment_run_meta", {})
+        done = [r for r in cutoffs if r in runs]
+        if not done:
+            return False
+        for r in done:
+            runs.remove(r)
+            meta.pop(r, None)
+        doc.setdefault("fence_reconciliations", []).append(
+            {"runs": done, "cutoff": cutoff, "checked": len(listed), "at": at})
+
+    return update_doc(deps.store, "consents", consent["id"], consent["id"], release) or consent
+
+
 def delete_consent_data(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     """동의로 모은 데이터를 지우고 삭제 증명을 남긴다. 완료된 증명이 있으면 그대로 돌려준다."""
     consent_id = payload["consent_id"]
@@ -298,6 +358,8 @@ def delete_consent_data(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     consent = update_doc(deps.store, "consents", consent_id, consent_id, mark)
     if consent is None:
         raise LookupError(f"동의 문서 없음: {consent_id}")
+    if consent.get("assessment_runs"):
+        consent = _reconcile_fences(deps, consent)
     container = consent.get("raw_container") or raw_container(consent_id)
     steps: list[tuple[str, str, Callable[[], dict[str, Any]]]] = [
         ("consent_registry", consent_id, lambda: _revoke_registry(deps, consent_id))
