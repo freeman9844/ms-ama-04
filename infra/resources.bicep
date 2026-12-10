@@ -447,6 +447,7 @@ module serviceBus 'modules/servicebus.bicep' = if (serviceBusEnabled) {
       { principalId: identities.outputs.appsPrincipalId, roleId: role.sbSender, principalType: sp }
       { principalId: identities.outputs.smokePrincipalId, roleId: role.sbSender, principalType: sp }
     ]
+    lawId: monitoring.outputs.lawId
   }
 }
 

@@ -9,6 +9,7 @@ param topics array
 param subscriptions array = []
 @description('[{ principalId, roleId, principalType }]')
 param roleAssignments array = []
+param lawId string
 
 resource sb 'Microsoft.ServiceBus/namespaces@2024-01-01' = {
   name: name
@@ -76,6 +77,17 @@ resource subscriptionRules 'Microsoft.ServiceBus/namespaces/topics/subscriptions
   }
   dependsOn: [ defaultRules ]
 }]
+
+resource toLaw 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: 'to-law'
+  scope: sb
+  properties: {
+    workspaceId: lawId
+    logAnalyticsDestinationType: 'Dedicated'
+    logs: [ { categoryGroup: 'allLogs', enabled: true } ]
+    metrics: [ { category: 'AllMetrics', enabled: true } ]
+  }
+}
 
 module pe 'pe.bicep' = {
   name: 'pe-${name}'
