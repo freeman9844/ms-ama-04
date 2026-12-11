@@ -8,7 +8,7 @@ days: "2026-12-03 – 2026-12-04"
 permalink: /en/day-32/
 summary: "The new system health page said critical while everything looked fine, every arrow said 0.0%, and a week later Foundry showed 2.1% failed. All three numbers were correct. None of them said what it was counting."
 ---
-In [the last entry](../day-31/), one day saw a consent removed and another added. On that same day, the 3rd, another session built a system health page for the console. It has an overall badge, a flow diagram of the architecture with an arrow per dependency, resource health per node, and the four alerts. It was deployed a little after midnight. Ten minutes later I opened it and asked:
+The 3rd was also the day of [the last entry](../day-31/), when one consent was removed and another added. Separately from that consent work, another session that day built a system health page for the console. It has an overall badge, a flow diagram of the architecture with an arrow per dependency, resource health per node, and the four alerts. It was deployed a little after midnight. Ten minutes later I opened it and asked:
 
 > I looked at the system page and it looks normal, so why is overall critical?
 

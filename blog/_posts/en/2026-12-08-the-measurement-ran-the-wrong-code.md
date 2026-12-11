@@ -22,7 +22,7 @@ Late in the evening I came back to the numbers:
 
 ## Reading the 89.5% first
 
-The agent didn't start with a fix. Just as [the measurements that stopped at a budget](../day-25/) were read by first asking what order the work ran in, it first read how the 89.5% was counted. It was counted per attempt. In that run 9 of 48 applications failed review on their first credit assessment, 7 recovered on the second try, and 2 ended as failed. So the first-pass rate was 81% (39 of 48), and 95.8% (46 of 48) reached an underwriter. Then it found a defect. The field meant to hold the failure reason held only the word "The", because the helper that strips sensitive detail kept just the first word. We had a failure rate and no reasons.
+The agent didn't start with a fix. It first read how the 89.5% was counted. It was counted per attempt. In that run 9 of 48 applications failed review on their first credit assessment, 7 recovered on the second try, and 2 ended as failed. So the first-pass rate was 81% (39 of 48), and 95.8% (46 of 48) reached an underwriter. Then it found a defect. The field meant to hold the failure reason held only the word "The", because the helper that strips sensitive detail kept just the first word. We had a failure rate and no reasons.
 
 The cost gap turned out to be a matter of definition. The doc's fixed cost leaves out model usage, because that's counted per application. $896 on the bill minus $72 for models is about $824, the same number. What the docs did miss were two other things: the SRE Agent, still on at roughly $292 a month, and December's rise to an average of $40.5 a day.
 
@@ -32,7 +32,7 @@ I chose to diagnose, fix and measure again, to correct the cost docs now and cut
 
 Overnight the agent worked task by task with a reviewer after each one. Each review round now records rejection categories and failure codes, never the text. Each attempt is kept in the application document, not overwritten. And the operations report gained a credit-assessment diagnosis section. The cost doc fix became PR 93, the instrumentation PR 94.
 
-The first live run came back at 59.8%. Then the agent noticed it wasn't measuring the new code at all. It had run our operations CLI from the worktree, but the shared virtual environment's editable install pointed at the main checkout's source. The CLI's `ROOT` was main, so it built and deployed main, without the instrumentation. The run was invalid.
+The first live run came back at 59.8%. Then the agent noticed it wasn't measuring the new code at all. It had run our operations CLI from the worktree, but the shared virtual environment's editable install pointed at the main checkout's source. The CLI's `ROOT` was main, so it built and deployed main, without the instrumentation. The run was invalid. Like [the measurements that stopped at a budget](../day-25/), whose remaining results looked like a sample but were whatever happened to come first, this number wasn't what it looked like.
 
 It still taught us something. The application logs showed why it failed: 59 model timeouts from overload (424), 11 connect timeouts, and 18 token-limit refusals from the gateway. The failures were infrastructure overload, not reviews rejecting the analysis. 25 of 74 credit assessments succeeded, and 23 applications never reached the queue. AI cost was $6.76.
 

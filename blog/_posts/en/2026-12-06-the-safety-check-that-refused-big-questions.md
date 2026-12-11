@@ -8,7 +8,7 @@ days: "2026-12-06"
 permalink: /en/day-34/
 summary: "The underwriting assistant answered every free question with \"This question cannot be answered.\" The model never saw them. A content-safety check in the gateway refused requests above about 64,000 characters, and three days earlier we'd made every question that big."
 ---
-[The last entry](../day-33/) ended with an operations baseline tag, a known-good state to come back to if the demo went wrong. On the afternoon of the 6th I opened a test application in the console and typed a question into the underwriting assistant on the decision tab:
+So there would be a known-good state to come back to if the demo went wrong, [the last entry](../day-33/) ended with an operations baseline tag. On the afternoon of the 6th I opened a test application in the console and typed a question into the underwriting assistant on the decision tab:
 
 > On [the application page URL], I asked the Underwriting assistant in natural language, 'the score agent recommened ?', and it gave the error 'This question cannot be answered.' Please debug this.
 

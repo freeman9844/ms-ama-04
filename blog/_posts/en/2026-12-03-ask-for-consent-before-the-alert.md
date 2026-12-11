@@ -60,11 +60,11 @@ Seven tasks, then a whole-branch review with six findings. Five were fixed in co
 
 ## The same day, the other way around
 
-While that ran, in another session, I noticed one loan showed two consents in the customer console. The agent explained that it was intentional. The underwriting consent and the post-loan monitoring consent had different purposes and scopes, and monitoring could be withdrawn on its own. And when a consent ends, the raw data collected under it is deleted and a [deletion proof](../day-21/) is kept.
+While that ran, in another session, I noticed one loan showed two consents in the customer console. The agent explained that it was intentional. The underwriting consent and the post-loan monitoring consent had different purposes and scopes, and monitoring could be withdrawn on its own.
 
 That's sound in general, but this monitoring was a demo replay of 26 weeks, and the underwriting consent already lasts a year. I asked to drop the second one. Monitoring now reuses the underwriting consent and gets a token with a narrower scope from the mock provider. If an older loan's consent can't be reissued, the replay fails with a clear message instead of quietly creating a new consent. That was PR 60.
 
-So on one day I removed a consent and added one. Both decisions were about the same thing: whether the person had agreed to *this* use, at a moment when they could actually think about it.
+So on one day I removed a consent and added one. In AMALend, when a consent ends, the raw data collected under it is deleted and a [deletion proof](../day-21/) is kept. Both decisions were about the same thing: whether the person had agreed to *this* use, at a moment when they could actually think about it.
 
 ## Takeaway
 
