@@ -25,8 +25,21 @@ _FILE = re.compile(r"(\d{4}-\d{2}-\d{2})-.+\.(?:md|markdown)")
 _RAW = re.compile(r"\{%-?\s*raw\s*-?%\}.*?\{%-?\s*endraw\s*-?%\}", re.DOTALL)
 _LIQUID = re.compile(r"\{\{|\{%")
 _FENCE = re.compile(r"^\s{0,3}(```|~~~)")
-_EPISODE_LINK = re.compile(r"\]\(\.\./(day-\d+)/\)")
-_ANY_EPISODE_LINK = re.compile(r"\]\((?!https?://)([^)\s]*day-\d+[^)\s]*)\)")
+_CANONICAL_LINK = re.compile(r"\.\./(day-\d+)/")
+_INLINE_LINK = re.compile(r"\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)")
+_REFERENCE_LINK = re.compile(r"^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)", re.MULTILINE)
+_SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.IGNORECASE)
+# A link points at an episode when its last path segment is day-NN.
+_EPISODE_TARGET = re.compile(r"(?:^|/)day-\d+/?(?:[#?].*)?\Z")
+
+
+def _episode_link_targets(body: str) -> list[str]:
+    found = _INLINE_LINK.findall(body) + _REFERENCE_LINK.findall(body)
+    targets = (t[1:-1] if t.startswith("<") else t for t in found)
+    return list(dict.fromkeys(
+        t for t in targets
+        if not _SCHEME.match(t) and _EPISODE_TARGET.search(t)
+    ))
 
 
 def _split_front_matter(text: str) -> tuple[dict | None, str]:
@@ -95,12 +108,12 @@ def _check_post(path: Path, rel: str, problems: list[str], known_refs: set[str])
             problems.append(f"{rel}: heading '{TAKEAWAY[lang]}' must appear exactly once (found {n})")
 
     stripped = _RAW.sub("", body)
-    for target in dict.fromkeys(_ANY_EPISODE_LINK.findall(body)):
-        if not _EPISODE_LINK.fullmatch(f"]({target})"):
+    for target in _episode_link_targets(body):
+        m = _CANONICAL_LINK.fullmatch(target)
+        if not m:
             problems.append(f"{rel}: episode link must be ../day-NN/ (got {target})")
-    for target in dict.fromkeys(_EPISODE_LINK.findall(body)):
-        if target not in known_refs:
-            problems.append(f"{rel}: link to unknown ref {target}")
+        elif m.group(1) not in known_refs:
+            problems.append(f"{rel}: link to unknown ref {m.group(1)}")
     for line in stripped.splitlines():
         if _LIQUID.search(line):
             problems.append(f"{rel}: liquid tag outside {{% raw %}} block: {line.strip()[:60]}")

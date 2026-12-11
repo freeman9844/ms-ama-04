@@ -19,7 +19,9 @@ python -m pytest -q -p no:cacheprovider blog/tools/tests                 # tool 
 `check_site` also checks the series structure: every episode has a known `part`, every part
 in `parts.yml` has a positive `id` (listed in ascending order) and both titles and intros,
 episodes keep their parts contiguous and in ascending order, and every body link to an episode
-uses the form `../day-NN/` and points to a known `ref`.
+uses the form `../day-NN/` and points to a known `ref`. A link counts as an episode link when
+its last path segment is `day-NN` (inline, titled or reference-style); asset paths such as
+`assets/day-12/flow.png` are not.
 
 `scan_sensitive` also reads an optional private denylist (`--denylist <file>` or the
 `BLOG_DENYLIST` environment variable). Keep that file outside the repository and never commit it.
