@@ -8,7 +8,7 @@ days: "2026-10-28"
 permalink: /en/day-03/
 summary: "While Attempt 1 kept running in Azure, I opened Attempt 2 in an empty repository and put the assignment text in a file. Instead of starting from the features I had built, I asked basic questions against that file until the answers became a design."
 ---
-In [the last entry](../day-02/) I learned to ask "why?" before saying "go." This time the "why" went one step further back, to what the assignment itself was asking for. The day had two tracks. Attempt 1, the cloud MVP from [the first two entries](../day-01/), kept running in Azure all day, while I opened Attempt 2 in a new, empty repository and put the assignment text in it. This time I didn't treat the features I had already built as the specification. I asked the agent to tie each design answer back to the original requirements. The records don't say why I started a second attempt that day, so I won't guess.
+In [the last entry](../day-02/) I learned to ask "why?" before saying "go." This time the "why" went one step further back, to what the assignment itself was asking for. The day had two tracks. Attempt 1, the cloud MVP from [the first entry](../day-01/) on, was still running in Azure, while I opened Attempt 2 in a new, empty repository and put the assignment text in it. This time I didn't treat the features I had already built as the specification. I asked the agent to tie each design answer back to the original requirements. The records don't say why I started a second attempt that day, so I won't guess.
 
 ## Attempt 1 keeps going, Attempt 2 starts with questions
 
