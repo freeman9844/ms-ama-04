@@ -16,6 +16,10 @@ python -m blog.tools.check_site blog                                     # struc
 python -m pytest -q -p no:cacheprovider blog/tools/tests                 # tool tests
 ```
 
+`check_site` also checks the series structure: every episode has a known `part`, every part
+in `parts.yml` has both titles and intros, each part's episodes are contiguous, and every body
+link `../day-NN/` points to a known `ref`.
+
 `scan_sensitive` also reads an optional private denylist (`--denylist <file>` or the
 `BLOG_DENYLIST` environment variable). Keep that file outside the repository and never commit it.
 
@@ -40,23 +44,36 @@ contains that name will flag the staged copies. Everything else stays anonymous.
 
 1. Build the private digest bundle for the new days (outside the repository; never commit it).
 2. Write the posts from the digests: the English post first, then the Korean one, and add the
-   `ref` to `_data/episodes.yml`.
-3. Run the checks above: `scan_sensitive` with `--denylist`, `check_site`, then `pytest`.
-4. Push to `main`. Any change under `blog/` (or to the workflow file) triggers
+   `ref` with its `part` to `_data/episodes.yml`. A new part also needs an entry in
+   `_data/parts.yml`.
+3. Keep the series readable from episode 1 to the end:
+   - The first paragraph continues from the previous episode, using only facts in that episode.
+   - Link a thread that continues an earlier episode with a same-language relative link,
+     `[..](../day-NN/)`.
+   - Korean opens with "안녕하세요." and stays in a conversational blog voice. English opens
+     without a greeting, by connecting to the previous episode or with a scene, in a
+     conversational first person.
+   - The `summary` stands on its own, because it appears in the next episode's
+     "Previously" box.
+4. Run the checks above: `scan_sensitive` with `--denylist`, `check_site`, then `pytest`.
+5. Push to `main`. Any change under `blog/` (or to the workflow file) triggers
    `.github/workflows/blog-pages.yml`, which checks, builds and deploys the site to
-   https://freeman9844.github.io/ms-ama-04/.
+   https://freeman9844.github.io/ms-ama-04/. A pull request runs the same checks and build
+   without deploying.
 
 ## Layout
 
 ```
 blog/
   _config.yml            site settings (baseurl /ms-ama-04)
-  _data/episodes.yml     episode order: {ref, days, title_en, title_ko}
-  _layouts/post.html     post layout (language switch + covered days)
+  _data/episodes.yml     episode order: {ref, days, title_en, title_ko, part}
+  _data/parts.yml        parts: {id, title_en, title_ko, intro_en, intro_ko}
+  _layouts/post.html     post layout (language switch, series navigation, covered days)
   _includes/lang-switch.html
+  _includes/series-nav.html  part line, "Previously" box, previous/next links
   _posts/en/             English posts
   _posts/ko/             Korean posts
-  en/index.md, ko/index.md   per-language lists, in episodes.yml order
+  en/index.md, ko/index.md   per-language lists, oldest first, grouped by part
   en/white-paper.md, ko/white-paper.md   generated in CI from docs/ (git-ignored)
   index.md               landing page
   assets/main.scss
@@ -81,5 +98,7 @@ summary: "One line shown in the list."
 - File name: `_posts/<lang>/YYYY-MM-DD-<slug>.md`; the en and ko files of one `ref`
   use the same date and slug.
 - Every `ref` must be listed in `_data/episodes.yml`, and every listed `ref` needs both posts.
+- Every `episodes.yml` entry needs a `part` listed in `_data/parts.yml`, and each part's
+  episodes must be contiguous.
 - Exactly one takeaway heading: `## Takeaway` (en) or `## 오늘의 교훈` (ko).
 - Wrap any literal `{{` or `{%` in a post with `{% raw %}` … `{% endraw %}`.
