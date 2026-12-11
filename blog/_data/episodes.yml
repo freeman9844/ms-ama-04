@@ -1,28 +1,28 @@
 - ref: day-01
   part: 1
   days: "2026-10-26"
-  title_en: "Separating authentication from deployment prerequisites"
-  title_ko: "인증 오류와 배포 전제조건을 분리하다"
+  title_en: "The blocker I thought was a login error"
+  title_ko: "로그인 오류인 줄 알았던 걸림돌"
 - ref: day-02
   part: 1
   days: "2026-10-27"
-  title_en: "Checking whether a second environment was necessary"
-  title_ko: "추가 환경을 만들기 전 확인한 의존성"
+  title_en: "Why do we need a second environment?"
+  title_ko: "두 번째 환경, 왜 필요한가요?"
 - ref: day-03
   part: 1
   days: "2026-10-28"
-  title_en: "Tracing requirements independently of the running MVP"
-  title_ko: "구현과 별도로 과제 요구사항을 추적하다"
+  title_en: "Back to the assignment text, not the running MVP"
+  title_ko: "돌아가는 MVP 말고, 과제 원문으로"
 - ref: day-04
   part: 1
   days: "2026-10-29 – 2026-10-30"
-  title_en: "Keeping business assumptions separate from implementation results"
-  title_ko: "구현 결과와 사업 가정을 따로 기록하다"
+  title_en: "The demo works, but is it a business?"
+  title_ko: "데모는 돌아가는데, 사업이 될까?"
 - ref: day-05
   part: 1
   days: "2026-10-31"
-  title_en: "Finding the unit of model work in the specification"
-  title_ko: "설계 명세에서 모델 호출 단위를 검토하다"
+  title_en: "How many model calls does this spec make?"
+  title_ko: "이 spec은 모델을 몇 번 부를까?"
 - ref: day-06
   part: 2
   days: "2026-11-01"
