@@ -8,7 +8,7 @@ days: "2026-11-12 – 2026-11-16"
 permalink: /en/day-15/
 summary: "Five days of shifting from finishing features to deliverables: a slow application that wasn't the model's fault, a whitepaper and deck, and two parallel agents with separate files colliding over shared phrases."
 ---
-[The last entry](../day-14/) ended with the evening's redefinition of the two post-loan agents: when a payment is missed they only propose, and nothing happens until an officer approves, edits or rejects it. These five days began with that kind of finishing work, but the weight slowly moved to the things I would actually hand in, since a working demo needed a presentation and a written piece beside it. Along the way, two of the agents that split up the Korean and English screens ended up flip-flopping on the same phrases. Separate files weren't enough; a phrase shared across screens needed its own owner. These five days are busy, so I'm picking three moments that taught me something about working with the agent.
+In the evening of [the last entry](../day-14/), I asked to redefine the two post-loan agents: when a payment is missed they should only propose, and nothing should happen until an officer approves, edits or rejects it. That work was still running late that night. These five days began with that kind of finishing work, but the weight slowly moved to the things I would actually hand in, since a working demo needed a presentation and a written piece beside it. Along the way, two of the agents that split up the Korean and English screens ended up flip-flopping on the same phrases. Separate files weren't enough; a phrase shared across screens needed its own owner. These five days are busy, so I'm picking three moments that taught me something about working with the agent.
 
 ## Finishing features, and what was still missing
 
@@ -32,7 +32,7 @@ So I asked: "Please create the thought-leadership deliverable and the slide deck
 
 **Bilingual screens.** That evening I asked what the best way would be to switch the site between Korean and English. It laid out a design and I said "Yes"; it then restated what it thought I wanted, and I said "Go".
 
-## A cause that wasn't the model, a change of mind, and two agents at cross purposes
+## A cause that wasn't the model, a change of mind, and agents at cross purposes over the same words
 
 **My question pointed at the model, but the cause was elsewhere, and the agent's first guess missed too.** The agent didn't just pick a faster model. Its answer opened by saying it was hard to promise that changing only the model would make things faster; this time the five minutes came more from the repeated rounds than from model speed. It went through the candidates: a lighter model might need more rounds, another's capacity was reserved for officer chat, and a third failed on the gateway path when tools and reasoning were combined. Then it named a different likely cause: a recent change that had made the summary longer. I chose to look at the rounds.
 
