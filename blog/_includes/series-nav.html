@@ -1,0 +1,86 @@
+{%- assign episodes = site.data.episodes -%}
+{%- assign cur_idx = nil -%}
+{%- for ep in episodes -%}
+  {%- if ep.ref == page.ref -%}
+    {%- assign cur_idx = forloop.index0 -%}
+    {%- break -%}
+  {%- endif -%}
+{%- endfor -%}
+{%- if cur_idx != nil -%}
+  {%- assign n = cur_idx | plus: 1 -%}
+  {%- assign cur_ep = episodes[cur_idx] -%}
+  {%- assign part_obj = nil -%}
+  {%- for pt in site.data.parts -%}
+    {%- if pt.id == cur_ep.part -%}
+      {%- assign part_obj = pt -%}
+      {%- break -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- assign prev_post = nil -%}
+  {%- if cur_idx > 0 -%}
+    {%- assign prev_idx = cur_idx | minus: 1 -%}
+    {%- assign prev_ref = episodes[prev_idx].ref -%}
+    {%- for p in site.posts -%}
+      {%- if p.ref == prev_ref and p.lang == page.lang -%}
+        {%- assign prev_post = p -%}
+        {%- break -%}
+      {%- endif -%}
+    {%- endfor -%}
+  {%- endif -%}
+  {%- assign next_idx = cur_idx | plus: 1 -%}
+  {%- assign next_post = nil -%}
+  {%- if next_idx < episodes.size -%}
+    {%- assign next_ref = episodes[next_idx].ref -%}
+    {%- for p in site.posts -%}
+      {%- if p.ref == next_ref and p.lang == page.lang -%}
+        {%- assign next_post = p -%}
+        {%- break -%}
+      {%- endif -%}
+    {%- endfor -%}
+  {%- endif -%}
+  {%- if include.position == "top" -%}
+<div class="series-head">
+    {%- if page.lang == "ko" -%}
+      {%- if part_obj -%}
+<p class="series-part">제{{ cur_ep.part }}부 · {{ part_obj.title_ko | escape }} · {{ n }}편</p>
+      {%- endif -%}
+      {%- if prev_post -%}
+<p class="series-prev"><strong>지난 이야기:</strong> <a href="{{ prev_post.url | relative_url }}">{{ prev_post.title | escape }}</a> — {{ prev_post.summary | escape }}</p>
+      {%- endif -%}
+    {%- else -%}
+      {%- if part_obj -%}
+<p class="series-part">Part {{ cur_ep.part }} · {{ part_obj.title_en | escape }} · Episode {{ n }}</p>
+      {%- endif -%}
+      {%- if prev_post -%}
+<p class="series-prev"><strong>Previously:</strong> <a href="{{ prev_post.url | relative_url }}">{{ prev_post.title | escape }}</a> — {{ prev_post.summary | escape }}</p>
+      {%- endif -%}
+    {%- endif -%}
+</div>
+  {%- else -%}
+<nav class="series-nav" aria-label="{% if page.lang == "ko" %}연재 이전/다음 편{% else %}Series navigation{% endif %}">
+    {%- if page.lang == "ko" -%}
+      {%- if prev_post -%}
+<a class="series-nav-prev" href="{{ prev_post.url | relative_url }}">← 이전 편: {{ prev_post.title | escape }}</a>
+      {%- else -%}
+<span></span>
+      {%- endif -%}
+      {%- if next_post -%}
+<a class="series-nav-next" href="{{ next_post.url | relative_url }}">다음 편: {{ next_post.title | escape }} →</a>
+      {%- else -%}
+<span class="series-nav-next">다음 편은 준비 중입니다</span>
+      {%- endif -%}
+    {%- else -%}
+      {%- if prev_post -%}
+<a class="series-nav-prev" href="{{ prev_post.url | relative_url }}">← Previous: {{ prev_post.title | escape }}</a>
+      {%- else -%}
+<span></span>
+      {%- endif -%}
+      {%- if next_post -%}
+<a class="series-nav-next" href="{{ next_post.url | relative_url }}">Next: {{ next_post.title | escape }} →</a>
+      {%- else -%}
+<span class="series-nav-next">Next episode in progress</span>
+      {%- endif -%}
+    {%- endif -%}
+</nav>
+  {%- endif -%}
+{%- endif -%}

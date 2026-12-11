@@ -8,7 +8,7 @@ days: "2026-12-03"
 permalink: /en/day-31/
 summary: "I wanted repayment plans to adjust themselves when a seller's cash-flow alerts stayed high, without waiting for the customer. The agent flagged why that was risky, offered a few ways around it, and we moved consent from the alert to the application."
 ---
-In the afternoon of the 3rd I asked the agent to walk me through the post-loan monitoring policy, and then I asked for a change:
+At the end of [the last entry](../day-30/) I asked which agents actually run during post-loan monitoring. In the afternoon of the 3rd I asked the agent to walk me through the post-loan monitoring policy, and then I asked for a change:
 
 > When a high alert repeats at stage 2, propose moving the due date first, and at the third high, propose splitting the installment. I want this to go ahead without asking the customer. Are there any issues?
 
@@ -64,7 +64,7 @@ While that ran, in another session, I noticed one loan showed two consents in th
 
 That's sound in general, but this monitoring was a demo replay of 26 weeks, and the underwriting consent already lasts a year. I asked to drop the second one. Monitoring now reuses the underwriting consent and gets a token with a narrower scope from the mock provider. If an older loan's consent can't be reissued, the replay fails with a clear message instead of quietly creating a new consent. That was PR 60.
 
-So on one day I removed a consent and added one. Both decisions were about the same thing: whether the person had agreed to *this* use, at a moment when they could actually think about it.
+So on one day I removed a consent and added one. Both decisions were about the same thing: whether the person had agreed to *this* use, at a moment when they could actually think about it. In AMALend, when a consent ends, the raw data collected under it is deleted and a [deletion proof](../day-21/) is kept.
 
 ## Takeaway
 

@@ -1,156 +1,195 @@
 - ref: day-01
+  part: 1
   days: "2026-10-26"
-  title_en: "Separating authentication from deployment prerequisites"
-  title_ko: "인증 오류와 배포 전제조건을 분리하다"
+  title_en: "The blocker I thought was a login error"
+  title_ko: "로그인 오류인 줄 알았던 걸림돌"
 - ref: day-02
+  part: 1
   days: "2026-10-27"
-  title_en: "Checking whether a second environment was necessary"
-  title_ko: "추가 환경을 만들기 전 확인한 의존성"
+  title_en: "Why do we need a second environment?"
+  title_ko: "두 번째 환경, 왜 필요한가요?"
 - ref: day-03
+  part: 1
   days: "2026-10-28"
-  title_en: "Tracing requirements independently of the running MVP"
-  title_ko: "구현과 별도로 과제 요구사항을 추적하다"
+  title_en: "Back to the assignment text, not the running MVP"
+  title_ko: "돌아가는 MVP 말고, 과제 원문으로"
 - ref: day-04
+  part: 1
   days: "2026-10-29 – 2026-10-30"
-  title_en: "Keeping business assumptions separate from implementation results"
-  title_ko: "구현 결과와 사업 가정을 따로 기록하다"
+  title_en: "The demo works, but is it a business?"
+  title_ko: "데모는 돌아가는데, 사업이 될까?"
 - ref: day-05
+  part: 1
   days: "2026-10-31"
-  title_en: "Finding the unit of model work in the specification"
-  title_ko: "설계 명세에서 모델 호출 단위를 검토하다"
+  title_en: "How many model calls does this spec make?"
+  title_ko: "이 spec은 모델을 몇 번 부를까?"
 - ref: day-06
+  part: 2
   days: "2026-11-01"
-  title_en: "Scoping an authentication exception for the demo"
-  title_ko: "데모 로그인 예외의 경계를 정하다"
+  title_en: "When security blocks the demo, how much do I switch off?"
+  title_ko: "보안이 데모를 막을 때, 어디까지 끌까?"
 - ref: day-07
+  part: 2
   days: "2026-11-02"
-  title_en: "Reducing a signed deployment approval design to the demo requirements"
-  title_ko: "서명 승인 설계를 데모 요구에 맞춰 줄이다"
+  title_en: "Does the demo really need what the agent added?"
+  title_ko: "에이전트가 더한 것, 데모에 정말 필요할까?"
 - ref: day-08
+  part: 2
   days: "2026-11-03"
-  title_en: "Distinguishing parallel work from verified throughput"
-  title_ko: "병렬 작업 수와 실제 검증 처리량을 구분하다"
+  title_en: "Five folders, one bottleneck"
+  title_ko: "폴더는 다섯 개, 병목은 하나"
 - ref: day-09
+  part: 2
   days: "2026-11-04"
-  title_en: "Measuring change scope against the minimum workflow"
-  title_ko: "변경 규모를 측정하고 최소 흐름으로 돌아가다"
+  title_en: "Are we changing too much?"
+  title_ko: "혹시 너무 많이 바꾸고 있지는 않나요?"
 - ref: day-10
+  part: 2
   days: "2026-11-05"
-  title_en: "Closing an experiment without leaving its resources running"
-  title_ko: "실험 종료와 클라우드 비용 중단을 구분하다"
+  title_en: "Down to one, but is anything still billing?"
+  title_ko: "하나로 좁혀진 날, 아직 과금되는 게 있나요?"
 - ref: day-11
+  part: 2
   days: "2026-11-06 – 2026-11-07"
-  title_en: "Separating the WAF's fixed cost from AI cost per application"
-  title_ko: "WAF 고정비와 신청당 AI 비용은 따로 잰다"
+  title_en: "How much a month if I leave it on?"
+  title_ko: "켜 두면 한 달에 얼마예요?"
 - ref: day-12
+  part: 3
   days: "2026-11-08"
-  title_en: "Verifying architectural explanations against the implementation"
-  title_ko: "설명 세션의 답을 구현 근거와 대조하다"
+  title_en: "Questions in another session, checks in the one that built it"
+  title_ko: "질문은 다른 세션에서, 확인은 만드는 세션에서"
 - ref: day-13
+  part: 3
   days: "2026-11-09 – 2026-11-10"
-  title_en: "Tracing a missing answer to the model's input"
-  title_ko: "원천 데이터 결측과 모델 입력 누락을 구분하다"
+  title_en: "'Not in the data': missing, or never passed on?"
+  title_ko: "'자료에 없습니다', 정말 없는 걸까?"
 - ref: day-14
+  part: 3
   days: "2026-11-11"
-  title_en: "Separating a drop in sales from high-interest borrowing"
-  title_ko: "매출 하락과 고금리 차입을 다른 신호로 다루다"
+  title_en: "Not sales, but high-interest borrowing"
+  title_ko: "매출이 아니라 고금리 차입"
 - ref: day-15
+  part: 3
   days: "2026-11-12 – 2026-11-16"
-  title_en: "Assigning ownership of shared terms during parallel edits"
-  title_ko: "병렬 편집에서 공유 용어의 소유권을 정하다"
+  title_en: "From features to deliverables: who owns a shared phrase?"
+  title_ko: "기능에서 산출물로, 공유 문구는 누가 맡을까?"
 - ref: day-16
+  part: 3
   days: "2026-11-17"
-  title_en: "Separating read-only review from write access"
-  title_ko: "읽기 전용 리뷰와 수정 권한을 분리하다"
+  title_en: "Four read-only reviewers, and how this blog began"
+  title_ko: "읽기만 하는 리뷰어 넷, 그리고 이 블로그의 시작"
 - ref: day-17
+  part: 3
   days: "2026-11-18"
-  title_en: "Preserving the selected business across application submission"
-  title_ko: "신청 대기 화면에서도 사업자 선택 상태를 유지하다"
+  title_en: "Whose application is this?"
+  title_ko: "지금 누구의 신청을 보고 있나요?"
 - ref: day-18
+  part: 3
   days: "2026-11-19"
-  title_en: "Checking a settlement amount is not checking its availability"
-  title_ko: "정산 예정금의 수치 검증과 상환재원 해석을 분리하다"
+  title_en: "The number was right. Was the money there?"
+  title_ko: "숫자는 맞는데, 돈은 들어왔나요?"
 - ref: day-19
+  part: 3
   days: "2026-11-20"
   title_en: "One won is a payment, not a paid installment"
   title_ko: "1원이 출금됐다고 50만 원 회차가 끝난 건 아니다"
 - ref: day-20
+  part: 3
   days: "2026-11-21"
   title_en: "Who puts 80.2% in the answer?"
   title_ko: "답변에 80.2%를 쓰는 일은 누구의 몫일까"
 - ref: day-21
+  part: 4
   days: "2026-11-24"
-  title_en: "When can a deletion proof say complete?"
-  title_ko: "삭제 증명은 언제 '완료'라고 말할 수 있을까"
+  title_en: "When can a deletion proof say “complete”?"
+  title_ko: "삭제 증명은 언제 ‘완료’라고 말할 수 있을까"
 - ref: day-22
+  part: 4
   days: "2026-11-25"
   title_en: "Approved on settlements, watched on deposits"
   title_ko: "정산으로 승인하고, 입금으로 감시하고 있었다"
 - ref: day-23
+  part: 4
   days: "2026-11-26"
   title_en: "76% fallback: loosen the check or rewrite the prompt?"
   title_ko: "폴백 76%, 검사를 풀까 프롬프트를 고칠까"
 - ref: day-24
+  part: 4
   days: "2026-11-27"
   title_en: "An average that hides one marketplace"
   title_ko: "평균이 한 마켓의 하락을 가릴 때"
 - ref: day-25
+  part: 4
   days: "2026-11-28"
   title_en: "A budget stop is not a smaller sample"
   title_ko: "예산에서 멈춘 측정은 작은 표본이 아니다"
 - ref: day-26
+  part: 4
   days: "2026-11-29 – 2026-11-30"
   title_en: "After the cutover, what can still be re-run?"
   title_ko: "전환 뒤에도 다시 돌릴 수 있는 것은 무엇일까"
 - ref: day-27
+  part: 5
   days: "2026-11-30"
   title_en: "A confidence that is not a number"
   title_ko: "숫자가 아닌 신뢰도"
 - ref: day-28
+  part: 5
   days: "2026-11-30 – 2026-12-01"
   title_en: "A chart that drops where the data ends"
   title_ko: "데이터가 끝나는 곳에서 떨어지는 그래프"
 - ref: day-29
+  part: 5
   days: "2026-12-02"
   title_en: "Is an agent that is just code still an agent?"
   title_ko: "코드뿐인 에이전트도 에이전트일까"
 - ref: day-30
+  part: 5
   days: "2026-12-03"
   title_en: "An error message is an interface too"
   title_ko: "에러 메시지도 에이전트의 인터페이스다"
 - ref: day-31
+  part: 5
   days: "2026-12-03"
   title_en: "Ask for consent before the alert, not during it"
   title_ko: "동의는 경보 때가 아니라 그 전에 받는다"
 - ref: day-32
+  part: 5
   days: "2026-12-03 – 2026-12-04"
   title_en: "A dashboard has to say what it counts"
   title_ko: "대시보드는 무엇을 세는지 말해야 한다"
 - ref: day-33
+  part: 6
   days: "2026-12-04 – 2026-12-06"
   title_en: "Everything you add needs a way out"
   title_ko: "더한 것에는 빠져나갈 길도 있어야 한다"
 - ref: day-34
+  part: 6
   days: "2026-12-06"
   title_en: "The safety check that refused big questions"
   title_ko: "큰 질문을 거절한 안전 검사"
 - ref: day-35
+  part: 6
   days: "2026-12-07"
   title_en: "Every PR passed, and main didn't"
   title_ko: "PR은 모두 통과했고, main은 실패했다"
 - ref: day-36
+  part: 6
   days: "2026-12-08 – 2026-12-09"
   title_en: "The measurement ran the wrong code"
   title_ko: "측정은 다른 코드를 돌리고 있었다"
 - ref: day-37
+  part: 6
   days: "2026-12-09"
   title_en: "Retry only what never arrived"
   title_ko: "도착하지 않은 것만 다시 보낸다"
 - ref: day-38
+  part: 6
   days: "2026-12-10"
   title_en: "One review, five bundles"
   title_ko: "리뷰 하나, 묶음 다섯"
 - ref: day-39
+  part: 6
   days: "2026-12-10 – 2026-12-11"
   title_en: "Looking at it kept it alive"
   title_ko: "확인할수록 늦춰진 만료"

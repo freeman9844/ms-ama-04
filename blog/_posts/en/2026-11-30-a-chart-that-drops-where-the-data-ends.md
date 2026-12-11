@@ -8,7 +8,7 @@ days: "2026-11-30 – 2026-12-01"
 permalink: /en/day-28/
 summary: "The post-loan replay went from 13 to 26 weeks so the early-warning lead time could actually be measured. Then a forecast line kept falling for five weeks while sales rose, and every test was green. The cause was the edge of the simulated data, not the seller."
 ---
-After a loan is approved, the demo replays the seller's next weeks one by one. Each week the detectors look at the bank feed and the marketplace settlements, the early-warning agent investigates anything they flag, and installments come due. Until the 30th that replay was 13 weeks long. That evening I started to doubt the number:
+[The last entry](../day-27/) began with my request, on the afternoon of the 30th, to use the classification model on the USD path too; this one picks up that evening. After a loan is approved, the demo, [USD-only since the KRW product was removed](../day-26/), replays the seller's next weeks one by one. Each week the detectors look at the bank feed and the marketplace settlements, the early-warning agent investigates anything they flag, and installments come due. Until the 30th that replay was 13 weeks long. That evening I started to doubt the number:
 
 > To reflect the early-warning lead time properly, should we extend the 13 post-loan weeks? Please analyse and advise.
 

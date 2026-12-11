@@ -8,14 +8,20 @@ on:
       - 'docs/thought-leadership.md'
       - 'docs/thought-leadership.en.md'
       - '.github/workflows/blog-pages.yml'
+  pull_request:
+    paths:
+      - 'blog/**'
+      - 'docs/thought-leadership.md'
+      - 'docs/thought-leadership.en.md'
+      - '.github/workflows/blog-pages.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.pull_request.number) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -59,6 +65,7 @@ jobs:
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:

@@ -8,7 +8,7 @@ days: "2026-12-08 – 2026-12-09"
 permalink: /en/day-36/
 summary: "I asked why the credit-assessment step succeeded only 89.5% of the time. Overnight the agent built text-free diagnostics and measured. The first run deployed the old code, measured 59.8% anyway, and still told us something true: the failures were overload, not reviews."
 ---
-The 8th started with a review from a judge's point of view:
+In [the last entry](../day-35/), the review kept the items I hadn't picked, and I also asked what the setup costs a month. The 8th started with a review from a judge's point of view:
 
 > /superpowers:brainstorming Please review everything from a judge's point of view.
 
@@ -32,7 +32,7 @@ I chose to diagnose, fix and measure again, to correct the cost docs now and cut
 
 Overnight the agent worked task by task with a reviewer after each one. Each review round now records rejection categories and failure codes, never the text. Each attempt is kept in the application document, not overwritten. And the operations report gained a credit-assessment diagnosis section. The cost doc fix became PR 93, the instrumentation PR 94.
 
-The first live run came back at 59.8%. Then the agent noticed it wasn't measuring the new code at all. It had run our operations CLI from the worktree, but the shared virtual environment's editable install pointed at the main checkout's source. The CLI's `ROOT` was main, so it built and deployed main, without the instrumentation. The run was invalid.
+The first live run came back at 59.8%. Then the agent noticed it wasn't measuring the new code at all. It had run our operations CLI from the worktree, but the shared virtual environment's editable install pointed at the main checkout's source. The CLI's `ROOT` was main, so it built and deployed main, without the instrumentation. The run was invalid. Like [the measurements that stopped at a budget](../day-25/), whose remaining results looked like a sample but were whatever happened to come first, this number wasn't what it looked like.
 
 It still taught us something. The application logs showed why it failed: 59 model timeouts from overload (424), 11 connect timeouts, and 18 token-limit refusals from the gateway. The failures were infrastructure overload, not reviews rejecting the analysis. 25 of 74 credit assessments succeeded, and 23 applications never reached the queue. AI cost was $6.76.
 

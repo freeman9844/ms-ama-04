@@ -8,7 +8,7 @@ days: "2026-11-27"
 permalink: /en/day-24/
 summary: "We folded several marketplaces into one weighted score. A single market could fall a long way without moving it, so the alert reads two numbers."
 ---
-The marketplace row in the watch chart showed one chip per week: the grade of the seller's largest marketplace. I pointed out two problems. Sellers often sell on two or three marketplaces, and performance is more than a grade: rating, cancellations, returns, warnings. I asked for one number that I could read at a glance and that would also feed the early-warning stage, not just decorate the chart.
+In [the last entry](../day-23/), fewer fallbacks meant the weekly journal kept the agent's own sentences more often. This time I looked at a chart instead of the sentences. The marketplace row in the watch chart showed one chip per week: the grade of the seller's largest marketplace. I pointed out two problems. Sellers often sell on two or three marketplaces, and performance is more than a grade: rating, cancellations, returns, warnings. I asked for one number that I could read at a glance and that would also feed the early-warning stage, not just decorate the chart.
 
 ## One number, two jobs
 
@@ -52,7 +52,7 @@ It did. In the quality-problem scene, the old ladder was watch at week 3, medium
 
 ## The number the agent couldn't say
 
-The final branch review found a gap between the instructions and the checks. The investigator's instructions told it scores run from 0 to 100, with 100 at loan time, and pointed it at the deduction breakdown. But the text check only accepted the seller score and the lowest major market score as grounded numbers. A sentence like “76 (100 at loan)” was rejected on the 100; “lost 18.0 points” was rejected on the 18.0. We widened the grounded set, but only when the rows carry a score: 100, each market's score, and each deduction. A made-up 37.5 is still rejected. Tooltip deductions are now also scaled to the market's capped total, so they can't add up to more than 100.
+The final branch review found a gap between the instructions and the checks, much like the prompt and validator that disagreed in [the last entry](../day-23/). The investigator's instructions told it scores run from 0 to 100, with 100 at loan time, and pointed it at the deduction breakdown. But the text check only accepted the seller score and the lowest major market score as grounded numbers. A sentence like “76 (100 at loan)” was rejected on the 100; “lost 18.0 points” was rejected on the 18.0. We widened the grounded set, but only when the rows carry a score: 100, each market's score, and each deduction. A made-up 37.5 is still rejected. Tooltip deductions are now also scaled to the market's capped total, so they can't add up to more than 100.
 
 ## What each check proved
 

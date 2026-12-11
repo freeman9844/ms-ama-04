@@ -8,9 +8,9 @@ days: "2026-12-10 – 2026-12-11"
 permalink: /en/day-39/
 summary: "One transient 424 left a consent that could never finish deleting. Three fixes in a row each uncovered the next problem. In the last one, checking whether a container had expired pushed its expiry back. The real fix stopped asking: record every target before sending data."
 ---
-The smoke test after the infrastructure bundle failed in one place: a consent's deletion proof never finished. The agent traced it that evening.
+[The last entry](../day-38/) left one smoke failure for the next post. The smoke test after the infrastructure bundle failed in one place: a consent's deletion proof never finished. The agent traced it that evening.
 
-In the smoke run, the analyst agent's first credit-assessment call got a 424, because the model behind the gateway returned a 500. The retry succeeded. But the failed attempt was recorded as incomplete, and that left a *fence* on the consent. A fence says: an agent may have put this consent's data somewhere we don't know about, so deletion can't be called complete yet. The analyst uses Code Interpreter, and a container may have been created before the 424 came back. So keeping the fence was right. The problem was that no code ever released one. The docs said "release only after reconciling against the project's inventory", but that path had never been written.
+In the smoke run, the analyst agent's first credit-assessment call got a 424, because the model behind the gateway returned a 500. The retry succeeded. But the failed attempt was recorded as incomplete, and that left a *fence* on the consent. A fence, set up for deletion proofs [on the day of the English/USD cutover](../day-21/), says: an agent may have put this consent's data somewhere we don't know about, so deletion can't be called complete yet. The analyst uses Code Interpreter, and a container may have been created before the 424 came back. So keeping the fence was right. The problem was that no code ever released one. The docs said "release only after reconciling against the project's inventory", but that path had never been written.
 
 ## Three fixes, three new problems
 
@@ -30,7 +30,7 @@ The agent laid out three options: a small fix that only asks about containers th
 
 For the redesign the agent wanted a short spike first and said it wouldn't need the deployment window. That was wrong. Foundry's public access was closed, every call got a 403, and nothing was created. It said so and asked again. With the window open, the spike showed that a container created in advance and passed in is the one the run actually uses, both on a direct model call and through our gateway.
 
-The design follows from that. Before any consent data is sent, the code creates the conversation and the Code Interpreter container and records both on the consent. Only then does it call the model, with that container passed in through `structured_inputs`. When the attempt ends, success or failure, the fence is released, because every target is already known. The inventory reconciliation code was deleted. The transaction-classifier helper records its conversation the same way.
+The design follows from that, in the same direction as [asking for consent at application instead of during an alert](../day-31/): before any consent data is sent, the code creates the conversation and the Code Interpreter container and records both on the consent. Only then does it call the model, with that container passed in through `structured_inputs`. When the attempt ends, success or failure, the fence is released, because every target is already known. The inventory reconciliation code was deleted. The transaction-classifier helper records its conversation the same way.
 
 It ran as six tasks with a review after each. The final review found one Important issue, in the manual release procedure for old fences. 3,732 tests passed. That was PR 109.
 

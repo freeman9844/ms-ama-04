@@ -8,7 +8,7 @@ days: "2026-12-03"
 permalink: /en/day-30/
 summary: "Preparing the live demo, I added a scene where the collections agent sends a message on its own. On the first live run it fell back instead. The model was fine; the tool had rejected its proposal with an error that gave it nothing to fix."
 ---
-The demo is short, about two minutes, and on the 3rd I wanted a plan for it rather than a script I'd improvise from:
+[The last entry](../day-29/) ended with a fallback draft on a collections card in the live check, which we put down to the gateway's token limit. The demo is short, about two minutes, and on the 3rd I wanted a plan for it rather than a script I'd improvise from:
 
 > I have to demo against the evaluation rubric. Please think about the best way to do it.
 

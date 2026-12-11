@@ -8,7 +8,7 @@ days: "2026-11-24"
 permalink: /en/day-21/
 summary: "The same 404 confirmed one deletion and proved nothing about another. Anything we couldn't confirm stayed visibly pending."
 ---
-Late in the afternoon, the English/USD branch had 5,797 offline tests passing. The final review still held the merge. The blocker wasn't dollars or cents. A borrower could withdraw consent, and the deletion proof could say “Complete” while some of the data the system had created was in an unknown state.
+[The last entry](../day-20/) ended on knowing which check proves which claim, and this time a similar question came up in a deletion proof. It was the day of the English/USD cutover. Late in the afternoon, the cutover branch had 5,797 offline tests passing. The final review still held the merge. The blocker wasn't dollars or cents. A borrower could withdraw consent, and the deletion proof could say “Complete” while some of the data the system had created was in an unknown state.
 
 ## What the proof promises
 

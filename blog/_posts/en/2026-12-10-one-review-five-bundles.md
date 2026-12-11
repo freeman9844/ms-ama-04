@@ -8,7 +8,7 @@ days: "2026-12-10"
 permalink: /en/day-38/
 summary: "A whole-repository review came back in four bundles, and I took them all. By evening five PRs were merged: a money bug, docs, the supply chain, cleanup and observability. Twice the agent went against its own spec, and once the final review caught a fix that would have silenced the alerts."
 ---
-On the morning of the 10th I asked for another look at everything, with one exclusion:
+The fairness alert in [the last entry](../day-37/) was recorded as-is first and measured afterward. On the morning of the 10th I asked for another look at everything, with one exclusion:
 
 > /superpowers:brainstorming Please check the whole repository and analyze whether there's anything to improve (please exclude work like the demo, since that will be done later)
 
@@ -16,7 +16,7 @@ Then, so it wouldn't turn into a score review again:
 
 > This is again a job of checking things overall and finding improvements.
 
-The agent sent out four read-only reviewers again: code and tests, infrastructure and CI, the rubric, and the docs. It grouped what came back into bundles: A for code correctness, B for docs consistency, C for hardening and D for a paid re-measurement. It recommended A and B. I took all four. Each bundle went the same way: a short design, a plan, the work, a PR, and a question before every merge.
+As in [the review on the day main failed lint](../day-35/), the agent sent out four read-only reviewers again: code and tests, infrastructure and CI, the rubric, and the docs. It grouped what came back into bundles: A for code correctness, B for docs consistency, C for hardening and D for a paid re-measurement. It recommended A and B. I took all four. Each bundle went the same way: a short design, a plan, the work, a PR, and a question before every merge.
 
 ## A and B: money and words
 

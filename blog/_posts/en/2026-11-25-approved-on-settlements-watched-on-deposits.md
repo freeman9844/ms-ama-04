@@ -8,7 +8,7 @@ days: "2026-11-25"
 permalink: /en/day-22/
 summary: "A loan approved because settlements reconciled was monitored only on bank deposits. The reason for approval could disappear without a single alert."
 ---
-A synthetic seller had too thin a cash buffer to pass on bank records alone. The new USD rules let fast, fully reconciled marketplace settlements stand in for that buffer, so the loan was approved. From the third week the seller started selling its main platform's payouts to an early-payout lender. The advance reached the bank account labelled "Marketplace payout," and deposits barely dropped. A monitor that looked only at the bank account saw nothing unusual for thirteen weeks, even though the fact we'd approved the loan on was gone.
+[The last entry](../day-21/) ended on the evening of the English/USD cutover, with the deletion-proof rule setting the order of a demo data reset. This time the story is about underwriting and post-loan monitoring. A synthetic seller had too thin a cash buffer to pass on bank records alone. The new USD rules let fast, fully reconciled marketplace settlements stand in for that buffer, so the loan was approved. From the third week the seller started selling its main platform's payouts to an early-payout lender. The advance reached the bank account labelled "Marketplace payout," and deposits barely dropped. A monitor that looked only at the bank account saw nothing unusual for thirteen weeks, even though the fact we'd approved the loan on was gone.
 
 ## The same data on both sides of the loan
 

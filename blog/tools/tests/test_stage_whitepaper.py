@@ -48,6 +48,7 @@ def test_staged_pages_do_not_disturb_site_checks(tmp_path):
     docs.mkdir()
     (blog / "_data").mkdir(parents=True)
     (blog / "_data" / "episodes.yml").write_text("[]\n", encoding="utf-8")
+    (blog / "_data" / "parts.yml").write_text("[]\n", encoding="utf-8")
     (docs / "thought-leadership.md").write_text(KO, encoding="utf-8")
     (docs / "thought-leadership.en.md").write_text(EN, encoding="utf-8")
     stage(docs, blog)

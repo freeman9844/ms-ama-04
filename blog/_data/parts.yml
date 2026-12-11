@@ -1,0 +1,30 @@
+- id: 1
+  title_en: "Starting Out: Reading the Assignment and Finding a Direction"
+  title_ko: "출발: 과제를 읽고 방향을 잡다"
+  intro_en: "The work began by resuming in an environment that had failed at login, and a quick approval turned into a quote for a second cloud environment. While the first MVP kept running, the assignment text moved into its own repository. A working local demo proved feasibility rather than a business case, and three workspaces given the same request returned different design questions."
+  intro_ko: "로그인 오류가 났던 환경에서 작업을 다시 시작했고, 진행 승인은 몇 시간 뒤 두 번째 클라우드 환경의 견적이 되어 돌아왔습니다. 첫 MVP가 돌아가는 동안 과제 원문은 별도 저장소에 옮겨 두었습니다. 로컬 데모가 동작해도 사업성이 입증되는 것은 아니었고, 같은 요청을 받은 세 작업 공간은 서로 다른 설계 질문을 내놓았습니다."
+- id: 2
+  title_en: "From Many Attempts to One"
+  title_ko: "여러 시도에서 하나로"
+  intro_en: "Login blocked the officer workflow demo, and a signed deployment approval design that looked reasonable step by step had to be cut down to what the demo needed. Agents were active in five workspaces, yet their approvals and results all converged on a single reviewer. Measuring the size of a change, retiring a workspace without stopping its resources, and pricing a WAF before adding it all pushed the work back toward one minimal flow."
+  intro_ko: "로그인 때문에 심사역 흐름을 시연하지 못했고, 단계마다 합리적으로 보이던 서명 승인 설계는 데모 요구에 맞춰 줄여야 했습니다. 다섯 작업 공간에서 에이전트가 일했지만 승인과 결과는 결국 한 명의 검토자에게 모였습니다. 변경 규모를 재 보고, 작업 공간을 닫아도 배포된 자원이 멈추지 않는다는 점을 확인하고, WAF를 붙이기 전에 비용을 따져 보면서 작업은 하나의 최소 흐름으로 되돌아갔습니다."
+- id: 3
+  title_en: "Hardening the Data and the Review"
+  title_ko: "데이터와 심사를 단단하게"
+  intro_en: "Architecture questions moved out of the implementation session, and a missing answer was traced back to the model's input. Post-loan data had to expose a real risk, shared terms needed owners during parallel edits, and reviewers got read-only assignments. Settlement figures, a one-won debit and the officer chat's numbers showed that a correct figure is not yet a correct conclusion, so verdicts and money moved to the server."
+  intro_ko: "설명을 구하는 질문은 구현 세션에서 분리했고, 답변이 비어 있던 원인은 모델 입력까지 거슬러 올라가 확인했습니다. 대출 이후 데이터는 실제 위험을 드러내야 했고, 병렬 편집에서는 공유 용어의 소유자를 정했으며, 리뷰어에게는 읽기 전용 역할을 맡겼습니다. 정산 수치, 1원 출금, 심사역 채팅의 숫자를 다루며 맞는 수치가 곧 맞는 결론은 아니라는 점이 드러났고, 판정과 금액은 서버가 맡게 되었습니다."
+- id: 4
+  title_en: "The USD Switch and Consent Deletion"
+  title_ko: "USD 전환과 동의 삭제"
+  intro_en: "A deletion proof could only say complete when each target was actually confirmed, and a loan approved on settlements turned out to be monitored only on deposits. Fixed fallback text, a weighted score that hid one marketplace, and measurements that stopped at a budget line each showed how a number can look reliable without being so. Removing the KRW product and making English the source language then raised the question of which evidence could still be re-run."
+  intro_ko: "삭제 증명은 대상 하나하나가 실제로 확인될 때에만 '완료'라고 말할 수 있었고, 정산을 근거로 승인한 대출이 입금만으로 감시되고 있다는 사실도 드러났습니다. 고정 문구로 대체된 답변, 한 마켓의 하락을 가린 가중 점수, 예산에서 멈춘 측정은 숫자가 믿을 만해 보이면서도 그렇지 않을 수 있음을 각각 보여 주었습니다. 원화 상품을 없애고 영어를 원문 언어로 삼은 뒤에는 어떤 근거를 다시 돌릴 수 있는지가 남은 질문이었습니다."
+- id: 5
+  title_en: "Asking What Makes It an Agent"
+  title_ko: "에이전트다움을 묻다"
+  intro_en: "A confidence value that passes every threshold without being a number, and a forecast chart that fell where the simulated data ended, showed that green tests can still hide a problem. Asking how the case study's five agents were built exposed one with no model at all, and the answer became a definition plus three gaps closed in code. Error messages, consent timing and a dashboard that must say what it counts all came down to the same question: what does each part actually tell its reader?"
+  intro_ko: "숫자가 아니면서 모든 임계값 검사를 통과하는 신뢰도 값과, 시뮬레이션 데이터가 끝나는 지점에서 떨어진 예측 그래프는 테스트가 모두 초록이어도 문제가 숨을 수 있음을 보여 주었습니다. 사례 연구의 에이전트 다섯 개가 어떻게 구현됐는지 묻자 모델이 전혀 없는 에이전트가 하나 있었고, 그 답은 정의 한 줄과 코드로 메운 세 가지 빈틈이 되었습니다. 에러 메시지, 동의를 받는 시점, 무엇을 세는지 말해야 하는 대시보드는 모두 각 부분이 읽는 이에게 실제로 무엇을 알려 주는가라는 같은 질문으로 이어졌습니다."
+- id: 6
+  title_en: "Closing the Gaps in Operations"
+  title_ko: "운영의 빈틈을 메우다"
+  intro_en: "Adding an SRE agent meant teardown had to learn about it, and a gateway safety check refused large questions the model never saw. Every PR passed CI while the merged main failed lint, and a measurement ran the wrong code yet still pointed at overload. Retrying only what never arrived, taking a whole-repository review in bundles, and a deletion whose expiry check kept pushing the expiry back all showed that operations gaps surface only when something is run."
+  intro_ko: "SRE 에이전트를 더하자 정리 절차도 그 존재를 알아야 했고, 게이트웨이의 안전 검사는 모델이 보지도 못한 큰 질문을 거절하고 있었습니다. 모든 PR이 CI를 통과했는데 합친 main은 린트에서 실패했고, 측정은 다른 코드를 돌리면서도 과부하라는 사실만은 정확히 가리켰습니다. 도착하지 않은 것만 다시 보내는 재시도, 저장소 전체 리뷰를 묶음으로 처리한 일, 확인할수록 만료가 늦춰진 삭제는 운영의 빈틈이 실제로 돌려 볼 때에야 드러남을 보여 주었습니다."

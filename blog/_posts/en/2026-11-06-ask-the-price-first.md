@@ -1,22 +1,22 @@
 ---
 layout: post
-title: "Separating the WAF's fixed cost from AI cost per application"
+title: "How much a month if I leave it on?"
 date: 2026-11-06 09:00:00 +0900
 lang: en
 ref: day-11
 days: "2026-11-06 – 2026-11-07"
 permalink: /en/day-11/
-summary: "Before adding a WAF at the public entry point, I asked what it would cost to leave running."
+summary: "Before adding a web application firewall (WAF), I asked its monthly cost, and the number became a design choice. The rollout needed two fixes the plan missed, and the monthly fixed cost and per-application AI cost had to be measured separately."
 ---
-Before adding a WAF at the public entry point, I asked what it would cost to leave running. A monthly infrastructure estimate and the model cost of processing one application answer different questions. One informed the deployment choice; the other needed measurement on the actual request path.
+After [the last entry](../day-10/), the other attempts leave no more records, and only the main attempt is left. In that entry the agent told me, in numbers, how much the API gateway had added to the cost of each application. These two days began with money: before asking for a web application firewall (WAF) at the very front of the architecture, I asked what it would cost to leave running. The monthly fixed cost of keeping an Application Gateway with WAF running and the model cost of processing one application turned out to answer different questions. One informed the deployment choice; the other had to be measured again on the actual request path.
 
-## Objective
+## Before asking for it
 
 The loan officer's console was running in an external Container Apps environment, open only to my IP. The next step I had in mind was to put an Application Gateway with WAF v2 at the very front of the architecture.
 
 But before asking for it, I asked a different question first.
 
-## Scope and procedure
+## Asking the price first, and cost next to every choice
 
 > "If I put App Gateway v2 and a WAF at the very front, how much will the cost go up? And if I leave the test environment as it is instead of deleting it, roughly how much will it cost each month?"
 
@@ -34,7 +34,7 @@ The spec was committed at 1:13 a.m. While writing the plan, the agent flagged a 
 
 The plan was finished at 7:53 a.m. with seven tasks, and I chose to run it with subagents: each task went to a fresh implementer agent, then to a fresh reviewer. Between 7:54 and 9:02 a.m., tasks 1–6 went through that loop. The reviewers found one Important issue in total: the docs' quick-start ran the smoke check before the gateway existed. It was fixed in one round, and 1,949 tests were passing.
 
-## Observed problems
+## Two things the plan missed, a gateway stopped overnight, and missing evaluations
 
 Task 7 was the live rollout, which started by deleting the old console and its environment, and before it the agent asked again. The console would be down for about 30–60 minutes, and the gateway "also adds about $370/month in fixed cost." I approved.
 
@@ -54,7 +54,7 @@ There were two causes: my IP had changed again, and the gateway had been stopped
 
 The cause: through the API Management gateway's chat completions path, gpt-6.1-sol rejected function tools together with reasoning, with a 400 error. And the old design passed the application on to the officer with only a flag. My first pick for a fix wasn't supported by the model, and the next question arrived in English. I answered with "Explain in Korean." With the measured results in front of me in Korean, I chose gpt-5.6-sol, the one with twice the unit price.
 
-## Response and results
+## Fixes kept in code, a gate for evaluations, and cost per application
 
 **For the rollout, the live fixes became code.** Both fixes came with tests. A final whole-branch review approved it with no Critical or Important findings and two optional Minor ones; 1,950 tests passed, and the agent asked before pushing. Then I asked for two clean-ups: "Please delete the NSGs that aren't attached to a subnet" (five were deleted; three in use remain) and "Please update the spec with whatever is needed from what we've done so far." The spec now records what changed from the plan.
 

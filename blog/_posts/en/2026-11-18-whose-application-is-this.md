@@ -1,14 +1,14 @@
 ---
 layout: post
-title: "Preserving the selected business across application submission"
+title: "Whose application is this?"
 date: 2026-11-18 09:00:00 +0900
 lang: en
 ref: day-17
 days: "2026-11-18"
 permalink: /en/day-17/
-summary: "The console redesign had two pieces of state to keep straight: which business the application belonged to, and how far it had really progressed."
+summary: "I asked for a flashier site, but what really had to hold were two pieces of state: which business the application belonged to, and how far it had really progressed."
 ---
-The console redesign had two distinct pieces of state: the selected business and the application's progress. Submitting an application could leave the decision pending, but it should not clear the business from the waiting screen or its menu. I reviewed the design against that transition. By the end of the day, the progress half needed the same scrutiny.
+[The last entry](../day-16/) started this blog with a 16-episode outline and called that day the last one. The next day I was back on the customer side of the demo. A seller can select a business, apply for working capital and follow the application. Between those screens, one piece of information matters more than the logo: whose application am I looking at? Right after submitting, with no decision yet, the waiting screen and its menu still had to keep the business, so I reviewed the design against that transition. By the end of the day, the progress half needed the same scrutiny.
 
 ## What I meant by “flashier”
 
