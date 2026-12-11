@@ -8,7 +8,7 @@ days: "2026-11-26"
 permalink: /en/day-23/
 summary: "Most investigator answers were replaced by fixed text. We allowed week numbers, kept the guard against new loan amounts, and narrowed where the prompt lets money appear."
 ---
-After the new post-loan early warning went live, we replayed seven synthetic USD loans for 13 weeks each. The stages, alerts and officer contacts all followed the design. The sentences in the weekly journal mostly didn't come from the agent, though: 22 of 29 investigation calls (76%) failed validation and were replaced by fixed fallback text.
+[The last entry](../day-22/) ended with Azure replays confirming that the deployed pipeline stores the approval basis and records both tracks. This time, in the same post-loan monitoring, I looked at the sentences the investigator agent writes. After the new post-loan early warning went live, we replayed seven synthetic USD loans for 13 weeks each. The stages, alerts and officer contacts all followed the design. The sentences in the weekly journal mostly didn't come from the agent, though: 22 of 29 investigation calls (76%) failed validation and were replaced by fixed fallback text.
 
 ## What a fallback does, and doesn't, change
 

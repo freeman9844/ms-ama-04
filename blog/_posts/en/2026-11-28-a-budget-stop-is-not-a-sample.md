@@ -8,7 +8,7 @@ days: "2026-11-28"
 permalink: /en/day-25/
 summary: "A load test and an evaluation both stopped at a budget line. What was left looked like a smaller sample, but it was whatever happened to come first."
 ---
-Today I refreshed the evidence the capstone deck quotes, and two measurements ran into budget limits. The load test has an $8 guard, so after the gateway limits were raised I ran 36 applications instead of the full grid of 48. The evaluation ran under a single $5 budget and stopped at $5.45. Both produced tidy reports that read like smaller versions of the full measurement. They weren't: what was left depended on the order of the work.
+[The last entry](../day-24/) ended by tracing a scene that reached the high stage a week late in the live replay back to the date the mock API built its cash flow from. On this day I refreshed the evidence the capstone deck quotes. I'd already learned in the [live rehearsal on Azure](../day-08/) that a measurement has to be read together with the conditions it was taken under: every earlier replay measurement there had been taken with Service Bus turned off. This time two measurements ran into budget limits. The load test has an $8 guard, so after the gateway limits were raised I ran 36 applications instead of the full grid of 48. The evaluation ran under a single $5 budget and stopped at $5.45. Both produced tidy reports that read like smaller versions of the full measurement. They weren't: what was left depended on the order of the work.
 
 ## The load grid has an order
 
