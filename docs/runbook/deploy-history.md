@@ -1579,3 +1579,17 @@ python -m ops smoke
 - **#108 smoke:** `ops smoke` `job-smoke-m8o900p` 성공.
 - **보류:** 14:10\~14:30 KST 동안 삭제를 보류했고, 그 사이 조회(프로브)는 없었습니다.
 - **해제:** 14:35에 동의 `dc0a2709…`의 펜스를 풀었습니다.
+
+## 2026-12-11 동의 펜스 사전 기록(PR #109)
+
+- **변경:** 동의 데이터가 닿을 수 있는 Foundry 대상(대화, Code Interpreter 컨테이너)을 데이터를 보내기 전에 만들고 기록합니다. 펜스는 시도가 끝나면 바로 풀고, 컨테이너 목록 대조는 지웠습니다.
+- **배포 전 확인:** 레거시 펜스가 0건이 아니었습니다. `granted` 동의 44건에 run 73개가 남아 있었고, 모두 `assessment_run_meta`가 없었습니다. 이전 코드는 평가가 성공해도 펜스를 풀지 않고 삭제할 때만 풀었기 때문입니다. spec의 "14:35 기준 0건"과 달라 배포를 멈추고 보고한 뒤 승인을 받았습니다. 조회는 Cosmos가 VNet 전용이라 job-smoke 명령을 바꿔 읽기 전용으로 실행했습니다.
+- **배포:** main `ceab829`에서 `ops deploy orchestrator`를 실행했고, 08:09 KST에 끝났습니다.
+- **smoke:** `job-smoke-pxezbrw`, 30/30 통과. `agent` 확인에서 `structured_inputs` 경로가 동작했습니다. `consent` 삭제 증명은 20초 만에 끝났습니다(이전에는 30분 유예).
+- **레거시 정리:** 배포 완료 1시간 뒤(09:12 KST) runbook의 수동 절차로 정리했습니다.
+  - `id-smoke`에 `consents` 범위 Data Contributor를 임시로 주고, job-smoke(`job-smoke-g97zaoa`)에서 ETag 조건부 쓰기로 레거시 run을 지웠습니다.
+  - 결과는 문서 44건, run 73개 해제, 오류 0입니다.
+  - 각 문서의 `fence_reconciliations`에 `reason: "legacy_manual"`을 남겼습니다.
+  - 임시 권한은 바로 회수했고, 다시 조회한 결과(`job-smoke-5lp4heg`) 0건이었습니다.
+- **후속:** spec §7의 확인 기준은 이 배포 이후 0건으로 유지됩니다. 새 코드에서 펜스가 남는 경우는 시도가 진행 중일 때와, 1시간이 지나 stale로 풀리는 경우뿐입니다.
+- **되돌릴 때:** main `d4add96`에서 `ops deploy orchestrator`를 다시 합니다. 이전 코드는 `targets: "registered"` 메타를 모르므로, 되돌리기 전에 진행 중인 시도가 없는지 확인합니다.
