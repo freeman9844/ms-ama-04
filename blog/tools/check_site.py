@@ -1,4 +1,4 @@
-"""블로그 글의 앞머리·영한 짝·episodes.yml·교훈 제목·Liquid 노출을 검사한다.
+"""블로그 글의 앞머리·영한 짝·episodes.yml·parts.yml·교훈 제목·본문 링크·Liquid 노출을 검사한다.
 
 사용: python -m blog.tools.check_site blog
 문제가 있으면 한 줄에 하나씩 출력하고 종료 코드 1을 돌려준다.
@@ -15,6 +15,7 @@ import yaml
 LANGS = ("en", "ko")
 REQUIRED_KEYS = ("layout", "title", "date", "lang", "ref", "days", "permalink", "summary")
 EPISODE_KEYS = ("ref", "days", "title_en", "title_ko")
+PART_KEYS = ("title_en", "title_ko", "intro_en", "intro_ko")
 TAKEAWAY = {"en": "## Takeaway", "ko": "## 오늘의 교훈"}
 
 _FRONT = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
@@ -24,6 +25,7 @@ _FILE = re.compile(r"(\d{4}-\d{2}-\d{2})-.+\.(?:md|markdown)")
 _RAW = re.compile(r"\{%-?\s*raw\s*-?%\}.*?\{%-?\s*endraw\s*-?%\}", re.DOTALL)
 _LIQUID = re.compile(r"\{\{|\{%")
 _FENCE = re.compile(r"^\s{0,3}(```|~~~)")
+_EPISODE_LINK = re.compile(r"\]\(\.\./(day-\d+)/\)")
 
 
 def _split_front_matter(text: str) -> tuple[dict | None, str]:
@@ -49,7 +51,7 @@ def _count_heading(body: str, heading: str) -> int:
     return count
 
 
-def _check_post(path: Path, rel: str, problems: list[str]) -> dict | None:
+def _check_post(path: Path, rel: str, problems: list[str], known_refs: set[str]) -> dict | None:
     text = path.read_text(encoding="utf-8-sig")
     try:
         front, body = _split_front_matter(text)
@@ -92,6 +94,9 @@ def _check_post(path: Path, rel: str, problems: list[str]) -> dict | None:
             problems.append(f"{rel}: heading '{TAKEAWAY[lang]}' must appear exactly once (found {n})")
 
     stripped = _RAW.sub("", body)
+    for target in dict.fromkeys(_EPISODE_LINK.findall(body)):
+        if target not in known_refs:
+            problems.append(f"{rel}: link to unknown ref {target}")
     for line in stripped.splitlines():
         if _LIQUID.search(line):
             problems.append(f"{rel}: liquid tag outside {{% raw %}} block: {line.strip()[:60]}")
@@ -102,7 +107,41 @@ def _check_post(path: Path, rel: str, problems: list[str]) -> dict | None:
     return {"lang": lang, "ref": str(ref), "name": path.name, "rel": rel}
 
 
-def _load_episodes(root: Path, problems: list[str]) -> list[str]:
+def _load_parts(root: Path, problems: list[str]) -> dict[int, dict]:
+    path = root / "_data" / "parts.yml"
+    if not path.is_file():
+        problems.append("_data/parts.yml: missing")
+        return {}
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
+    except yaml.YAMLError as exc:
+        problems.append(f"_data/parts.yml: not valid YAML ({exc.__class__.__name__})")
+        return {}
+    if data is None:
+        data = []
+    if not isinstance(data, list):
+        problems.append("_data/parts.yml: must be a list")
+        return {}
+    parts: dict[int, dict] = {}
+    for i, item in enumerate(data):
+        if not isinstance(item, dict):
+            problems.append(f"_data/parts.yml: entry {i} must be a mapping")
+            continue
+        pid = item.get("id")
+        if not isinstance(pid, int) or isinstance(pid, bool):
+            problems.append(f"_data/parts.yml: entry {i} id must be an integer")
+            continue
+        if pid in parts:
+            problems.append(f"_data/parts.yml: duplicate part {pid}")
+            continue
+        for key in PART_KEYS:
+            if not isinstance(item.get(key), str) or not item[key].strip():
+                problems.append(f"parts.yml: part {pid} missing {key}")
+        parts[pid] = item
+    return parts
+
+
+def _load_episodes(root: Path, problems: list[str], parts: dict[int, dict]) -> list[str]:
     path = root / "_data" / "episodes.yml"
     if not path.is_file():
         problems.append("_data/episodes.yml: file not found")
@@ -118,6 +157,7 @@ def _load_episodes(root: Path, problems: list[str]) -> list[str]:
         problems.append("_data/episodes.yml: must be a list")
         return []
     refs: list[str] = []
+    part_order: list = []
     for i, item in enumerate(data):
         if not isinstance(item, dict):
             problems.append(f"_data/episodes.yml: entry {i} must be a mapping")
@@ -130,13 +170,35 @@ def _load_episodes(root: Path, problems: list[str]) -> list[str]:
             if ref in refs:
                 problems.append(f"_data/episodes.yml: duplicate ref {ref}")
             refs.append(ref)
+            label = ref
+        else:
+            label = f"entry {i}"
+        part = item.get("part")
+        if part in (None, ""):
+            problems.append(f"{label}: missing part")
+        else:
+            part_order.append(part)
+            if parts and part not in parts:
+                problems.append(f"{label}: unknown part {part}")
+
+    previous, finished = None, set()
+    for part in part_order:
+        if part != previous:
+            if part in finished:
+                msg = f"part {part} is not contiguous in episodes.yml"
+                if msg not in problems:
+                    problems.append(msg)
+            finished.add(previous)
+            previous = part
     return refs
 
 
 def check_site(root: Path) -> list[str]:
     root = Path(root)
     problems: list[str] = []
-    episode_refs = _load_episodes(root, problems)
+    parts = _load_parts(root, problems)
+    episode_refs = _load_episodes(root, problems, parts)
+    known_refs = set(episode_refs)
 
     posts: dict[str, dict[str, dict]] = {}
     posts_dir = root / "_posts"
@@ -144,7 +206,7 @@ def check_site(root: Path) -> list[str]:
         if posts_dir.is_dir() else []
     for path in files:
         rel = path.relative_to(root).as_posix()
-        info = _check_post(path, rel, problems)
+        info = _check_post(path, rel, problems, known_refs)
         if info is None:
             continue
         by_lang = posts.setdefault(info["ref"], {})

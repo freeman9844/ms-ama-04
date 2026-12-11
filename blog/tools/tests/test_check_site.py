@@ -4,7 +4,8 @@ import yaml
 
 from blog.tools.check_site import check_site, main
 
-EP1 = {"ref": "day-01", "days": "2026-10-29 – 2026-10-30", "title_en": "Day one", "title_ko": "첫날"}
+EP1 = {"ref": "day-01", "days": "2026-10-29 – 2026-10-30", "title_en": "Day one", "title_ko": "첫날", "part": 1}
+PART1 = {"id": 1, "title_en": "Start", "title_ko": "출발", "intro_en": "Intro.", "intro_ko": "소개."}
 
 TAKEAWAY = {"en": "## Takeaway", "ko": "## 오늘의 교훈"}
 
@@ -26,12 +27,16 @@ def post(lang, ref, permalink=None, body="Some notes.", takeaway=True, date="202
     return lang, f"{date}-{slug}.md", text
 
 
-def make_site(root, episodes, posts):
+def make_site(root, episodes, posts, parts=(PART1,)):
     root = Path(root)
     (root / "_data").mkdir(parents=True)
     (root / "_data" / "episodes.yml").write_text(
         yaml.safe_dump(episodes, allow_unicode=True), encoding="utf-8"
     )
+    if parts is not None:
+        (root / "_data" / "parts.yml").write_text(
+            yaml.safe_dump(list(parts), allow_unicode=True), encoding="utf-8"
+        )
     for lang, name, text in posts:
         folder = root / "_posts" / lang
         folder.mkdir(parents=True, exist_ok=True)
@@ -94,6 +99,49 @@ def test_episodes_and_posts_must_agree(tmp_path):
 def test_pair_must_share_date_and_slug(tmp_path):
     site = make_site(tmp_path, [EP1], [post("en", "day-01"), post("ko", "day-01", slug="other")])
     assert any("day-01" in p and "file name" in p for p in check_site(site))
+
+
+def test_episode_without_part_fails(tmp_path):
+    ep = {k: v for k, v in EP1.items() if k != "part"}
+    site = make_site(tmp_path, [ep], [post("en", "day-01"), post("ko", "day-01")])
+    assert "day-01: missing part" in check_site(site)
+
+
+def test_unknown_part_fails(tmp_path):
+    site = make_site(tmp_path, [{**EP1, "part": 9}], [post("en", "day-01"), post("ko", "day-01")])
+    assert "day-01: unknown part 9" in check_site(site)
+
+
+def test_part_missing_text_fails(tmp_path):
+    part = {k: v for k, v in PART1.items() if k != "intro_ko"}
+    site = make_site(tmp_path, [EP1], [post("en", "day-01"), post("ko", "day-01")], parts=[part])
+    assert "parts.yml: part 1 missing intro_ko" in check_site(site)
+
+
+def test_parts_must_be_contiguous(tmp_path):
+    ep2 = {**EP1, "ref": "day-02", "part": 2}
+    ep3 = {**EP1, "ref": "day-03", "part": 1}
+    parts = [PART1, {**PART1, "id": 2}]
+    posts = [post(lang, ref) for ref in ("day-01", "day-02", "day-03") for lang in ("en", "ko")]
+    site = make_site(tmp_path, [EP1, ep2, ep3], posts, parts=parts)
+    assert "part 1 is not contiguous in episodes.yml" in check_site(site)
+
+
+def test_body_link_to_unknown_ref_fails(tmp_path):
+    en = post("en", "day-01", body="See [x](../day-99/).")
+    site = make_site(tmp_path, [EP1], [en, post("ko", "day-01")])
+    assert "_posts/en/2026-10-30-first-day.md: link to unknown ref day-99" in check_site(site)
+
+
+def test_body_link_to_known_ref_passes(tmp_path):
+    en = post("en", "day-01", body="See [x](../day-01/).")
+    site = make_site(tmp_path, [EP1], [en, post("ko", "day-01")])
+    assert not any("link to unknown ref" in p for p in check_site(site))
+
+
+def test_missing_parts_file_fails(tmp_path):
+    site = make_site(tmp_path, [EP1], [post("en", "day-01"), post("ko", "day-01")], parts=None)
+    assert "_data/parts.yml: missing" in check_site(site)
 
 
 def test_cli_exit_code(tmp_path):
