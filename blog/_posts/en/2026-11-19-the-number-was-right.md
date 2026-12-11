@@ -1,14 +1,14 @@
 ---
 layout: post
-title: "Checking a settlement amount is not checking its availability"
+title: "The number was right. Was the money there?"
 date: 2026-11-19 09:00:00 +0900
 lang: en
 ref: day-18
 days: "2026-11-19"
 permalink: /en/day-18/
-summary: "Every cited number in an opinion can be correct while its conclusion treats an expected settlement as cash. We gave the reviewer its own evidence and a verdict on the whole opinion."
+summary: "Every cited number in an opinion can be correct while its conclusion treats an expected settlement as cash. So the reviewer now gets the key evidence directly, cited or not, and gives a verdict on the whole opinion."
 ---
-An expected settlement can match the ledger exactly without having reached the bank account. A numeric check could therefore pass even when the repayment conclusion was wrong. We asked the analyst to compare bank and marketplace evidence and gave the reviewer a separate verdict on the opinion as a whole.
+In [the last entry](../day-17/) I made the customer screens honest about whose application it was and how far it had really got. This time the question was what an officer would learn by opening it. If the AI repeated the figures already on screen, the officer still had to do the underwriting work from scratch. And an expected settlement can match the ledger exactly without having reached the bank account, so a numeric check could pass even when the repayment conclusion was wrong. We asked the analyst to compare bank and marketplace evidence and gave the reviewer a separate verdict on the opinion as a whole.
 
 ## From a list of metrics to an opinion
 

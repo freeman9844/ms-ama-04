@@ -8,7 +8,7 @@ days: "2026-11-20"
 permalink: /en/day-19/
 summary: "A one-won debit exposed a ledger that could recognize a payment without knowing how much was still owed. Fixing the arithmetic was half the job; a payoff racing an approved notice was the other half."
 ---
-Suppose an installment of KRW 500,000 falls due. The account shows a debit of exactly one won for that loan. What should the officer see? Not “missed,” because money moved. Not “paid,” because KRW 499,999 is still owed. That single won turned out to be a better test than another full payment.
+[The last entry](../day-18/) started from an expected settlement that matched the ledger but hadn't reached the bank account. This time a similar question came up on the repayment side, after the loan was out. Suppose an installment of KRW 500,000 falls due. The account shows a debit of exactly one won for that loan. What should the officer see? Not “missed,” because money moved. Not “paid,” because KRW 499,999 is still owed. That single won turned out to be a better test than another full payment.
 
 ## How the one won turned up
 

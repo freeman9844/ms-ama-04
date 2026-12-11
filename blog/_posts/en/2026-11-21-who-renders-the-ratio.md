@@ -8,7 +8,7 @@ days: "2026-11-21"
 permalink: /en/day-20/
 summary: "AI opinions stopped proposing loan amounts, and the server took over verdicts and money in the officer chat. A paired settlement experiment then showed one number still left to the model."
 ---
-I asked the officer assistant for the full-request opinion, the settlement reconciliation rate, and the next check. It told me to defer judgment and to compare unmatched settlements with bank transactions. It did not tell me the rate I'd just asked for.
+[The last entry](../day-19/) followed a one-won debit through the repayment ledger and ended by checking that the review screen no longer presents expected settlements as money already in the account. This time I was back on the review side. I asked the officer assistant for the full-request opinion, the settlement reconciliation rate, and the next check. It told me to defer judgment and to compare unmatched settlements with bank transactions. It did not tell me the rate I'd just asked for.
 
 That answer came at the end of a day spent on one rule: the AI gives an opinion on the amount the seller actually requested, and never invents a different loan. Most of the day went into finding where that rule leaked.
 
