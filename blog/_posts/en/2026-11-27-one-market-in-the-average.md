@@ -8,7 +8,7 @@ days: "2026-11-27"
 permalink: /en/day-24/
 summary: "We folded several marketplaces into one weighted score. A single market could fall a long way without moving it, so the alert reads two numbers."
 ---
-In [the last entry](../day-23/), fewer fallbacks meant the weekly journal kept the agent's own sentences more often. This time I looked at the chart in that same journal. The marketplace row in the watch chart showed one chip per week: the grade of the seller's largest marketplace. I pointed out two problems. Sellers often sell on two or three marketplaces, and performance is more than a grade: rating, cancellations, returns, warnings. I asked for one number that I could read at a glance and that would also feed the early-warning stage, not just decorate the chart.
+In [the last entry](../day-23/), fewer fallbacks meant the weekly journal kept the agent's own sentences more often. This time I looked at a chart instead of the sentences. The marketplace row in the watch chart showed one chip per week: the grade of the seller's largest marketplace. I pointed out two problems. Sellers often sell on two or three marketplaces, and performance is more than a grade: rating, cancellations, returns, warnings. I asked for one number that I could read at a glance and that would also feed the early-warning stage, not just decorate the chart.
 
 ## One number, two jobs
 
