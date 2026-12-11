@@ -178,6 +178,23 @@ def test_non_canonical_episode_link_fails(tmp_path):
     assert not any("https://example.com" in p for p in problems)
 
 
+def test_asset_and_lookalike_links_are_not_episode_links(tmp_path):
+    body = "![d](../../assets/day-12/flow.png) and [n](../notes/today-12/)."
+    site = make_site(tmp_path, [EP1], [post("en", "day-01", body=body), post("ko", "day-01")])
+    assert check_site(site) == []
+
+
+def test_titled_and_reference_links_are_checked(tmp_path):
+    body = 'See [a](../day-98/ "t") and [b](/en/day-01/ "t").\n\n[c]: ../day-99/\n'
+    site = make_site(tmp_path, [EP1], [post("en", "day-01", body=body), post("ko", "day-01")])
+    problems = check_site(site)
+    rel = "_posts/en/2026-10-30-first-day.md"
+    assert f"{rel}: link to unknown ref day-98" in problems
+    assert f"{rel}: link to unknown ref day-99" in problems
+    assert f"{rel}: episode link must be ../day-NN/ (got /en/day-01/)" in problems
+
+
+
 def test_missing_parts_file_fails(tmp_path):
     site = make_site(tmp_path, [EP1], [post("en", "day-01"), post("ko", "day-01")], parts=None)
     assert "_data/parts.yml: missing" in check_site(site)
