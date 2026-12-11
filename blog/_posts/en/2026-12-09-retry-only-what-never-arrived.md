@@ -8,7 +8,7 @@ days: "2026-12-09"
 permalink: /en/day-37/
 summary: "After the overload diagnosis we added retries, but only for requests that never reached the server, and only for new journeys. The next run came back at 98.97%, which rounds to 99.0% and still misses 99%. Then we recorded a fairness alert as it was and measured what it meant."
 ---
-On the morning of the 9th the agent showed me two ways to handle the overload from the night before. One: wait between credit-assessment attempts with a durable timer, so a retry doesn't run straight into the same overload. Two: retry more at the level of a single model call. The second one had a catch, and the agent spelled it out. A request that timed out waiting for a response may already have put its input into the conversation, so sending it again could duplicate it.
+In [the last entry](../day-36/), even the invalid run was useful: its logs showed the failures were overload, not reviews. On the morning of the 9th the agent showed me two ways to handle the overload from the night before. One: wait between credit-assessment attempts with a durable timer, so a retry doesn't run straight into the same overload. Two: retry more at the level of a single model call. The second one had a catch, and the agent spelled it out. A request that timed out waiting for a response may already have put its input into the conversation, so sending it again could duplicate it.
 
 > Apply 1 together with the safe parts of 2.
 

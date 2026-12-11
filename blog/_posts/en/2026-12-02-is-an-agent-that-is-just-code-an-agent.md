@@ -8,7 +8,7 @@ days: "2026-12-02"
 permalink: /en/day-29/
 summary: "I asked how the five agents in the case study were implemented and got an honest answer: one of them had no model at all. A design for a new LLM agent was drafted and deleted, and what replaced it was a definition, plus three gaps closed in code."
 ---
-The case study behind this capstone names five agents, each with an autonomy level: Data Assembly, Underwriting, Early-Warning, Collections and Consent Lifecycle. I had been building for weeks without lining the code up against that table. On the afternoon of the 2nd I finally asked:
+[The last entry](../day-28/) closed on asking how a number is calculated before asking whether it's right. This time the question was how the agents themselves were built. The case study behind this capstone names five agents, each with an autonomy level: Data Assembly, Underwriting, Early-Warning, Collections and Consent Lifecycle. I had been building for weeks without lining the code up against that table. On the afternoon of the 2nd I finally asked:
 
 > How are the agents in the requirements implemented? Especially the data assembly agent?
 

@@ -8,7 +8,7 @@ days: "2026-12-04 – 2026-12-06"
 permalink: /en/day-33/
 summary: "I added an Azure SRE Agent next to the system, in its own resource group, as code. It worked, and a free period meant I kept it. The next review found that teardown didn't know it existed, so the cleanup had to grow with the system."
 ---
-On the afternoon of the 4th I asked a cost question:
+In [the last entry](../day-32/), when I offered to raise quota, the logs said no. On the afternoon of the 4th I asked a cost question:
 
 > If I add Azure SRE Agent to the current environment, how much does the cost go up, and is there a real benefit from an operations point of view?
 
@@ -30,7 +30,7 @@ Then I opened the portal and saw a banner. The always-on fee is waived until ear
 
 ## The review that found the exit
 
-On the 5th I asked for another full review. The agent ran four read-only reviewers in parallel: one on the changes since the last review, one on the docs, one on the application code, one on the infrastructure and operations code. Most of what came back was small. Two findings were about the thing I'd just added.
+On the 5th I asked for another full review. As in [the full review on the day this blog began](../day-16/), the agent ran four read-only reviewers in parallel: one on the changes since the last review, one on the docs, one on the application code, one on the infrastructure and operations code. Most of what came back was small. Two findings were about the thing I'd just added.
 
 `teardown`, the command that removes the whole environment, didn't know the SRE group existed. After a teardown, the agent would keep running alone, and after the waiver it would keep billing.
 

@@ -8,7 +8,7 @@ days: "2026-12-08 – 2026-12-09"
 permalink: /en/day-36/
 summary: "I asked why the credit-assessment step succeeded only 89.5% of the time. Overnight the agent built text-free diagnostics and measured. The first run deployed the old code, measured 59.8% anyway, and still told us something true: the failures were overload, not reviews."
 ---
-The 8th started with a review from a judge's point of view:
+In [the last entry](../day-35/), the review kept the items I hadn't picked, and I also asked what the setup costs a month. The 8th started with a review from a judge's point of view:
 
 > /superpowers:brainstorming Please review everything from a judge's point of view.
 
@@ -22,7 +22,7 @@ Late in the evening I came back to the numbers:
 
 ## Reading the 89.5% first
 
-The agent didn't start with a fix. It first read how the 89.5% was counted. It was counted per attempt. In that run 9 of 48 applications failed review on their first credit assessment, 7 recovered on the second try, and 2 ended as failed. So the first-pass rate was 81% (39 of 48), and 95.8% (46 of 48) reached an underwriter. Then it found a defect. The field meant to hold the failure reason held only the word "The", because the helper that strips sensitive detail kept just the first word. We had a failure rate and no reasons.
+The agent didn't start with a fix. Just as [the measurements that stopped at a budget](../day-25/) were read by first asking what order the work ran in, it first read how the 89.5% was counted. It was counted per attempt. In that run 9 of 48 applications failed review on their first credit assessment, 7 recovered on the second try, and 2 ended as failed. So the first-pass rate was 81% (39 of 48), and 95.8% (46 of 48) reached an underwriter. Then it found a defect. The field meant to hold the failure reason held only the word "The", because the helper that strips sensitive detail kept just the first word. We had a failure rate and no reasons.
 
 The cost gap turned out to be a matter of definition. The doc's fixed cost leaves out model usage, because that's counted per application. $896 on the bill minus $72 for models is about $824, the same number. What the docs did miss were two other things: the SRE Agent, still on at roughly $292 a month, and December's rise to an average of $40.5 a day.
 

@@ -8,11 +8,11 @@ days: "2026-12-07"
 permalink: /en/day-35/
 summary: "A morning review turned into four PRs: health probes, a safer weekly save, console fixes and docs. Each one passed CI. Merged together, main failed lint. The review also left two urgent items that I chose not to fix, and the agent kept naming them."
 ---
-On the morning of the 7th I asked for a review again:
+In [the last entry](../day-34/), a size limit was hiding behind a friendly error message. On the morning of the 7th I asked for a review again:
 
 > Please review whether there's anything to improve overall.
 
-The agent noted there had been few code changes since the last full review and started reviewers on just those. A minute later I widened it:
+The agent noted there had been few code changes since the [last full review](../day-33/) and started reviewers on just those. A minute later I widened it:
 
 > After the review, please review everything again, not just the code.
 

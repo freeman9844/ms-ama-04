@@ -8,7 +8,7 @@ days: "2026-12-06"
 permalink: /ko/day-34/
 summary: "심사 보조가 자유 질문마다 \"This question cannot be answered.\"라고 답했습니다. 모델은 그 질문을 보지도 못했습니다. 게이트웨이의 콘텐츠 안전 검사가 약 64,000자를 넘는 요청을 거절했고, 사흘 전 우리는 모든 질문을 그만큼 크게 만들어 두었습니다."
 ---
-안녕하세요. 6일 오후, 콘솔에서 테스트 신청 건을 열고 결정 탭의 심사 보조(Underwriting assistant)에 질문을 입력했습니다.
+안녕하세요. [지난 글](../day-33/)은 데모가 어긋나도 돌아올 수 있도록 운영 기준점 태그를 남긴 데서 끝났습니다. 6일 오후, 콘솔에서 테스트 신청 건을 열고 결정 탭의 심사 보조(Underwriting assistant)에 질문을 입력했습니다.
 
 > [신청 화면 URL] 에서 Underwriting assistant 에게 'the score agent recommened ?' 라고 자연어로 질문했더니 'This question cannot be answered.' 라는 error 가 나옵니다. 이를 디버깅해주세요
 
