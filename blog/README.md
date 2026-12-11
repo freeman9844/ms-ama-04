@@ -17,8 +17,9 @@ python -m pytest -q -p no:cacheprovider blog/tools/tests                 # tool 
 ```
 
 `check_site` also checks the series structure: every episode has a known `part`, every part
-in `parts.yml` has both titles and intros, each part's episodes are contiguous, and every body
-link `../day-NN/` points to a known `ref`.
+in `parts.yml` has a positive `id` (listed in ascending order) and both titles and intros,
+episodes keep their parts contiguous and in ascending order, and every body link to an episode
+uses the form `../day-NN/` and points to a known `ref`.
 
 `scan_sensitive` also reads an optional private denylist (`--denylist <file>` or the
 `BLOG_DENYLIST` environment variable). Keep that file outside the repository and never commit it.
@@ -54,7 +55,10 @@ contains that name will flag the staged copies. Everything else stays anonymous.
      without a greeting, by connecting to the previous episode or with a scene, in a
      conversational first person.
    - The `summary` stands on its own, because it appears in the next episode's
-     "Previously" box.
+     "Previously" box. Name earlier episodes by their topic, never "this post" or "the last
+     post", which would point at the wrong episode inside that box.
+   - The newest episode shows "Next episode in progress". Adding the next entry to
+     `episodes.yml` turns it into a link automatically; no edit to the earlier post is needed.
 4. Run the checks above: `scan_sensitive` with `--denylist`, `check_site`, then `pytest`.
 5. Push to `main`. Any change under `blog/` (or to the workflow file) triggers
    `.github/workflows/blog-pages.yml`, which checks, builds and deploys the site to
@@ -99,6 +103,6 @@ summary: "Shown in the list and in the next episode's Previously box."
   use the same date and slug.
 - Every `ref` must be listed in `_data/episodes.yml`, and every listed `ref` needs both posts.
 - Every `episodes.yml` entry needs a `part` listed in `_data/parts.yml`, and each part's
-  episodes must be contiguous.
+  episodes must be contiguous and in ascending part order.
 - Exactly one takeaway heading: `## Takeaway` (en) or `## 오늘의 교훈` (ko).
 - Wrap any literal `{{` or `{%` in a post with `{% raw %}` … `{% endraw %}`.

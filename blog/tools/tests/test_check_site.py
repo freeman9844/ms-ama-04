@@ -125,7 +125,7 @@ def test_non_integer_part_fails(tmp_path):
 def test_part_missing_text_fails(tmp_path):
     part = {k: v for k, v in PART1.items() if k != "intro_ko"}
     site = make_site(tmp_path, [EP1], [post("en", "day-01"), post("ko", "day-01")], parts=[part])
-    assert "parts.yml: part 1 missing intro_ko" in check_site(site)
+    assert "_data/parts.yml: part 1 missing intro_ko" in check_site(site)
 
 
 def test_parts_must_be_contiguous(tmp_path):
@@ -147,6 +147,35 @@ def test_body_link_to_known_ref_passes(tmp_path):
     en = post("en", "day-01", body="See [x](../day-01/).")
     site = make_site(tmp_path, [EP1], [en, post("ko", "day-01")])
     assert not any("link to unknown ref" in p for p in check_site(site))
+
+def test_part_id_must_be_positive(tmp_path):
+    site = make_site(tmp_path, [{**EP1, "part": 0}], [post("en", "day-01"), post("ko", "day-01")],
+                     parts=[{**PART1, "id": 0}])
+    assert "_data/parts.yml: entry 0 id must be 1 or greater" in check_site(site)
+
+
+def test_parts_file_must_be_ascending(tmp_path):
+    parts = [{**PART1, "id": 2}, PART1]
+    site = make_site(tmp_path, [EP1], [post("en", "day-01"), post("ko", "day-01")], parts=parts)
+    assert "_data/parts.yml: part 1 comes after part 2" in check_site(site)
+
+
+def test_episode_parts_must_not_go_backwards(tmp_path):
+    ep2 = {**EP1, "ref": "day-02", "part": 1}
+    parts = [PART1, {**PART1, "id": 2}]
+    posts = [post(lang, ref) for ref in ("day-01", "day-02") for lang in ("en", "ko")]
+    site = make_site(tmp_path, [{**EP1, "part": 2}, ep2], posts, parts=parts)
+    assert "part 1 comes after part 2 in episodes.yml" in check_site(site)
+
+
+def test_non_canonical_episode_link_fails(tmp_path):
+    body = "See [a](../day-01/#why), [b](../day-01), [c](/en/day-01/) and [d](https://example.com/day-01/)."
+    site = make_site(tmp_path, [EP1], [post("en", "day-01", body=body), post("ko", "day-01")])
+    problems = check_site(site)
+    rel = "_posts/en/2026-10-30-first-day.md"
+    for target in ("../day-01/#why", "../day-01", "/en/day-01/"):
+        assert f"{rel}: episode link must be ../day-NN/ (got {target})" in problems
+    assert not any("https://example.com" in p for p in problems)
 
 
 def test_missing_parts_file_fails(tmp_path):

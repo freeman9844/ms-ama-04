@@ -66,8 +66,10 @@
       {%- endif -%}
       {%- if next_post -%}
 <a class="series-nav-next" href="{{ next_post.url | relative_url }}">다음 편: {{ next_post.title | escape }} →</a>
-      {%- else -%}
+      {%- elsif next_idx >= episodes.size -%}
 <span class="series-nav-next">다음 편은 준비 중입니다</span>
+      {%- else -%}
+<span></span>
       {%- endif -%}
     {%- else -%}
       {%- if prev_post -%}
@@ -77,8 +79,10 @@
       {%- endif -%}
       {%- if next_post -%}
 <a class="series-nav-next" href="{{ next_post.url | relative_url }}">Next: {{ next_post.title | escape }} →</a>
-      {%- else -%}
+      {%- elsif next_idx >= episodes.size -%}
 <span class="series-nav-next">Next episode in progress</span>
+      {%- else -%}
+<span></span>
       {%- endif -%}
     {%- endif -%}
 </nav>

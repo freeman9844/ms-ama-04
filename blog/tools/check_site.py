@@ -26,6 +26,7 @@ _RAW = re.compile(r"\{%-?\s*raw\s*-?%\}.*?\{%-?\s*endraw\s*-?%\}", re.DOTALL)
 _LIQUID = re.compile(r"\{\{|\{%")
 _FENCE = re.compile(r"^\s{0,3}(```|~~~)")
 _EPISODE_LINK = re.compile(r"\]\(\.\./(day-\d+)/\)")
+_ANY_EPISODE_LINK = re.compile(r"\]\((?!https?://)([^)\s]*day-\d+[^)\s]*)\)")
 
 
 def _split_front_matter(text: str) -> tuple[dict | None, str]:
@@ -94,6 +95,9 @@ def _check_post(path: Path, rel: str, problems: list[str], known_refs: set[str])
             problems.append(f"{rel}: heading '{TAKEAWAY[lang]}' must appear exactly once (found {n})")
 
     stripped = _RAW.sub("", body)
+    for target in dict.fromkeys(_ANY_EPISODE_LINK.findall(body)):
+        if not _EPISODE_LINK.fullmatch(f"]({target})"):
+            problems.append(f"{rel}: episode link must be ../day-NN/ (got {target})")
     for target in dict.fromkeys(_EPISODE_LINK.findall(body)):
         if target not in known_refs:
             problems.append(f"{rel}: link to unknown ref {target}")
@@ -131,12 +135,17 @@ def _load_parts(root: Path, problems: list[str]) -> dict[int, dict] | None:
         if not isinstance(pid, int) or isinstance(pid, bool):
             problems.append(f"_data/parts.yml: entry {i} id must be an integer")
             continue
+        if pid < 1:
+            problems.append(f"_data/parts.yml: entry {i} id must be 1 or greater")
+            continue
+        if parts and pid < max(parts):
+            problems.append(f"_data/parts.yml: part {pid} comes after part {max(parts)}")
         if pid in parts:
             problems.append(f"_data/parts.yml: duplicate part {pid}")
             continue
         for key in PART_KEYS:
             if not isinstance(item.get(key), str) or not item[key].strip():
-                problems.append(f"parts.yml: part {pid} missing {key}")
+                problems.append(f"_data/parts.yml: part {pid} missing {key}")
         parts[pid] = item
     return parts
 
@@ -191,6 +200,8 @@ def _load_episodes(root: Path, problems: list[str], parts: dict[int, dict] | Non
                 msg = f"part {part} is not contiguous in episodes.yml"
                 if msg not in problems:
                     problems.append(msg)
+            elif previous is not None and part < previous:
+                problems.append(f"part {part} comes after part {previous} in episodes.yml")
             finished.add(previous)
             previous = part
     return refs
