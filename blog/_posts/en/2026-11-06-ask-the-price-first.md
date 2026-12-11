@@ -6,9 +6,9 @@ lang: en
 ref: day-11
 days: "2026-11-06 – 2026-11-07"
 permalink: /en/day-11/
-summary: "Before asking for a web application firewall (WAF) in front of everything, I asked what it would cost each month, and the number became one of the design choices. The live rollout still needed two fixes the plan hadn't seen coming, and the monthly fixed cost and the AI cost per application turned out to be prices I had to measure separately."
+summary: "Before adding a web application firewall (WAF), I asked its monthly cost, and the number became a design choice. The rollout needed two fixes the plan missed, and the monthly fixed cost and per-application AI cost had to be measured separately."
 ---
-After [the last entry](../day-10/), the other attempts leave no more records, and only the main attempt is left. In that entry the agent told me, in numbers, how much the API gateway had added to the cost of each application. These two days began with money: before asking for a web application firewall (WAF) at the very front of the architecture, I asked what it would cost to leave running. A monthly infrastructure estimate and the model cost of processing one application turned out to answer different questions. One informed the deployment choice; the other had to be measured again on the actual request path.
+After [the last entry](../day-10/), the other attempts leave no more records, and only the main attempt is left. In that entry the agent told me, in numbers, how much the API gateway had added to the cost of each application. These two days began with money: before asking for a web application firewall (WAF) at the very front of the architecture, I asked what it would cost to leave running. The monthly fixed cost of keeping an Application Gateway with WAF running and the model cost of processing one application turned out to answer different questions. One informed the deployment choice; the other had to be measured again on the actual request path.
 
 ## Before asking for it
 
