@@ -107,21 +107,21 @@ def _check_post(path: Path, rel: str, problems: list[str], known_refs: set[str])
     return {"lang": lang, "ref": str(ref), "name": path.name, "rel": rel}
 
 
-def _load_parts(root: Path, problems: list[str]) -> dict[int, dict]:
+def _load_parts(root: Path, problems: list[str]) -> dict[int, dict] | None:
     path = root / "_data" / "parts.yml"
     if not path.is_file():
         problems.append("_data/parts.yml: missing")
-        return {}
+        return None
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
     except yaml.YAMLError as exc:
         problems.append(f"_data/parts.yml: not valid YAML ({exc.__class__.__name__})")
-        return {}
+        return None
     if data is None:
         data = []
     if not isinstance(data, list):
         problems.append("_data/parts.yml: must be a list")
-        return {}
+        return None
     parts: dict[int, dict] = {}
     for i, item in enumerate(data):
         if not isinstance(item, dict):
@@ -141,7 +141,7 @@ def _load_parts(root: Path, problems: list[str]) -> dict[int, dict]:
     return parts
 
 
-def _load_episodes(root: Path, problems: list[str], parts: dict[int, dict]) -> list[str]:
+def _load_episodes(root: Path, problems: list[str], parts: dict[int, dict] | None) -> list[str]:
     path = root / "_data" / "episodes.yml"
     if not path.is_file():
         problems.append("_data/episodes.yml: file not found")
@@ -176,9 +176,12 @@ def _load_episodes(root: Path, problems: list[str], parts: dict[int, dict]) -> l
         part = item.get("part")
         if part in (None, ""):
             problems.append(f"{label}: missing part")
+        elif not isinstance(part, int) or isinstance(part, bool):
+            problems.append(f"{label}: part must be an integer")
         else:
             part_order.append(part)
-            if parts and part not in parts:
+            # parts is None only when parts.yml itself failed, which is already reported
+            if parts is not None and part not in parts:
                 problems.append(f"{label}: unknown part {part}")
 
     previous, finished = None, set()

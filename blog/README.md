@@ -91,7 +91,7 @@ lang: en              # en | ko
 ref: day-01           # day-NN, shared by the en/ko pair
 days: "2026-10-26"    # verbatim from _data/episodes.yml
 permalink: /en/day-01/   # always /<lang>/<ref>/
-summary: "One line shown in the list."
+summary: "Shown in the list and in the next episode's Previously box."
 ---
 ```
 

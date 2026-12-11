@@ -8,7 +8,7 @@ days: "2026-12-04 – 2026-12-06"
 permalink: /en/day-33/
 summary: "I added an Azure SRE Agent next to the system, in its own resource group, as code. It worked, and a free period meant I kept it. The next review found that teardown didn't know it existed, so the cleanup had to grow with the system."
 ---
-In [the last entry](../day-32/), I suggested raising the quota might be an option, and the logs said no. On the afternoon of the 4th I asked a cost question:
+In [the last entry](../day-32/), I suggested raising the quota might be an option, and the logs said no. They showed which limits actually mattered. The next question stayed with operations. On the afternoon of the 4th I asked a cost question:
 
 > If I add Azure SRE Agent to the current environment, how much does the cost go up, and is there a real benefit from an operations point of view?
 

@@ -112,6 +112,16 @@ def test_unknown_part_fails(tmp_path):
     assert "day-01: unknown part 9" in check_site(site)
 
 
+def test_unknown_part_fails_with_empty_parts_file(tmp_path):
+    site = make_site(tmp_path, [EP1], [post("en", "day-01"), post("ko", "day-01")], parts=[])
+    assert "day-01: unknown part 1" in check_site(site)
+
+
+def test_non_integer_part_fails(tmp_path):
+    site = make_site(tmp_path, [{**EP1, "part": [1]}], [post("en", "day-01"), post("ko", "day-01")])
+    assert "day-01: part must be an integer" in check_site(site)
+
+
 def test_part_missing_text_fails(tmp_path):
     part = {k: v for k, v in PART1.items() if k != "intro_ko"}
     site = make_site(tmp_path, [EP1], [post("en", "day-01"), post("ko", "day-01")], parts=[part])

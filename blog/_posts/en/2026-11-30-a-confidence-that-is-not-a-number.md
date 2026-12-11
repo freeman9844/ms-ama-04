@@ -6,7 +6,7 @@ lang: en
 ref: day-27
 days: "2026-11-30"
 permalink: /en/day-27/
-summary: "The classification model came back to the USD path the same afternoon the last post said it was gone. A final review found that evaluation and production retried differently, and a fresh review found a confidence value that passes every threshold check."
+summary: "The classification model came back to the USD path the same afternoon the cutover post said it was gone. A final review found that evaluation and production retried differently, and a fresh review found a confidence value that passes every threshold check."
 ---
 [The last entry](../day-26/) included a stated limitation among the re-run numbers: USD underwriting classified transactions with rules alone, and on 144 hard bank memos (English descriptions the rule keywords don't match) that meant 22.2% accuracy. It also said there was a condition for bringing a classification model back. That condition turned out to be me, on the afternoon of the 30th:
 

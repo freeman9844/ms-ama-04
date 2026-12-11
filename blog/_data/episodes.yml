@@ -101,8 +101,8 @@
 - ref: day-21
   part: 4
   days: "2026-11-24"
-  title_en: "When can a deletion proof say complete?"
-  title_ko: "삭제 증명은 언제 '완료'라고 말할 수 있을까"
+  title_en: "When can a deletion proof say “complete”?"
+  title_ko: "삭제 증명은 언제 ‘완료’라고 말할 수 있을까"
 - ref: day-22
   part: 4
   days: "2026-11-25"
