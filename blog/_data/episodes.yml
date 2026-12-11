@@ -26,33 +26,33 @@
 - ref: day-06
   part: 2
   days: "2026-11-01"
-  title_en: "Scoping an authentication exception for the demo"
-  title_ko: "데모 로그인 예외의 경계를 정하다"
+  title_en: "When security blocks the demo, how much do I switch off?"
+  title_ko: "보안이 데모를 막을 때, 어디까지 끌까?"
 - ref: day-07
   part: 2
   days: "2026-11-02"
-  title_en: "Reducing a signed deployment approval design to the demo requirements"
-  title_ko: "서명 승인 설계를 데모 요구에 맞춰 줄이다"
+  title_en: "Does the demo really need what the agent added?"
+  title_ko: "에이전트가 더한 것, 데모에 정말 필요할까?"
 - ref: day-08
   part: 2
   days: "2026-11-03"
-  title_en: "Distinguishing parallel work from verified throughput"
-  title_ko: "병렬 작업 수와 실제 검증 처리량을 구분하다"
+  title_en: "Five folders, one bottleneck"
+  title_ko: "폴더는 다섯 개, 병목은 하나"
 - ref: day-09
   part: 2
   days: "2026-11-04"
-  title_en: "Measuring change scope against the minimum workflow"
-  title_ko: "변경 규모를 측정하고 최소 흐름으로 돌아가다"
+  title_en: "Are we changing too much?"
+  title_ko: "혹시 너무 많이 바꾸고 있지는 않나요?"
 - ref: day-10
   part: 2
   days: "2026-11-05"
-  title_en: "Closing an experiment without leaving its resources running"
-  title_ko: "실험 종료와 클라우드 비용 중단을 구분하다"
+  title_en: "Down to one, but is anything still billing?"
+  title_ko: "하나로 좁혀진 날, 아직 과금되는 게 있나요?"
 - ref: day-11
   part: 2
   days: "2026-11-06 – 2026-11-07"
-  title_en: "Separating the WAF's fixed cost from AI cost per application"
-  title_ko: "WAF 고정비와 신청당 AI 비용은 따로 잰다"
+  title_en: "How much a month if I leave it on?"
+  title_ko: "켜 두면 한 달에 얼마예요?"
 - ref: day-12
   part: 3
   days: "2026-11-08"
