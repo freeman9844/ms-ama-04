@@ -130,3 +130,27 @@
   days: "2026-12-04 – 2026-12-06"
   title_en: "Everything you add needs a way out"
   title_ko: "더한 것에는 빠져나갈 길도 있어야 한다"
+- ref: day-34
+  days: "2026-12-06"
+  title_en: "The safety check that refused big questions"
+  title_ko: "큰 질문을 거절한 안전 검사"
+- ref: day-35
+  days: "2026-12-07"
+  title_en: "Every PR passed, and main didn't"
+  title_ko: "PR은 모두 통과했고, main은 실패했다"
+- ref: day-36
+  days: "2026-12-08 – 2026-12-09"
+  title_en: "The measurement ran the wrong code"
+  title_ko: "측정은 다른 코드를 돌리고 있었다"
+- ref: day-37
+  days: "2026-12-09"
+  title_en: "Retry only what never arrived"
+  title_ko: "도착하지 않은 것만 다시 보낸다"
+- ref: day-38
+  days: "2026-12-10"
+  title_en: "One review, five bundles"
+  title_ko: "리뷰 하나, 묶음 다섯"
+- ref: day-39
+  days: "2026-12-10 – 2026-12-11"
+  title_en: "Looking at it kept it alive"
+  title_ko: "확인할수록 늦춰진 만료"
