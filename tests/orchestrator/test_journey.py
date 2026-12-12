@@ -440,7 +440,8 @@ def purpose_ends(ctx):
 def test_decline_ends_underwriting_consent_purpose(run_journey):
     result, ctx = run_journey(START, acts(), [("event", DECLINE)])
     assert result["status"] == "declined"
-    assert purpose_ends(ctx) == [{"consent_id": "c-1", "purpose": "declined", "application_id": "app-1"}]
+    assert purpose_ends(ctx) == [{"consent_id": "c-1", "purpose": "declined", "application_id": "app-1",
+                                  "requested_at": ctx.current_utc_datetime.isoformat()}]
     (call,) = ctx.called("end_consent_purpose")
     assert call.retry == "RETRY"
     # 최종 상태를 저장한 뒤에 보낸다.
@@ -450,13 +451,15 @@ def test_decline_ends_underwriting_consent_purpose(run_journey):
 def test_closed_without_decision_ends_purpose(run_journey):
     result, ctx = run_journey(START, acts(), [("timer",), ("timer",)])
     assert result["status"] == "closed_no_decision"
-    assert purpose_ends(ctx) == [{"consent_id": "c-1", "purpose": "closed_no_decision", "application_id": "app-1"}]
+    assert purpose_ends(ctx) == [{"consent_id": "c-1", "purpose": "closed_no_decision", "application_id": "app-1",
+                                  "requested_at": ctx.current_utc_datetime.isoformat()}]
 
 
 def test_failure_after_consent_ends_purpose(run_journey):
     result, ctx = run_journey(START, acts(underwrite=boom))
     assert result["status"] == "failed"
-    assert purpose_ends(ctx) == [{"consent_id": "c-1", "purpose": "failed", "application_id": "app-1"}]
+    assert purpose_ends(ctx) == [{"consent_id": "c-1", "purpose": "failed", "application_id": "app-1",
+                                  "requested_at": ctx.current_utc_datetime.isoformat()}]
 
 
 def test_failure_before_consent_sends_nothing(run_journey):
@@ -470,7 +473,8 @@ def test_approve_and_withdraw_do_not_end_purpose(run_journey, outcomes):
     assert result["status"] in ("approved", "withdrawn") and purpose_ends(ctx) == []
 
 
-def test_purpose_end_failure_keeps_final_status(run_journey):
+def test_purpose_end_failure_keeps_final_status(run_journey, caplog):
     result, ctx = run_journey(START, acts(end_consent_purpose=boom), [("event", DECLINE)])
     assert result["status"] == "declined" and ctx.saved[-1]["status"] == "declined"
     assert len(ctx.called("end_consent_purpose")) == 1
+    assert "c-1" not in caplog.text

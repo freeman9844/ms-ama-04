@@ -5,6 +5,7 @@ function_app의 오케스트레이터가 `yield from journey(context, RETRY)`로
 단계마다 신청 문서 스냅샷(deepcopy)을 save_document 활동으로 Cosmos에 남긴다.
 """
 
+import hashlib
 import json
 import logging
 from collections.abc import Generator
@@ -95,11 +96,13 @@ def _end_purpose(ctx: Any, retry: Any, doc: dict[str, Any], purpose: str) -> Gen
     try:
         yield ctx.call_activity_with_retry(
             "end_consent_purpose", retry,
-            {"consent_id": consent_id, "purpose": purpose, "application_id": doc["application_id"]},
+            {"consent_id": consent_id, "purpose": purpose, "application_id": doc["application_id"],
+             "requested_at": _now(ctx).isoformat()},
         )
     except Exception as e:  # noqa: BLE001 - 목적 종료 실패가 신청 결과를 바꾸지 않는다
         if not getattr(ctx, "is_replaying", False):
-            log.warning("동의 목적 종료 실패: %s (%s)", consent_id, type(e).__name__)
+            ref = hashlib.sha256(consent_id.encode()).hexdigest()[:12]
+            log.warning("동의 목적 종료 실패 ref=%s reason=%s", ref, type(e).__name__)
 
 
 def _tags(req: UsdStartRequest) -> dict[str, str]:

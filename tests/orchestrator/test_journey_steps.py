@@ -215,6 +215,21 @@ def test_send_purpose_end_skips_missing_consent_or_queue():
 
 
 @pytest.mark.parametrize("purpose", ["declined", "closed_no_decision", "failed"])
+def test_purpose_end_activity_retry_after_checkpoint_failure_keeps_deadline(purpose, monkeypatch):
+    deps = purpose_deps(queue=_Queue())
+    payload = {"consent_id": "c-1", "purpose": purpose, "application_id": "app-1", "requested_at": NOW.isoformat()}
+    with monkeypatch.context() as m:
+        m.setattr(deps.store, "replace", lambda *_: False)
+        with pytest.raises(RuntimeError):
+            end_consent_purpose(deps, payload)
+    assert not deps.queue.sent and not deps.store.docs["c-1"].get("purpose_end_pending")
+    result = end_consent_purpose(replace(deps, clock=lambda: NOW + timedelta(days=1)), payload)
+    ((_, message),) = deps.queue.sent
+    assert result["delete_at"] == message["delete_at"] == (NOW + timedelta(days=30)).isoformat()
+    UsdConsentCommand.model_validate(message)
+
+
+@pytest.mark.parametrize("purpose", ["declined", "closed_no_decision", "failed"])
 def test_purpose_end_retry_keeps_deadline(purpose, monkeypatch):
     deps = purpose_deps(queue=_Queue())
     payload = {"consent_id": "c-1", "purpose": purpose, "application_id": "app-1"}

@@ -709,11 +709,13 @@ def _purpose_end_command(consent: dict, pending: dict) -> UsdConsentCommand:
     )
 
 
-def send_purpose_end(deps: Deps, consent_id: str, purpose: str, requested_by: str) -> str | None:
+def send_purpose_end(deps: Deps, consent_id: str, purpose: str, requested_by: str,
+                     *, requested_at: str | None = None) -> str | None:
     """최초 기한을 먼저 기록한다. 기록 실패와 달리 이후의 장애는 타이머에서 복구할 수 있다."""
     if deps.queue is None:
         return None
-    wanted = deps.clock() + timedelta(days=PURPOSE_END_GRACE_DAYS)
+    requested = datetime.fromisoformat(requested_at) if requested_at is not None else deps.clock()
+    wanted = requested + timedelta(days=PURPOSE_END_GRACE_DAYS)
 
     def checkpoint(doc: dict) -> bool | None:
         if doc.get("status") != "granted":
@@ -765,7 +767,8 @@ def end_consent_purpose(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     """거절·미결·실패로 끝난 신청의 심사 동의 목적을 종료한다. 철회 이벤트 경로와 섞이지 않게 application_id는 싣지 않는다."""
     consent_id = payload["consent_id"]
     return {"consent_id": consent_id,
-            "delete_at": send_purpose_end(deps, consent_id, payload["purpose"], "system:journey")}
+            "delete_at": send_purpose_end(deps, consent_id, payload["purpose"], "system:journey",
+                                          requested_at=payload.get("requested_at"))}
 
 
 ACTIVITIES: dict[str, Callable[[Deps, Any], Any]] = {
