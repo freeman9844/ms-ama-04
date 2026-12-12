@@ -8,9 +8,10 @@ from evals import datasets, report
 from evals.__main__ import load_prices, main, parse, selected
 from evals.backend import CachedToken, Models, fake_backend
 from evals.fake import FakeAzure
+from evals.judge import Judge
 from evals.metering import CallRecord, Meter
 from evals.runner import MAX_NAME, EvalRunner, eval_agent_name
-from evals.suites import classify, safety, underwriting
+from evals.suites import classify, safety, underwriting, underwriting_extended
 from evals.suites.safety import injection
 from evals.suites.underwriting import build_context, judge_context
 from evals.transport import reassemble
@@ -141,6 +142,57 @@ def test_partial_extended_excludes_unpriced_average_and_incomplete_pairs(tmp_pat
     assert config["cost_per_case_usd"] is None and summary["total_cost_usd"] is None
     md = (tmp_path / "report.md").read_text(encoding="utf-8")
     assert "부분 결과" in md and "단가 미확인" in md and "비교 불가 58쌍" in md
+
+
+def test_extended_partial_judging_keeps_opinions_and_reports_denominators(tmp_path, monkeypatch):
+    score = Judge.score
+    first_pair = iter([True, True])
+
+    def intermittent(self, context, response):
+        if next(first_pair, False):
+            return score(self, context, response)
+        raise ValueError("judge unavailable")
+
+    monkeypatch.setattr(Judge, "score", intermittent)
+    summary, _ = _run(tmp_path, "--suite", "underwriting_extended")
+    result = summary["suites"]["underwriting_extended"]
+    assert summary["partial"] and result["partial"] and not result["skipped"]
+    assert summary["failure_counts"] == {"judge_error": 56}
+    assert result["comparison"]["compared"] == 29
+    assert {(f["config"], f["case"], f["repeat"]) for f in result["failures"]} == {
+        (r["config"], r["case"], 1) for r in result["cases"][2:]}
+    for c in result["configs"].values():
+        assert (c["judge_scored"], c["assessed"], c["judge_missing"], c["judge_mean"]["n"]) == (1, 29, 28, 1)
+        counts = c["metric_counts"]
+        for key in ("first_round_grounding_rate", "final_grounding_rate", "review_pass_rate", "policy_agreement_rate"):
+            assert counts[key] == {"numerator": 29, "denominator": 29}
+        assert counts["tax_mismatch_detection_rate"] == {"numerator": 3, "denominator": 3}
+        for key in ("settlement_gap_detection_rate", "settlement_check_rate", "seller_evidence_rate"):
+            assert counts[key] == {"numerator": 6, "denominator": 6}
+    md = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "부분 결과" in md and "실패 없음" not in md and "judge_error | 56" in md
+    assert "채점/정상 의견" in md and md.count("1/29 (3.4%)") == 2 and md.count("누락 28건") == 2
+    section = md.split("### 반복과 경계")[0]
+    assert section.count("29/29 (100.0%)") == 10
+    assert section.count("3/3 (100.0%)") == 2 and section.count("6/6 (100.0%)") == 6
+
+
+def test_extended_without_judge_does_not_count_missing_scores():
+    models = Models()
+    meter = Meter(load_prices(), 5.0)
+    backend = fake_backend(meter, models)
+    runner = EvalRunner(backend.agents, meter)
+    try:
+        result = underwriting_extended.run(
+            datasets.underwriting_cases()[:1], [models.mini, models.full], repeats=1, reviewer_model=models.reviewer,
+            meter=meter, runner=runner, pseudonym_key=b"k" * 32)
+    finally:
+        runner.cleanup()
+        backend.close()
+    assert not result["partial"] and not result["failures"]
+    for c in result["configs"].values():
+        assert c["assessed"] == 1 and c["judge_mean"] is None and c["judge_missing"] is None
+        assert c["metric_counts"]["tax_mismatch_detection_rate"] == {"numerator": 0, "denominator": 0}
 
 
 @pytest.mark.parametrize(("suite", "skipped"), [("underwriting_extended", 58), ("officer_chat", 8)])

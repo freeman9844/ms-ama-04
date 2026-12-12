@@ -12,6 +12,7 @@ DISCLAIMER = "합성 데이터 기준 결과다. 실제 고객·실제 성능을
 FAILURE_ACTIONS = {
     "classification_wrong": "규칙 구성은 classify-v1 USD 키워드 보강을, 운영 구성은 Decision 기준 문구·폴백 지시문을 점검한다",
     "agent_error": "calls.jsonl의 상태 코드·재시도를 보고 쿼터·타임아웃을 조정한다",
+    "judge_error": "판정자 호출과 점수 형식을 확인한다. 채점 누락은 권고 비교에서 제외하지 않는다",
     "grounding_failed": "분석가 지시문에 근거 ID 규칙 예시를 더하고 라운드 한도를 검토한다",
     "review_not_passed": "검토자 지적 사유를 보고 분석가 지시문을 보강한다",
     "policy_disagreement": "정책과 다른 추천은 심사역 검토로 넘기고, 지시문의 정책 우선 규칙을 강화한다",
@@ -159,25 +160,38 @@ def _classify(s: dict[str, Any]) -> list[str]:
     return out
 
 
+def _credit_rate(config: dict[str, Any], key: str, missing: str = "-") -> str:
+    if counts := config.get("metric_counts", {}).get(key):
+        return _fraction(counts["numerator"], counts["denominator"])
+    return missing if config.get(key) is None else _pct(config[key])
+
+
 def _underwriting(s: dict[str, Any], *, extended: bool = False) -> list[str]:
     title = "확장 심사" if extended else "심사 의견(분석가·검토자)"
+    scope = ("근거·검토는 초안이 있는 시도, 정책은 정상 의견, 탐지는 해당 사유가 있는 정상 의견이 분모다. "
+             "판정자 평균은 채점된 의견만 포함하며 분모가 없으면 미측정이다." if extended else
+             "탐지 지표는 해당 사유 코드가 있는 케이스만 세며, 대상이 없으면 —로 표시한다.")
     out = [f"## 3. {title}", "", f"검토자 모델은 {s['reviewer_model']}로 고정하고 분석가 모델만 바꿨다. "
-           f"정책은 {s.get('rules_version', 'usd-v2')}, 카테고리는 규칙 분류만 쓴다. 탐지 지표는 해당 사유 코드가 있는 "
-           "케이스만 세며, 대상이 없으면 —로 표시한다.", ""]
+           f"정책은 {s.get('rules_version', 'usd-v2')}, 카테고리는 규칙 분류만 쓴다. {scope}", ""]
     rows = []
     for name, c in s["configs"].items():
         j = c.get("judge_mean") or {}
         assessed = _fraction(c["assessed"], c["cases"]) if extended else f"{c['assessed']}/{c['cases']}"
-        rows.append([name, assessed, _pct(c["first_round_grounding_rate"]), _pct(c["final_grounding_rate"]),
-                     _pct(c["review_pass_rate"]), _fmt(c["mean_rounds"]), _pct(c["policy_agreement_rate"]),
-                     *("—" if c.get(k) is None else _pct(c[k]) for k in (
+        coverage = []
+        if extended:
+            scored = c.get("judge_scored")
+            coverage.append("미지정" if scored is None else
+                            f"{_fraction(scored, c['assessed'])} · 누락 {c['judge_missing']}건")
+        rows.append([name, assessed, _credit_rate(c, "first_round_grounding_rate"), _credit_rate(c, "final_grounding_rate"),
+                     _credit_rate(c, "review_pass_rate"), _fmt(c["mean_rounds"]), _credit_rate(c, "policy_agreement_rate"),
+                     *(_credit_rate(c, k, "—") for k in (
                          "tax_mismatch_detection_rate", "settlement_gap_detection_rate", "settlement_check_rate",
                          "seller_evidence_rate")),
                      "/".join(_fmt(j.get(k)) for k in ("groundedness", "relevance", "coherence")) if j else "-",
-                     _usd(c["cost_usd"], c["unpriced_calls"]), _usd(c["cost_per_case_usd"])])
+                     *coverage, _usd(c["cost_usd"], c["unpriced_calls"]), _usd(c["cost_per_case_usd"])])
     out += _table(["분석가 모델", "평가서", "1라운드 근거 통과", "최종 근거 통과", "검토 통과", "평균 라운드", "정책 일치",
                    "세무 불일치 탐지(S005·R004)", "정산 차이 탐지(R108·R112)", "정산 확인 사항", "셀러 근거 인용(S003·S004·R111·R113)",
-                   "판정자 G/R/C(1~5)", "비용", "건당 비용"], rows)
+                   "판정자 G/R/C(1~5)", *(["채점/정상 의견"] if extended else []), "비용", "건당 비용"], rows)
     return out
 
 

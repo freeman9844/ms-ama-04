@@ -8,7 +8,7 @@ from evals.judge import Judge
 from evals.metering import Meter
 from evals.metrics import rate
 from evals.runner import EvalRunner
-from evals.suites import budget_left, cost_of, underwriting
+from evals.suites import budget_left, cost_of, failure, underwriting
 
 SUITE = "underwriting_extended"
 
@@ -74,17 +74,24 @@ def run(
                 )
                 calls = meter.model_calls(suite=SUITE, config=model, case=attempt_id)
                 row.update(repeat=repeat, attempt_id=attempt_id, **cost_of(calls))
-                result["cases"].append(row)
-                result["failures"].extend(f | {"repeat": repeat} for f in failures)
                 if row["status"] == "ok":
                     pair[model] = row["recommendation"]
+                    if judge is not None and not underwriting.has_judge_score(row):
+                        result["partial"] = True
+                        error = (row.get("judge") or {}).get("error", "채점 결과 누락")
+                        failures.append(failure("judge_error", SUITE, c.case_id, error, model))
+                result["cases"].append(row)
+                result["failures"].extend(f | {"repeat": repeat} for f in failures)
             if len(pair) == 2:
                 compared += 1
                 agreed += len(set(pair.values())) == 1
 
     for model in analyst_models:
         rows = [r for r in result["cases"] if r["config"] == model]
-        result["configs"][model] = underwriting.config_metrics(rows, model, meter, SUITE) | _repeat_metrics(
-            cases, repeats, rows)
+        config = underwriting.config_metrics(rows, model, meter, SUITE, include_counts=True)
+        scored = (config["judge_mean"] or {}).get("n", 0)
+        config["judge_scored"] = scored if judge is not None else None
+        config["judge_missing"] = config["assessed"] - scored if judge is not None else None
+        result["configs"][model] = config | _repeat_metrics(cases, repeats, rows)
     result["comparison"] = {"compared": compared, "agreed": agreed, "agreement_rate": rate(agreed, compared)}
     return result

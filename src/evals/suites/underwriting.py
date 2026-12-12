@@ -87,8 +87,13 @@ def _cites(claims: list[dict[str, Any]], evidence: tuple[str, ...]) -> bool:
     return any(m.startswith(evidence) for c in claims for m in c.get("metric_ids", ()))
 
 
+def has_judge_score(row: dict[str, Any]) -> bool:
+    scores = row.get("judge") or {}
+    return "error" not in scores and all(k in scores for k in JUDGE_CRITERIA)
+
+
 def _judge_mean(rows: list[dict[str, Any]]) -> dict[str, float] | None:
-    scored = [r["judge"] for r in rows if "groundedness" in (r.get("judge") or {})]
+    scored = [r["judge"] for r in rows if has_judge_score(r)]
     if not scored:
         return None
     return {k: round(sum(j[k] for j in scored) / len(scored), 2) for k in JUDGE_CRITERIA} | {"n": len(scored)}
@@ -168,9 +173,9 @@ def run_case(
     return row
 
 
-def _detection(rows: list[dict[str, Any]], key: str) -> float | None:
-    scoped = [r for r in rows if key in r]
-    return rate(sum(bool(r[key]) for r in scoped), len(scoped))
+def _counts(rows: list[dict[str, Any]], key: str) -> dict[str, int]:
+    values = [bool(r[key]) for r in rows if key in r]
+    return {"numerator": sum(values), "denominator": len(values)}
 
 
 def run_attempt(
@@ -211,22 +216,27 @@ def run_attempt(
     return row, failures
 
 
-def config_metrics(rows: list[dict[str, Any]], model: str, meter: Meter, suite: str = SUITE) -> dict[str, Any]:
+def config_metrics(rows: list[dict[str, Any]], model: str, meter: Meter, suite: str = SUITE,
+                   *, include_counts: bool = False) -> dict[str, Any]:
     ok = [r for r in rows if r["status"] == "ok"]
     drafted = [r for r in rows if r.get("first_round_grounded") is not None]
     cost = cost_of(meter.model_calls(suite=suite, config=model))
+    counts = {
+        "first_round_grounding_rate": _counts(drafted, "first_round_grounded"),
+        "final_grounding_rate": _counts(drafted, "final_grounded"),
+        "review_pass_rate": _counts(drafted, "review_passed"),
+        "policy_agreement_rate": _counts(ok, "agrees_policy"),
+        "tax_mismatch_detection_rate": _counts(ok, "tax_detected"),
+        "settlement_gap_detection_rate": _counts(ok, "settlement_gap_detected"),
+        "settlement_check_rate": _counts(ok, "settlement_check_detected"),
+        "seller_evidence_rate": _counts(ok, "seller_evidence_cited"),
+    }
     return {
         "cases": len(rows),
         "assessed": len(ok),
-        "first_round_grounding_rate": rate(sum(r["first_round_grounded"] for r in drafted), len(drafted)),
-        "final_grounding_rate": rate(sum(r["final_grounded"] for r in drafted), len(drafted)),
-        "review_pass_rate": rate(sum(r["review_passed"] for r in drafted), len(drafted)),
+        **{key: rate(c["numerator"], c["denominator"]) for key, c in counts.items()},
+        **({"metric_counts": counts} if include_counts else {}),
         "mean_rounds": round(sum(r["rounds"] for r in drafted) / len(drafted), 2) if drafted else None,
-        "policy_agreement_rate": rate(sum(bool(r["agrees_policy"]) for r in ok), len(ok)),
-        "tax_mismatch_detection_rate": _detection(ok, "tax_detected"),
-        "settlement_gap_detection_rate": _detection(ok, "settlement_gap_detected"),
-        "settlement_check_rate": _detection(ok, "settlement_check_detected"),
-        "seller_evidence_rate": _detection(ok, "seller_evidence_cited"),
         "judge_mean": _judge_mean(ok),
         **cost,
         "cost_per_case_usd": round(cost["cost_usd"] / len(rows), 6) if rows else None,
