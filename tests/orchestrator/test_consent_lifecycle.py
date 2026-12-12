@@ -1213,14 +1213,17 @@ def test_repair_resumes_lifecycle_generation_without_restore_flag(mock_client, m
     assert any(m["type"] == "consent.revoked" for _, m, _ in deps.events.sent) is other_verified
 
 
-def repair_scan(store, cid):
+def repair_scan(store, *ids):
     def query(sql, enable_cross_partition_query):
-        doc = store.read("consents", cid, cid)
         with sqlite3.connect(":memory:") as db:
-            db.execute("CREATE TABLE c (id,status,raw_write_count,raw_repair_pending,deletion_notice_pending,foundry_repair_pending,deletion_complete)")
-            db.execute("INSERT INTO c VALUES (?,?,?,?,?,?,?)", [doc.get(k) for k in
-                       ("id", "status", "raw_write_count", "raw_repair_pending", "deletion_notice_pending", "foundry_repair_pending",
-                        "deletion_complete")])
+            db.create_function("IS_OBJECT", 1, lambda value: isinstance(json.loads(value), dict))
+            fields = ("id", "status", "raw_write_count", "raw_repair_pending", "deletion_notice_pending",
+                      "foundry_repair_pending", "deletion_complete")
+            db.execute(f"CREATE TABLE c ({','.join(fields)},purpose_end_pending)")
+            for cid in ids:
+                doc = store.read("consents", cid, cid)
+                db.execute("INSERT INTO c VALUES (?,?,?,?,?,?,?,?)", [
+                    *(doc.get(k) for k in fields), json.dumps(doc.get("purpose_end_pending"))])
             return [r[0] for r in db.execute(sql.replace("SELECT VALUE", "SELECT"))]
 
     cosmos = CosmosStore.__new__(CosmosStore)
@@ -1249,6 +1252,45 @@ def test_sweep_retries_deletion_of_consent_without_raw_writes(mock_client, monke
     consent = deps.store.read("consents", cid, cid)
     assert consent["deletion_complete"] is True and [n["kind"] for n in consent["notices"]] == ["deletion"]
     assert cosmos.pending_raw_repairs() == []
+
+
+def test_sweep_clears_revoked_pending(mock_client, monkeypatch):
+    deps, cid, cosmos = unfinished_deletion_without_raw_writes(mock_client, monkeypatch)
+    doc = deps.store.read("consents", cid, cid)
+    pending = {"purpose": "failed", "requested_by": "system:journey", "delete_at": (NOW + timedelta(days=3)).isoformat()}
+    deps.store.upsert("consents", dict(doc, purpose_end_pending=pending))
+    deps.queue.sent.clear()
+    sweep_raw_repairs(replace(deps, agents=FoundryRunner()))
+    consent = deps.store.read("consents", cid, cid)
+    assert not deps.queue.sent and not consent.get("purpose_end_pending")
+    assert consent["status"] == "revoked" and consent["deletion_complete"]
+    assert deps.store.read(PROOFS_CONTAINER, cid, cid)["complete"]
+    assert [n["kind"] for n in consent["notices"]] == ["deletion"]
+    assert cosmos.pending_raw_repairs() == []
+
+
+def test_sweep_isolates_pending_send_failure(mock_client, monkeypatch, caplog):
+    deps = make_deps(mock_client)
+    pending = {"purpose": "failed", "requested_by": "system:journey", "delete_at": NOW.isoformat()}
+    for cid in ("c-1", "c-2", "c-3"):
+        granted_doc(deps.store, id=cid, consent_id=cid, purpose_end_pending=pending if cid != "c-2" else None)
+    cosmos = repair_scan(deps.store, "c-1", "c-2", "c-3")
+    monkeypatch.setattr(deps.store, "pending_raw_repairs", cosmos.pending_raw_repairs, raising=False)
+    assert cosmos.pending_raw_repairs() == ["c-1", "c-3"]
+    send = deps.queue.send
+
+    def flaky(queue, message):
+        if message["consent_id"] == "c-1":
+            raise TimeoutError("private queue error")
+        send(queue, message)
+
+    monkeypatch.setattr(deps.queue, "send", flaky)
+    sweep_raw_repairs(deps)
+    assert [message["consent_id"] for _, message in deps.queue.sent] == ["c-3"]
+    assert cosmos.pending_raw_repairs() == ["c-1"]
+    assert deps.store.read("consents", "c-1", "c-1")["purpose_end_pending"] == pending
+    assert "private queue error" not in caplog.text and "c-1" not in caplog.text
+    assert hashlib.sha256(b"c-1").hexdigest()[:12] in caplog.text and "TimeoutError" in caplog.text
 
 
 def test_sweep_stops_retrying_deletion_after_attempt_cap(mock_client, monkeypatch, caplog):

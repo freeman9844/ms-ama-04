@@ -16,6 +16,7 @@ from agents.repayment import item_key
 from agents.runtime import AgentRun
 from journey.activities import ENDED_CONSENT, Deps, assemble_data, raw_container, register_monitoring, request_consent, underwrite
 from journey.adapters import HttpMockApi
+from journey.consent import sweep_raw_repairs
 from journey import monitoring as monitoring_module
 from journey.models import KST, REPLAY_GUARD
 from journey.monitoring import (
@@ -165,7 +166,8 @@ def mock_app():
 
 class RegistrationStore(MemoryStore):
     def pending_raw_repairs(self):
-        return [i for (c, i), d in self.docs.items() if c == "consents" and (d.get("deletion_notice_pending") or d.get("raw_repair_pending")
+        return [i for (c, i), d in self.docs.items() if c == "consents" and (
+                d.get("purpose_end_pending") or d.get("deletion_notice_pending") or d.get("raw_repair_pending")
                 or d.get("raw_write_count") and d.get("status") in ENDED_CONSENT)]
 
     def prior_contact_slots(self, borrower, lo, hi):
@@ -1841,6 +1843,43 @@ def test_payoff_ends_earlier_replays_consents_and_survives_one_send_failure(mock
     assert _settle_payoff(deps, LOAN) is True
     assert sorted(m["consent_id"] for m in purpose_ends(deps)) == sorted([underwriting["consent_id"], second])
     assert "상환 완료 목적 종료 명령 실패" in caplog.text
+    assert first not in caplog.text and "queue down" not in caplog.text
+    assert loan(deps)["repaid_at"] == NOW.isoformat()
+    pending = deps.store.read("consents", first, first)["purpose_end_pending"]
+    assert pending == {"purpose": "loan_repaid", "requested_by": "system:monitoring",
+                       "delete_at": (NOW + timedelta(days=30)).isoformat()}
+    monkeypatch.setattr(deps.queue, "send", send)
+    later = replace(deps, clock=lambda: NOW + timedelta(days=1))
+    sweep_raw_repairs(later)
+    sweep_raw_repairs(later)
+    assert len(purpose_ends(deps)) == 3
+    assert purpose_ends(deps)[-1] == {**USD, "consent_id": first, "action": "purpose_end", **pending}
+    assert not deps.store.read("consents", first, first).get("purpose_end_pending")
+
+
+def test_payoff_requires_pending_checkpoint(mock_app, monkeypatch, caplog):
+    outbox = Outbox()
+    deps = make_deps(mock_app, events=outbox)
+    cid = approved_loan(deps, BAKERY)["consent_id"]
+    replay(deps)
+    other = legacy_consent(deps)
+    deps.store.upsert(LOANS, dict(loan(deps), monitoring_consent_ids=[other]))
+    write = deps.store.replace
+
+    def fail_checkpoint(container, doc, etag):
+        if doc["id"] == cid and doc.get("purpose_end_pending"):
+            raise TimeoutError("private store error")
+        return write(container, doc, etag)
+
+    with monkeypatch.context() as m:
+        m.setattr(deps.store, "replace", fail_checkpoint)
+        with pytest.raises(RuntimeError):
+            pump(deps, outbox)
+    assert loan(deps)["monitoring"]["status"] == "completed" and not loan(deps).get("repaid_at")
+    assert [m["consent_id"] for m in purpose_ends(deps)] == [other]
+    assert cid not in caplog.text and "private store error" not in caplog.text
+    handle_flow_update(deps, outbox.bodies(TOPIC_FLOW)[-1])
+    assert loan(deps)["repaid_at"] and cid in {m["consent_id"] for m in purpose_ends(deps)}
 
 
 def test_redelivered_final_week_settles_payoff_once(mock_app):
@@ -1866,7 +1905,7 @@ def refuse_repaid_writes(monkeypatch, deps):
     monkeypatch.setattr(deps.store, "replace", lambda c, doc, etag: False if doc.get("repaid_at") else replace_doc(c, doc, etag))
 
 
-def test_inline_payoff_conflict_keeps_replay_completed(mock_app, monkeypatch):
+def test_inline_payoff_conflict_keeps_replay_completed(mock_app, monkeypatch, caplog):
     deps = make_deps(mock_app)
     approved_loan(deps, BAKERY)
     refuse_repaid_writes(monkeypatch, deps)
@@ -1874,9 +1913,10 @@ def test_inline_payoff_conflict_keeps_replay_completed(mock_app, monkeypatch):
     mon = loan(deps)["monitoring"]
     assert (mon["status"], mon["processed_week"], mon["error"]) == ("completed", WEEKS, None)
     assert not loan(deps).get("repaid_at") and len(purpose_ends(deps)) == 1
+    assert LOAN not in caplog.text and mon["replay_id"] not in caplog.text
 
 
-def test_resume_to_completion_survives_payoff_conflict(mock_app, monkeypatch):
+def test_resume_to_completion_survives_payoff_conflict(mock_app, monkeypatch, caplog):
     deps = make_deps(mock_app)
     approved_loan(deps, BAKERY)
     rid = replay(deps)["replay_id"]
@@ -1888,6 +1928,7 @@ def test_resume_to_completion_survives_payoff_conflict(mock_app, monkeypatch):
     refuse_repaid_writes(monkeypatch, deps)
     assert replay(deps, action="resume", replay_id=rid)["from_week"] == WEEKS + 1
     assert loan(deps)["monitoring"]["status"] == "completed" and len(purpose_ends(deps)) == 1
+    assert LOAN not in caplog.text and rid not in caplog.text
     monkeypatch.undo()
     assert replay(deps, action="resume", replay_id=rid) is None  # 큐 재시도는 accept에서 걸러진다
 

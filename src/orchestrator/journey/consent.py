@@ -17,7 +17,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from agents.notices import RETAINED, consent_facts, write_notice
-from journey.activities import ENDED_CONSENT, TOPIC_CONSENT, Deps, raw_container, update_doc
+from journey.activities import ENDED_CONSENT, TOPIC_CONSENT, Deps, raw_container, retry_purpose_end, update_doc
 from journey.entry import _status, should_start
 from journey.models import (
     WITHDRAWN_EVENT,
@@ -199,7 +199,14 @@ def sweep_raw_repairs(deps: Deps) -> None:
         ref = hashlib.sha256(cid.encode()).hexdigest()[:12]
         try:
             consent = deps.store.read("consents", cid, cid)
-            if not consent or consent.get("status") not in ENDED_CONSENT:
+            if not consent:
+                continue
+            if consent.get("purpose_end_pending"):
+                try:
+                    retry_purpose_end(deps, cid)
+                except Exception as exc:  # 대기 해제 실패가 이미 종료된 동의의 삭제 복구를 막지 않는다.
+                    log.warning("purpose_end_deferred ref=%s reason=%s", ref, type(exc).__name__)
+            if consent.get("status") not in ENDED_CONSENT:
                 continue
             if consent.get("foundry_repair_pending"):
                 repair_foundry(deps, consent)

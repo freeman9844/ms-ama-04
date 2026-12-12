@@ -694,23 +694,71 @@ def register_monitoring(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     return {"loan_id": loan_id}
 
 
-def send_purpose_end(deps: Deps, consent_id: str, purpose: str, requested_by: str) -> str | None:
-    """동의 목적 종료 명령을 큐에 넣는다. 원천 데이터는 유예(PURPOSE_END_GRACE_DAYS) 뒤 지운다.
+class PurposeEndDeferred(RuntimeError):
+    """대기 기록 뒤 전송 또는 대기 해제가 실패했다. 복구 타이머가 이어서 처리한다."""
 
-    동의가 없거나 이미 끝났거나 큐가 없으면 보내지 않고 None, 보냈으면 delete_at(iso)을 돌려준다.
-    """
+    def __init__(self, error: Exception):
+        self.error_type = type(error).__name__
+        super().__init__(self.error_type)
+
+
+def _purpose_end_command(consent: dict, pending: dict) -> UsdConsentCommand:
+    return UsdConsentCommand(
+        **_product(consent).model_dump(), consent_id=consent["id"], action="purpose_end",
+        purpose=pending["purpose"], requested_by=pending["requested_by"], delete_at=pending["delete_at"],
+    )
+
+
+def send_purpose_end(deps: Deps, consent_id: str, purpose: str, requested_by: str) -> str | None:
+    """최초 기한을 먼저 기록한다. 기록 실패와 달리 이후의 장애는 타이머에서 복구할 수 있다."""
     if deps.queue is None:
         return None
-    consent = deps.store.read("consents", consent_id, consent_id)
-    if consent is None or consent.get("status") in ENDED_CONSENT:
+    wanted = deps.clock() + timedelta(days=PURPOSE_END_GRACE_DAYS)
+
+    def checkpoint(doc: dict) -> bool | None:
+        if doc.get("status") != "granted":
+            return False
+        command = _purpose_end_command(doc, {"purpose": purpose, "requested_by": requested_by, "delete_at": wanted})
+        deadline = wanted
+        if prior := doc.get("purpose_end"):
+            deadline = min(deadline, datetime.fromisoformat(prior["delete_at"]))
+        pending = doc.get("purpose_end_pending")
+        if pending and _purpose_end_command(doc, pending).delete_at <= deadline:
+            return False
+        doc["purpose_end_pending"] = {
+            "purpose": command.purpose, "requested_by": command.requested_by, "delete_at": deadline.isoformat(),
+        }
+
+    consent = update_doc(deps.store, "consents", consent_id, consent_id, checkpoint)
+    if not consent or consent.get("status") != "granted":
         return None
-    command = UsdConsentCommand(
-        **_product(consent).model_dump(), consent_id=consent_id, action="purpose_end", requested_by=requested_by,
-        purpose=purpose, delete_at=deps.clock() + timedelta(days=PURPOSE_END_GRACE_DAYS),
-    )
-    # 빈 필드는 싣지 않는다(이전 버전 오케스트레이터가 extra를 거부한다).
-    deps.queue.send(COMMAND_QUEUE, command.model_dump(mode="json", exclude_none=True))
-    return command.delete_at.isoformat()
+    try:
+        return retry_purpose_end(deps, consent_id)
+    except Exception as exc:
+        raise PurposeEndDeferred(exc) from None
+
+
+def retry_purpose_end(deps: Deps, consent_id: str) -> str | None:
+    """발송 직전 동의를 다시 읽는다. 타이머는 저장된 명령만 보내며 기한을 새로 계산하지 않는다."""
+    consent = deps.store.read("consents", consent_id, consent_id)
+    if not consent or not (pending := consent.get("purpose_end_pending")):
+        return None
+    ended = consent.get("status") in ENDED_CONSENT
+    delete_at = None
+    if not ended:
+        if consent.get("status") != "granted" or deps.queue is None:
+            return None
+        command = _purpose_end_command(consent, pending)
+        delete_at = command.delete_at.isoformat()
+        deps.queue.send(COMMAND_QUEUE, {**command.model_dump(mode="json", exclude_none=True), "delete_at": delete_at})
+
+    def clear(doc: dict) -> bool | None:
+        if doc.get("purpose_end_pending") != pending or (ended and doc.get("status") not in ENDED_CONSENT):
+            return False
+        del doc["purpose_end_pending"]
+
+    update_doc(deps.store, "consents", consent_id, consent_id, clear)
+    return delete_at
 
 
 def end_consent_purpose(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:

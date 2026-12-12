@@ -64,6 +64,7 @@ from journey.activities import (
     Conflict,
     ConsentEnded,
     Deps,
+    PurposeEndDeferred,
     _drop_if_consent_ended,
     put_consent_raw,
     run_consent_agent,
@@ -386,6 +387,10 @@ def _resume_blocker(deps: Deps, loan: dict[str, Any], *, require_grant: bool = F
     return None
 
 
+def _log_ref(identifier: str) -> str:
+    return hashlib.sha256(identifier.encode()).hexdigest()[:12]
+
+
 def resume_replay(deps: Deps, loan_id: str, replay_id: str, command_id: str,
                   paused_week: int | None) -> dict[str, Any] | None:
     """Accept once per pause; only the original queue delivery can recover its unprocessed week."""
@@ -424,8 +429,8 @@ def resume_replay(deps: Deps, loan_id: str, replay_id: str, command_id: str,
     if loan["monitoring"]["status"] == "completed":
         try:
             _settle_payoff(deps, loan_id)
-        except Exception:  # noqa: BLE001 - 재개는 이미 기록됐고 큐 재시도는 accept에서 걸러져 정산을 다시 하지 않는다
-            log.exception("상환 완료 정산 실패: %s %s", loan_id, replay_id)
+        except Exception as exc:  # 재개는 이미 기록됐고 큐 재시도는 accept에서 걸러져 정산을 다시 하지 않는다.
+            log.error("상환 완료 정산 실패 ref=%s reason=%s", _log_ref(loan_id), type(exc).__name__)
     return {"loan_id": loan_id, "replay_id": replay_id, "mode": loan["monitoring"]["mode"], "from_week": from_week}
 
 
@@ -504,7 +509,7 @@ def _run_weeks(deps: Deps, loan_id: str, replay_id: str, first_week: int) -> Non
             log.warning("동시 수정이 이어져 인라인 재생 실패를 기록하지 못함: %s %s", loan_id, replay_id)
         if outcome == "completed":
             # 완료 뒤 부수 작업(상환 완료 정산)의 실패는 재생 결과를 바꾸지 않는다.
-            log.exception("완료된 재생의 후속 처리 실패: %s %s", loan_id, replay_id)
+            log.error("완료된 재생의 후속 처리 실패 ref=%s reason=%s", _log_ref(loan_id), type(exc).__name__)
         elif outcome == "recorded" and not isinstance(e, ConsentEnded):
             log.exception("인라인 재생 실패: %s %s", loan_id, replay_id)
 
@@ -594,9 +599,8 @@ def _continue(deps: Deps, loan_id: str, replay_id: str, week: int, case_id: str 
 def _settle_payoff(deps: Deps, loan_id: str) -> bool:
     """재생이 끝났고 상환 원장의 모든 회차가 납부면 대출의 동의(심사·사후) 목적을 종료하고 repaid_at을 기록한다.
 
-    명령을 먼저 보내고 repaid_at을 나중에 쓴다. repaid_at 기록이 실패하면 예외가 올라가고, 재시도(마지막 주차 재전달)가
-    명령을 다시 보낸다(목적 종료 중복은 무해하다). 동의 하나의 전송 실패는 경고만 남기고 repaid_at을 기록하므로 그 동의는
-    다시 보내지 않는다(원래 만료까지 남는다).
+    대기 기록이 실패하면 다른 동의까지 처리한 뒤 마지막 주차 재전달에 맡긴다.
+    기록 이후의 전송 장애는 타이머가 복구하므로 repaid_at을 남긴다.
     plan_history로 나뉜 회차는 apply_change가 원래 회차를 원장에서 빼므로 남은 항목만 본다.
     """
     loan = deps.store.read(LOANS, loan_id, loan_id)
@@ -606,11 +610,17 @@ def _settle_payoff(deps: Deps, loan_id: str) -> bool:
     if not schedule or any(item["status"] != "paid" for item in schedule):
         return False
     ids = [loan.get("underwriting_consent_id"), *(loan.get("monitoring_consent_ids") or []), loan["monitoring"].get("consent_id")]
+    checkpoint_failed = False
     for cid in dict.fromkeys(c for c in ids if c):
         try:
             send_purpose_end(deps, cid, "loan_repaid", "system:monitoring")
-        except Exception as e:  # noqa: BLE001 - 한 동의의 실패가 다른 동의의 목적 종료를 막지 않는다
-            log.warning("상환 완료 목적 종료 명령 실패: %s %s %s: %s", loan_id, cid, type(e).__name__, e)
+        except PurposeEndDeferred as exc:
+            log.warning("상환 완료 목적 종료 명령 실패 ref=%s reason=%s", _log_ref(cid), exc.error_type)
+        except Exception as exc:
+            log.warning("상환 완료 목적 종료 기록 실패 ref=%s reason=%s", _log_ref(cid), type(exc).__name__)
+            checkpoint_failed = True
+    if checkpoint_failed:
+        raise RuntimeError("Purpose end checkpoint failed")
     settled = False
 
     def mark(doc: dict[str, Any]) -> bool | None:
