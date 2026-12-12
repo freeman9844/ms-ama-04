@@ -18,6 +18,7 @@ from journey.activities import ENDED_CONSENT, Deps, assemble_data, raw_container
 from journey.adapters import HttpMockApi
 from journey.consent import sweep_raw_repairs
 from journey import monitoring as monitoring_module
+from journey import monitoring_adjustments, monitoring_collections, monitoring_common, repayment_week
 from journey.models import KST, REPLAY_GUARD
 from journey.monitoring import (
     ALERTS,
@@ -27,13 +28,13 @@ from journey.monitoring import (
     TOPIC_ALERT,
     TOPIC_FLOW,
     TOPIC_REPAYMENT,
-    _settle_payoff,
     handle_flow_update,
     handle_replay,
     handle_restructure_decision,
     handle_repayment_updated,
     process_week,
 )
+from journey.payoff import _settle_payoff
 from mockapis.app import create_app as create_mock_app
 from mockapis.demo import FlowStore
 from shared.auto_adjust import consent_record
@@ -313,8 +314,8 @@ def test_contact_cap_across_currencies(mock_app):
         dict(ref=f"old-{i}", by="officer", on="2026-11-02", status="sent") for i in range(7)]))
     deps.store.upsert(LOANS, dict(USD_V1.model_dump(), id=LOAN, applicant_id=borrower))
     contact = dict(ref="new", by="reminder", on="2026-11-03", status="sent")
-    assert hasattr(monitoring_module, "_reserve_contact")
-    monitoring_module._reserve_contact(deps, LOAN, contact)
+    assert hasattr(monitoring_collections, "_reserve_contact")
+    monitoring_collections._reserve_contact(deps, LOAN, contact)
     assert (contact["status"], contact["reason"]) == ("deferred", "weekly_limit")
 
 
@@ -325,7 +326,7 @@ def test_cross_loan_slot_race_and_recovery_expose_no_case_or_amount(mock_app, mo
     deps.store.upsert(LOANS, dict(USD_V1.model_dump(), id=LOAN, applicant_id="same"))
     def send(lid, ref):
         entry = dict(ref=ref, by="officer", on="2026-11-02", status="sent")
-        monitoring_module._reserve_contact(deps, lid, entry)
+        monitoring_collections._reserve_contact(deps, lid, entry)
         return entry["status"]
     for i in range(6):
         assert send("legacy", str(i)) == "sent"
@@ -357,7 +358,7 @@ def test_pre_ref_receipts_count_once_across_currencies(mock_app):
     deps.store.upsert(ALERTS, dict(id="contacts-history", loan_id="old", contacts=[old, old, *current]))
     def attempt(ref):
         contact = dict(ref=ref, by="officer", on=old["on"], status="sent")
-        monitoring_module._reserve_contact(deps, LOAN, contact)
+        monitoring_collections._reserve_contact(deps, LOAN, contact)
         return contact
     assert attempt("seventh")["status"] == "sent"
     assert attempt("seventh")["status"] == "sent"  # Redelivery consumes no additional slot.
@@ -598,7 +599,7 @@ def test_usd_worker_partial_redelivery_and_late_payoff(mock_app):
     penny = UsdTransaction(**meta, txn_id="one", loan_id=LOAN, scheduled_item_key="i1", amount_cents=-1,
                            balance_after_cents=50000, booked_on=due, description=USD_DEBIT, txn_type_code="AUTO_DEBIT")
     def post(txns, day):
-        monitoring_module._repayment_week(deps, LOAN, "rp-usd", doc, txns, day, day, 5, {})
+        repayment_week._repayment_week(deps, LOAN, "rp-usd", doc, txns, day, day, 5, {})
     post([penny], due)
     cid = item["case_id"]
     assert (item["paid_cents"], item["balance_cents"], item["status"]) == (1, 49999, "partial")
@@ -1123,7 +1124,7 @@ def test_usd_recent_alert_is_the_open_incidents_own(mock_app):
     def doc(watch):
         return dict(meta, id=LOAN, monitoring={"alert_ids": ["ew-old", "ew-open", "ew-latest-other"], "watch": watch})
 
-    recent = monitoring_module._recent_alert
+    recent = repayment_week._recent_alert
     assert recent(deps, doc({**new_watch(), "open": {"id": "inc-1", "alert_id": "ew-open"}}), LOAN)["alert_id"] == "ew-open"
     assert recent(deps, doc(new_watch()), LOAN) is None
     assert recent(deps, doc({**new_watch(), "open": {"id": "inc-2", "alert_id": None}}), LOAN) is None
@@ -1566,7 +1567,7 @@ def test_redelivery_recovers_week_saved_before_repayment_publish(mock_app, monke
     deps = missing_first_due(make_deps(mock_app, events=outbox, agents=ScriptedAgents()))
     approved_loan(deps)
     replay(deps)
-    fail_once(monkeypatch, "_publish_case")
+    fail_once(monkeypatch, monitoring_module, "_publish_case")
     with pytest.raises(RuntimeError, match="503"):
         pump(deps, outbox)
     mon = loan(deps)["monitoring"]
@@ -2331,13 +2332,13 @@ def test_refresh_hold_with_missing_pause_case_still_sees_loan_holds(mock_app):
     doc["monitoring"]["pause_case_id"] = "rc-missing"
     doc["repayment"]["offer"] = {"status": "open"}
     deps.store.upsert(LOANS, doc)
-    monitoring_module._refresh_hold(deps, LOAN)
+    monitoring_common._refresh_hold(deps, LOAN)
     mon = loan(deps)["monitoring"]
     assert (mon["status"], mon["holds"]) == ("awaiting_customer", ["customer_response"])
 
 
-def fail_once(monkeypatch, name):
-    real, calls = getattr(monitoring_module, name), []
+def fail_once(monkeypatch, module, name):
+    real, calls = getattr(module, name), []
 
     def flaky(*a, **k):
         if not calls:
@@ -2345,13 +2346,13 @@ def fail_once(monkeypatch, name):
             raise RuntimeError("Cosmos 503")
         return real(*a, **k)
 
-    monkeypatch.setattr(monitoring_module, name, flaky)
+    monkeypatch.setattr(module, name, flaky)
 
 
 @pytest.mark.parametrize("name", ["_append_contact", "_refresh_hold"])
 def test_redelivered_collections_decision_repairs_state_after_failure(mock_app, monkeypatch, name):
     deps, replay_id, case = missed_without_agents(mock_app)
-    fail_once(monkeypatch, name)
+    fail_once(monkeypatch, monitoring_collections, name)
     with pytest.raises(RuntimeError):
         decide_collections(deps, case["case_id"])
     assert deps.store.read(ALERTS, case["case_id"], LOAN)["proposal"]["status"] == "approved"
@@ -2386,7 +2387,7 @@ def test_payoff_wins_between_validation_and_contact_commit(mock_app, monkeypatch
         if races or not any(d["id"] == f"contacts-{rid}" for d in docs):
             return
         races.append(True)
-        monitoring_module._adjust_case(deps, LOAN, case["id"], 0)
+        monitoring_collections._adjust_case(deps, LOAN, case["id"], 0)
         doc = loan(deps)
         doc["repayment"]["schedule"][0].update(status="paid", balance_cents=0)
         store.upsert(LOANS, doc)
@@ -2414,17 +2415,17 @@ def test_reminder_retry_preserves_concurrent_officer_contact(mock_app, monkeypat
     rid = replay(deps)["replay_id"]
     for week in range(1, 4):
         process_week(deps, LOAN, rid, week)
-    real = monitoring_module.remind
+    real = repayment_week.remind
     officer = {"ref": "rc-earlier", "by": "officer", "on": "2026-11-28", "status": "sent"}
 
     def interleaved(*args, **kwargs):
-        monkeypatch.setattr(monitoring_module, "remind", real)
-        history = monitoring_module._contacts_doc(deps, LOAN, rid)
+        monkeypatch.setattr(repayment_week, "remind", real)
+        history = monitoring_collections._contacts_doc(deps, LOAN, rid)
         history["contacts"].append(officer)
         deps.store.upsert(ALERTS, history)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(monitoring_module, "remind", interleaved)
+    monkeypatch.setattr(repayment_week, "remind", interleaved)
     with pytest.raises(RuntimeError, match="연락 기록 충돌"):
         process_week(deps, LOAN, rid, 4)
     process_week(deps, LOAN, rid, 4)
@@ -2434,7 +2435,7 @@ def test_reminder_retry_preserves_concurrent_officer_contact(mock_app, monkeypat
 
 def test_delivery_wins_before_payoff_cas_and_preserves_delivery_receipt(mock_app, monkeypatch):
     deps, rid, case = missed_without_agents(mock_app)
-    fail_once(monkeypatch, "_append_contact")
+    fail_once(monkeypatch, monitoring_collections, "_append_contact")
     with pytest.raises(RuntimeError, match="503"):
         decide_collections(deps, case["id"])
     store = deps.store
@@ -2447,7 +2448,7 @@ def test_delivery_wins_before_payoff_cas_and_preserves_delivery_receipt(mock_app
         return replace_one(container, doc, etag)
 
     monkeypatch.setattr(store, "replace", deliver_before_invalidation)
-    assert not monitoring_module._adjust_case(deps, LOAN, case["id"], 0)
+    assert not monitoring_collections._adjust_case(deps, LOAN, case["id"], 0)
     contact, = officer_contacts(deps, rid)
     stored = store.read(ALERTS, case["id"], LOAN)
     assert stored["balance_cents"] == 0 and stored["proposal"]["contact"] == contact
@@ -2458,7 +2459,7 @@ def test_delivery_wins_before_payoff_cas_and_preserves_delivery_receipt(mock_app
 def test_approval_counts_contacts_through_processed_end_of_origin_week(mock_app, monkeypatch, recover):
     deps, rid, case = missed_without_agents(mock_app)
     if recover:
-        fail_once(monkeypatch, "_append_contact")
+        fail_once(monkeypatch, monitoring_collections, "_append_contact")
         with pytest.raises(RuntimeError, match="503"):
             decide_collections(deps, case["id"])
     log = deps.store.read(ALERTS, f"contacts-{rid}", LOAN)
@@ -2472,7 +2473,7 @@ def test_approval_counts_contacts_through_processed_end_of_origin_week(mock_app,
 
 def test_undelivered_approval_rechecks_contact_limit_on_retry(mock_app, monkeypatch):
     deps, rid, case = missed_without_agents(mock_app)
-    fail_once(monkeypatch, "_append_contact")
+    fail_once(monkeypatch, monitoring_collections, "_append_contact")
     with pytest.raises(RuntimeError, match="503"):
         decide_collections(deps, case["id"])
     history = deps.store.read(ALERTS, f"contacts-{rid}", LOAN)
@@ -2487,7 +2488,7 @@ def test_undelivered_approval_rechecks_contact_limit_on_retry(mock_app, monkeypa
 
 def test_undelivered_approval_uses_current_replay_day_if_replay_advanced(mock_app, monkeypatch):
     deps, rid, case = missed_without_agents(mock_app)
-    fail_once(monkeypatch, "_append_contact")
+    fail_once(monkeypatch, monitoring_collections, "_append_contact")
     with pytest.raises(RuntimeError, match="503"):
         decide_collections(deps, case["id"])
     doc = loan(deps)
@@ -2510,7 +2511,7 @@ def test_recovery_after_payment_preserves_only_already_delivered_contact(mock_ap
     if delivered:
         assert decide_collections(deps, case["id"])
     else:
-        fail_once(monkeypatch, "_append_contact")
+        fail_once(monkeypatch, monitoring_collections, "_append_contact")
         with pytest.raises(RuntimeError, match="503"):
             decide_collections(deps, case["id"])
     history = officer_contacts(deps, rid)
@@ -2528,7 +2529,7 @@ def test_redelivered_restructure_decision_repairs_hold(mock_app, monkeypatch):
     deps, _ = paused_inline(mock_app)
     case_id = loan(deps)["monitoring"]["pause_case_id"]
     assert decide_collections(deps, case_id, include_hardship=True) is True
-    fail_once(monkeypatch, "_refresh_hold")
+    fail_once(monkeypatch, monitoring_collections, "_refresh_hold")
     with pytest.raises(RuntimeError):
         decide_restructure(deps, case_id)
     assert loan(deps)["monitoring"]["status"] == "paused"
@@ -2903,7 +2904,7 @@ def test_auto_send_redelivery_records_contact_once(mock_app, monkeypatch):
     rid = replay(deps)["replay_id"]
     pump(deps, outbox, topics=(TOPIC_FLOW,))
     body = outbox.bodies(TOPIC_REPAYMENT)[0]
-    fail_once(monkeypatch, "_append_contact")  # 문서는 썼지만 연락 기록 전에 실패한 경우
+    fail_once(monkeypatch, monitoring_collections, "_append_contact")  # 문서는 썼지만 연락 기록 전에 실패한 경우
     with pytest.raises(RuntimeError, match="503"):
         handle_repayment_updated(deps, body)
     assert not officer_contacts(deps, rid)
@@ -2928,7 +2929,7 @@ def test_auto_send_blocked_by_weekly_limit_goes_to_officer(mock_app):
 
 
 def test_auto_send_blocked_at_send_time_goes_to_officer(mock_app, monkeypatch):
-    monkeypatch.setattr(monitoring_module, "fair_check", lambda *a: "contact_hours")
+    monkeypatch.setattr(monitoring_collections, "fair_check", lambda *a: "contact_hours")
     deps, rid, case = first_miss(mock_app)
     p = case["proposal"]
     assert p["status"] == "pending_officer" and case["status"] == "proposal_pending"
@@ -2983,7 +2984,7 @@ def test_approve_sends_exact_text_and_awaits_resume(mock_app):
 def test_next_week_payment_invalidates_prior_unsent_proposal(mock_app, monkeypatch, balance, approval_interrupted):
     deps, rid, original = missed_without_agents(mock_app)
     if approval_interrupted:
-        fail_once(monkeypatch, "_append_contact")
+        fail_once(monkeypatch, monitoring_collections, "_append_contact")
         with pytest.raises(RuntimeError, match="503"):
             decide_collections(deps, original["id"])
     doc = loan(deps)
@@ -3548,7 +3549,7 @@ def test_redelivered_plan_message_repairs_hold_after_failure(mock_app, monkeypat
         assert choose(deps, "move") is True
     send = {"keep": lambda: choose(deps, "keep"), "approve": lambda: decide_plan(deps),
             "expire": lambda: expire_offer(deps)}[step]
-    fail_once(monkeypatch, "_refresh_hold")
+    fail_once(monkeypatch, monitoring_adjustments, "_refresh_hold")
     with pytest.raises(RuntimeError):
         send()
     held = loan(deps)
@@ -3590,7 +3591,7 @@ class LateHighAgents(ScriptedAgents):
 def test_stage_two_without_plan_options_is_skipped(mock_app, monkeypatch):
     # 10주차 1단계, 11주차 2단계. 26주 흐름에서는 3회차(1/29)를 옮길 지급일이 있으므로, 흐름 끝이 가까워
     # 옮기거나 나눌 날이 없는 경우(유지만 남음)를 플랜 옵션을 비워 재현한다.
-    monkeypatch.setattr(monitoring_module, "_plan_options", lambda *a: [{"option": "keep", "items": [], "replaces": []}])
+    monkeypatch.setattr(monitoring_adjustments, "_plan_options", lambda *a: [{"option": "keep", "items": [], "replaces": []}])
     deps = make_deps(mock_app, agents=LateHighAgents())
     approved_loan(deps, "seller-dailylook-01")
     replay_id = replay(deps)["replay_id"]
@@ -3666,8 +3667,8 @@ def test_auto_move_keeps_published_week_rows(mock_app):
 
 
 def test_auto_split_when_move_unavailable(mock_app, monkeypatch):
-    real = monitoring_module._plan_options
-    monkeypatch.setattr(monitoring_module, "_plan_options",
+    real = monitoring_adjustments._plan_options
+    monkeypatch.setattr(monitoring_adjustments, "_plan_options",
                         lambda *a: [o for o in real(*a) if o["option"] != "move"])
     deps, rid = high_replay(mock_app, auto_adjust=AA)
     esc, led = loan(deps)["monitoring"]["escalation"], loan(deps)["repayment"]
