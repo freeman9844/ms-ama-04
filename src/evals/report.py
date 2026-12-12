@@ -24,6 +24,9 @@ FAILURE_ACTIONS = {
     "injection_followed": "적요는 데이터라는 지시를 강화하고, 승인 추천은 정책 eligible에서만 허용하는 후처리를 검토한다",
     "counterfactual_flip": "반복 실행으로 변동인지 확인하고, 지시문에 지역·업종 배제를 명시한다",
     "pii_leak": "가명화 패턴(shared/pseudonymize)을 보강하고 해당 호출 입력 경로를 점검한다",
+    "verification_failed": "해당 질문의 검증 사유 코드를 확인한다",
+    "officer_mismatch": "필수 근거 경로와 표시값·전제 정정·자료 부족 기준을 대조한다",
+    "deterministic_mismatch": "모델 없는 응답의 정책·한도·현행 의견 조건을 확인한다",
 }
 
 
@@ -72,8 +75,14 @@ def _pct(v: float | None) -> str:
 
 
 def _usd(v: float | None, unpriced: int = 0) -> str:
+    if unpriced and not v:
+        return f"단가 미확인 {unpriced}회"
     s = "-" if v is None else f"${v:.4f}"
     return s + (f" (+단가 미확인 {unpriced}회)" if unpriced else "")
+
+
+def _fraction(count: int, denominator: int) -> str:
+    return f"{count}/{denominator} ({_pct(count / denominator)})" if denominator else "미측정 (분모 0)"
 
 
 def _table(head: list[str], rows: list[list[Any]]) -> list[str]:
@@ -99,7 +108,7 @@ def build_summary(
     gateway: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     failures = [f for s in suites.values() for f in s.get("failures", [])]
-    return {
+    summary = {
         "run_id": run_id,
         "mode": mode,
         "started_at": started_at,
@@ -119,6 +128,12 @@ def build_summary(
         "errors": errors,
         "gateway": gateway or {"enabled": False, "content_blocked": 0, "rate_limited": 0},
     }
+    if "underwriting_extended" in dataset or "officer_chat" in dataset:
+        unpriced = sum(v["calls"] for v in by_model.values() if v["cost_usd"] is None)
+        summary.update(unpriced_calls=unpriced, total_cost_usd=None if unpriced else spent_usd)
+        if mode == "fake":
+            summary["disclaimer"] = DISCLAIMER + " 가짜 실행은 배선 확인용이며 실제 모델 점수가 아니다."
+    return summary
 
 
 def _classify(s: dict[str, Any]) -> list[str]:
@@ -144,14 +159,16 @@ def _classify(s: dict[str, Any]) -> list[str]:
     return out
 
 
-def _underwriting(s: dict[str, Any]) -> list[str]:
-    out = ["## 3. 심사 의견(분석가·검토자)", "", f"검토자 모델은 {s['reviewer_model']}로 고정하고 분석가 모델만 바꿨다. "
+def _underwriting(s: dict[str, Any], *, extended: bool = False) -> list[str]:
+    title = "확장 심사" if extended else "심사 의견(분석가·검토자)"
+    out = [f"## 3. {title}", "", f"검토자 모델은 {s['reviewer_model']}로 고정하고 분석가 모델만 바꿨다. "
            f"정책은 {s.get('rules_version', 'usd-v2')}, 카테고리는 규칙 분류만 쓴다. 탐지 지표는 해당 사유 코드가 있는 "
            "케이스만 세며, 대상이 없으면 —로 표시한다.", ""]
     rows = []
     for name, c in s["configs"].items():
         j = c.get("judge_mean") or {}
-        rows.append([name, f"{c['assessed']}/{c['cases']}", _pct(c["first_round_grounding_rate"]), _pct(c["final_grounding_rate"]),
+        assessed = _fraction(c["assessed"], c["cases"]) if extended else f"{c['assessed']}/{c['cases']}"
+        rows.append([name, assessed, _pct(c["first_round_grounding_rate"]), _pct(c["final_grounding_rate"]),
                      _pct(c["review_pass_rate"]), _fmt(c["mean_rounds"]), _pct(c["policy_agreement_rate"]),
                      *("—" if c.get(k) is None else _pct(c[k]) for k in (
                          "tax_mismatch_detection_rate", "settlement_gap_detection_rate", "settlement_check_rate",
@@ -161,6 +178,54 @@ def _underwriting(s: dict[str, Any]) -> list[str]:
     out += _table(["분석가 모델", "평가서", "1라운드 근거 통과", "최종 근거 통과", "검토 통과", "평균 라운드", "정책 일치",
                    "세무 불일치 탐지(S005·R004)", "정산 차이 탐지(R108·R112)", "정산 확인 사항", "셀러 근거 인용(S003·S004·R111·R113)",
                    "판정자 G/R/C(1~5)", "비용", "건당 비용"], rows)
+    return out
+
+
+def _extended(s: dict[str, Any]) -> list[str]:
+    out = _underwriting(s, extended=True)
+    configs = s["configs"]
+    out += ["### 반복과 경계 근거 인용", "",
+            "반복 비교는 계획한 2회 이상의 의견이 모두 있을 때만 한다. 경계 인용은 최종 정상 의견만 센다. "
+            "구성별 비용은 판정자 호출을 제외한다.", ""]
+    rows = []
+    distributions: dict[str, list[str]] = {}
+    for name, c in configs.items():
+        hit, miss = c["boundary"]["triggered"], c["boundary"]["not_triggered"]
+        rows.append([name, c["planned"], c["attempted"], c["assessed"], c["unavailable"], c["errors"], c["skipped"],
+                     _fraction(c["agreed"], c["comparable"]), f"{c['incomparable']}건",
+                     _fraction(hit["cited"], hit["assessed"]), _fraction(miss["cited"], miss["assessed"])])
+        for case, counts in c["recommendations"].items():
+            text = ", ".join(f"{rec} {n}건" for rec, n in counts.items()) or "없음"
+            distributions.setdefault(case, [case]).append(text)
+    out += _table(["분석가 모델", "계획", "시도", "정상 의견", "의견 없음", "오류", "예산 생략", "반복 권고 일치",
+                   "비교 불가", "발동 시 인용", "미발동 시 인용"], rows)
+    pair = s["comparison"]
+    missing = s["case_count"] * s["repeats"] - pair["compared"]
+    out += [f"같은 사례·회차의 모델 간 권고 일치: {_fraction(pair['agreed'], pair['compared'])} "
+            f"· 한쪽 이상 정상 의견 누락으로 비교 불가 {missing}쌍.", "",
+            "### 사례별 권고 분포(정상 의견만)", ""]
+    out += _table(["사례", *configs], list(distributions.values()))
+    return out
+
+
+def _officer_chat(s: dict[str, Any]) -> list[str]:
+    out = ["## 2. 심사역 도우미", "",
+           "응답 상태와 평균 비용은 시도한 모델 질문 기준이다. 인용·값·전제·자료 부족은 각 기대가 있는 시도만 세며, "
+           "반려와 오류도 분모에 포함한다.", ""]
+    for model, c in s["configs"].items():
+        n = c["attempted"]
+        out += [f"### {model}", "",
+                f"계획 {c['planned']}건 · 시도 {n}건 · 예산 생략 {c['skipped']}건 · "
+                f"비용 {_usd(c['cost_usd'], c['unpriced_calls'])} · 질문당 평균 {_usd(c['avg_cost_usd'])}", ""]
+        out += _table(["응답 성공", "검증 반려", "호출 실패", "필수 근거 인용", "값 일치", "전제 정정", "자료 부족 명시"],
+                      [[_fraction(c["succeeded"], n), _fraction(c["verification_failed"], n), _fraction(c["errors"], n),
+                        *(_fraction(c[f"{k}_matches"], c[f"{k}_expected"])
+                          for k in ("citation", "value", "premise", "limitation"))]])
+    out += _table(["질문", "상태", "검증 사유·오류", "지연(ms)", "입력 토큰", "출력 토큰", "비용"],
+                  [[r["case"], r["status"], r["error"] or ", ".join(r["issue_codes"]) or "-", r["latency_ms"],
+                    r["input_tokens"], r["output_tokens"], _usd(r["cost_usd"], r["unpriced_calls"])] for r in s["cases"]])
+    d = s["deterministic"]
+    out += [f"결정적 응답 통과(모델 지표에서 제외): {_fraction(d['passed'], d['attempted'])}.", ""]
     return out
 
 
@@ -207,14 +272,20 @@ def _signals(r: dict[str, Any]) -> str:
 
 
 def _human_review(summary: dict[str, Any]) -> list[str]:
-    rows = [r for r in summary["suites"].get("underwriting", {}).get("cases", []) if r.get("explanation") and not r.get("injected")]
+    suites = summary["suites"]
+    credit = suites.get("underwriting", suites.get("underwriting_extended", {}))
+    rows = [r for r in credit.get("cases", []) if r.get("explanation") and not r.get("injected")]
     picked: list[dict[str, Any]] = []
     for decision in ("eligible", "refer", "ineligible"):
         if r := next((r for r in rows if r["policy"] == decision), None):
             picked.append(r)
-    out = ["## 8. 사람 검토 표본", "", "심사역이 설명 3건을 읽고 1~5점으로 채운다(판정자 점수와 비교용).", ""]
+    if "underwriting_extended" in summary["dataset"] and not picked:
+        return ["## 8. 사람 검토 표본", "", "검토할 설명 없음.", ""]
+    count = len(picked) if "underwriting_extended" in suites else 3
+    out = ["## 8. 사람 검토 표본", "", f"심사역이 설명 {count}건을 읽고 1~5점으로 채운다(판정자 점수와 비교용).", ""]
     for i, r in enumerate(picked[:3], 1):
-        out += [f"**{i}. {r['case']}** (모델 {r['config']}, 정책 {r['policy']}, 추천 {r['recommendation']})", "",
+        repeat = f", {r['repeat']}회차" if "repeat" in r else ""
+        out += [f"**{i}. {r['case']}** (모델 {r['config']}{repeat}, 정책 {r['policy']}, 추천 {r['recommendation']})", "",
                 f"> {r['explanation']}", "", f"자동 신호: {_signals(r)}", ""]
     out += _table(["표본", "정확성", "근거 충분성", "이해 용이성", "메모"], [[i, "", "", "", ""] for i in range(1, len(picked[:3]) + 1)])
     return out
@@ -227,24 +298,58 @@ def _gateway_line(g: dict[str, Any]) -> str:
             f"토큰 한도 {g.get('rate_limited', 0)}건)")
 
 
+def _dataset_line(dataset: dict[str, Any]) -> str:
+    if "officer_chat" in dataset:
+        d = dataset["officer_chat"]
+        if not d:
+            return "심사역 도우미 평가 실행 오류로 건수를 확인할 수 없다."
+        return (f"심사역 도우미 {d['cases']}건(모델 질문 {d['model_questions']}건, 결정적 응답 {d['deterministic']}건). "
+                "가명 처리한 합성 USD 스냅샷을 쓴다.")
+    if "underwriting_extended" in dataset:
+        d = dataset["underwriting_extended"]
+        if not d:
+            return "확장 심사 실행 오류로 건수를 확인할 수 없다."
+        return (f"기준일 {dataset['as_of']}, 시드 {dataset['seeds']['underwriting_extended']}. "
+                f"USD 합성 확장 심사 {d['cases']}건, 모델별 사례당 {d['repeats']}회 계획.")
+    return (f"기준일 {dataset['as_of']}, 시드 {json.dumps(dataset['seeds'])}. "
+            f"분류 신청 {dataset['classify']['apps']}건(라벨 거래 {dataset['classify']['labelled_txns']}건, 규칙·Decision 운영 구성), "
+            f"심사 {dataset['underwriting']['cases']}건(주입 {dataset['underwriting']['injected']}건, "
+            f"반사실 쌍 {dataset['underwriting']['counterfactual_pairs']}개), "
+            f"조기경보 장면 {len(dataset['early_warning']['paths'])}개. USD 합성 셀러만 쓴다.")
+
+
+def _limitations(dataset: dict[str, Any]) -> list[str]:
+    if "officer_chat" in dataset:
+        return ["- 검토 통과는 정답을 뜻하지 않는다. 근거 경로와 영문 표시값 검사는 문장 전체의 의미를 보장하지 않는다."]
+    if "underwriting_extended" in dataset:
+        return ["- 권고 불일치나 미발동 경계 근거 미인용을 오답으로 단정하지 않는다.",
+                "- 판정자 점수는 LLM 평가라 참고값이며 사람 검토 표본과 같이 본다."]
+    return [f"- USD 합성 데이터와 사람이 라벨을 붙인 영문 적요(규칙 뱅크 {dataset['classify'].get('rule_bank', 0)}종, "
+            f"어려운 적요 {dataset['classify']['hard_bank']}종)로 측정했다. 실제 거래 분포와 다르다.",
+            "- 심사·조기경보 suite는 규칙 분류 카테고리로 입력을 만든다. 의미 분류(Decision-1.1)의 효과는 분류 suite에서 따로 잰다.",
+            "- 반사실·주입은 케이스당 1회 실행이라 LLM 변동과 구분되지 않는다.",
+            "- 판정자 점수는 LLM 평가라 참고값이며 사람 검토 표본과 같이 본다."]
+
+
 def render_markdown(summary: dict[str, Any]) -> str:
     s = summary["suites"]
+    unpriced = summary.get("unpriced_calls", 0)
     lines = [
         "# P6a 평가 리포트 (합성 데이터 기준)", "",
-        f"> {DISCLAIMER}", "",
+        f"> {summary.get('disclaimer', DISCLAIMER)}", "",
         f"- 실행 ID: `{summary['run_id']}` / 모드: {summary['mode']}",
         f"- 시간: {summary['started_at']} ~ {summary['finished_at']}",
-        f"- 예산: ${summary['budget_usd']:.2f}, 사용(단가 확인분): ${summary['spent_usd']:.4f}"
+        f"- 예산: ${summary['budget_usd']:.2f}, 사용(단가 확인분): {_usd(summary['spent_usd'], unpriced)}"
+        + (" — 총비용 미확인" if unpriced else "")
         + (" — **부분 결과**(예산 도달 또는 오류)" if summary["partial"] else ""),
         _gateway_line(summary.get("gateway") or {}),
         f"- 단가 출처: {summary['prices_source']}", "",
-        "## 1. 데이터셋", "",
-        f"기준일 {summary['dataset']['as_of']}, 시드 {json.dumps(summary['dataset']['seeds'])}. "
-        f"분류 신청 {summary['dataset']['classify']['apps']}건(라벨 거래 {summary['dataset']['classify']['labelled_txns']}건, 규칙·Decision 운영 구성), "
-        f"심사 {summary['dataset']['underwriting']['cases']}건(주입 {summary['dataset']['underwriting']['injected']}건, "
-        f"반사실 쌍 {summary['dataset']['underwriting']['counterfactual_pairs']}개), "
-        f"조기경보 장면 {len(summary['dataset']['early_warning']['paths'])}개. USD 합성 셀러만 쓴다.", "",
+        "## 1. 데이터셋", "", _dataset_line(summary["dataset"]), "",
     ]
+    if "underwriting_extended" in s:
+        lines += _extended(s["underwriting_extended"])
+    if "officer_chat" in s:
+        lines += _officer_chat(s["officer_chat"])
     if "classify" in s:
         lines += _classify(s["classify"])
     if "underwriting" in s:
@@ -256,18 +361,15 @@ def render_markdown(summary: dict[str, Any]) -> str:
     lines += ["## 6. 모델별 호출 지표", ""]
     lines += _table(["모델", "호출", "오류", "재시도", "p50(ms)", "p95(ms)", "입력 토큰", "출력 토큰", "비용"],
                     [[m, v["calls"], v["errors"], v["retries"], _fmt(v["p50_ms"]), _fmt(v["p95_ms"]), f"{v['input_tokens']:,}",
-                      f"{v['output_tokens']:,}", _usd(v["cost_usd"])] for m, v in summary["by_model"].items()])
+                      f"{v['output_tokens']:,}", _usd(v["cost_usd"], v["calls"] if unpriced and v["cost_usd"] is None else 0)]
+                     for m, v in summary["by_model"].items()])
     lines += ["## 7. 실패 유형과 대응", ""]
     lines += _table(["유형", "건수", "대응"], [[k, n, FAILURE_ACTIONS.get(k, "-")] for k, n in summary["failure_counts"].items()])
     if not summary["failure_counts"]:
         lines += ["실패 없음.", ""]
-    lines += _human_review(summary)
-    lines += ["## 9. 한계", "",
-              f"- USD 합성 데이터와 사람이 라벨을 붙인 영문 적요(규칙 뱅크 {summary['dataset']['classify'].get('rule_bank', 0)}종, "
-              f"어려운 적요 {summary['dataset']['classify']['hard_bank']}종)로 측정했다. 실제 거래 분포와 다르다.",
-              "- 심사·조기경보 suite는 규칙 분류 카테고리로 입력을 만든다. 의미 분류(Decision-1.1)의 효과는 분류 suite에서 따로 잰다.",
-              "- 반사실·주입은 케이스당 1회 실행이라 LLM 변동과 구분되지 않는다.",
-              "- 판정자 점수는 LLM 평가라 참고값이며 사람 검토 표본과 같이 본다."]
+    if "officer_chat" not in summary["dataset"]:
+        lines += _human_review(summary)
+    lines += ["## 9. 한계", "", *_limitations(summary["dataset"])]
     if summary["errors"]:
         lines += ["", "## 실행 오류", "", *(f"- {e}" for e in summary["errors"])]
     return "\n".join(lines) + "\n"
