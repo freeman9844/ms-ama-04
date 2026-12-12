@@ -108,7 +108,7 @@ def _default_deployment_capacity():
 def _env_models(module):
     # 선언이 없을 때만 폴백을 허용한다. 변수·식은 오프라인에서 배포명을 확정할 수 없다.
     models = {}
-    module = re.sub(r"^[ \t]*//.*$", "", module, flags=re.M)
+    module = re.sub(r"^[ \t]*//.*$|/\*[\s\S]*?\*/", "", module, flags=re.M)
     for entry in re.finditer(r"\bname\s*:\s*'(\w+_MODEL|DECISION_DEPLOYMENT)'", module):
         name = entry[1]
         literal = re.match(r"\s*,?\s*value\s*:\s*'([\w.-]+)'\s*\}", module[entry.end():])
@@ -129,6 +129,16 @@ def _env_models(module):
 def test_console_translate_variable_cannot_fall_back_to_chat(module):
     with pytest.raises(AssertionError, match="TRANSLATE_MODEL"):
         _env_models(module)
+
+
+def test_commented_translation_override_keeps_chat_fallback():
+    module = """envVars: [
+      { name: 'CHAT_MODEL', value: 'gpt-6-luna' }
+      /* Inactive override:
+      { name: 'TRANSLATE_MODEL', value: translateModel }
+      */
+    ]"""
+    assert _env_models(module) == {"CHAT_MODEL": "gpt-6-luna"}
 
 
 def test_active_model_configuration():

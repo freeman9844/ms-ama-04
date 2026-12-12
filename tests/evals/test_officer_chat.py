@@ -127,6 +127,8 @@ def test_swapped_decisions_and_unrelated_limitations(chat, monkeypatch):
     ("dscr", "DSCR is +1.65×.", True),
     ("dscr", "DSCR is 1.65 based on the reported income.", True),
     ("dscr", "DSCR: 1.65 times the debt service.", True),
+    ("dscr", "Cash flow is 1.65 times loan payments.", True),
+    ("dscr", "Cash flow is 1.65x repayments.", True),
     ("dscr", "DSCR is 1.65 days.", False),
     ("dscr", "DSCR is 1.65 business days.", False),
     ("dscr", "DSCR is 1.65-month.", False),

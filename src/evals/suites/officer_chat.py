@@ -104,8 +104,8 @@ def _contains(body: str, value: str) -> bool:
     if value.endswith(" months"):
         expected = re.escape(value.removesuffix(" months")) + r"(?:\s+months|-month)"
     elif re.fullmatch(r"\d+\.\d+", value):
-        # 건수 명사는 DSCR에 붙을 수 없지만 "$4,000.00 loan"처럼 금액 뒤에는 올 수 있다.
-        expected += rf"(?:\s*[x×]|\s+times|[\s‑-]*fold)?(?!{_COUNT_UNIT})"
+        # 숫자 바로 뒤의 건수만 제외한다. "1.65 times loan payments"에서 대출금은 비교 대상이다.
+        expected += rf"(?!{_COUNT_UNIT})(?:\s*[x×]|\s+times|[\s‑-]*fold)?"
     elif value.startswith("$"):
         expected += r"(?:\s+(?:USD|dollars?))?"
     pattern = rf"(?<![\w.])(?<!\d,){expected}(?!\w|[.,]\d|{_EXTRA_UNIT})"
