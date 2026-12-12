@@ -46,12 +46,21 @@ def _slo(s: dict[str, Any]) -> list[str]:
     lines = [
         "## 1. SLO", "",
         "| 지표 | 목표 | 측정 | 판정 |", "|---|---|---|---|",
-        f"| 접수 → 심사역 대기열 p95 | ≤ {_num(lat['target_min'], 0)}분 | {_num(lat['p95_min'])}분 "
+        f"| 접수 → 심사역 대기열 도달 건 p95 | ≤ {lat['target_min']:g}분 | {_num(lat['p95_min'])}분 "
         f"(p50 {_num(lat['p50_min'])}, 최대 {_num(lat['max_min'])}, n={lat['n']}) | "
         f"{_verdict(lat['met'], lat['insufficient'])} |",
         f"| 에이전트 단계 성공률 | ≥ {_pct(ag['target'])} | {_pct_vs(ag['rate'], ag['target'])} (ok {ag['ok']}/{ag['total']}, "
         f"degraded {ag['degraded']}, failed {ag['failed']}) | {_verdict(ag['met'], ag['total'] == 0)} |",
         "",
+    ]
+    if "total" in lat:
+        lines += [
+            f"전체 접수 기준(진행 중 포함): 심사역 도달 {lat['reached']}/{lat['total']} ({_pct(lat['reach_rate'])}) · "
+            f"{lat['target_min']:g}분 내 도달 {lat['within_target']}/{lat['total']} ({_pct(lat['within_target_rate'])}) · "
+            f"도달 시간 측정 불가 {lat['invalid_timing']}건.",
+            "",
+        ]
+    lines += [
         f"미도달 {lat['unreached']}건, 접수 시각 대체 {lat['received_only']}건. p95는 nearest-rank입니다. "
         "표본이 작아 신뢰 구간이 넓고, 용량 시험이 아닙니다. degraded(안전망 경로)는 성공으로 세지 않습니다.",
         "", "| 단계 | ok | degraded | failed |", "|---|---|---|---|",

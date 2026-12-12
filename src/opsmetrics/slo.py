@@ -15,25 +15,40 @@ def nearest_rank(values: list[float], p: float) -> float | None:
 
 
 def _reached_at(p: dict[str, Any]) -> str | None:
-    return next((t["at"] for t in p.get("timeline") or [] if t.get("status") == "awaiting_officer"), None)
+    """미도달은 None, 최초 도달에 시각이 없으면 빈 문자열로 구분한다."""
+    for t in p.get("timeline") or []:
+        if t.get("status") == "awaiting_officer":
+            at = t.get("at")
+            return at if isinstance(at, str) else ""
+    return None
 
 
 def latency(docs: list[dict[str, Any]], target_min: float = 10.0, min_samples: int = 20) -> dict[str, Any]:
-    minutes, unreached, received_only = [], 0, 0
+    total = len(docs)
+    minutes, reached, received_only = [], 0, 0
     for p in docs:
         end = _reached_at(p)
         if end is None:
-            unreached += 1
             continue
-        start = p.get("submitted_at")
-        if not start:
-            start = p.get("received_at")
-            if not start:
-                continue
-            received_only += 1
-        minutes.append((datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds() / 60)
+        reached += 1
+        from_receipt = p.get("submitted_at") in (None, "")
+        start = p.get("received_at") if from_receipt else p["submitted_at"]
+        try:
+            elapsed = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds() / 60
+        except (TypeError, ValueError):
+            continue
+        if elapsed >= 0:
+            minutes.append(elapsed)
+            received_only += from_receipt
+    within_target = sum(m <= target_min for m in minutes)
     p95 = nearest_rank(minutes, 95)
     return {
+        "total": total,
+        "reached": reached,
+        "within_target": within_target,
+        "invalid_timing": reached - len(minutes),
+        "reach_rate": reached / total if total else None,
+        "within_target_rate": within_target / total if total else None,
         "n": len(minutes),
         "p50_min": nearest_rank(minutes, 50),
         "p95_min": p95,
@@ -41,7 +56,7 @@ def latency(docs: list[dict[str, Any]], target_min: float = 10.0, min_samples: i
         "target_min": target_min,
         "met": p95 is not None and p95 <= target_min,
         "insufficient": len(minutes) < min_samples,
-        "unreached": unreached,
+        "unreached": total - reached,
         "received_only": received_only,
     }
 

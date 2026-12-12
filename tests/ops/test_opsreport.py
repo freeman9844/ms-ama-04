@@ -60,6 +60,33 @@ def test_assess_section_omitted_for_old_metrics():
     assert "신용 평가 진단" not in render(_data(drop=True))
 
 
+def test_slo_shows_reach_and_timely_reach_for_all_applications():
+    docs = [
+        {"submitted_at": "2026-12-01T00:00:00Z", "timeline": [{"status": "awaiting_officer", "at": end}]}
+        for end in ("2026-12-01T00:01:00Z", "2026-12-01T00:11:00Z", None)
+    ] + [{"status": "received"}]
+    data = _data()
+    data["summary"] = summarize(docs, {})
+    slo = render(data).split("### 신용 평가 진단")[0]
+    assert "심사역 도달 3/4 (75.0%)" in slo and "10분 내 도달 1/4 (25.0%)" in slo
+    assert "진행 중 포함" in slo and "도달 시간 측정 불가 1건" in slo
+    assert "n=2" in slo
+
+
+def test_slo_distinguishes_empty_snapshot_from_old_summary():
+    data = _data(drop=True)
+    empty = render(data)
+    assert "심사역 도달 0/0 (—)" in empty and "10분 내 도달 0/0 (—)" in empty
+    lat = data["summary"]["latency"]
+    for key in ("total", "reached", "within_target", "invalid_timing", "reach_rate", "within_target_rate"):
+        del lat[key]
+    data["summary"]["applications"] = 5
+    lat.update(n=4, unreached=1)
+    report = render(data)
+    assert "미도달 1건" in report and "n=4" in report
+    assert "심사역 도달" not in report and "분 내 도달" not in report
+
+
 def _agent(ok, total, target=0.99):
     rate = ok / total
     return {"target": target, "rate": rate, "ok": ok, "total": total, "degraded": 0, "failed": total - ok,

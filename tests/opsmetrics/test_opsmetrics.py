@@ -109,11 +109,45 @@ def test_latency_counts_unreached_and_received_only():
     assert r["p95_min"] == 19.0 and r["max_min"] == 20.0 and r["met"] is False
 
 
+def test_snapshot_reach_rates():
+    docs = [doc(i, minutes=1) for i in range(20)]
+    docs += [doc(i, reached=False, status="received" if i % 2 else "failed") for i in range(20, 40)]
+    r = latency([project(d) for d in docs])
+    assert (r["total"], r["reached"], r["within_target"], r["unreached"]) == (40, 20, 20, 20)
+    assert (r["reach_rate"], r["within_target_rate"], r["p95_min"]) == (0.5, 0.5, 1)
+    assert r["met"] and not r["insufficient"]
+    empty = latency([])
+    assert empty["reach_rate"] is None and empty["within_target_rate"] is None
+
+
+def test_invalid_timing_and_boundary():
+    edge = latency([doc(1, minutes=10), doc(2, minutes=-1)])
+    assert (edge["invalid_timing"], edge["within_target"], edge["n"]) == (1, 1, 1)
+    assert (edge["reach_rate"], edge["within_target_rate"], edge["p50_min"]) == (1, 0.5, 10)
+
+
+def test_latency_uses_first_transition_even_when_time_invalid():
+    docs = [doc(i) for i in range(4)]
+    for d, transition in zip(docs, [{}, {"at": "bad"}, {"at": 42}, {"at": "2026-11-02T01:01:00"}]):
+        d["timeline"].insert(1, {"status": "awaiting_officer", **transition})
+    r = latency(docs)
+    assert (r["reached"], r["invalid_timing"], r["unreached"]) == (4, 4, 0)
+    assert r["within_target_rate"] == 0 and r["p95_min"] is None
+
+
+def test_latency_includes_zero_and_times_from_receipt_only_if_submission_missing():
+    r = latency([doc(1, minutes=0), doc(2, submitted=False, minutes=2), doc(3, minutes=2),
+                 dict(doc(4), submitted_at="bad")], target_min=1.5)
+    assert (r["reached"], r["within_target"], r["invalid_timing"], r["received_only"]) == (4, 2, 1, 1)
+    assert (r["p50_min"], r["p95_min"]) == (1.5, 2)
+
+
 def test_latency_skips_items_without_any_start_time():
     p = project(doc(1, submitted=False))
     p["received_at"] = None
     r = latency([p, project(doc(2, minutes=4))])
     assert r["n"] == 1 and r["p50_min"] == 4.0
+    assert r["invalid_timing"] == 1 and r["reached"] == 2
 
 
 def test_latency_insufficient_samples():

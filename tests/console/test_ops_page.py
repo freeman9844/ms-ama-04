@@ -120,6 +120,30 @@ def test_latency_target_status_uses_measured_samples(minutes, status):
     assert f"target p95 ≤ 10 min, {status})</td>" in html
 
 
+def test_ops_page_shows_reach_rates_including_in_progress():
+    docs = [projected(i, "Food", "approve") for i in range(4)]
+    docs[1]["timeline"][0]["at"] = (T0 + timedelta(minutes=12)).isoformat()
+    docs[2]["timeline"][0]["at"] = None
+    docs[3].update(timeline=[], status="received")
+    c = client(FakeOps({"demo": docs}))
+    ko = c.get("/ops", headers=AUDITOR_H).text
+    assert "심사역 도달 3/4 (75.0%)" in ko and "10분 내 도달 1/4 (25.0%)" in ko
+    assert "진행 중 포함" in ko and "도달 시간 측정 불가 1건" in ko
+    en = c.get("/ops?lang=en", headers=AUDITOR_H).text
+    assert "Reached officer queue 3/4 (75.0%)" in en and "Within 10 min 1/4 (25.0%)" in en
+    assert "including applications in progress" in en
+
+
+def test_ops_page_omits_reach_rates_for_old_summary(monkeypatch):
+    docs = [projected(1, "Food", "approve")]
+    old = ops_view(docs)
+    for key in ("total", "reached", "within_target", "invalid_timing", "reach_rate", "within_target_rate"):
+        del old["latency"][key]
+    monkeypatch.setattr("console.app.ops_view", lambda docs: old)
+    html = client(FakeOps({"demo": docs})).get("/ops", headers=AUDITOR_H).text
+    assert "p95" in html and "10분 내 도달" not in html and "심사역 도달 1/1" not in html
+
+
 @pytest.mark.parametrize("usage,expected,partial", [
     ([("decision-1", 1000, 100)], "Price unknown", False),
     ([("gpt-5.4-mini", 1000, 100), ("decision-1", 1000, 100)], "$0.0012", True),
