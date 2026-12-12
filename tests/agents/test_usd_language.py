@@ -1,5 +1,6 @@
 import json
 import re
+from dataclasses import replace
 from datetime import date, datetime, timezone
 
 import pytest
@@ -50,6 +51,161 @@ def draft(text):
     ("Offer $700.01 instead.", False), ("Verify the $2 deposit.", False)])
 def test_usd_grounding(text, valid):
     assert (not uw.check_grounding(draft(text), context())) is valid
+
+
+@pytest.mark.parametrize("metric,valid,invalid", [
+    ("M:dscr", "DSCR is 2.0.", "DSCR is -2.0."),
+    ("M:dscr", "DSCR is 2.", "DSCR is − 2."),
+    ("M:dscr", "DSCR is +2.", "DSCR is 200."),
+    ("M:dscr", "DSCR is 1.96.", "DSCR is 2%."),
+    ("M:dscr", "DSCR is 2.04.", "DSCR is 2.041."),
+    ("M:mkt_return_rate_90d", "Returns: 3%.", "Returns: 0.03%."),
+    ("M:mkt_return_rate_90d", "Returns: 0.03.", "Returns: 3."),
+    ("M:mkt_return_rate_90d", "Returns: .03.", "Returns: 0.03 percent."),
+    ("M:mkt_cancel_rate_90d", "Cancellations: 0%.", "Cancellations: 0.001."),
+    ("M:pg_take_rate_trend_pp", "Change: -1.5 pp.", "Change: 1.5 pp."),
+    ("M:pg_take_rate_trend_pp", "Change: -1.5%p.", "Change: 1.5%p."),
+    ("M:pg_offset_rate_trend_pp", "Offset: -0.002.", "Offset: +0.002."),
+    ("M:mkt_review_count", "Reviews: 1,000.", "Reviews: 1,001."),
+    ("M:mkt_review_count", "There are 1,000 reviews.", "There are 1,000 months."),
+    ("M:requested_tenor_months", "Term: 6 months.", "Term: 600 months."),
+    ("M:requested_tenor_months", "A 6-month term.", "A 6-day term."),
+    ("M:requested_tenor_months", "Term: 6 mos.", "There are 6 transactions."),
+    ("M:cash_buffer_days", "Buffer: 20.4 days.", "Buffer: 20 months."),
+    ("M:pg_cash_conversion_days", "Lag: 4.5 business days.", "Lag: 4.5 weeks."),
+    ("M:unknown", "Value: 0.5.", "Value: 50%."),
+    ("M:unknown", "Value: 0.5.", "Value: 0.5x."),
+    ("M:mkt_return_rate_90d", "Returns: 3%.", "Returns: 0.03×."),
+    ("S:2026-10:index", "S:2026-10:index was 1 in 2026-10.", "Index: 100%."),
+    ("S:2026-10:index", "Index: 1×.", "Index: 1%."),
+    ("S:2026-10:revenue_cents", "Revenue: $123.45.", "Revenue: $123.46."),
+    ("P:R109:threshold", "Threshold: 15%.", "Threshold: 0.15%."),
+    ("P:R002:observed", "Coverage: 0.8.", "Coverage: 80%."),
+    ("P:R002:observed", "Coverage: 0.8x.", "Coverage: -0.8×."),
+    ("P:R003:threshold", "Period: 90 days.", "Period: 91 days."),
+    ("P:R003:threshold", "Period: 90 days.", "Verify 90 deposits."),
+    ("P:R113:threshold", "Change: 3 percentage points.", "Change: 300 pp."),
+    ("P:R113:threshold", "Change: 3 pp.", "Change: 3 bps."),
+    ("P:R113:threshold", "Change: 3 pp.", "Change: 3 basis points."),
+    ("P:R113:threshold", "A 3-pp change.", "A 3-basis-point change."),
+    ("P:R999:observed", "Balance: -$700.01.", "Balance: $700.01."),
+])
+def test_typed_claim_numbers(metric, valid, invalid):
+    ctx = context()
+    ctx = replace(ctx,
+        features=dict(ctx.features, mkt_return_rate_90d=0.03, mkt_cancel_rate_90d=0, mkt_review_count=1000,
+                      cash_buffer_days=20.0, pg_cash_conversion_days=4.5),
+        signals=dict(pg_take_rate_trend_pp=-1.5, pg_offset_rate_trend_pp=-0.002, unknown=0.5),
+        monthly=[dict(month="2026-10", revenue_cents=12345, operating_out_cents=0,
+                      debt_service_cents=0, owner_draw_cents=0)],
+        policy=dict(ctx.policy, reason_codes=[
+            dict(code="R109", field="mkt_return_rate_90d", threshold=0.15),
+            dict(code="R002", field="dscr", observed=0.8),
+            dict(code="R003", field="mkt_days_since_suspension", threshold=90.0),
+            dict(code="R113", field="pg_offset_rate_trend_pp", threshold=3.0),
+            dict(code="R999", field="avg_monthly_noi_cents", observed=-70001.0),
+        ]))
+    assert not ctx.check_numbers(valid, [metric])
+    assert ctx.check_numbers(invalid, [metric])
+
+
+@pytest.mark.parametrize("scale", ["K", " k", "M", "B", " thousand", " million", " billion"])
+def test_review_count_rejects_scale_suffixes(scale):
+    ctx = replace(context(), signals={"mkt_review_count": 2})
+    assert not ctx.check_numbers("There are 2 reviews.", ["M:mkt_review_count"])
+    assert ctx.check_numbers(f"There are 2{scale} reviews.", ["M:mkt_review_count"])
+
+
+@pytest.mark.parametrize("field", ["dscr_rules_only", "dscr_semantic", "dscr_after_owner_draw"])
+def test_dscr_signals_support_multiples(field):
+    ctx = replace(context(), signals={field: 4.905})
+    assert not ctx.check_numbers("Coverage is 4.905x.", [f"M:{field}"])
+    assert ctx.check_numbers("Coverage is 4.905%.", [f"M:{field}"])
+
+
+@pytest.mark.parametrize("suffix", ["x", " X", "×", " ×", "-fold", "‑fold", "fold", " times"])
+def test_multiplier_requires_multiple_evidence(suffix):
+    ctx = replace(context(), signals={"mkt_review_count": 2})
+    assert ctx.check_numbers(f"Reviews increased 2{suffix}.", ["M:mkt_review_count"])
+    assert not ctx.check_numbers(f"DSCR is 2{suffix}.", ["M:dscr"])
+
+
+def test_summary_only_uses_cited_evidence():
+    ctx = context()
+    txn = uw.UsdTransaction(**META, txn_id="deposit", booked_on=date(2026, 10, 1), amount_cents=4321,
+                            balance_after_cents=5000, description="Payout", txn_type_code="PG_SETTLE")
+    ctx = replace(ctx, transactions=[txn], policy=dict(ctx.policy, max_amount_cents=600000),
+                  features=dict(ctx.features, mkt_return_rate_90d=0.03))
+    candidate = draft("Review pending deposits.")
+    candidate.summary = "DSCR is 2.0."
+    assert any("summary" in s for s in uw.check_grounding(candidate, ctx))
+    candidate.claims[0].metric_ids.append("M:dscr")
+    assert not uw.check_grounding(candidate, ctx)
+
+    candidate.summary = "Deposit: $43.21."
+    assert any("summary" in s for s in uw.check_grounding(candidate, ctx))
+    candidate.claims[0].txn_ids.append("deposit")
+    candidate.claims[0].metric_ids.remove("M:dscr")
+    candidate.officer_checks = [uw.DraftCheck(text="Verify returns.", metric_ids=["M:mkt_return_rate_90d"])]
+    candidate.counterfactuals = [uw.DraftCounterfactual(metric_id="M:dscr", current=2, target=4,
+                                                        explanation="Higher coverage would help.")]
+    candidate.summary = "Deposit: $43.21. Approve the full requested amount of $5,000. Policy limit: $6,000."
+    assert not uw.check_grounding(candidate, ctx)
+    candidate.summary = "Returns: 3%. DSCR is 2.0. The requested term is 6 months."
+    assert not uw.check_grounding(candidate, ctx)
+    payload = json.loads(uw._reviewer_input(ctx, candidate).split("\n", 1)[1])
+    assert payload["requested_tenor_months"] == 6
+    candidate.summary = "DSCR is 4."
+    assert any("summary" in s for s in uw.check_grounding(candidate, ctx))
+
+
+@pytest.mark.parametrize("unit", ["years", "weeks", "days", "reviews"])
+def test_summary_requires_requested_tenor_in_months(unit):
+    candidate = draft("Review pending deposits.")
+    candidate.summary = f"The requested term is 6 {unit}."
+    assert any("summary" in s for s in uw.check_grounding(candidate, context()))
+
+
+@pytest.mark.parametrize("phrase", ["6 pending deposits", "6 customer reviews"])
+def test_summary_cannot_borrow_counts_from_the_requested_tenor(phrase):
+    candidate = draft("Review pending deposits.")
+    candidate.summary = f"There are {phrase}."
+    assert any("summary" in s for s in uw.check_grounding(candidate, context()))
+
+
+@pytest.mark.parametrize("field,unit", [("mkt_tenure_months", "months"), ("cash_buffer_days", "days")])
+def test_duration_needs_a_unit_in_prose_but_not_in_counterfactual_current(field, unit):
+    ctx = context()
+    ctx = replace(ctx, features={**ctx.features, field: 12})
+    candidate = draft("Review pending deposits.")
+    cf = uw.DraftCounterfactual(metric_id=f"M:{field}", current=12, target=18,
+                                explanation=f"The duration is 12 {unit}.")
+    candidate.counterfactuals = [cf]
+    assert not uw.check_grounding(candidate, ctx)
+    for text in ("The duration is 12.", "There are 12 pending deposits."):
+        cf.explanation = text
+        assert any("counterfactuals[0]" in s for s in uw.check_grounding(candidate, ctx))
+
+
+@pytest.mark.parametrize("suffix", ["pct.", "PCT", "per cent", "per-cent", "percentage", "p.c.", "％"])
+def test_ratio_cannot_use_nonstandard_percent_suffix(suffix):
+    ctx = replace(context(), signals={"mkt_return_rate_90d": 0.03})
+    assert ctx.check_numbers(f"Returns: 0.03 {suffix}", ["M:mkt_return_rate_90d"])
+    assert ctx.check_numbers(f"Returns: 3 {suffix}", ["M:mkt_return_rate_90d"])
+
+
+def test_check_and_counterfactual_use_their_own_typed_evidence():
+    ctx = replace(context(), signals={"pg_unmatched_count": 100})
+    candidate = draft("Review pending deposits.")
+    candidate.officer_checks = [uw.DraftCheck(text="Verify 101 deposits.", metric_ids=["M:pg_unmatched_count"])]
+    candidate.counterfactuals = [uw.DraftCounterfactual(metric_id="M:pg_unmatched_count", current=101,
+                                                        target=90, explanation="There are 100 deposits.")]
+    errors = uw.check_grounding(candidate, ctx)
+    assert any("officer_checks[0]" in s for s in errors)
+    assert any("counterfactuals[0]" in s for s in errors)
+    candidate.counterfactuals[0].current = 100
+    candidate.counterfactuals[0].explanation = "There are 100% unmatched."
+    assert any("counterfactuals[0]" in s for s in uw.check_grounding(candidate, ctx))
 
 
 def test_negative_balance_preserves_sign_separately_from_amount_role():
@@ -125,7 +281,7 @@ def test_english_output_without_translator():
         assert not notices.check_notice(facts, notices.Draft(title=note.title, body=note.body))
     decision = {"outcome": "rereview", "new_decision": "approve", "amount_cents": 70001, "reason": "사람 원문"}
     facts = notices.grievance_facts(META, decision)
-    reply = notices.write_grievance_reply(facts, runner=None, model="g")
+    reply = notices.write_grievance_reply(facts)
     assert "$700.01" in reply.body
     english(reply.body)
     assert decision["reason"] == "사람 원문"
@@ -182,8 +338,7 @@ def test_grievance_snapshot_keeps_product_and_original_reason():
     from journey.grievance import _snapshot
     original = {"decision": "decline", "reason": "감사 원문"}
     record = _snapshot(dict(META, officer_decision=original, policy=dict(META, decision="ineligible", max_amount_cents=0)))
-    reply = notices.write_grievance_reply(notices.grievance_facts(record, dict(outcome="uphold", reason="원문")),
-                                          runner=None, model="g")
+    reply = notices.write_grievance_reply(notices.grievance_facts(record, dict(outcome="uphold", reason="원문")))
     english(reply.body)
     assert record["policy"]["max_amount_cents"] == 0 and record["officer_decision"] == original
 
@@ -225,7 +380,6 @@ def test_alert_rejects_a_korean_signal_and_wrong_unit_without_publishing():
 
 
 def test_product_specific_agent_versions_do_not_poison_the_legacy_cache():
-    from dataclasses import replace
     import httpx
     from agents.runtime import FoundryAgents
     versions = []
@@ -318,15 +472,12 @@ def test_alert_and_chat_reject_mixed_evidence_before_model():
                         "policy": dict(max_amount_krw=70001, decision="refer")})
 
 
-def test_notice_model_cannot_add_a_fee_or_unrecorded_promise():
-    from agents.runtime import AgentRun
-    facts = notices.grievance_facts(META, {"outcome": "uphold", "reason": "original"})
-    class Runner:
-        def run(self, spec, text, handlers):
-            return AgentRun(spec.name, "1", "", notices.Draft(title="Review", body="The decision was upheld. "
-                "We guarantee approval next time and a $7.999 fee."), [], 1, 1, ())
-    reply = notices.write_grievance_reply(facts, runner=Runner(), model="g")
-    assert reply.source == "template" and "fee" not in reply.body
+def test_grievance_reply_cannot_add_a_fee_or_unrecorded_promise():
+    promise = "We guarantee approval next time and a $7.999 fee."
+    facts = notices.grievance_facts(META, {"outcome": "uphold", "reason": promise})
+    reply = notices.write_grievance_reply(facts)
+    assert reply.source == "template" and "fee" not in reply.body and "guarantee" not in reply.body
+    assert notices.check_grievance_reply(facts, notices.Draft(title=reply.title, body=f"{reply.body} {promise}"))
 
 
 def test_english_officer_edit_cannot_turn_collection_into_new_credit():
@@ -388,7 +539,7 @@ def test_grievance_can_explain_recorded_policy_evidence_not_borrower_text():
            "policy": {**META, "reason_codes": [{"code": "R002", "message": "DSCR below 1.0",
                                                "field": "dscr", "observed": 0.8, "threshold": 1.0}]}}
     facts = notices.grievance_facts(app, {"outcome": "uphold", "reason": "감사 원문"})
-    note = notices.write_grievance_reply(facts, runner=None, model="g")
+    note = notices.write_grievance_reply(facts)
     assert "DSCR below 1.0" in note.body and not notices.check_grievance_reply(
         facts, notices.Draft(title=note.title, body=note.body))
 
@@ -438,7 +589,7 @@ def test_upheld_approval_renders_original_amount_not_policy_limit():
     app = dict(META, officer_decision=dict(decision="approve", amount_cents=70001),
                policy=dict(META, decision="eligible", max_amount_cents=90000))
     facts = notices.grievance_facts(app, dict(outcome="uphold", reason="Recorded reason"))
-    note = notices.write_grievance_reply(facts, runner=None, model="g")
+    note = notices.write_grievance_reply(facts)
     assert "$700.01" in note.body and "$900.00" not in note.body and "upheld" in note.body
 
 

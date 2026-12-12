@@ -8,9 +8,54 @@ def test_classifier_and_reviewer():
             {"review": {"passed": True, "rounds": 3}, "has_run": True, "has_assessment": True, "flags": []},
             {"has_run": True, "has_assessment": False, "flags": ["assessment_unavailable", "review_not_passed"]}]
     q = quality_rows(QualityInputs(apps=apps))
-    assert (q["txn-classifier"].total, q["txn-classifier"].adopted, q["txn-classifier"].extra) == (2, 1, 25.0)
+    assert (q["txn-classifier"].total, q["txn-classifier"].adopted, q["txn-classifier"].extra) == (1, 0, 25.0)
     assert (q["underwriting-reviewer"].total, q["underwriting-reviewer"].adopted, q["underwriting-reviewer"].extra) == (3, 1, 2.0)
     assert (q["underwriting-analyst"].total, q["underwriting-analyst"].adopted, q["underwriting-analyst"].extra) == (3, 2, 1)
+
+
+def test_classifier_recovery_and_unresolved():
+    outage = {"unique_descriptions": 1, "cache_hits": 0, "decision_errors": 1, "fallback_items": 1,
+              "fallback_errors": 1, "fallback_resolved": 0, "unresolved": 1}
+    recovery = {**outage, "fallback_errors": 0, "fallback_resolved": 1, "unresolved": 0}
+    failed = quality_rows(QualityInputs(apps=[{"classification": {"metrics": outage}}] * 10))["txn-classifier"]
+    recovered = quality_rows(QualityInputs(apps=[{"classification": {"metrics": recovery}}] * 10))["txn-classifier"]
+    assert (failed.total, failed.adopted, failed.rate) == (10, 0, 0)
+    assert recovered.rate == 100
+    assert dict(failed.details)["Execution success"] == 100
+    assert dict(failed.details)["Fallback recovery"] == 0
+    assert dict(recovered.details)["Fallback recovery"] == 100
+
+
+def test_classifier_missing_denominators():
+    apps = [{"classification": {"metrics": m}} for m in (
+        {"unique_descriptions": 0, "unresolved": 0, "fallback_items": 0, "fallback_resolved": 0},
+        {"unique_descriptions": 5, "unresolved": None, "fallback_items": 1},
+        {"unresolved": 0, "fallback_resolved": 1},
+        {"unique_descriptions": 1, "unresolved": False},
+    )]
+    empty = quality_rows(QualityInputs(apps=apps))["txn-classifier"]
+    assert empty.total == 0 and empty.rate is None
+    assert dict(empty.details)["Fallback recovery"] is None
+    assert dict(empty.details)["Unique descriptions resolved"] is None
+    assert dict(empty.details)["Unique descriptions unresolved"] is None
+    assert dict(empty.details)["Execution success"] == 100
+    assert dict(quality_rows(QualityInputs())["txn-classifier"].details)["Execution success"] is None
+
+
+def test_classifier_weights_details_by_items_with_matching_counts():
+    apps = [
+        {"classification": {"metrics": {"unique_descriptions": 6, "unresolved": 2, "cache_hits": 1,
+                                        "fallback_items": 3, "fallback_resolved": 1}}},
+        {"classification": {"metrics": {"unique_descriptions": 2, "unresolved": 0, "cache_hits": 1,
+                                        "fallback_items": 1, "fallback_resolved": 1}}},
+        {"classification": {"metrics": {"unique_descriptions": 2, "cache_hits": 0, "fallback_items": 2}}},
+        {"classification": {"error": "Timeout"}},
+        {"classification": None},
+    ]
+    q = quality_rows(QualityInputs(apps=apps))["txn-classifier"]
+    assert (q.total, q.adopted, q.extra) == (3, 1, 75)
+    assert dict(q.details) == {"Execution success": 75, "Unique descriptions resolved": 75,
+                               "Unique descriptions unresolved": 25, "Fallback recovery": 50}
 
 
 def test_analyst_denominator_excludes_applications_without_a_run():
@@ -50,7 +95,7 @@ def test_missing_fields_are_skipped():
                                  {"classification": {"metrics": None}, "review": {"passed": None, "rounds": None}}],
                            ew_lines=[{}], proposals=[{}], notice_sources=[None], reply_sources=[None])
     q = quality_rows(inputs)
-    assert q["txn-classifier"].total == 1 and q["txn-classifier"].extra is None
+    assert q["txn-classifier"].total == 0 and q["txn-classifier"].extra is None
     assert q["underwriting-reviewer"].total == 1 and q["underwriting-reviewer"].extra is None
     rest = {k: v for k, v in q.items() if k not in ("txn-classifier", "underwriting-reviewer")}
     assert all(v.total == 0 and v.rate is None for v in rest.values())

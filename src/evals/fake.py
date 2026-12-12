@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from agents.officer_answers import PLACEHOLDER
 from agents.txn_classify import ABSTAIN, SYSTEMONE_PATH
 
 _KEYWORDS: tuple[tuple[str, str], ...] = (
@@ -41,6 +42,7 @@ class FakeAzure:
         self._lock = threading.Lock()
         self._n = 0
         self.agents: dict[str, dict[str, Any]] = {}
+        self._versions: dict[str, list[dict[str, Any]]] = {}
         self.conversations: dict[str, dict[str, Any]] = {}
         self.deleted: list[str] = []
 
@@ -56,8 +58,11 @@ class FakeAzure:
             label = guess(body["state"]["description"])
             return httpx.Response(200, json={"answers": {"category": {"choice": label, "confidence": 0.9 if label != ABSTAIN else 0.3}}})
         if m := re.fullmatch(r"/agents/([^/]+)/versions", path):
-            self.agents[m.group(1)] = body["definition"]
-            return httpx.Response(200, json={"name": m.group(1), "version": "1"})
+            name = m.group(1)
+            self.agents[name] = body["definition"]
+            versions = self._versions.setdefault(name, [])
+            versions.append(body["definition"])
+            return httpx.Response(200, json={"name": name, "version": str(len(versions))})
         if path == "/openai/v1/conversations" and method == "POST":
             cid = self._id("conv")
             self.conversations[cid] = {}
@@ -76,8 +81,10 @@ class FakeAzure:
         return httpx.Response(404, json={"error": f"fake: {method} {path}"})
 
     def _respond(self, body: dict[str, Any]) -> httpx.Response:
-        name = body["agent_reference"]["name"]
-        definition = self.agents[name]
+        # 도우미의 생성·검토는 같은 이름의 서로 다른 버전을 번갈아 호출한다.
+        ref = body["agent_reference"]
+        name = ref["name"]
+        definition = self._versions[name][int(ref["version"]) - 1] if ref.get("version") else self.agents[name]
         output_name = definition["text"]["format"]["name"]
         state = self.conversations.setdefault(body["conversation"], {})
         payload = body["input"]
@@ -103,6 +110,37 @@ class FakeAzure:
     def _txn_labels(self, state: dict[str, Any], text: str, results: list[Any]) -> Any:
         items = json.loads(text)["items"]
         return {"items": [{"key": i["key"], "label": guess(i["description"])} for i in items]}
+
+    def _officer_draft(self, state: dict[str, Any], text: str, results: list[Any]) -> Any:
+        payload = json.loads(text)
+        question = payload["question"].lower()
+        paths = []
+        if "dscr" in question:
+            answer = "DSCR is [[e:cashflow.features.dscr]]."
+        elif "return rate" in question:
+            answer = "The return rate is [[e:cashflow.features.mkt_return_rate_90d]]."
+        elif "policy limit" in question:
+            answer = "The policy limit is [[e:policy.max_amount_cents]]."
+        elif "officer" in question:
+            answer = "Policy: [[e:policy.decision]]. Officer decision: [[e:officer_decision.decision]]."
+        elif "settlement" in question and not payload["facts"]["cashflow.settlement.available"]["value"]:
+            answer = "The settlement data are unavailable, so reconciliation cannot be verified."
+            paths = ["cashflow.settlement.available"]
+        elif "rank" in question and payload["facts"]["marketplace.truncated"]["value"]:
+            answer = "The platform list is incomplete, so a full ranking is not possible."
+            paths = ["marketplace.truncated"]
+        else:
+            answer = "The requested amount is [[e:application.requested_amount_cents]]."
+            if "term" in question:
+                answer += " The term is [[e:application.requested_tenor_months]] months."
+        paths.extend(PLACEHOLDER.findall(answer))
+        return {"blocks": [{"kind": "answer", "text": answer, "evidence_paths": paths}]}
+
+    def _officer_review(self, state: dict[str, Any], text: str, results: list[Any]) -> Any:
+        payload = json.loads(text)
+        issues = [{"block_index": i, "code": "unsupported"} for i, block in enumerate(payload["draft"]["blocks"])
+                  if not all(path in payload["facts"] for path in block["evidence_paths"])]
+        return {"passed": not issues, "issues": issues}
 
     def _analyst_draft(self, state: dict[str, Any], text: str, results: list[Any]) -> Any:
         if not results:

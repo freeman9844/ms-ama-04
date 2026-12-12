@@ -43,6 +43,15 @@ def test_create_if_absent_propagates_other_errors(cosmos):
         store.create_if_absent("loans", {"id": "app-1", "loan_id": "app-1"})
 
 
+def test_pending_raw_repairs_scans_purpose_end_across_partitions(cosmos):
+    store, container, _ = cosmos
+    container.query_items.return_value = iter(["c-1", "c-2"])
+    assert store.pending_raw_repairs() == ["c-1", "c-2"]
+    call = container.query_items.call_args
+    assert call.kwargs["enable_cross_partition_query"] is True
+    assert "IS_OBJECT(c.purpose_end_pending)" in call.args[0]
+
+
 @pytest.mark.parametrize("existing", [True, False])
 def test_contact_batch_conditions_every_write_in_the_loan_partition(cosmos, existing):
     store, container, _ = cosmos

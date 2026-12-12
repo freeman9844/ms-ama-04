@@ -41,11 +41,20 @@
 {% set per_app = cost_value(s.ai_cost.per_application_usd) %}
 {% set scope_note = cost_scope(s.ai_cost.per_application_usd, s.ai_cost.unpriced_calls) %}
 <div class="grid-4">
-  {{ ch.gauge(ui.latency, _("Received → awaiting officer p95"), _("%(n)s min", n=s.latency.p95_min|num) if s.latency.p95_min is not none else s.latency.p95_min|num, _("Target ≤ %(n)s min", n=s.latency.target_min|num(0)) ~ " · " ~ latency_status, ui.latency_tone) }}
+  {{ ch.gauge(ui.latency, _("Time to officer queue p95 (reached only)"), _("%(n)s min", n=s.latency.p95_min|num) if s.latency.p95_min is not none else s.latency.p95_min|num, _("Target ≤ %(n)s min", n=s.latency.target_min|num(0)) ~ " · " ~ latency_status, ui.latency_tone) }}
   {{ ch.gauge(ui.success, _("Agent step success rate"), s.agent_success.rate|pct, _("target %(v)s", v=s.agent_success.target|pct), ui.success_tone) }}
   {{ ch.kpi(_("Sample size"), _("%(n)s", n=s.latency.n), _("Too few samples (under 20)") if s.latency.insufficient else _("p50 %(p50)s min · max %(max)s min", p50=s.latency.p50_min|num, max=s.latency.max_min|num), "neutral" if s.latency.insufficient else "blue") }}
   {{ ch.kpi(_("AI cost (per application)"), per_app, (scope_note ~ " · " if scope_note else "") ~ _("Excludes cache discounts"), "purple") }}
 </div>
+
+{% if s.latency.total is defined %}
+<p class="note">
+  {{ _("All applications, including applications in progress:") }}
+  {{ _("Reached officer queue %(n)s/%(total)s (%(rate)s)", n=s.latency.reached, total=s.latency.total, rate=s.latency.reach_rate|pct) }} ·
+  {{ _("Within %(minutes)s min %(n)s/%(total)s (%(rate)s)", minutes="%g"|format(s.latency.target_min), n=s.latency.within_target, total=s.latency.total, rate=s.latency.within_target_rate|pct) }} ·
+  {{ _("Time to officer queue unavailable: %(n)s", n=s.latency.invalid_timing) }}
+</p>
+{% endif %}
 
 <div class="grid-4">
   {{ ch.kpi(_("Awaiting officer now"), _("%(n)s", n=s.sla.awaiting), _("Includes SLA-breached"), "amber" if s.sla.awaiting else "neutral") }}

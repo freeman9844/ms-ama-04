@@ -175,13 +175,17 @@ def test_grievance_facts_come_from_record_only():
         grievance_facts({**APPLICATION, "policy": {"decision": "refer"}}, uphold())
 
 
-def test_grievance_reply_is_the_recorded_template_without_model_call():
-    runner = FakeRunner(Draft(title="Result", body="Approved for $9,999.00."))
+def test_grievance_reply_is_the_recorded_template_without_model_call(monkeypatch):
+    def unexpected_run(*args, **kwargs):
+        pytest.fail("Grievance replies must not run a model")
+
+    monkeypatch.setattr("agents.agent_session._Session.run", unexpected_run)
     facts = grievance_facts(APPLICATION, rereview())
-    reply = write_grievance_reply(facts, runner=runner, model="m")
-    assert reply.source == "template" and runner.calls == []
+    reply = write_grievance_reply(facts)
+    assert reply.source == "template" and reply.record == {}
     assert "conditionally approved" in reply.body and "$3,000.00" in reply.body
     assert check_grievance_reply(facts, template_grievance_reply(facts)) == []
     assert check_grievance_reply(facts, Draft(title="Result", body="Approved.")) != []
-    up = write_grievance_reply(grievance_facts(APPLICATION, uphold()), runner=None, model="m")
+    up = write_grievance_reply(grievance_facts(APPLICATION, uphold()))
+    assert up.source == "template" and up.record == {}
     assert "upheld" in up.body and "Debt service coverage is low" in up.body

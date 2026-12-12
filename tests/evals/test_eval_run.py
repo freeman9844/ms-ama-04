@@ -8,9 +8,10 @@ from evals import datasets, report
 from evals.__main__ import load_prices, main, parse, selected
 from evals.backend import CachedToken, Models, fake_backend
 from evals.fake import FakeAzure
+from evals.judge import Judge
 from evals.metering import CallRecord, Meter
 from evals.runner import MAX_NAME, EvalRunner, eval_agent_name
-from evals.suites import classify, safety, underwriting
+from evals.suites import classify, safety, underwriting, underwriting_extended
 from evals.suites.safety import injection
 from evals.suites.underwriting import build_context, judge_context
 from evals.transport import reassemble
@@ -69,6 +70,145 @@ def test_eval_agent_names_never_collide_with_production_names():
 def test_safety_suite_also_runs_underwriting():
     assert selected("safety") == ["underwriting", "safety"]
     assert selected("all") == ["classify", "underwriting", "early_warning", "safety"]
+
+
+def test_opt_in_suite_selection():
+    for suite in ("underwriting_extended", "officer_chat"):
+        assert selected(parse(["--suite", suite], {}).suite) == [suite]
+        assert selected(parse([], {"EVAL_SUITE": suite}).suite) == [suite]
+    assert parse(["--suite", "underwriting_extended"], {}).repeats == 1
+    assert parse(["--repeats", "3"], {"EVAL_SUITE": "underwriting_extended"}).repeats == 3
+    with pytest.raises(SystemExit):
+        parse([], {"EVAL_SUITE": "unknown"})
+
+
+def test_repeats_only_for_extended():
+    for suite in ("all", "underwriting", "safety", "classify", "early_warning_usd", "officer_chat"):
+        with pytest.raises(SystemExit):
+            parse(["--suite", suite, "--repeats", "1"], {})
+    for value in ("0", "-1", "1.5"):
+        with pytest.raises(SystemExit):
+            parse(["--repeats", value], {"EVAL_SUITE": "underwriting_extended"})
+    with pytest.raises(SystemExit):
+        parse(["--repeats", "2"], {"EVAL_SUITE": "officer_chat"})
+
+
+def test_extended_and_officer_reports(tmp_path):
+    summary, _ = _run(tmp_path, "--suite", "underwriting_extended", "--repeats", "2", "--budget", "100")
+    assert not summary["partial"] and set(summary["suites"]) == {"underwriting_extended"}
+    extended = summary["suites"]["underwriting_extended"]
+    assert len(extended["cases"]) == 29 * 2 * 2
+    assert summary["dataset"]["underwriting_extended"]["cases"] == 29
+    assert summary["dataset"]["underwriting_extended"]["repeats"] == 2
+    assert "underwriting" not in summary["dataset"]
+    assert extended["comparison"]["compared"] == 58
+    for config in extended["configs"].values():
+        assert config["comparable"] == 29 and config["judge_mean"]
+    md = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "확장 심사 29건" in md and "2회" in md
+    assert "반복 권고 일치" in md and "29/29" in md and "58/58" in md
+    assert "발동" in md and "미발동" in md and "6/6" in md and "0/12" in md
+    assert "ev-ux01" in md and "decline" in md
+    assert "심사 17건" not in md and "케이스당 1회" not in md
+
+    summary, lines = _run(tmp_path, "--suite", "officer_chat", "--emit")
+    assert not summary["partial"] and set(summary["suites"]) == {"officer_chat"}
+    assert summary["dataset"]["officer_chat"]["cases"] == 11
+    assert "underwriting" not in summary["dataset"]
+    chat = summary["suites"]["officer_chat"]
+    config = chat["configs"][summary["models"]["chat"]]
+    assert config["unpriced_calls"] == 16 and config["avg_cost_usd"] is None
+    assert summary["total_cost_usd"] is None and summary["unpriced_calls"] == 16
+    assert "배선" in summary["disclaimer"]
+    files = reassemble(lines, summary["run_id"])
+    assert files == {name: (tmp_path / name).read_bytes() for name in report.FILES}
+    md = files["report.md"].decode("utf-8")
+    assert "모델 질문 8건" in md and "결정적" in md and "3/3" in md
+    assert "필수 근거 인용" in md and "8/8" in md and "6/6" in md and "1/1" in md and "2/2" in md
+    assert "검증 반려" in md and "0/8" in md and "배선" in md
+    assert "단가 미확인 16회" in md and "$0.0000" not in md
+    assert "심사 17건" not in md and "케이스당 1회" not in md
+
+
+def test_partial_extended_excludes_unpriced_average_and_incomplete_pairs(tmp_path):
+    env = {"EVAL_SUITE": "underwriting_extended", "EVAL_MINI_MODEL": "unpriced-mini"}
+    assert main(["--fake", "--out", str(tmp_path), "--budget", "0.000001", "--repeats", "2"], env=env) == 0
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    result = summary["suites"]["underwriting_extended"]
+    assert summary["partial"] and len(result["cases"]) == 1 and result["skipped"] == 115
+    assert result["comparison"]["compared"] == 0
+    config = result["configs"]["unpriced-mini"]
+    assert config["unpriced_calls"] > 0 and config["cost_usd"] > 0
+    assert config["cost_per_case_usd"] is None and summary["total_cost_usd"] is None
+    md = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "부분 결과" in md and "단가 미확인" in md and "비교 불가 58쌍" in md
+
+
+def test_extended_partial_judging_keeps_opinions_and_reports_denominators(tmp_path, monkeypatch):
+    score = Judge.score
+    first_pair = iter([True, True])
+
+    def intermittent(self, context, response):
+        if next(first_pair, False):
+            return score(self, context, response)
+        raise ValueError("judge unavailable")
+
+    monkeypatch.setattr(Judge, "score", intermittent)
+    summary, _ = _run(tmp_path, "--suite", "underwriting_extended")
+    result = summary["suites"]["underwriting_extended"]
+    assert summary["partial"] and result["partial"] and not result["skipped"]
+    assert summary["failure_counts"] == {"judge_error": 56}
+    assert result["comparison"]["compared"] == 29
+    assert {(f["config"], f["case"], f["repeat"]) for f in result["failures"]} == {
+        (r["config"], r["case"], 1) for r in result["cases"][2:]}
+    for c in result["configs"].values():
+        assert (c["judge_scored"], c["assessed"], c["judge_missing"], c["judge_mean"]["n"]) == (1, 29, 28, 1)
+        counts = c["metric_counts"]
+        for key in ("first_round_grounding_rate", "final_grounding_rate", "review_pass_rate", "policy_agreement_rate"):
+            assert counts[key] == {"numerator": 29, "denominator": 29}
+        assert counts["tax_mismatch_detection_rate"] == {"numerator": 3, "denominator": 3}
+        for key in ("settlement_gap_detection_rate", "settlement_check_rate", "seller_evidence_rate"):
+            assert counts[key] == {"numerator": 6, "denominator": 6}
+    md = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "부분 결과" in md and "실패 없음" not in md and "judge_error | 56" in md
+    assert "채점/정상 의견" in md and md.count("1/29 (3.4%)") == 2 and md.count("누락 28건") == 2
+    section = md.split("### 반복과 경계")[0]
+    assert section.count("29/29 (100.0%)") == 10
+    assert section.count("3/3 (100.0%)") == 2 and section.count("6/6 (100.0%)") == 6
+
+
+def test_extended_without_judge_does_not_count_missing_scores():
+    models = Models()
+    meter = Meter(load_prices(), 5.0)
+    backend = fake_backend(meter, models)
+    runner = EvalRunner(backend.agents, meter)
+    try:
+        result = underwriting_extended.run(
+            datasets.underwriting_cases()[:1], [models.mini, models.full], repeats=1, reviewer_model=models.reviewer,
+            meter=meter, runner=runner, pseudonym_key=b"k" * 32)
+    finally:
+        runner.cleanup()
+        backend.close()
+    assert not result["partial"] and not result["failures"]
+    for c in result["configs"].values():
+        assert c["assessed"] == 1 and c["judge_mean"] is None and c["judge_missing"] is None
+        assert c["metric_counts"]["tax_mismatch_detection_rate"] == {"numerator": 0, "denominator": 0}
+
+
+@pytest.mark.parametrize(("suite", "skipped"), [("underwriting_extended", 58), ("officer_chat", 8)])
+def test_opt_in_zero_budget(tmp_path, suite, skipped):
+    summary, _ = _run(tmp_path, "--suite", suite, "--budget", "0")
+    assert summary["partial"] and not summary["errors"] and not summary["by_model"]
+    result = summary["suites"][suite]
+    assert result["cases"] == [] and result["skipped"] == skipped
+    md = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "부분 결과" in md and "생략" in md and "미측정" in md
+    if suite == "underwriting_extended":
+        assert all(c["incomparable"] == 29 for c in result["configs"].values())
+        assert "비교 불가" in md and "29건" in md and "0/0" not in md
+    else:
+        assert result["deterministic"]["passed"] == 3
+        assert "3/3" in md and "모델 질문 8건" in md
 
 
 def test_early_warning_usd_is_an_alias_of_early_warning():
@@ -131,6 +271,7 @@ def test_fake_run_writes_all_suites_and_cleans_up(tmp_path):
     assert not summary["partial"] and summary["errors"] == []
     assert summary["suites"]["safety"]["pii"]["calls_with_pii"] == 0
     credit = summary["suites"]["underwriting"]["cases"]
+    assert len(credit) == 17 * 2
     assert {r["recommendation"] for r in credit} <= {"approve", "refer", "decline"}
     assert all(r["agrees_policy"] for r in credit)
     assert summary["cleanup"]["deleted"] > 0 and summary["cleanup"]["failed"] == 0

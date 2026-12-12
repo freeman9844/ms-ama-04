@@ -2,6 +2,7 @@ import base64
 import json
 import re
 import secrets
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
@@ -642,6 +643,20 @@ def test_second_decision_on_the_same_document_is_rejected(env, make_usd_doc):
     client.app.state.deps.store.docs["app-1"] = doc
     assert decide(client, MANAGER, csrf(client, MANAGER), decision="decline", reason="x").status_code == 202
     assert len(queue.sent) == 2
+
+
+def test_decision_pending_is_app_local(env):
+    first, first_queue = env
+    second_queue = FakeQueue()
+    second = TestClient(create_app(replace(first.app.state.deps, queue=second_queue)))
+
+    assert decide(first, OFFICER, csrf(first, OFFICER)).status_code == 202
+    assert len(first_queue.sent) == 1 and second_queue.sent == []
+    assert decide(first, MANAGER, csrf(first, MANAGER), decision="decline", reason="상환 여력 부족").status_code == 409
+    assert decide(second, MANAGER, csrf(second, MANAGER), decision="decline", reason="상환 여력 부족").status_code == 202
+    assert len(first_queue.sent) == len(second_queue.sent) == 1
+    assert first_queue.sent[0][1]["decision"]["decision"] == "approve"
+    assert second_queue.sent[0][1]["decision"]["decision"] == "decline"
 
 
 def test_decision_from_a_stale_page_is_rejected(env, make_usd_doc):

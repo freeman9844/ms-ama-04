@@ -1,5 +1,6 @@
 import json
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -88,6 +89,106 @@ def test_agents_match_gateway_connections_and_bicep():
     tpm = {n: int(v) for n, v in re.findall(r"\{ name: '(gw-[a-z-]+)', tpm: (\d+) \}", text)}
     assert [(a.name, a.subscription) for a in AGENTS] == [(k, v) for k, v in CONNECTIONS.items() if k != "gateway-probe"]
     assert all(a.tpm == tpm[a.subscription] for a in AGENTS)
+
+
+def _default_deployment_capacity():
+    main = (ROOT / "infra" / "main.bicep").read_text(encoding="utf-8")
+    for sku in ("chatModelSku", "decisionModelSku"):
+        assert re.search(rf"^param {sku} string = 'GlobalStandard'", main, re.M)
+    deployments = main.split("var modelDeployments = [", 1)[1].split("]", 1)[0]
+    # 기본 SKU의 삼항식 참 분기 또는 고정 용량만 읽는다. Decision은 모델명이 아닌 배포 별칭을 쓴다.
+    rows = re.findall(
+        r"^\s*\{ name: '([^']+)', (?:deploymentName: '([^']+)', )?format: [^{}]+?"
+        r"capacity: (?:chatModelSku == 'GlobalStandard' \? )?(\d+)(?: : \d+)? \}",
+        deployments, re.M,
+    )
+    return {alias or name: int(capacity) for name, alias, capacity in rows}
+
+
+def _env_models(module):
+    # 선언이 없을 때만 폴백을 허용한다. 변수·식은 오프라인에서 배포명을 확정할 수 없다.
+    models = {}
+    module = re.sub(r"^[ \t]*//.*$|/\*[\s\S]*?\*/", "", module, flags=re.M)
+    for entry in re.finditer(r"\bname\s*:\s*'(\w+_MODEL|DECISION_DEPLOYMENT)'", module):
+        name = entry[1]
+        literal = re.match(r"\s*,?\s*value\s*:\s*'([\w.-]+)'\s*\}", module[entry.end():])
+        assert literal, f"{name} must have a literal deployment name"
+        models[name] = literal[1]
+    return models
+
+
+@pytest.mark.parametrize("module", [
+    """
+    envVars: [
+      { name: 'CHAT_MODEL', value: 'gpt-6-luna' }
+      { name: 'TRANSLATE_MODEL', value: translateModel }
+    ]
+    """,
+    "envVars: [{ name: 'CHAT_MODEL', value: 'gpt-6-luna' }, { name: 'TRANSLATE_MODEL', value: settings.translate }]",
+])
+def test_console_translate_variable_cannot_fall_back_to_chat(module):
+    with pytest.raises(AssertionError, match="TRANSLATE_MODEL"):
+        _env_models(module)
+
+
+def test_commented_translation_override_keeps_chat_fallback():
+    module = """envVars: [
+      { name: 'CHAT_MODEL', value: 'gpt-6-luna' }
+      /* Inactive override:
+      { name: 'TRANSLATE_MODEL', value: translateModel }
+      */
+    ]"""
+    assert _env_models(module) == {"CHAT_MODEL": "gpt-6-luna"}
+
+
+def test_active_model_configuration():
+    from evals.backend import Models
+    from journey.activities import Deps
+    from journey.metering import DECISION_MODEL
+    from opsmetrics.prices import load_prices
+
+    resources = (ROOT / "infra" / "resources.bicep").read_text(encoding="utf-8")
+
+    def module(name):
+        return resources.split(f"module {name} ", 1)[1].split("\n}", 1)[0]
+
+    function_settings = dict(re.findall(r"^\s*(\w+_MODEL|DECISION_DEPLOYMENT):\s*'?([^'\s]+)", module("functions"), re.M))
+    assert {"DATA_ASSEMBLY_MODEL", "GRIEVANCE_MODEL"}.isdisjoint(function_settings)
+    roles = {
+        "underwriting-analyst": "ANALYST_MODEL", "underwriting-reviewer": "REVIEWER_MODEL",
+        "txn-classifier": "CLASSIFIER_MODEL", "early-warning-investigator": "EW_MODEL",
+        "collections-agent": "COLLECTIONS_MODEL", "consent-notice-agent": "NOTICE_MODEL",
+        "console-translator": "TRANSLATE_MODEL", "officer-assistant": "CHAT_MODEL",
+    }
+    assert roles.keys() == {a.name for a in AGENTS} - UNUSED_AGENTS
+    defaults = {key: getattr(Deps, key.lower()) for key in roles.values() if key != "CHAT_MODEL"}
+    assert function_settings == {**defaults, "DECISION_DEPLOYMENT": DECISION_MODEL}
+
+    models = Models()
+    console = _env_models(module("caConsole"))
+    assert console["CHAT_MODEL"] == models.chat
+    assert console.get("TRANSLATE_MODEL", console["CHAT_MODEL"]) == function_settings["TRANSLATE_MODEL"]
+    eval_job = _env_models(module("evalJob"))
+    assert eval_job == {
+        "EVAL_FULL_MODEL": models.full, "EVAL_MINI_MODEL": models.mini, "REVIEWER_MODEL": models.reviewer,
+        "EVAL_JUDGE_MODEL": models.judge, "DECISION_DEPLOYMENT": models.decision,
+    }
+    capacity = _default_deployment_capacity()
+    prices = load_prices()
+    configured = {**function_settings, "CHAT_MODEL": console["CHAT_MODEL"]}
+    active = set(configured.values()) | set(eval_job.values())
+    assert active <= capacity.keys()
+    assert active <= prices.keys()
+    assert prices["gpt-6-luna"]["input_per_1m"] is None
+    assert prices["gpt-6-luna"]["output_per_1m"] is None
+
+    # 한 연결을 공유하는 즉시·사전 번역은 한 번만 센다. 평가와 별도 Decision API는 합산하지 않는다.
+    total = Counter()
+    for agent in AGENTS:
+        if agent.name in roles:
+            total[configured[roles[agent.name]]] += agent.tpm
+    for deployment, tpm in total.items():
+        assert tpm <= capacity[deployment] * 1_000, deployment
 
 
 def test_alert_target_covers_shared_alerts_with_known_nodes():

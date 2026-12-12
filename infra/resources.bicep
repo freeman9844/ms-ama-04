@@ -602,7 +602,6 @@ module functions 'modules/functions.bicep' = {
       COSMOS_DATABASE: cosmos.outputs.databaseName
       DATA_BLOB_ENDPOINT: stData.outputs.blobEndpoint
       AI_PROJECT_ENDPOINT: aiProjectEndpoint
-      DATA_ASSEMBLY_MODEL: 'gpt-5.6-luna'
       AI_ACCOUNT_ENDPOINT: 'https://${names.ais}.services.ai.azure.com'
       DECISION_DEPLOYMENT: 'decision-1-1'
       ANALYST_MODEL: 'gpt-5.6-sol'
@@ -611,7 +610,6 @@ module functions 'modules/functions.bicep' = {
       EW_MODEL: 'gpt-5.6-luna'
       COLLECTIONS_MODEL: 'gpt-5.6-luna'
       NOTICE_MODEL: 'gpt-5.6-luna'
-      GRIEVANCE_MODEL: 'gpt-5.6-luna'
       TRANSLATE_MODEL: 'gpt-6-luna'
       // 사전 번역 대상 언어(쉼표 구분). 영어 레코드를 이 언어들로 미리 번역해 translations에 쌓는다.
       TRANSLATION_TARGETS: 'ko'
@@ -875,13 +873,14 @@ module opsJob 'modules/eval-job.bicep' = {
 // ── AI 게이트웨이(APIM) ────────────────────────────────────────────────
 // 에이전트마다 제품·구독·Foundry 연결 하나. TPM은 Task 11 실측(운영 부하+평가) 피크 기준입니다.
 // gw-analyst 250K는 GlobalStandard gpt-5.6-sol 배포 용량(250K, 평가 Job과 공유), gw-early-warning 150K는 gpt-5.6-luna 배포 용량 300K(main.bicep) 안에 듭니다.
-// luna를 쓰는 게이트웨이 합계: 조기경보 150K + 소형 에이전트 130K = 280K ≤ 300K.
+// gpt-5.6-luna 운영 한도 합계: 조기경보 150K + 검토·분류 폴백·추심·동의 안내 85K = 235K ≤ 300K.
+// 데이터 수집·이의 회신은 모델을 호출하지 않습니다. 과거 지표 비교를 위해 두 연결은 유지합니다.
 // gw-reviewer 50K: 15K에서 7일간 호출의 27%가 429였고 성공 호출의 1분 피크가 25.4K였습니다(2026-11-28 App Insights).
 // gw-analyst 250K·gw-data-assembly 40K: 2026-11-28 44건 부하(4건/분)에서 150K·17K 한도에 호출의 29%·48%가 429였고
 // 1분 피크가 162K·36.5K였습니다(ops/reports/load-20261128052837).
 // 인라인 재생은 13주(2026-11-30부터 26주) 조사를 몇 분 안에 연달아 돌려 429가 나기 쉽습니다(2026-11-08, gpt-5.4 1분 피크 85.9K).
 // 조기경보 조사는 429를 지수 백오프로 최대 5번 다시 보냅니다(src/agents/early_warning.py EW_THROTTLE_RETRIES).
-// gw-officer-chat 200K + gw-translator 50K(콘솔 영문 화면 기계 번역, 캐시됨) = gpt-6-luna 배포 용량 250K(main.bicep).
+// gw-officer-chat 200K + gw-translator 50K(콘솔 즉시 번역·Functions 사전 번역 공유) = gpt-6-luna 배포 용량 250K(main.bicep).
 // DataZoneStandard는 배포 용량이 100K라 APIM TPM보다 배포 한도가 먼저 걸립니다.
 // src/agents/gateway.py CONNECTIONS와 이름이 같아야 합니다(테스트가 교차 확인).
 var gateways = [

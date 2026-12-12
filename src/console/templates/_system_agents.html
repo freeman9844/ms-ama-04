@@ -27,11 +27,19 @@
     <td class="num">{{ r.tpm_pct|num if r.tpm_pct is not none else "-" }}</td>
     {% if q is none %}
     <td>-</td><td>-</td><td class="num">-</td>
-    {% elif r.quality_level == "gray" %}
-    <td>{{ sy.lv("gray", _("Insufficient sample")) }}</td><td>-</td><td class="num">{{ q.total }}</td>
     {% else %}
-    <td>{{ sy.lv(r.quality_level, q.rate|num ~ "%") }}</td>
-    <td>{% if q.extra_label %}{{ _(q.extra_label) }}{% if q.extra is not none %} {{ (q.extra|num ~ "%") if q.extra_label in pct_extra else q.extra|num if q.extra_label == "avg rounds" else q.extra|int }}{% endif %}{% else %}-{% endif %}</td>
+    {% set insufficient = r.quality_level == "gray" %}
+    <td>{{ sy.lv(r.quality_level, _("Insufficient sample") if insufficient else q.rate|num ~ "%") }}</td>
+    <td>
+      {% for label, rate in q.details %}
+      <div>{{ _(label) }} {{ rate|num ~ "%" if rate is not none else "—" }}</div>
+      {% endfor %}
+      {% if q.extra_label and (q.details or not insufficient) %}
+      {{ _(q.extra_label) }}
+      {%- if q.extra is not none %} {{ (q.extra|num ~ "%") if q.extra_label in pct_extra else q.extra|num if q.extra_label == "avg rounds" else q.extra|int }}
+      {%- elif q.details %} —{% endif %}
+      {% elif not q.details %}-{% endif %}
+    </td>
     <td class="num">{{ q.total }}</td>
     {% endif %}
     <td><a href="{{ r.logs_link }}" target="_blank" rel="noopener">{{ _("Logs") }} ↗</a></td>
@@ -39,6 +47,7 @@
   {% endfor %}
   </tbody>
 </table>
+<p class="note">{{ _("txn-classifier quality measures the share of applications with all descriptions resolved, not classification accuracy.") }}</p>
 <p class="sys-links">{{ sy.links(portal) }}</p>
 {{ sy.stamp(s) }}
 {% endif %}

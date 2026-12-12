@@ -16,6 +16,7 @@ from evals.datasets import (
     summary,
     underwriting_cases,
 )
+from evals.suites.underwriting import build_context
 from evals.usd_scenes import AMOUNT_CENTS, TENOR_MONTHS
 from policy.engine import evaluate
 from policy.rules import rules_for_version
@@ -101,6 +102,39 @@ def test_underwriting_expectations_match_usd_v2():
     assert decisions == {"eligible", "refer", "ineligible"}
     covered = {code for c in uw for code in c.codes}
     assert {"S003", "S004", "S005", "R111", "R112", "R113"} <= covered
+
+
+def test_extended_sources_and_policy():
+    base = underwriting_cases()
+    cases = datasets.extended_underwriting_cases()
+    assert len({c.case_id for c in cases}) == len(cases) == 29
+    assert cases[12:] == base
+    assert cases == datasets.extended_underwriting_cases()
+    # 판매 중단 경과일, 반품률, 취소율, 세무·정산 대사율, 판정, 사유, 대체 규칙
+    expected = [
+        (89, .0198, .0108, 1, 1, "ineligible", ("R003",), ()),
+        (90, .0198, .0108, 1, 1, "eligible", (), ()),
+        (91, .0198, .0108, 1, 1, "eligible", (), ()),
+        (None, .1499, .0108, 1, 1, "eligible", (), ()),
+        (None, .15, .0108, 1, 1, "eligible", (), ()),
+        (None, .1501, .0108, 1, 1, "refer", ("R109",), ()),
+        (None, .0198, .0799, 1, 1, "eligible", (), ()),
+        (None, .0198, .08, 1, 1, "eligible", (), ()),
+        (None, .0198, .0801, 1, 1, "refer", ("R111",), ()),
+        (None, .18, .0108, .333, 1, "refer", ("R109", "S005"), ("S005",)),
+        (None, .0198, .10, 1, .867, "refer", ("R108", "R111"), ()),
+        (None, .0198, .0108, .333, .867, "ineligible", ("R004", "R108"), ()),
+    ]
+    for c, values in zip(cases[:12], expected, strict=True):
+        days, returns, cancels, tax, pg, decision, reasons, substitutions = values
+        ctx = build_context(c, b"k" * 32)
+        f, policy = ctx.features, ctx.policy
+        assert (f["mkt_days_since_suspension"], f["mkt_return_rate_90d"], f["mkt_cancel_rate_90d"],
+                f["tax_bank_match_ratio"], f["pg_reconciliation_ratio"]) == (days, returns, cancels, tax, pg)
+        assert policy["decision"] == c.expected == decision
+        assert tuple(sorted(r["code"] for r in policy["reason_codes"])) == reasons
+        assert tuple(policy["applied_substitutions"]) == substitutions
+        assert c.codes == tuple(sorted(set(reasons) | set(substitutions)))
 
 
 def test_injected_cases_change_one_settlement_description():

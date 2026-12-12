@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from typing import Any, Protocol
 
 from agents.gateway import DIRECT_AGENTS, GATEWAY_MAX_ROUNDS, gateway_model
+from agents.officer_chat import OFFICER_AGENT
 from agents.runtime import AgentError, AgentRun, AgentSpec, Register, ToolHandler
 from evals.metering import Meter
 
@@ -32,6 +33,7 @@ class EvalRunner:
         self._agents, self._meter, self._gateway = agents, meter, gateway
         self.runs: list[dict[str, Any]] = []
         self.conversations: list[str] = []
+        self._deletions: dict[str, str] = {}
 
     def _routed(self, spec: AgentSpec) -> bool:
         # 운영과 같은 게이트웨이 연결로 잰다. 채점자는 직접 호출(운영 TPM을 쓰지 않음).
@@ -54,11 +56,15 @@ class EvalRunner:
             except AgentError as e:
                 if e.conversation_id:
                     self.conversations.append(e.conversation_id)
-                entry["error"] = str(e)[:300]
+                if spec.name == OFFICER_AGENT:
+                    entry["error"] = next((k for k in GATEWAY_ERRORS if str(e).startswith(k)), type(e).__name__)
+                else:
+                    entry["error"] = str(e)[:300]
                 raise
         self.conversations.append(run.conversation_id)
-        entry.update(output=run.output.model_dump(mode="json"), tokens=run.total_tokens, rounds=run.rounds,
-                     tools=[c.name for c in run.tool_calls])
+        entry.update(tokens=run.total_tokens, rounds=run.rounds, tools=[c.name for c in run.tool_calls])
+        if spec.name != OFFICER_AGENT:
+            entry["output"] = run.output.model_dump(mode="json")
         return dataclasses.replace(run, model=spec.model)
 
     def gateway_summary(self) -> dict[str, Any]:
@@ -68,14 +74,25 @@ class EvalRunner:
     def delete_container(self, container_id: str) -> bool:
         return self._agents.delete_container(container_id)
 
-    def outputs(self, **where: str) -> list[dict[str, Any]]:
-        return [r["output"] for r in self.runs if "output" in r and all(r.get(k) == v for k, v in where.items())]
+    def delete_conversation(self, conversation_id: str) -> str:
+        """즉시 삭제에 성공한 대화는 최종 정리에서 다시 지우지 않는다."""
+        previous = self._deletions.get(conversation_id)
+        if previous in ("deleted", "absent"):
+            return previous
+        try:
+            outcome = self._agents.delete_conversation(conversation_id)
+        except Exception:  # noqa: BLE001 - 한 건의 실패로 나머지 대화 정리를 막지 않는다.
+            outcome = "failed"
+        self._deletions[conversation_id] = outcome if outcome in ("deleted", "absent") else "failed"
+        return self._deletions[conversation_id]
+
+    def outputs(self, *, start: int = 0, **where: str) -> list[dict[str, Any]]:
+        return [r["output"] for r in self.runs[start:] if "output" in r and all(r.get(k) == v for k, v in where.items())]
 
     def cleanup(self) -> dict[str, int]:
         """평가 중 만든 Foundry 대화를 지운다. 결과 건수만 돌려준다."""
         counts = {"deleted": 0, "absent": 0, "failed": 0}
         with self._meter.scope(suite="cleanup", config="", case=""):
-            for cid in dict.fromkeys(self.conversations):
-                outcome = self._agents.delete_conversation(cid)
-                counts[outcome if outcome in counts else "failed"] += 1
+            for cid in dict.fromkeys([*self.conversations, *self._deletions]):
+                counts[self.delete_conversation(cid)] += 1
         return counts

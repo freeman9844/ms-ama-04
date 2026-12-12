@@ -21,7 +21,6 @@ from journey.activities import (
     COLLECTIONS_MODEL,
     ENDED_CONSENT,
     EW_MODEL,
-    GRIEVANCE_MODEL,
     NOTICE_MODEL,
     REVIEWER_MODEL,
     Deps,
@@ -151,7 +150,8 @@ class CosmosStore:
 
     def pending_raw_repairs(self) -> list[str]:
         return list(self._db.get_container_client("consents").query_items(
-            "SELECT VALUE c.id FROM c WHERE c.foundry_repair_pending = true OR c.deletion_notice_pending = true OR c.raw_repair_pending = true OR "
+            "SELECT VALUE c.id FROM c WHERE IS_OBJECT(c.purpose_end_pending) OR "
+            "c.foundry_repair_pending = true OR c.deletion_notice_pending = true OR c.raw_repair_pending = true OR "
             f"(c.raw_write_count > 0 AND c.status IN ({_ENDED_SQL})) OR "
             f"(c.deletion_complete = false AND c.status IN ({_ENDED_SQL}))",
             enable_cross_partition_query=True))
@@ -316,7 +316,6 @@ def agent_settings(env: Mapping[str, str], token: Callable[[str], str]) -> dict[
         settings["ew_model"] = env.get("EW_MODEL", EW_MODEL)
         settings["collections_model"] = env.get("COLLECTIONS_MODEL", COLLECTIONS_MODEL)
         settings["notice_model"] = env.get("NOTICE_MODEL", NOTICE_MODEL)
-        settings["grievance_model"] = env.get("GRIEVANCE_MODEL", GRIEVANCE_MODEL)
         settings["classifier_model"] = env.get("CLASSIFIER_MODEL", CLASSIFIER_MODEL)
         settings["translate_model"] = env.get("TRANSLATE_MODEL", TRANSLATE_MODEL)
         settings["translator"] = Translator(settings["agents"], settings["translate_model"])
