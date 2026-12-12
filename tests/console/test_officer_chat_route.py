@@ -335,7 +335,7 @@ def test_chat_keeps_answer_without_html_when_markup_fails(make_usd_doc, usd_raw,
     def broken(text, mark):
         raise RuntimeError("markup broke")
 
-    monkeypatch.setattr("console.app.answer_markup", broken)
+    monkeypatch.setattr("console.application_routes.answer_markup", broken)
     caplog.set_level(logging.WARNING, logger="console.chat")
     r = _post(_client(make_usd_doc, usd_raw, key, FakeChat()), key, {"question": "q"})
     assert r.status_code == 200
