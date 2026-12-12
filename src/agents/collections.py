@@ -22,8 +22,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from agents import usd_language
+from agents.agent_session import AgentRunner, TargetCheckpoint, _fn, _Session
 from agents.runtime import AgentSpec, Register, ToolHandler
-from agents.underwriting import AgentRunner, TargetCheckpoint, _fn, _Session
 from shared.contracts import HardshipCategory, UsdProduct
 from shared.money import format_usd
 from shared.product_context import has_foreign_money, is_usd, require_product

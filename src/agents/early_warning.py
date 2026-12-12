@@ -17,11 +17,11 @@ from pydantic import ValidationError
 
 from agents.classify import Category
 from agents import usd_language
+from agents.agent_session import _fn
 from shared.product_context import has_foreign_money, is_usd, require_product, validate_usd_evidence
 from agents.ledger_monitor import CAUSE_FIELDS, CauseCandidate
 from agents.monitoring import FORECAST_FIELDS, WEEK_FIELDS, week_window
 from agents.runtime import ToolHandler
-from agents.underwriting import _fn
 from shared.contracts import (
     EVIDENCE_ID_PATTERN,
     AlertCause,

@@ -12,6 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from agents import usd_language
+from agents.agent_session import AgentRunner, TargetCheckpoint, _Session
 from agents.early_warning import (
     _BREACH_SIGNAL,
     _TRIGGER_KIND,
@@ -28,7 +29,6 @@ from agents.early_warning import (
 )
 from agents.incident import base_stage
 from agents.runtime import AgentSpec, Register
-from agents.underwriting import AgentRunner, TargetCheckpoint, _Session
 from shared.contracts import EarlyWarningAlert
 
 LEVEL = {"resolve": -1, "watch": 0, "medium": 1, "high": 2}
