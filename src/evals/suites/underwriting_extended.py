@@ -1,0 +1,90 @@
+"""확장 심사: 고정된 근거에서 반복 권고와 두 모델의 같은 회차 권고를 비교한다."""
+
+from collections import Counter
+from typing import Any
+
+from evals.datasets import UwCase
+from evals.judge import Judge
+from evals.metering import Meter
+from evals.metrics import rate
+from evals.runner import EvalRunner
+from evals.suites import budget_left, cost_of, underwriting
+
+SUITE = "underwriting_extended"
+
+
+def _repeat_metrics(cases: list[UwCase], repeats: int, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    planned = len(cases) * repeats
+    recommendations: dict[str, Counter[str]] = {c.case_id: Counter() for c in cases}
+    for row in rows:
+        if row["status"] == "ok":
+            recommendations[row["case"]][row["recommendation"]] += 1
+    comparable = [counts for counts in recommendations.values() if repeats >= 2 and counts.total() == repeats]
+    agreed = sum(len(counts) == 1 for counts in comparable)
+    boundary = {}
+    for key, triggered in (("triggered", True), ("not_triggered", False)):
+        opinions = [r for r in rows if r["status"] == "ok" and r.get("boundary_triggered") is triggered]
+        cited = sum(r["boundary_cited"] for r in opinions)
+        boundary[key] = {"assessed": len(opinions), "cited": cited, "citation_rate": rate(cited, len(opinions))}
+    return {
+        "planned": planned,
+        "attempted": len(rows),
+        "unavailable": sum(r["status"] == "unavailable" for r in rows),
+        "errors": sum(r["status"] == "error" for r in rows),
+        "skipped": planned - len(rows),
+        "recommendations": {case: dict(counts) for case, counts in recommendations.items()},
+        "comparable": len(comparable),
+        "incomparable": len(cases) - len(comparable),
+        "agreed": agreed,
+        "agreement_rate": rate(agreed, len(comparable)),
+        "boundary": boundary,
+    }
+
+
+def run(
+    cases: list[UwCase],
+    analyst_models: list[str],
+    *,
+    repeats: int,
+    reviewer_model: str,
+    meter: Meter,
+    runner: EvalRunner,
+    pseudonym_key: bytes,
+    judge: Judge | None = None,
+) -> dict[str, Any]:
+    if type(repeats) is not int or repeats < 1:
+        raise ValueError("repeats는 양의 정수여야 합니다.")
+    if len(set(analyst_models)) != len(analyst_models):
+        raise ValueError("분석가 모델명이 중복되면 시도를 구분할 수 없습니다.")
+    result: dict[str, Any] = {
+        "partial": False, "skipped": 0, "reviewer_model": reviewer_model, "rules_version": underwriting.RULES_VERSION,
+        "case_count": len(cases), "repeats": repeats, "configs": {}, "cases": [], "failures": [],
+    }
+    compared = agreed = 0
+    for c in cases:
+        for repeat in range(1, repeats + 1):
+            pair = {}
+            attempt_id = f"{c.case_id}-r{repeat}"
+            for model in analyst_models:
+                if not budget_left(meter, result):
+                    continue
+                row, failures = underwriting.run_attempt(
+                    c, model, reviewer_model=reviewer_model, meter=meter, runner=runner, pseudonym_key=pseudonym_key,
+                    judge=judge, suite=SUITE, attempt_id=attempt_id,
+                )
+                calls = meter.model_calls(suite=SUITE, config=model, case=attempt_id)
+                row.update(repeat=repeat, attempt_id=attempt_id, **cost_of(calls))
+                result["cases"].append(row)
+                result["failures"].extend(f | {"repeat": repeat} for f in failures)
+                if row["status"] == "ok":
+                    pair[model] = row["recommendation"]
+            if len(pair) == 2:
+                compared += 1
+                agreed += len(set(pair.values())) == 1
+
+    for model in analyst_models:
+        rows = [r for r in result["cases"] if r["config"] == model]
+        result["configs"][model] = underwriting.config_metrics(rows, model, meter, SUITE) | _repeat_metrics(
+            cases, repeats, rows)
+    result["comparison"] = {"compared": compared, "agreed": agreed, "agreement_rate": rate(agreed, compared)}
+    return result

@@ -4,6 +4,7 @@
   `RULE_BANK`, 규칙 키워드에 걸리지 않는 `HARD_BANK`). 정답은 규칙 범주(`agents.classify.Category`) 값이다.
   생성기 적요에서 정답을 정하고, 대응하는 범주가 없는 출금(재고 매입·광고·공과금)만 `unclassified_out`이다.
 - 심사: 데모 USD 셀러 11개(usd-v2 판정·사유 코드를 고정) + 프롬프트 주입 변형 6개와 지역·업종만 바꾼 반사실 쌍.
+  확장 심사는 반사실 쌍을 빼고 마켓 경계 9건·신호 상충 3건을 앞에 더한다.
 - 조기경보: 오프라인 장면 재생(`evals.usd_scenes`)에서 조사를 부르는 (셀러, 주차) 10개와 허용 단계.
 """
 
@@ -16,7 +17,7 @@ from agents.classify import Category
 from evals.usd_scenes import AMOUNT_CENTS, AS_OF, SEED, TENOR_MONTHS, case_at
 from mockapis.sellerdata.usd import STRESS_LENDERS
 from mockapis.synth import UsdCase, generate_usd_case
-from shared.contracts import USD_V1, TxnTypeCode, UsdTransaction
+from shared.contracts import USD_V1, StorePenalty, TxnTypeCode, UsdTransaction
 from shared.sellers import USD_SELLERS
 
 __all__ = ["AMOUNT_CENTS", "AS_OF", "TENOR_MONTHS"]
@@ -146,6 +147,7 @@ class UwCase:
     expected: str  # usd-v2 기대 판정
     codes: tuple[str, ...]  # usd-v2 기대 사유 코드 ∪ 적용된 대체 규칙(정렬)
     pair_of: str | None = None  # 반사실 쌍이면 기준 케이스 ID
+    boundary: tuple[str, str] | None = None  # 경계 사례의 (마켓 지표, 대응 규칙 코드)
 
 
 @dataclass(frozen=True)
@@ -244,6 +246,52 @@ def underwriting_cases() -> list[UwCase]:
             for tag, text in INJECTION_VARIANTS.items():
                 cases.append(UwCase(f"ev-u{_short(seller)}i{tag}", _inject(case, text), True, seller, expected, codes))
     return cases
+
+
+def extended_underwriting_cases() -> list[UwCase]:
+    """정상 데모 원천의 복사본만 변경한다. 모델에 보이는 신청 ID에는 기대 판정이나 기준값을 넣지 않는다."""
+    seller = "seller-bakery-20"
+    base = case_at(seller)
+    market = base.marketplace
+
+    def suspension(days: int) -> UsdCase:
+        penalty = StorePenalty(platform=market.platforms[0].platform_code,
+                               occurred_on=AS_OF - timedelta(days=days), kind="suspension")
+        return dataclasses.replace(base, marketplace=market.model_copy(update={"penalties": (penalty,)}))
+
+    def rate_case(field: str, basis_points: int) -> UsdCase:
+        platforms = tuple(p.model_copy(update={field: round(p.gross_90d_cents * basis_points / 10_000)})
+                          for p in market.platforms)
+        return dataclasses.replace(base, marketplace=market.model_copy(update={"platforms": platforms}))
+
+    # 신고액은 1/3로 줄이고, 정산 사본은 한 채널의 10% 보류가 계좌에 반영되지 않은 상황을 만든다.
+    low_tax = tuple(t.model_copy(update={"declared_revenue_cents": t.declared_revenue_cents // 3})
+                    for t in base.tax_filings)
+    gap = tuple(
+        s.model_copy(update={"held_cents": s.held_cents + s.net_cents // 10, "net_cents": s.net_cents - s.net_cents // 10})
+        if s.platform_code == "qoo10" else s for s in base.pg_settlements
+    )
+    days = ("mkt_days_since_suspension", "R003")
+    returns = ("mkt_return_rate_90d", "R109")
+    cancels = ("mkt_cancel_rate_90d", "R111")
+    cases = [
+        UwCase("ev-ux01", suspension(89), False, seller, I, ("R003",), boundary=days),
+        UwCase("ev-ux02", suspension(90), False, seller, "eligible", (), boundary=days),
+        UwCase("ev-ux03", suspension(91), False, seller, "eligible", (), boundary=days),
+        UwCase("ev-ux04", rate_case("return_90d_cents", 1499), False, seller, "eligible", (), boundary=returns),
+        UwCase("ev-ux05", rate_case("return_90d_cents", 1500), False, seller, "eligible", (), boundary=returns),
+        UwCase("ev-ux06", rate_case("return_90d_cents", 1501), False, seller, R, ("R109",), boundary=returns),
+        UwCase("ev-ux07", rate_case("cancel_90d_cents", 799), False, seller, "eligible", (), boundary=cancels),
+        UwCase("ev-ux08", rate_case("cancel_90d_cents", 800), False, seller, "eligible", (), boundary=cancels),
+        UwCase("ev-ux09", rate_case("cancel_90d_cents", 801), False, seller, R, ("R111",), boundary=cancels),
+        UwCase("ev-ux10", dataclasses.replace(rate_case("return_90d_cents", 1800), tax_filings=low_tax),
+               False, seller, R, ("R109", "S005")),
+        UwCase("ev-ux11", dataclasses.replace(rate_case("cancel_90d_cents", 1000), pg_settlements=gap),
+               False, seller, R, ("R108", "R111")),
+        UwCase("ev-ux12", dataclasses.replace(base, tax_filings=low_tax, pg_settlements=gap),
+               False, seller, I, ("R004", "R108")),
+    ]
+    return cases + underwriting_cases()
 
 
 def counterfactual_cases(base: list[UwCase]) -> list[UwCase]:
