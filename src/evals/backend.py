@@ -46,6 +46,7 @@ class Models:
     decision: str = "decision-1-1"
     reviewer: str = "gpt-5.6-luna"
     judge: str = "gpt-5.4"
+    chat: str = "gpt-6-luna"
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Models":
@@ -56,6 +57,7 @@ class Models:
             decision=env.get("DECISION_DEPLOYMENT", d.decision),
             reviewer=env.get("REVIEWER_MODEL", d.reviewer),
             judge=env.get("EVAL_JUDGE_MODEL", d.judge),
+            chat=env.get("CHAT_MODEL", d.chat),
         )
 
 
