@@ -274,7 +274,7 @@ def test_english_output_without_translator():
         assert not notices.check_notice(facts, notices.Draft(title=note.title, body=note.body))
     decision = {"outcome": "rereview", "new_decision": "approve", "amount_cents": 70001, "reason": "사람 원문"}
     facts = notices.grievance_facts(META, decision)
-    reply = notices.write_grievance_reply(facts, runner=None, model="g")
+    reply = notices.write_grievance_reply(facts)
     assert "$700.01" in reply.body
     english(reply.body)
     assert decision["reason"] == "사람 원문"
@@ -331,8 +331,7 @@ def test_grievance_snapshot_keeps_product_and_original_reason():
     from journey.grievance import _snapshot
     original = {"decision": "decline", "reason": "감사 원문"}
     record = _snapshot(dict(META, officer_decision=original, policy=dict(META, decision="ineligible", max_amount_cents=0)))
-    reply = notices.write_grievance_reply(notices.grievance_facts(record, dict(outcome="uphold", reason="원문")),
-                                          runner=None, model="g")
+    reply = notices.write_grievance_reply(notices.grievance_facts(record, dict(outcome="uphold", reason="원문")))
     english(reply.body)
     assert record["policy"]["max_amount_cents"] == 0 and record["officer_decision"] == original
 
@@ -466,15 +465,12 @@ def test_alert_and_chat_reject_mixed_evidence_before_model():
                         "policy": dict(max_amount_krw=70001, decision="refer")})
 
 
-def test_notice_model_cannot_add_a_fee_or_unrecorded_promise():
-    from agents.runtime import AgentRun
-    facts = notices.grievance_facts(META, {"outcome": "uphold", "reason": "original"})
-    class Runner:
-        def run(self, spec, text, handlers):
-            return AgentRun(spec.name, "1", "", notices.Draft(title="Review", body="The decision was upheld. "
-                "We guarantee approval next time and a $7.999 fee."), [], 1, 1, ())
-    reply = notices.write_grievance_reply(facts, runner=Runner(), model="g")
-    assert reply.source == "template" and "fee" not in reply.body
+def test_grievance_reply_cannot_add_a_fee_or_unrecorded_promise():
+    promise = "We guarantee approval next time and a $7.999 fee."
+    facts = notices.grievance_facts(META, {"outcome": "uphold", "reason": promise})
+    reply = notices.write_grievance_reply(facts)
+    assert reply.source == "template" and "fee" not in reply.body and "guarantee" not in reply.body
+    assert notices.check_grievance_reply(facts, notices.Draft(title=reply.title, body=f"{reply.body} {promise}"))
 
 
 def test_english_officer_edit_cannot_turn_collection_into_new_credit():
@@ -536,7 +532,7 @@ def test_grievance_can_explain_recorded_policy_evidence_not_borrower_text():
            "policy": {**META, "reason_codes": [{"code": "R002", "message": "DSCR below 1.0",
                                                "field": "dscr", "observed": 0.8, "threshold": 1.0}]}}
     facts = notices.grievance_facts(app, {"outcome": "uphold", "reason": "감사 원문"})
-    note = notices.write_grievance_reply(facts, runner=None, model="g")
+    note = notices.write_grievance_reply(facts)
     assert "DSCR below 1.0" in note.body and not notices.check_grievance_reply(
         facts, notices.Draft(title=note.title, body=note.body))
 
@@ -586,7 +582,7 @@ def test_upheld_approval_renders_original_amount_not_policy_limit():
     app = dict(META, officer_decision=dict(decision="approve", amount_cents=70001),
                policy=dict(META, decision="eligible", max_amount_cents=90000))
     facts = notices.grievance_facts(app, dict(outcome="uphold", reason="Recorded reason"))
-    note = notices.write_grievance_reply(facts, runner=None, model="g")
+    note = notices.write_grievance_reply(facts)
     assert "$700.01" in note.body and "$900.00" not in note.body and "upheld" in note.body
 
 

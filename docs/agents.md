@@ -14,11 +14,11 @@
 | `early-warning-investigator` | 사후 조기경보 | L4 | `gpt-5.6-luna` | `get_weekly_series`, `get_baseline`, `get_peer_cohort`, `get_settlement_ledger`, `query_transactions`, `raise_alert` | 경보(`raise_alert`). 높음 경보의 단계별 자동 안내는 LLM 밖 결정적 정책(`src/agents/escalation.py`) | 탐지기 단독 medium 경보(fail-safe) | `src/agents/early_warning.py` |
 | `collections-agent` | 사후 추심 | L3(단계 자율: 저위험 첫 연체는 자동 발송, 그 밖은 심사역 승인) | `gpt-5.6-luna` | `get_case`, `get_contact_history`, `list_scripts`, `propose` | 초안(`propose`). 자동 발송 여부는 LLM 밖 `autonomy_for`가 정한다. 재조정 요청은 심사역 승인 뒤 | 최근 경보 high면 `hardship_offer`, 아니면 `missed_payment` 폴백 제안(재조정 상담 없음). 폴백 제안은 늘 심사역 승인 | `src/agents/collections.py` |
 | `consent-notice-agent` | 동의 안내(동의 수명주기 L4의 안내문) | L4 | `gpt-5.6-luna` | 없음 | 없음 | 템플릿 문안 대체 | `src/agents/notices.py` |
-| `grievance-reply-agent` | 이의 회신(USD 경로 미사용) | — | 없음(`GRIEVANCE_MODEL`은 설정만 남음) | 없음 | 없음 | 모델을 부르지 않고 기록된 결과로 템플릿 회신 | `src/agents/notices.py` |
+| `grievance-reply-agent` | 이의 회신(USD 경로 미사용) | — | 없음 | 없음 | 없음 | 모델을 부르지 않고 기록된 결과로 템플릿 회신 | `src/agents/notices.py` |
 | `officer-assistant` | 심사역 결정 채팅(콘솔) | L1 | `gpt-6-luna` | 없음(가명 스냅샷만) | 없음 | 안내 문구 반환(429·차단·실패 구분), 결정에는 영향 없음 | `src/agents/officer_chat.py`, `src/console/officer_chat.py` |
 | `console-translator` | 다국어 데이터 번역(콘솔 즉시 번역, Functions 사전 번역) | L1 | `gpt-6-luna` | 없음(가명 문구만) | 없음(번역 저장은 변경 피드 트리거가 `translations`에) | 원문 그대로 표시 | `src/agents/translator.py`, `src/console/translate.py`, `src/orchestrator/journey/pretranslate.py` |
 
-자율성 등급은 상위 Spec §3.1 기준이다. 모델 이름은 `infra/resources.bicep`의 오케스트레이터 설정(`ANALYST_MODEL` 등)과 `DECISION_DEPLOYMENT`에서 왔다. `DATA_ASSEMBLY_MODEL`과 `gw-data-assembly`는 남아 있지만 USD 경로가 부르지 않는다([한계](limitations.md)).
+자율성 등급은 상위 Spec §3.1 기준이다. 모델 이름은 `infra/resources.bicep`의 Functions·콘솔 설정(`ANALYST_MODEL`, `CHAT_MODEL`, `DECISION_DEPLOYMENT` 등)에서 왔다. 데이터 수집과 이의 회신에는 모델 설정이 없다. 과거 지표를 비교할 수 있도록 두 게이트웨이 연결은 미사용으로 남긴다([한계](limitations.md#에이전트모델)).
 
 > **모델 변경(2026-11-08):** 소형 에이전트(당시 데이터 수집·분류 폴백·검토자·추심·동의 안내·이의 회신)와 평가 mini 구성을 `gpt-5.4-mini`에서 `gpt-5.6-luna`(GlobalStandard 100K TPM)로 바꿨다. 단가는 OpenAI API 공개가 입력 $0.20·출력 $1.20/1M 토큰(mini $0.75·$4.50)이며 Azure 단가는 확인하지 못했다. 이 문서의 KRW 기준(이력) 평가 수치 중 일부는 변경 전 `gpt-5.4-mini`로 잰 것이다. luna 품질은 2026-12-02 USD 평가(`job-eval-vt80bia`, `job-eval-5qk0rop`)에서 다시 쟀다.
 
@@ -153,7 +153,7 @@
 - **가드레일:** 모델 입력 가명처리. 근거 검사 실패 시 `issues`를 돌려줘 같은 실행에서 고치게 한다.
 - **실패 시 동작:** 에이전트를 쓸 수 없으면 탐지기 결과만으로 medium 경보를 올린다(fail-safe: 사람이 본다). `fallback_alert`의 `primary_cause`는 후보 중 가장 먼저 발화한 원인, `secondary_causes`는 그다음 서로 다른 후보 최대 2개다(후보가 없으면 둘 다 비움).
 - **콘솔:** 경보 카드 머리에 "주원인: <라벨>"·"부원인: <라벨>, ..." 칩이 보이고(`CAUSE_LABELS`, `src/console/monitoring.py`), 모니터링 탭에 "주간 정산(PG 원장)" 표(주차·주문액·반품·보류·공제·지급)가 함께 있다. 옛 경보 문서(`primary_cause` 없음)는 주원인 칩이 "—"(`NO_CAUSE_LABEL`), 옛 재생 문서(원장·`ledger_baseline` 없음)는 표 대신 "정산 원장 없음"(`NO_LEDGER_LABEL`)이 보인다. 값은 오케스트레이터가 저장한 경보·주간 행을 그대로 그리며 콘솔이 다시 계산하지 않는다.
-- **단계별 자동 대응(2026-11-11, 3단계·사전 동의 분기 2026-12-03, `src/agents/escalation.py`, `src/orchestrator/journey/monitoring.py`의 `_escalate`·`_auto_adjust`):** 높음 경보는 심사역 검토와 별개로 LLM 없이 사전 승인 템플릿 안내를 차주에게 보낸다(L4 결정적 정책). 신청 때 상환 일정 자동 조정에 미리 동의한 대출(아래 사전 동의 자동 조정)은 2·3단계에서 안내 대신 일정을 자동으로 바꾸고 통지한다. 각 단계는 재생마다 한 번만 쓰고(발송이 보류(`deferred`)돼도 쓴 것으로 보고 다시 보내지 않는다), 다음 예정 회차가 없으면 보내지 않고 단계도 쓰지 않는다. 안내는 경보 주차 마지막 날 날짜로 연락 기록(`contacts-<재생>`, `by="early_warning"`, ref `<재생>-s<단계>`)에 남고, 콘솔 경보 카드의 "이 경보로 자동 발송된 안내"와 고객 콘솔 `받은 안내` 메뉴(`/borrower/<신청인>/notices`)에 보인다.
+- **단계별 자동 대응(2026-11-11, 3단계·사전 동의 분기 2026-12-03, `src/agents/escalation.py`, `src/orchestrator/journey/monitoring_adjustments.py`의 `_escalate`·`_auto_adjust`):** 높음 경보는 심사역 검토와 별개로 LLM 없이 사전 승인 템플릿 안내를 차주에게 보낸다(L4 결정적 정책). 신청 때 상환 일정 자동 조정에 미리 동의한 대출(아래 사전 동의 자동 조정)은 2·3단계에서 안내 대신 일정을 자동으로 바꾸고 통지한다. 각 단계는 재생마다 한 번만 쓰고(발송이 보류(`deferred`)돼도 쓴 것으로 보고 다시 보내지 않는다), 다음 예정 회차가 없으면 보내지 않고 단계도 쓰지 않는다. 안내는 경보 주차 마지막 날 날짜로 연락 기록(`contacts-<재생>`, `by="early_warning"`, ref `<재생>-s<단계>`)에 남고, 콘솔 경보 카드의 "이 경보로 자동 발송된 안내"와 고객 콘솔 `받은 안내` 메뉴(`/borrower/<신청인>/notices`)에 보인다.
 
   | 단계 | 조건 | 보내는 것 | 그 뒤 |
   |---|---|---|---|
@@ -201,7 +201,7 @@
 
 ## 이의 회신
 
-> **USD 경로(2026-11-29~):** 회신은 모델을 부르지 않는다. `write_grievance_reply`가 기록된 결과(원결정·이의 결과·금액)와 정책 사유 문구만으로 템플릿 회신을 만들고 `source="template"`로 저장한다. 심사역 결정 사유와 차주가 쓴 이의 내용은 회신에 넣지 않는다. 아래는 KRW 시절 LLM 회신 설계이며 이력으로 남긴다. 게이트웨이 연결 `gw-grievance`와 `GRIEVANCE_MODEL` 설정은 인프라 정리 전까지 남아 있다.
+> **USD 경로(2026-11-29~):** 회신은 모델을 부르지 않는다. `write_grievance_reply(facts)`가 기록된 결과(원결정·이의 결과·금액)와 정책 사유 문구만으로 템플릿 회신을 만들고 `source="template"`로 저장한다. 심사역 결정 사유와 차주가 쓴 이의 내용은 회신에 넣지 않는다. 아래는 KRW 시절 LLM 회신 설계이며 이력으로 남긴다.
 
 - **목적(KRW 이력):** 판단 기록(정책 사유·반사실)과 심사역 결정만으로 이의제기 회신 초안을 쓴다(L3).
 - **도구:** 없음. `grievance_facts`로 만든 사실만 입력하며 차주가 쓴 이의 내용은 넣지 않는다.
@@ -251,7 +251,7 @@
   | `txn-classifier` | `gw-txn-classifier` | 20,000 |
   | `collections-agent` | `gw-collections` | 10,000 |
   | `consent-notice-agent` | `gw-consent-notice` | 5,000 |
-  | `grievance-reply-agent` | `gw-grievance` | 5,000 |
+  | (미사용, KRW 시절 `grievance-reply-agent`) | `gw-grievance` | 5,000 |
   | `officer-assistant` | `gw-officer-chat` | 200,000 |
   | `console-translator` | `gw-translator` | 50,000 |
   | (프로브 전용) | `gw-probe` | 1,000 |

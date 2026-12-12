@@ -131,7 +131,7 @@ def handle_grievance_decision(deps: Deps, body: str) -> str:
             update_doc(deps.store, GRIEVANCES_CONTAINER, msg.grievance_id, msg.application_id, reject)
             return "rejected"
     decision = {**msg.model_dump(mode="json", exclude={"grievance_id", "application_id"}), "at": at}
-    reply = write_grievance_reply(grievance_facts(record, decision), runner=deps.agents, model=deps.grievance_model)
+    reply = write_grievance_reply(grievance_facts(record, decision))
     resolved = False
 
     def resolve(doc: dict[str, Any]) -> bool | None:

@@ -21,7 +21,6 @@ from journey.activities import (
     COLLECTIONS_MODEL,
     ENDED_CONSENT,
     EW_MODEL,
-    GRIEVANCE_MODEL,
     NOTICE_MODEL,
     REVIEWER_MODEL,
     Deps,
@@ -317,7 +316,6 @@ def agent_settings(env: Mapping[str, str], token: Callable[[str], str]) -> dict[
         settings["ew_model"] = env.get("EW_MODEL", EW_MODEL)
         settings["collections_model"] = env.get("COLLECTIONS_MODEL", COLLECTIONS_MODEL)
         settings["notice_model"] = env.get("NOTICE_MODEL", NOTICE_MODEL)
-        settings["grievance_model"] = env.get("GRIEVANCE_MODEL", GRIEVANCE_MODEL)
         settings["classifier_model"] = env.get("CLASSIFIER_MODEL", CLASSIFIER_MODEL)
         settings["translate_model"] = env.get("TRANSLATE_MODEL", TRANSLATE_MODEL)
         settings["translator"] = Translator(settings["agents"], settings["translate_model"])

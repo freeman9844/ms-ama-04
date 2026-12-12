@@ -17,10 +17,10 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from agents import usd_language
+from agents.agent_session import AgentRunner, _Session
+from agents.runtime import AgentSpec
 from shared.money import format_usd
 from shared.product_context import has_foreign_money, is_usd, require_product
-from agents.runtime import AgentSpec
-from agents.underwriting import AgentRunner, _Session
 from shared.pseudonymize import has_token
 
 CONSENT_NOTICE_AGENT = "consent-notice-agent"
@@ -218,7 +218,7 @@ def template_grievance_reply(facts: Mapping[str, Any]) -> Draft:
     return Draft(title="Grievance review outcome", body=body)
 
 
-def write_grievance_reply(facts: Mapping[str, Any], *, runner: AgentRunner | None, model: str) -> Notice:
-    """기록된 결과로 만든 템플릿 회신. runner·model은 호출 계약을 위해 받지만 모델은 부르지 않는다."""
+def write_grievance_reply(facts: Mapping[str, Any]) -> Notice:
+    """기록된 결과만으로 템플릿 회신을 만든다."""
     receipt = template_grievance_reply(facts)
     return Notice(receipt.title, receipt.body, "template")

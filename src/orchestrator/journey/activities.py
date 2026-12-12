@@ -41,7 +41,6 @@ REVIEWER_MODEL = "gpt-5.6-luna"
 EW_MODEL = "gpt-5.6-luna"
 COLLECTIONS_MODEL = "gpt-5.6-luna"
 NOTICE_MODEL = "gpt-5.6-luna"
-GRIEVANCE_MODEL = "gpt-5.6-luna"
 CLASSIFIER_MODEL = "gpt-5.6-luna"
 CLASSIFICATION_CONTAINER = "classifications"
 LIFECYCLE_QUEUE = "consent-lifecycle"
@@ -136,7 +135,6 @@ class Deps:
     collections_auto_send: bool = True
     queue: QueueSender | None = None
     notice_model: str = NOTICE_MODEL
-    grievance_model: str = GRIEVANCE_MODEL
     translator: Any | None = None
     translate_model: str = TRANSLATE_MODEL
     # 인라인 재생(Service Bus 꺼짐)에서 한 주차가 최소 이만큼 걸리도록 쉰다. 0이면 쉬지 않는다(테스트 기본).

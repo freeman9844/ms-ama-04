@@ -758,12 +758,16 @@ def test_agent_settings_builds_agents_decider_and_models():
         "AI_ACCOUNT_ENDPOINT": "https://ais.services.ai.azure.com",
         "DECISION_DEPLOYMENT": "decision-1",
         "ANALYST_MODEL": "gpt-x",
+        "GRIEVANCE_MODEL": "unused",
+        "DATA_ASSEMBLY_MODEL": "unused",
     }
     settings = agent_settings(env, lambda scope: scopes.append(scope) or "t")
     assert isinstance(settings["decider"], DecisionClient)
     assert settings["agents"] is not None
     assert (settings["analyst_model"], settings["reviewer_model"]) == ("gpt-x", "gpt-5.6-luna")
-    assert (settings["notice_model"], settings["grievance_model"]) == ("gpt-5.6-luna", "gpt-5.6-luna")
+    assert settings["notice_model"] == "gpt-5.6-luna"
+    assert "grievance_model" not in settings and "data_assembly_model" not in settings
+    assert settings["ew_model"] == Deps.ew_model and settings["collections_model"] == Deps.collections_model
     assert settings["translate_model"] == "gpt-6-luna" and settings["translator"] is not None
     assert agent_settings({**env, "TRANSLATE_MODEL": "gpt-y"}, lambda scope: "t")["translate_model"] == "gpt-y"
     assert settings["classifier_model"] == "gpt-5.6-luna"
