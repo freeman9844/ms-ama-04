@@ -709,11 +709,11 @@ def _purpose_end_command(consent: dict, pending: dict) -> UsdConsentCommand:
     )
 
 
-def send_purpose_end(deps: Deps, consent_id: str, purpose: str, requested_by: str,
-                     *, requested_at: str | None = None) -> str | None:
-    """최초 기한을 먼저 기록한다. 기록 실패와 달리 이후의 장애는 타이머에서 복구할 수 있다."""
+def checkpoint_purpose_end(deps: Deps, consent_id: str, purpose: str, requested_by: str,
+                           *, requested_at: str | None = None) -> bool:
+    """최초 기한을 먼저 기록한다. 이후의 발송 장애는 타이머에서 복구할 수 있다."""
     if deps.queue is None:
-        return None
+        return False
     requested = datetime.fromisoformat(requested_at) if requested_at is not None else deps.clock()
     wanted = requested + timedelta(days=PURPOSE_END_GRACE_DAYS)
 
@@ -732,7 +732,12 @@ def send_purpose_end(deps: Deps, consent_id: str, purpose: str, requested_by: st
         }
 
     consent = update_doc(deps.store, "consents", consent_id, consent_id, checkpoint)
-    if not consent or consent.get("status") != "granted":
+    return consent is not None and consent.get("status") == "granted"
+
+
+def send_purpose_end(deps: Deps, consent_id: str, purpose: str, requested_by: str,
+                     *, requested_at: str | None = None) -> str | None:
+    if not checkpoint_purpose_end(deps, consent_id, purpose, requested_by, requested_at=requested_at):
         return None
     try:
         return retry_purpose_end(deps, consent_id)

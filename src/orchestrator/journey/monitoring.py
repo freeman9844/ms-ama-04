@@ -64,12 +64,12 @@ from journey.activities import (
     Conflict,
     ConsentEnded,
     Deps,
-    PurposeEndDeferred,
     _drop_if_consent_ended,
+    checkpoint_purpose_end,
     put_consent_raw,
     run_consent_agent,
     raw_container,
-    send_purpose_end,
+    retry_purpose_end,
     update_doc,
 )
 from journey.holds import HOLD_ORDER, held_status, pending_holds
@@ -241,7 +241,7 @@ def start_replay(deps: Deps, loan_id: str, *, command_id: str | None = None) -> 
         original = mon.get("start_command_id") == command_id
         if mon.get("payoff_pending"):
             if original and not mon.get("resume_commands"):
-                _settle_command_payoff(deps, loan_id)
+                _settle_command_payoff(deps, loan_id, mon["replay_id"])
             return None
         if command_id and original:
             return None
@@ -402,7 +402,7 @@ def _log_ref(identifier: str) -> str:
 
 
 class PayoffCheckpointFailed(RuntimeError):
-    """재생 결과는 저장됐지만 동의 종료 요청이 아직 복구 가능한 상태가 아니다."""
+    """재생 결과는 저장됐지만 정산의 다음 단계를 원래 명령으로 재시도해야 한다."""
 
 
 def _fully_paid(loan: dict) -> bool:
@@ -415,16 +415,14 @@ def _complete_replay(loan: dict) -> None:
     mon = loan["monitoring"]
     mon.update(status="completed", completed_at=loan["updated_at"])
     if _fully_paid(loan):
-        mon["payoff_pending"] = True
+        mon["payoff_pending"] = "consents"
 
 
-def _settle_command_payoff(deps: Deps, loan_id: str) -> None:
-    """재생 명령에서는 동의 대기 기록 실패만 큐에 다시 전달한다."""
+def _settle_command_payoff(deps: Deps, loan_id: str, replay_id: str) -> None:
+    """주차를 재생하지 않고 남은 정산 단계만 다시 처리한다."""
     try:
-        _settle_payoff(deps, loan_id)
-    except PayoffCheckpointFailed:
-        raise
-    except Exception as exc:
+        _settle_payoff(deps, loan_id, replay_id)
+    except Conflict as exc:
         log.error("상환 완료 정산 실패 ref=%s reason=%s", _log_ref(loan_id), type(exc).__name__)
 
 
@@ -469,7 +467,7 @@ def resume_replay(deps: Deps, loan_id: str, replay_id: str, command_id: str,
 
     loan = update_doc(deps.store, LOANS, loan_id, loan_id, accept)
     if loan and (retry_payoff or from_week is not None and loan["monitoring"]["status"] == "completed"):
-        _settle_command_payoff(deps, loan_id)
+        _settle_command_payoff(deps, loan_id, replay_id)
     if from_week is None or loan is None:
         return None
     return {"loan_id": loan_id, "replay_id": replay_id, "mode": loan["monitoring"]["mode"], "from_week": from_week}
@@ -583,7 +581,7 @@ def _after_week(deps: Deps, loan_id: str, replay_id: str, week: int, case_id: st
             return "paused"
         if mon["status"] != "replaying":
             if mon["status"] == "completed":
-                _settle_payoff(deps, loan_id)  # 재전달: 앞선 시도가 목적 종료 기록 전에 실패했으면 다시 한다
+                _settle_payoff(deps, loan_id, replay_id)
             return "done"
         ids = _week_cases(mon["weeks"][-1]) or ([case_id] if case_id else [])
         cases = [deps.store.read(ALERTS, cid, loan_id) for cid in ids]
@@ -595,7 +593,7 @@ def _after_week(deps: Deps, loan_id: str, replay_id: str, week: int, case_id: st
                 loan["updated_at"] = deps.clock().isoformat()
                 _complete_replay(loan)
                 if deps.store.replace(LOANS, loan, loan.get("_etag")):
-                    _settle_payoff(deps, loan_id)
+                    _settle_payoff(deps, loan_id, replay_id)
                     return "done"
                 continue
             return "next"
@@ -639,42 +637,72 @@ def _continue(deps: Deps, loan_id: str, replay_id: str, week: int, case_id: str 
         _publish_week(deps, loan_id, replay_id, week + 1)
 
 
-def _settle_payoff(deps: Deps, loan_id: str) -> bool:
-    """재생이 끝났고 상환 원장의 모든 회차가 납부면 대출의 동의(심사·사후) 목적을 종료하고 repaid_at을 기록한다.
+def _payoff_due(loan: dict, replay_id: str | None) -> bool:
+    mon = loan.get("monitoring") or {}
+    return (not loan.get("repaid_at") and mon.get("status") == "completed"
+            and mon.get("replay_id") == replay_id and _fully_paid(loan))
 
-    대기 기록이 실패하면 다른 동의까지 처리한 뒤 마지막 주차나 재생 명령의 재전달에 맡긴다.
-    기록 이후의 전송 장애는 타이머가 복구하므로 repaid_at을 남긴다.
-    plan_history로 나뉜 회차는 apply_change가 원래 회차를 원장에서 빼므로 남은 항목만 본다.
-    """
-    try:
-        loan = deps.store.read(LOANS, loan_id, loan_id)
-    except Exception as exc:
-        log.warning("상환 완료 정산 조회 실패 ref=%s reason=%s", _log_ref(loan_id), type(exc).__name__)
-        raise PayoffCheckpointFailed("Payoff read failed") from None
-    if not loan or loan.get("repaid_at") or (loan.get("monitoring") or {}).get("status") != "completed":
-        return False
-    if not _fully_paid(loan):
-        return False
+
+def _checkpoint_payoff_consents(deps: Deps, loan: dict) -> bool:
+    """전송 대기를 모두 기록한 뒤, 발송 전에 상환 완료 기록만 남았음을 확정한다."""
+    loan_id = loan["id"]
     replay_id = loan["monitoring"].get("replay_id")
     ids = [loan.get("underwriting_consent_id"), *(loan.get("monitoring_consent_ids") or []), loan["monitoring"].get("consent_id")]
     checkpoint_failed = False
+    pending = []
     for cid in dict.fromkeys(c for c in ids if c):
         try:
-            send_purpose_end(deps, cid, "loan_repaid", "system:monitoring",
-                             requested_at=loan["monitoring"].get("completed_at"))
-        except PurposeEndDeferred as exc:
-            log.warning("상환 완료 목적 종료 명령 실패 ref=%s reason=%s", _log_ref(cid), exc.error_type)
+            if checkpoint_purpose_end(deps, cid, "loan_repaid", "system:monitoring",
+                                      requested_at=loan["monitoring"].get("completed_at")):
+                pending.append(cid)
         except Exception as exc:
             log.warning("상환 완료 목적 종료 기록 실패 ref=%s reason=%s", _log_ref(cid), type(exc).__name__)
             checkpoint_failed = True
+
+    def advance(doc: dict) -> bool | None:
+        if not _payoff_due(doc, replay_id) or doc["monitoring"].get("payoff_pending") == "repaid_at":
+            return False
+        doc["monitoring"]["payoff_pending"] = "repaid_at"
+
+    if not checkpoint_failed:
+        saved = update_doc(deps.store, LOANS, loan_id, loan_id, advance)
+        if not saved or not _payoff_due(saved, replay_id):
+            return False
+    # 일부 동의의 기록이 실패해도 나머지는 보낸다. 전송 실패는 동의별 타이머 복구 대상이다.
+    for cid in pending:
+        try:
+            retry_purpose_end(deps, cid)
+        except Exception as exc:
+            log.warning("상환 완료 목적 종료 명령 실패 ref=%s reason=%s", _log_ref(cid), type(exc).__name__)
     if checkpoint_failed:
         raise PayoffCheckpointFailed("Purpose end checkpoint failed")
+    return True
+
+
+def _settle_payoff(deps: Deps, loan_id: str, replay_id: str | None = None) -> bool:
+    """완납 재생의 동의 대기 기록과 repaid_at 확정을 분리한다. 재전달은 저장된 단계부터 시작한다."""
+    try:
+        loan = deps.store.read(LOANS, loan_id, loan_id)
+        if not loan:
+            return False
+        mon = loan.get("monitoring") or {}
+        if replay_id is None:
+            replay_id = mon.get("replay_id")
+        if not _payoff_due(loan, replay_id):
+            return False
+        if mon.get("payoff_pending") != "repaid_at" and not _checkpoint_payoff_consents(deps, loan):
+            return False
+    except PayoffCheckpointFailed:
+        raise
+    except Exception as exc:
+        log.warning("상환 완료 정산 준비 실패 ref=%s reason=%s", _log_ref(loan_id), type(exc).__name__)
+        raise PayoffCheckpointFailed("Payoff checkpoint failed") from None
     settled = False
 
     def mark(doc: dict[str, Any]) -> bool | None:
         nonlocal settled
         settled = False
-        if doc.get("repaid_at") or (doc.get("monitoring") or {}).get("replay_id") != replay_id:
+        if not _payoff_due(doc, replay_id) or doc["monitoring"].get("payoff_pending") != "repaid_at":
             return False
         now = deps.clock().isoformat()
         doc["monitoring"].pop("payoff_pending", None)
@@ -687,12 +715,19 @@ def _settle_payoff(deps: Deps, loan_id: str) -> bool:
         # 전송 대기는 이미 기록됐다. repaid_at 경합만으로 재개 명령을 다시 처리하지 않는다.
         def clear_pending(doc: dict) -> bool | None:
             mon = doc.get("monitoring") or {}
-            if mon.get("replay_id") != replay_id or not mon.get("payoff_pending"):
+            if mon.get("replay_id") != replay_id or mon.get("payoff_pending") != "repaid_at":
                 return False
             del mon["payoff_pending"]
 
-        update_doc(deps.store, LOANS, loan_id, loan_id, clear_pending)
+        try:
+            update_doc(deps.store, LOANS, loan_id, loan_id, clear_pending)
+        except Exception as exc:
+            log.warning("상환 완료 정산 대기 해제 실패 ref=%s reason=%s", _log_ref(loan_id), type(exc).__name__)
+            raise PayoffCheckpointFailed("Payoff cleanup failed") from None
         raise
+    except Exception as exc:
+        log.warning("상환 완료 정산 기록 실패 ref=%s reason=%s", _log_ref(loan_id), type(exc).__name__)
+        raise PayoffCheckpointFailed("Payoff write failed") from None
     return settled
 
 
@@ -764,7 +799,7 @@ def process_week(deps: Deps, loan_id: str, replay_id: str, week: int) -> dict[st
         if entry["alert_id"]:
             _publish_alert(deps, loan_id, entry["alert_id"])
     if mon["status"] == "completed":
-        _settle_payoff(deps, loan_id)
+        _settle_payoff(deps, loan_id, replay_id)
     return entry
 
 
