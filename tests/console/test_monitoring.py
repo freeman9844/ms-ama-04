@@ -261,6 +261,27 @@ def test_repaid_loan_shows_disabled_replay_and_rejects_post(setup):
     assert queue.sent == []
 
 
+@pytest.mark.parametrize("pending", ["consents", "repaid_at", True])
+def test_pending_payoff_disables_replay_without_reporting_repayment(setup, pending):
+    loan = make_loan()
+    loan["monitoring"]["payoff_pending"] = pending
+    client, *_ = setup(loan=loan)
+    page = client.get("/loans/app-1", headers=OFFICER).text
+    assert re.search(r'action="/loans/app-1/replay">\s*<input[^>]*>\s*<button type="submit" disabled>', page)
+    assert "정산 대기" in page and "재생이 진행 중" not in page
+
+
+@pytest.mark.parametrize("pending", ["consents", "repaid_at", True])
+def test_pending_payoff_rejects_new_replay_before_enqueue(setup, pending):
+    loan = make_loan()
+    loan["monitoring"]["payoff_pending"] = pending
+    client, queue, *_ = setup(loan=loan)
+    client.cookies.set("ama_locale_v2", "en")
+    result = client.post("/loans/app-1/replay", data={"csrf": csrf(client)}, headers=OFFICER)
+    assert result.status_code == 409 and queue.sent == []
+    assert "Payoff pending" in result.text and "Loan repaid" not in result.text
+
+
 def test_restructure_form_waits_for_replay_to_finish(setup):
     # 재생 중에는 자동 새로 고침이 입력 중인 사유를 지우므로 결정 폼을 숨긴다.
     client, *_ = setup(loan=make_loan(status="replaying", started_at=NOW - timedelta(minutes=5)))

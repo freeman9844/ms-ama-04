@@ -105,6 +105,32 @@ def _default_deployment_capacity():
     return {alias or name: int(capacity) for name, alias, capacity in rows}
 
 
+def _env_models(module):
+    # 선언이 없을 때만 폴백을 허용한다. 변수·식은 오프라인에서 배포명을 확정할 수 없다.
+    models = {}
+    module = re.sub(r"^[ \t]*//.*$", "", module, flags=re.M)
+    for entry in re.finditer(r"\bname\s*:\s*'(\w+_MODEL|DECISION_DEPLOYMENT)'", module):
+        name = entry[1]
+        literal = re.match(r"\s*,?\s*value\s*:\s*'([\w.-]+)'\s*\}", module[entry.end():])
+        assert literal, f"{name} must have a literal deployment name"
+        models[name] = literal[1]
+    return models
+
+
+@pytest.mark.parametrize("module", [
+    """
+    envVars: [
+      { name: 'CHAT_MODEL', value: 'gpt-6-luna' }
+      { name: 'TRANSLATE_MODEL', value: translateModel }
+    ]
+    """,
+    "envVars: [{ name: 'CHAT_MODEL', value: 'gpt-6-luna' }, { name: 'TRANSLATE_MODEL', value: settings.translate }]",
+])
+def test_console_translate_variable_cannot_fall_back_to_chat(module):
+    with pytest.raises(AssertionError, match="TRANSLATE_MODEL"):
+        _env_models(module)
+
+
 def test_active_model_configuration():
     from evals.backend import Models
     from journey.activities import Deps
@@ -115,10 +141,6 @@ def test_active_model_configuration():
 
     def module(name):
         return resources.split(f"module {name} ", 1)[1].split("\n}", 1)[0]
-
-    def env_models(name):
-        return dict(re.findall(r"^\s*\{ name: '(\w+_MODEL|DECISION_DEPLOYMENT)', value: '([^']+)' \}",
-                               module(name), re.M))
 
     function_settings = dict(re.findall(r"^\s*(\w+_MODEL|DECISION_DEPLOYMENT):\s*'?([^'\s]+)", module("functions"), re.M))
     assert {"DATA_ASSEMBLY_MODEL", "GRIEVANCE_MODEL"}.isdisjoint(function_settings)
@@ -133,10 +155,10 @@ def test_active_model_configuration():
     assert function_settings == {**defaults, "DECISION_DEPLOYMENT": DECISION_MODEL}
 
     models = Models()
-    console = env_models("caConsole")
+    console = _env_models(module("caConsole"))
     assert console["CHAT_MODEL"] == models.chat
     assert console.get("TRANSLATE_MODEL", console["CHAT_MODEL"]) == function_settings["TRANSLATE_MODEL"]
-    eval_job = env_models("evalJob")
+    eval_job = _env_models(module("evalJob"))
     assert eval_job == {
         "EVAL_FULL_MODEL": models.full, "EVAL_MINI_MODEL": models.mini, "REVIEWER_MODEL": models.reviewer,
         "EVAL_JUDGE_MODEL": models.judge, "DECISION_DEPLOYMENT": models.decision,

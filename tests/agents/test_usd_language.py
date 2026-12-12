@@ -116,7 +116,14 @@ def test_review_count_rejects_scale_suffixes(scale):
     assert ctx.check_numbers(f"There are 2{scale} reviews.", ["M:mkt_review_count"])
 
 
-@pytest.mark.parametrize("suffix", ["x", " X", "×", " ×"])
+@pytest.mark.parametrize("field", ["dscr_rules_only", "dscr_semantic", "dscr_after_owner_draw"])
+def test_dscr_signals_support_multiples(field):
+    ctx = replace(context(), signals={field: 4.905})
+    assert not ctx.check_numbers("Coverage is 4.905x.", [f"M:{field}"])
+    assert ctx.check_numbers("Coverage is 4.905%.", [f"M:{field}"])
+
+
+@pytest.mark.parametrize("suffix", ["x", " X", "×", " ×", "-fold", "‑fold", "fold", " times"])
 def test_multiplier_requires_multiple_evidence(suffix):
     ctx = replace(context(), signals={"mkt_review_count": 2})
     assert ctx.check_numbers(f"Reviews increased 2{suffix}.", ["M:mkt_review_count"])

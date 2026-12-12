@@ -42,6 +42,11 @@ def _issue_text(issue: str) -> str:
     return _(_ISSUES.get(issue, issue))
 
 
+def _payoff_pending(loan: dict[str, Any]) -> bool:
+    mon = loan.get("monitoring") or {}
+    return mon.get("status") == "completed" and bool(mon.get("payoff_pending"))
+
+
 def register(app: FastAPI, ctx: RouteContext) -> None:
     deps, render = ctx.deps, ctx.render
 
@@ -78,7 +83,7 @@ def register(app: FastAPI, ctx: RouteContext) -> None:
         view = loan_view(loan, alerts, raw, deps.pseudonym_key, restore=user.can_restore, contacts=contacts)
         blocked = replay_in_progress(mon, deps.clock())
         return render("loan.html", user, status_code, page_url=path, texts=ctx.page_texts(raw, loan["id"], translation_scope("loans", loan)), v=view, ui=loan_summary(view),
-                      replay_blocked=blocked,
+                      replay_blocked=blocked, payoff_pending=_payoff_pending(loan),
                       replay_held=replay_held(mon), weeks_left=WEEKS - (mon.get("paused_week") or 0), **extra)
 
     @app.get("/loans", response_class=HTMLResponse)
@@ -98,6 +103,8 @@ def register(app: FastAPI, ctx: RouteContext) -> None:
         loan = loan_or_404(loan_id)
         if loan.get("repaid_at"):
             return loan_page(user, loan, 409, error=_("This loan is repaid. A new replay cannot start."))
+        if _payoff_pending(loan):
+            return loan_page(user, loan, 409, error=_("Payoff is pending. A new replay cannot start."))
         if replay_in_progress(loan.get("monitoring"), deps.clock()):
             return loan_page(user, loan, 409, error=_("A replay is already in progress."))
         if replay_held(loan.get("monitoring")):

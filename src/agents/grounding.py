@@ -19,7 +19,7 @@ _SIGNED_NUMBER = re.compile(
     r"(?:(?P<sign>[+-])\s*)?(?P<number>\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)"
     r"(?:[\s‑-]*(?:"
     r"(?P<pp>%p\b|pp\b|percentage\s+points?\b)|(?P<ratio>%)"
-    r"|(?P<multiple>x\b|×)"
+    r"|(?P<multiple>(?:x|fold|times)\b|×)"
     r"|(?P<months>months?|mos?|mths?)\b"
     r"|(?P<days>(?:(?:business|calendar|working)\s+)?days?|d)\b"
     r"|(?P<count>counts?|reviews?|transactions?|deposits?|settlements?|payments?|repayments?|"

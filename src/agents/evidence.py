@@ -18,6 +18,7 @@ _RATIOS = {
     "tax_bank_match_ratio", "revenue_trend_ratio", "revenue_volatility", "pg_reconciliation_ratio",
     "pg_top_platform_share", "pg_advance_share", "mkt_return_rate_90d", "mkt_cancel_rate_90d",
 }
+_DSCR_FIELDS = {"dscr", "dscr_rules_only", "dscr_semantic", "dscr_after_owner_draw"}
 
 
 @dataclass(frozen=True)
@@ -36,7 +37,7 @@ def numeric_evidence(metric_id: str, value: int | float, policy: Mapping[str, An
         return NumericEvidence(value, "cents", exact=True)
     if field in _RATIOS:
         return NumericEvidence(value, "ratio")
-    if field == "dscr" or (metric_id.startswith("S:") and field == "index"):
+    if field in _DSCR_FIELDS or (metric_id.startswith("S:") and field == "index"):
         return NumericEvidence(value, "multiple")
     if field.endswith("_pp"):
         return NumericEvidence(value, "pp")

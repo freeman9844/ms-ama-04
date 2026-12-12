@@ -84,6 +84,16 @@ def _snapshot(case: str) -> dict[str, Any]:
 
 
 _CITATIONS = re.compile(r" \(([a-z_][\w.]*: [^()\n]*)\)$", re.M)
+_EXTRA_UNIT = (
+    r"[\s‑-]*(?:[%％×]|(?:x|times|fold|per[\s‑-]*cent(?:age)?|pct|pp|bps?|basis[\s‑-]+points?|"
+    r"(?:(?:business|calendar|working)\s+)?days?|d|months?|mos?|mths?|years?|yrs?|weeks?|wks?|hours?|hrs?|"
+    r"quarters?|qtrs?|usd|dollars?|cents?|"
+    r"k|m|mm|mn|b|bn|t|hundreds?|thousands?|millions?|billions?|trillions?)\b)"
+)
+_COUNT_UNIT = (
+    r"[\s‑-]*(?:reviews?|orders?|transactions?|deposits?|settlements?|payments?|repayments?|"
+    r"payouts?|counts?|loans?|cases?|items?|entries|entry|overrides?)\b"
+)
 
 
 def _contains(body: str, value: str) -> bool:
@@ -94,9 +104,13 @@ def _contains(body: str, value: str) -> bool:
     if value.endswith(" months"):
         expected = re.escape(value.removesuffix(" months")) + r"(?:\s+months|-month)"
     elif re.fullmatch(r"\d+\.\d+", value):
-        expected += r"(?:\s*[x×])?"
-    pattern = rf"(?<![\w.])(?<!\d,){expected}(?!\w|[.,]\d|\s*(?:[%×]|x\b|percent\b))"
-    return any(not re.search(r"[-−$€£]\s*$", body[:m.start()]) for m in re.finditer(pattern, body, re.I))
+        # 건수 명사는 DSCR에 붙을 수 없지만 "$4,000.00 loan"처럼 금액 뒤에는 올 수 있다.
+        expected += rf"(?:\s*[x×]|\s+times|[\s‑-]*fold)?(?!{_COUNT_UNIT})"
+    elif value.startswith("$"):
+        expected += r"(?:\s+(?:USD|dollars?))?"
+    pattern = rf"(?<![\w.])(?<!\d,){expected}(?!\w|[.,]\d|{_EXTRA_UNIT})"
+    prefix = r"[-−$€£]" if value.startswith("$") else r"(?:[-−$€£]|\bUSD)"
+    return any(not re.search(rf"{prefix}\s*$", body[:m.start()], re.I) for m in re.finditer(pattern, body, re.I))
 
 
 def _score(q: Question, answer: str) -> dict[str, bool | None]:
