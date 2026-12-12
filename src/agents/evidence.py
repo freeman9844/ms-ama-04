@@ -23,7 +23,8 @@ _RATIOS = {
 @dataclass(frozen=True)
 class NumericEvidence:
     value: int | float
-    unit: Literal["cents", "ratio", "pp", "integer", "scalar"]
+    unit: Literal["cents", "ratio", "pp", "months", "days", "count", "scalar"]
+    exact: bool = False
 
 
 def numeric_evidence(metric_id: str, value: int | float, policy: Mapping[str, Any]) -> NumericEvidence:
@@ -32,15 +33,17 @@ def numeric_evidence(metric_id: str, value: int | float, policy: Mapping[str, An
         code = metric_id.split(":")[1]
         field = next((r.get("field") for r in policy.get("reason_codes", ()) if r["code"] == code), None) or ""
     if field.endswith("_cents"):
-        return NumericEvidence(value, "cents")
+        return NumericEvidence(value, "cents", exact=True)
     if field in _RATIOS:
         return NumericEvidence(value, "ratio")
     if field.endswith("_pp"):
         return NumericEvidence(value, "pp")
-    if field.endswith(("_count", "_months")) or field in {
-        "months_of_history", "months_used", "semantic_overrides", "mkt_days_since_suspension",
-    }:
-        return NumericEvidence(value, "integer")
+    if field.endswith("_months") or field in {"months_of_history", "months_used"}:
+        return NumericEvidence(value, "months", exact=True)
+    if field.endswith("_days") or field == "mkt_days_since_suspension":
+        return NumericEvidence(value, "days", exact=field == "mkt_days_since_suspension")
+    if field.endswith("_count") or field == "semantic_overrides":
+        return NumericEvidence(value, "count", exact=True)
     return NumericEvidence(value, "scalar")
 
 

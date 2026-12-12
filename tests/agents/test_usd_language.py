@@ -67,20 +67,27 @@ def test_usd_grounding(text, valid):
     ("M:pg_take_rate_trend_pp", "Change: -1.5%p.", "Change: 1.5%p."),
     ("M:pg_offset_rate_trend_pp", "Offset: -0.002.", "Offset: +0.002."),
     ("M:mkt_review_count", "Reviews: 1,000.", "Reviews: 1,001."),
+    ("M:mkt_review_count", "There are 1,000 reviews.", "There are 1,000 months."),
     ("M:requested_tenor_months", "Term: 6 months.", "Term: 600 months."),
+    ("M:requested_tenor_months", "A 6-month term.", "A 6-day term."),
+    ("M:requested_tenor_months", "Term: 6 mos.", "There are 6 transactions."),
+    ("M:cash_buffer_days", "Buffer: 20.4 days.", "Buffer: 20 months."),
+    ("M:pg_cash_conversion_days", "Lag: 4.5 business days.", "Lag: 4.5 weeks."),
     ("M:unknown", "Value: 0.5.", "Value: 50%."),
     ("S:2026-10:index", "S:2026-10:index was 1 in 2026-10.", "Index: 100%."),
     ("S:2026-10:revenue_cents", "Revenue: $123.45.", "Revenue: $123.46."),
     ("P:R109:threshold", "Threshold: 15%.", "Threshold: 0.15%."),
     ("P:R002:observed", "Coverage: 0.8.", "Coverage: 80%."),
     ("P:R003:threshold", "Period: 90 days.", "Period: 91 days."),
+    ("P:R003:threshold", "Period: 90 days.", "Verify 90 deposits."),
     ("P:R113:threshold", "Change: 3 percentage points.", "Change: 300 pp."),
     ("P:R999:observed", "Balance: -$700.01.", "Balance: $700.01."),
 ])
 def test_typed_claim_numbers(metric, valid, invalid):
     ctx = context()
     ctx = replace(ctx,
-        features=dict(ctx.features, mkt_return_rate_90d=0.03, mkt_cancel_rate_90d=0, mkt_review_count=1000),
+        features=dict(ctx.features, mkt_return_rate_90d=0.03, mkt_cancel_rate_90d=0, mkt_review_count=1000,
+                      cash_buffer_days=20.0, pg_cash_conversion_days=4.5),
         signals=dict(pg_take_rate_trend_pp=-1.5, pg_offset_rate_trend_pp=-0.002, unknown=0.5),
         monthly=[dict(month="2026-10", revenue_cents=12345, operating_out_cents=0,
                       debt_service_cents=0, owner_draw_cents=0)],
@@ -122,6 +129,20 @@ def test_summary_only_uses_cited_evidence():
     assert payload["requested_tenor_months"] == 6
     candidate.summary = "DSCR is 4."
     assert any("summary" in s for s in uw.check_grounding(candidate, ctx))
+
+
+@pytest.mark.parametrize("unit", ["years", "weeks", "days", "reviews"])
+def test_summary_requires_requested_tenor_in_months(unit):
+    candidate = draft("Review pending deposits.")
+    candidate.summary = f"The requested term is 6 {unit}."
+    assert any("summary" in s for s in uw.check_grounding(candidate, context()))
+
+
+@pytest.mark.parametrize("suffix", ["pct.", "PCT", "per cent", "per-cent", "percentage", "p.c.", "％"])
+def test_ratio_cannot_use_nonstandard_percent_suffix(suffix):
+    ctx = replace(context(), signals={"mkt_return_rate_90d": 0.03})
+    assert ctx.check_numbers(f"Returns: 0.03 {suffix}", ["M:mkt_return_rate_90d"])
+    assert ctx.check_numbers(f"Returns: 3 {suffix}", ["M:mkt_return_rate_90d"])
 
 
 def test_check_and_counterfactual_use_their_own_typed_evidence():
