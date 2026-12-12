@@ -81,6 +81,9 @@ def test_usd_grounding(text, valid):
     ("P:R003:threshold", "Period: 90 days.", "Period: 91 days."),
     ("P:R003:threshold", "Period: 90 days.", "Verify 90 deposits."),
     ("P:R113:threshold", "Change: 3 percentage points.", "Change: 300 pp."),
+    ("P:R113:threshold", "Change: 3 pp.", "Change: 3 bps."),
+    ("P:R113:threshold", "Change: 3 pp.", "Change: 3 basis points."),
+    ("P:R113:threshold", "A 3-pp change.", "A 3-basis-point change."),
     ("P:R999:observed", "Balance: -$700.01.", "Balance: $700.01."),
 ])
 def test_typed_claim_numbers(metric, valid, invalid):
@@ -100,6 +103,13 @@ def test_typed_claim_numbers(metric, valid, invalid):
         ]))
     assert not ctx.check_numbers(valid, [metric])
     assert ctx.check_numbers(invalid, [metric])
+
+
+@pytest.mark.parametrize("scale", ["K", " k", "M", "B", " thousand", " million", " billion"])
+def test_review_count_rejects_scale_suffixes(scale):
+    ctx = replace(context(), signals={"mkt_review_count": 2})
+    assert not ctx.check_numbers("There are 2 reviews.", ["M:mkt_review_count"])
+    assert ctx.check_numbers(f"There are 2{scale} reviews.", ["M:mkt_review_count"])
 
 
 def test_summary_only_uses_cited_evidence():

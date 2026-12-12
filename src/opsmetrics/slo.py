@@ -1,7 +1,7 @@
 """SLO1(접수 → 심사역 대기열 지연)과 SLO2(에이전트 단계 성공률)."""
 
 import math
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 OUTCOMES = ("ok", "degraded", "failed")
@@ -23,6 +23,15 @@ def _reached_at(p: dict[str, Any]) -> str | None:
     return None
 
 
+def _date_only(value: str) -> bool:
+    """datetime.fromisoformat은 시각 없는 날짜도 자정으로 해석한다."""
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
 def latency(docs: list[dict[str, Any]], target_min: float = 10.0, min_samples: int = 20) -> dict[str, Any]:
     total = len(docs)
     minutes, reached, received_only = [], 0, 0
@@ -34,6 +43,8 @@ def latency(docs: list[dict[str, Any]], target_min: float = 10.0, min_samples: i
         from_receipt = p.get("submitted_at") in (None, "")
         start = p.get("received_at") if from_receipt else p["submitted_at"]
         try:
+            if _date_only(start) or _date_only(end):
+                continue
             elapsed = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds() / 60
         except (TypeError, ValueError):
             continue

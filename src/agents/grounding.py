@@ -24,7 +24,8 @@ _SIGNED_NUMBER = re.compile(
     r"|(?P<count>counts?|reviews?|transactions?|deposits?|settlements?|payments?|repayments?|"
     r"payouts?|orders?|loans?|cases?|items?|entries|entry|overrides?)\b"
     r"|(?P<unsupported>％|(?:per[\s‑-]*cent(?:age)?s?|pct|p\.c|years?|yrs?|weeks?|wks?|"
-    r"quarters?|qtrs?|hours?|hrs?)\b)"
+    r"quarters?|qtrs?|hours?|hrs?|bps?|basis[\s‑-]+points?|"
+    r"k|m|mm|mn|b|bn|t|hundreds?|thousands?|millions?|billions?|trillions?)\b)"
     r"))?", re.I
 )
 _UNITS = {"억": 1e8, "천만": 1e7, "백만": 1e6, "만": 1e4, "천": 1e3}

@@ -135,6 +135,22 @@ def test_latency_uses_first_transition_even_when_time_invalid():
     assert r["within_target_rate"] == 0 and r["p95_min"] is None
 
 
+@pytest.mark.parametrize("submitted,received,end", [
+    ("2026-11-02", "2026-11-02T00:01", "2026-11-02T00:05"),
+    (None, "20261102", "2026-11-02T00:05"),
+    ("2026-11-01T23:58", None, "2026-11-02"),
+    ("2026-11-02", None, "2026-11-02"),
+])
+def test_latency_date_only_is_not_midnight(submitted, received, end):
+    p = dict(doc(), submitted_at=submitted, received_at=received)
+    p["timeline"][-1]["at"] = end
+    midnight = dict(doc(), submitted_at="2026-11-02T00:00")
+    midnight["timeline"][-1]["at"] = "2026-11-02T00:03"
+    r = latency([p, midnight])
+    assert (r["reached"], r["invalid_timing"], r["n"], r["received_only"]) == (2, 1, 1, 0)
+    assert (r["within_target"], r["within_target_rate"], r["p95_min"]) == (1, 0.5, 3)
+
+
 def test_latency_includes_zero_and_times_from_receipt_only_if_submission_missing():
     r = latency([doc(1, minutes=0), doc(2, submitted=False, minutes=2), doc(3, minutes=2),
                  dict(doc(4), submitted_at="bad")], target_min=1.5)
