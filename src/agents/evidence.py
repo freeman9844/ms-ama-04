@@ -8,11 +8,40 @@ grounding 검사는 이 카탈로그에 있는 ID·값만 인정한다.
 """
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from shared.product_context import is_usd, validate_usd_evidence
 
 MONTHLY_FIELDS = ("revenue_cents", "operating_out_cents", "debt_service_cents", "owner_draw_cents")
+_RATIOS = {
+    "tax_bank_match_ratio", "revenue_trend_ratio", "revenue_volatility", "pg_reconciliation_ratio",
+    "pg_top_platform_share", "pg_advance_share", "mkt_return_rate_90d", "mkt_cancel_rate_90d",
+}
+
+
+@dataclass(frozen=True)
+class NumericEvidence:
+    value: int | float
+    unit: Literal["cents", "ratio", "pp", "integer", "scalar"]
+
+
+def numeric_evidence(metric_id: str, value: int | float, policy: Mapping[str, Any]) -> NumericEvidence:
+    field = metric_id.rsplit(":", 1)[-1]
+    if metric_id.startswith("P:") and field in ("observed", "threshold"):
+        code = metric_id.split(":")[1]
+        field = next((r.get("field") for r in policy.get("reason_codes", ()) if r["code"] == code), None) or ""
+    if field.endswith("_cents"):
+        return NumericEvidence(value, "cents")
+    if field in _RATIOS:
+        return NumericEvidence(value, "ratio")
+    if field.endswith("_pp"):
+        return NumericEvidence(value, "pp")
+    if field.endswith(("_count", "_months")) or field in {
+        "months_of_history", "months_used", "semantic_overrides", "mkt_days_since_suspension",
+    }:
+        return NumericEvidence(value, "integer")
+    return NumericEvidence(value, "scalar")
 
 
 def _numeric(value: Any) -> bool:

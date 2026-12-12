@@ -2,6 +2,9 @@
 
 import re
 from collections.abc import Sequence
+from decimal import Decimal
+
+from agents.evidence import NumericEvidence
 
 TOLERANCE = 0.02
 _STRIP = (
@@ -12,15 +15,23 @@ _STRIP = (
     re.compile(r"(?<![\d.])(?:19|20)\d{2}\s*년"),
 )
 _NUMBER = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(억|천만|백만|만|천)?\s*(%|퍼센트)?")
+_SIGNED_NUMBER = re.compile(
+    r"(?:(?P<sign>[+-])\s*)?(?P<number>\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)"
+    r"(?:\s*(?P<suffix>%p\b|pp\b|percentage points?\b|percent\b|%))?", re.I
+)
 _UNITS = {"억": 1e8, "천만": 1e7, "백만": 1e6, "만": 1e4, "천": 1e3}
+
+
+def _strip_references(text: str) -> str:
+    for pattern in _STRIP:
+        text = pattern.sub(" ", text)
+    return text
 
 
 def numbers(text: str, *, include_small: bool = False) -> list[tuple[str, float]]:
     """문장 속 검증 대상 숫자. 근거 ID·날짜·사유 코드·연도와 단위 없는 100 미만 정수는 뺀다."""
-    for pattern in _STRIP:
-        text = pattern.sub(" ", text)
     out = []
-    for m in _NUMBER.finditer(text):
+    for m in _NUMBER.finditer(_strip_references(text)):
         raw, unit, pct = m.group(1), m.group(2), m.group(3)
         try:
             value = float(raw.replace(",", "")) * _UNITS.get(unit or "", 1)
@@ -42,3 +53,32 @@ def matches(value: float, cited: Sequence[float]) -> bool:
 
 def ungrounded(text: str, cited: Sequence[float], *, include_small: bool = False) -> list[str]:
     return [raw for raw, value in numbers(text, include_small=include_small) if not matches(value, cited)]
+
+
+def matches_evidence(value: Decimal | float, evidence: NumericEvidence, suffix: str | None = None) -> bool:
+    """심사 전용. 표시 단위에서 오차를 적용하고, 0과 정수는 정확히 비교한다."""
+    observed = Decimal(str(evidence.value))
+    if suffix == "%":
+        if evidence.unit != "ratio":
+            return False
+        observed *= 100
+    elif suffix and (suffix.lower() == "percent" or evidence.unit != "pp"):
+        return False
+    if not isinstance(value, Decimal):
+        value = Decimal(str(value))
+    if not value.is_finite() or not observed.is_finite():
+        return False
+    if evidence.unit in ("integer", "cents") or not observed or not value:
+        return value == observed
+    return (value < 0) == (observed < 0) and abs(value - observed) <= max(
+        abs(observed) * Decimal(str(TOLERANCE)), Decimal("0.005")
+    )
+
+
+def ungrounded_typed(text: str, cited: Sequence[NumericEvidence]) -> list[str]:
+    errors = []
+    for match in _SIGNED_NUMBER.finditer(_strip_references(text.replace("−", "-"))):
+        value = Decimal((match["sign"] or "") + match["number"].replace(",", ""))
+        if not any(e.unit != "cents" and matches_evidence(value, e, match["suffix"]) for e in cited):
+            errors.append(match[0])
+    return errors

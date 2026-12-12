@@ -16,9 +16,9 @@ from typing import Any, Protocol
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from agents.classify import Category
-from agents.evidence import build_catalog
+from agents.evidence import build_catalog, numeric_evidence
 from agents.features import WATCH_METRICS
-from agents.grounding import close
+from agents.grounding import matches_evidence
 from agents.runtime import CONTAINER_TEMPLATE, AgentError, AgentRun, AgentSpec, Register, ToolHandler
 from agents import usd_language
 from shared.product_context import is_usd, require_product
@@ -43,6 +43,7 @@ REVIEWER_AGENT = "underwriting-reviewer"
 MAX_ROUNDS = 3
 MAX_TXNS = 20
 MAX_OFFICER_CHECKS = 3
+REQUEST_AND_CAP = ("M:requested_amount_cents", "M:requested_tenor_months", "P:max_amount_cents")
 OFFICER_CHECK_PREFIXES = (
     "M:pg_", "M:mkt_", "P:R003:", "P:R004:", "P:R107:", "P:R108:", "P:R109:", "P:R110:", "P:R111:", "P:R112:",
     "P:R113:", "P:S001:", "P:S002:", "P:S003:", "P:S004:", "P:S005:",
@@ -81,6 +82,10 @@ ANALYST_INSTRUCTIONS = (
     "evidence; identify uncertainties and supported next checks. Decline an ineligible or over-limit "
     "request; refer a policy referral. Do not propose any alternative principal, tenor or repayment terms. "
     "Summarize the principal risks, conflicting evidence and next verification in six to eight sentences. "
+    "Summary figures must come from metrics cited in claims, officer checks or counterfactuals, transactions "
+    "cited in claims, the requested amount or tenor, or the policy cap. Never use hypothetical targets as facts. "
+    "Preserve signs and units. Only ratios may be shown as percentages with %. Keep multiples and percentage "
+    "points unscaled; use exact counts and USD cents. "
     "On revision, rewrite each quoted unsupported phrase and keep already supported text unchanged. "
     "Pending settlements are not cash. Missing optional data is not adverse evidence. Compare seasonal "
     "claims using monthly indices. Cite watch indicators as informational only. Counterfactuals must not "
@@ -353,10 +358,8 @@ class UnderwritingContext:
 
     def check_numbers(self, text, ids, txns=()):
         amounts = [self.by_id[t].amount_cents for t in txns if t in self.by_id]
-        values = {k: self.catalog[k] for k in ids if k in self.catalog}
-        return usd_language.issues(text, amounts + [v for k, v in values.items() if k.endswith("_cents")],
-                                   [v for k, v in values.items() if not k.endswith("_cents")],
-                                   requested=self.features["requested_amount_cents"])
+        evidence = [numeric_evidence(k, self.catalog[k], self.policy) for k in ids if k in self.catalog]
+        return usd_language.issues(text, amounts, evidence=evidence, requested=self.features["requested_amount_cents"])
 
     def txn(self, t: UsdTransaction) -> dict[str, Any]:
         return {
@@ -467,20 +470,27 @@ def check_grounding(draft: AnalystDraft, ctx: UnderwritingContext) -> list[str]:
         if unknown:
             issues.append(f"claims[{i}]: copy an exact evidence ID from the tools.")
         if ctx.check_numbers(c.text, c.metric_ids, c.txn_ids):
-            issues.append(f"claims[{i}]: use qualitative English consistent with the cited evidence, or cite its exact value.")
+            issues.append(f"claims[{i}]: use qualitative English or preserve the cited value's sign and unit; "
+                          "use % only for ratios, and exact counts and USD amounts.")
     for i, cf in enumerate(draft.counterfactuals):
         if ctx.check_numbers(cf.explanation, [cf.metric_id]):
-            issues.append(f"counterfactuals[{i}]: unsupported explanation")
-        if cf.metric_id in ("M:requested_amount_cents", "P:max_amount_cents", "M:requested_tenor_months"):
+            issues.append(f"counterfactuals[{i}]: explain only the cited observation in its original unit, not the target.")
+        if cf.metric_id in REQUEST_AND_CAP:
             issues.append(f"counterfactuals[{i}]: do not vary the requested terms or cap.")
         if cf.metric_id not in ctx.catalog:
             issues.append(f"counterfactuals[{i}]: copy an exact evidence ID from the tools.")
-        elif cf.metric_id.endswith("_cents") and (cf.current != ctx.catalog[cf.metric_id] or not cf.target.is_integer()):
+            continue
+        evidence = numeric_evidence(cf.metric_id, ctx.catalog[cf.metric_id], ctx.policy)
+        if evidence.unit == "cents" and not cf.target.is_integer():
             issues.append(f"counterfactuals[{i}]: invalid cent value")
-        elif not close(cf.current, float(ctx.catalog[cf.metric_id])):
+        if not matches_evidence(cf.current, evidence):
             issues.append(f"counterfactuals[{i}]: use the observed current value.")
-    if ctx.check_numbers(draft.summary, ctx.catalog, [t for c in draft.claims for t in c.txn_ids]):
-        issues.append("summary: use qualitative English supported by the evidence; omit unsupported figures.")
+    summary_ids = set(REQUEST_AND_CAP)
+    summary_ids.update(m for item in (*draft.claims, *draft.officer_checks) for m in item.metric_ids)
+    summary_ids.update(cf.metric_id for cf in draft.counterfactuals)
+    if ctx.check_numbers(draft.summary, summary_ids, [t for c in draft.claims for t in c.txn_ids]):
+        issues.append("summary: use qualitative English or only cited observations, claim transactions, the requested "
+                      "amount and tenor or policy cap. Preserve signs and units; omit hypothetical targets.")
     for i, chk in enumerate(draft.officer_checks):
         if not chk.metric_ids:
             issues.append(f"officer_checks[{i}]: cite an exact evidence ID.")
@@ -491,7 +501,7 @@ def check_grounding(draft: AnalystDraft, ctx: UnderwritingContext) -> list[str]:
         if known and not any(m.startswith(OFFICER_CHECK_PREFIXES) for m in known):
             issues.append(f"officer_checks[{i}]: cite a settlement or marketplace metric.")
         if ctx.check_numbers(chk.text, known):
-            issues.append(f"officer_checks[{i}]: write a qualitative verification step supported by its cited metric.")
+            issues.append(f"officer_checks[{i}]: write a qualitative verification step or match its cited sign and unit.")
     if len(draft.officer_checks) > MAX_OFFICER_CHECKS:
         issues.append("officer_checks: use at most three checks.")
     has_data = (ctx.settlement or {}).get("available") or (ctx.marketplace or {}).get("available")
@@ -538,6 +548,7 @@ def _reviewer_input(ctx: UnderwritingContext, draft: AnalystDraft) -> str:
         **ctx.product.model_dump(),
         "policy": {k: ctx.policy.get(k) for k in ("decision", "max_amount_cents", "rate_band", "reason_codes")},
         "requested_amount_cents": ctx.features["requested_amount_cents"],
+        "requested_tenor_months": ctx.features["requested_tenor_months"],
         "recommendation": draft.recommendation.value,
         "approval_score": draft.approval_score,
         "score_band": {draft.recommendation.value: list(APPROVAL_SCORE_BANDS[draft.recommendation])},
@@ -598,7 +609,7 @@ def _review_findings(draft: AnalystDraft, review: ReviewerOutput) -> tuple[list[
 
     if not review.summary_supported:
         summary_phrase = _phrase(review.summary_unsupported_phrase, draft.summary)
-        reject("summary", "summary: remove conclusions not established by the cited claims; qualify uncertainties "
+        reject("summary", "summary: remove conclusions not established by cited observations or request and policy facts; qualify uncertainties "
                "and distinguish pending settlements from cash." + summary_phrase)
     if not review.score_supported:
         reject("approval_score", "approval_score: align the score with the strength of the cited evidence within "

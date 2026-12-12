@@ -1,9 +1,10 @@
 """Validate dollar citations against integer-cent evidence, separately from ratios and counts."""
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
-from agents.grounding import ungrounded
+from agents.evidence import NumericEvidence
+from agents.grounding import ungrounded, ungrounded_typed
 from agents.runtime import AgentRun, AgentSpec
 from shared.amount_advice import has_proposal
 from shared.money import parse_usd_cents
@@ -57,10 +58,14 @@ def english(text: str) -> bool:
     return bool(re.search("[A-Za-z]", text)) and not _OTHER.search(text)
 
 
-def issues(text: str, cents: Iterable[int] = (), numbers: Iterable[float] = (), *, requested: int | None = None) -> list[str]:
+def issues(text: str, cents: Iterable[int] = (), numbers: Iterable[float] = (), *, requested: int | None = None,
+           evidence: Sequence[NumericEvidence] | None = None) -> list[str]:
     if not english(text) or has_proposal(text, requested, usd=True):
         return ["Use English USD evidence only; do not propose different credit terms."]
     amounts = {v for v in cents if type(v) is int}
+    if evidence is not None:
+        # Policy observations and thresholds are serialized as floats, even for integral cent values.
+        amounts.update(int(e.value) for e in evidence if e.unit == "cents" and e.value.is_integer())
     errors = []
 
     def verify(match: re.Match) -> str:
@@ -76,4 +81,6 @@ def issues(text: str, cents: Iterable[int] = (), numbers: Iterable[float] = (), 
     remainder = _DOLLARS.sub(verify, text)
     if re.search(r"\$|\b(?:dollars?|cents?)\b", remainder, re.I):
         errors.append("Use a numeric USD amount.")
+    if evidence is not None:
+        return errors + ungrounded_typed(remainder, evidence)
     return errors + ungrounded(remainder, list(numbers), include_small=True)
