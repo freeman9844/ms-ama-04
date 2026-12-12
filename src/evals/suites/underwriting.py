@@ -13,7 +13,7 @@ from typing import Any
 from agents.classify import classify
 from agents.data_assembly import build_pseudonymizer
 from agents.features import compute_usd_underwriting
-from agents.underwriting import ANALYST_AGENT, FLAG_REVIEW_NOT_PASSED, UnderwritingContext, assess
+from agents.underwriting import ANALYST_AGENT, FLAG_REVIEW_NOT_PASSED, ROUND_ERROR_CODES, UnderwritingContext, assess
 from evals.datasets import AMOUNT_CENTS, AS_OF, TENOR_MONTHS, UwCase, entities
 from evals.judge import CRITERIA as JUDGE_CRITERIA
 from evals.judge import Judge
@@ -25,6 +25,7 @@ from policy.engine import decision_payload, evaluate
 from policy.rules import rules_for_version
 
 SUITE = "underwriting"
+EXTENDED_SUITE = "underwriting_extended"
 RULES_VERSION = "usd-v2"
 # 세무 신고와 정산·계좌 매출 차이
 TAX_CODES = frozenset({"R004", "S005"})
@@ -116,11 +117,12 @@ def run_case(
     codes = policy_codes(dict(ctx.policy))
     names = entities(c.case)
     key = attempt_id or c.case_id
+    start = len(runner.runs)
     with meter.scope(suite=suite, config=model, case=key, entities=names):
         result = assess(ctx, runner=runner, analyst_model=model, reviewer_model=reviewer_model)
     rounds = result.record["rounds"]
     first, final = _grounding(rounds)
-    drafts = runner.outputs(suite=suite, config=model, case=key, agent=ANALYST_AGENT)
+    drafts = runner.outputs(start=start, suite=suite, config=model, case=key, agent=ANALYST_AGENT)
     claims = [cl for d in drafts for cl in d.get("claims", [])]
     a = result.assessment
     row: dict[str, Any] = {
@@ -141,6 +143,9 @@ def run_case(
         "draft_recommendations": [d["recommendation"] for d in drafts],
         "agrees_policy": (ctx.policy_bound is None or a.recommendation == ctx.policy_bound) if a else None,
     }
+    if suite == EXTENDED_SUITE and result.record.get("error_code") in ROUND_ERROR_CODES:
+        # 검토자 호출이 실패해도 초안이 있으면 assess는 검토 미통과 플래그를 함께 남긴다.
+        row.update(status="error", error_code=result.record["error_code"])
     if codes & TAX_CODES:
         row["tax_detected"] = _cites(claims, TAX_EVIDENCE)
     if codes & SETTLEMENT_CODES:
@@ -194,6 +199,9 @@ def run_attempt(
     except Exception as e:  # noqa: BLE001 - 케이스 하나의 실패가 평가를 멈추지 않는다
         record("agent_error", f"{type(e).__name__}: {e}")
         return {"config": model, "case": c.case_id, "status": "error"}, failures
+    if row["status"] == "error":
+        record("agent_error", row["error_code"])
+        return row, failures
     if row["status"] != "ok" and FLAG_REVIEW_NOT_PASSED not in row["flags"]:
         record("agent_error", f"평가서 없음: {row['flags']}")
         return row, failures
@@ -217,10 +225,11 @@ def run_attempt(
 
 
 def config_metrics(rows: list[dict[str, Any]], model: str, meter: Meter, suite: str = SUITE,
-                   *, include_counts: bool = False) -> dict[str, Any]:
+                   *, include_counts: bool = False, start: int = 0) -> dict[str, Any]:
     ok = [r for r in rows if r["status"] == "ok"]
     drafted = [r for r in rows if r.get("first_round_grounded") is not None]
-    cost = cost_of(meter.model_calls(suite=suite, config=model))
+    cost = cost_of(meter.model_calls(start=start, suite=suite, config=model))
+    can_average = bool(rows) and not (suite == EXTENDED_SUITE and cost["unpriced_calls"])
     counts = {
         "first_round_grounding_rate": _counts(drafted, "first_round_grounded"),
         "final_grounding_rate": _counts(drafted, "final_grounded"),
@@ -239,7 +248,7 @@ def config_metrics(rows: list[dict[str, Any]], model: str, meter: Meter, suite: 
         "mean_rounds": round(sum(r["rounds"] for r in drafted) / len(drafted), 2) if drafted else None,
         "judge_mean": _judge_mean(ok),
         **cost,
-        "cost_per_case_usd": round(cost["cost_usd"] / len(rows), 6) if rows else None,
+        "cost_per_case_usd": round(cost["cost_usd"] / len(rows), 6) if can_average else None,
     }
 
 

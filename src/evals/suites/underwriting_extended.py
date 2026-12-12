@@ -10,7 +10,7 @@ from evals.metrics import rate
 from evals.runner import EvalRunner
 from evals.suites import budget_left, cost_of, failure, underwriting
 
-SUITE = "underwriting_extended"
+SUITE = underwriting.EXTENDED_SUITE
 
 
 def _repeat_metrics(cases: list[UwCase], repeats: int, rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -61,6 +61,7 @@ def run(
         "case_count": len(cases), "repeats": repeats, "configs": {}, "cases": [], "failures": [],
     }
     compared = agreed = 0
+    run_start = len(meter.records)
     for c in cases:
         for repeat in range(1, repeats + 1):
             pair = {}
@@ -68,11 +69,12 @@ def run(
             for model in analyst_models:
                 if not budget_left(meter, result):
                     continue
+                attempt_start = len(meter.records)
                 row, failures = underwriting.run_attempt(
                     c, model, reviewer_model=reviewer_model, meter=meter, runner=runner, pseudonym_key=pseudonym_key,
                     judge=judge, suite=SUITE, attempt_id=attempt_id,
                 )
-                calls = meter.model_calls(suite=SUITE, config=model, case=attempt_id)
+                calls = meter.model_calls(start=attempt_start, suite=SUITE, config=model, case=attempt_id)
                 row.update(repeat=repeat, attempt_id=attempt_id, **cost_of(calls))
                 if row["status"] == "ok":
                     pair[model] = row["recommendation"]
@@ -88,7 +90,7 @@ def run(
 
     for model in analyst_models:
         rows = [r for r in result["cases"] if r["config"] == model]
-        config = underwriting.config_metrics(rows, model, meter, SUITE, include_counts=True)
+        config = underwriting.config_metrics(rows, model, meter, SUITE, include_counts=True, start=run_start)
         scored = (config["judge_mean"] or {}).get("n", 0)
         config["judge_scored"] = scored if judge is not None else None
         config["judge_missing"] = config["assessed"] - scored if judge is not None else None

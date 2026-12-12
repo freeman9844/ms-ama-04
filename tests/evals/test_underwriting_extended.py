@@ -1,5 +1,6 @@
 """확장 심사: 오프라인 HTTP 에뮬레이터로 실제 반성 루프·계량과 비교 분모를 검증한다."""
 
+import httpx
 import pytest
 
 from evals import datasets
@@ -83,6 +84,61 @@ def test_repeat_isolation(backend):
         assert result["configs"][model]["judge_mean"]["n"] == 2
 
 
+@pytest.mark.parametrize("agent, drafted", [("analyst", 0), ("reviewer", 1)])
+def test_assess_http_error_is_not_a_review_rejection(backend, monkeypatch, agent, drafted):
+    fake, meter, _ = backend
+    original = fake._respond
+    failed = False
+
+    def respond(body):
+        nonlocal failed
+        if not failed and body["agent_reference"]["name"].startswith(f"eval-underwriting-{agent}-"):
+            failed = True
+            return httpx.Response(400, json={"error": "bad request"})
+        return original(body)
+
+    monkeypatch.setattr(fake, "_respond", respond)
+    result = _run(backend, datasets.extended_underwriting_cases()[:1])
+    assert any(c.status == 400 for c in meter.model_calls())
+    cfg = result["configs"][FULL]
+    assert (cfg["attempted"], cfg["errors"], cfg["unavailable"], cfg["assessed"]) == (2, 1, 0, 1)
+    assert result["cases"][0]["status"] == "error"
+    assert [(f["type"], f["config"], f["repeat"]) for f in result["failures"]] == [("agent_error", FULL, 1)]
+    assert f"{agent}_unavailable" in result["failures"][0]["detail"]
+    counts = cfg["metric_counts"]
+    assert counts["final_grounding_rate"] == {"numerator": 1 + drafted, "denominator": 1 + drafted}
+    assert counts["review_pass_rate"] == {"numerator": 1, "denominator": 1 + drafted}
+    assert counts["policy_agreement_rate"]["denominator"] == cfg["boundary"]["triggered"]["assessed"] == 1
+    assert result["comparison"]["compared"] == 1 and cfg["incomparable"] == 1
+
+
+def test_reusing_backend_counts_only_current_drafts_and_calls(backend):
+    fake, meter, _ = backend
+    cases = datasets.underwriting_cases()[:1]
+    first = _run(backend, cases, repeats=1)
+    start = len(meter.records)
+    _drafts(fake, lambda out: out.update(recommendation="refer", approval_score=50))
+    second = _run(backend, cases, repeats=1)
+    assert first["cases"][0]["draft_recommendations"] == ["approve"]
+    for row in second["cases"]:
+        assert row["draft_recommendations"] == ["refer"]
+        cfg = second["configs"][row["config"]]
+        calls = [c for c in meter.records[start:] if c.suite == "underwriting_extended"
+                 and c.config == row["config"] and c.kind == "agent"]
+        assert cfg["model_calls"] == row["model_calls"] == len(calls) == 3
+        assert cfg["cost_per_case_usd"] == cfg["cost_usd"] == row["cost_usd"] == round(sum(c.cost_usd for c in calls), 6)
+
+
+def test_direct_run_excludes_partially_unpriced_average(backend):
+    _, meter, _ = backend
+    del meter.prices[FULL]
+    result = _run(backend, datasets.underwriting_cases()[:1], repeats=1)
+    cfg = result["configs"][FULL]
+    assert cfg["unpriced_calls"] > 0 and cfg["cost_usd"] > 0
+    assert cfg["cost_per_case_usd"] is None
+    assert result["configs"][MINI]["cost_per_case_usd"] > 0
+
+
 def test_incomplete_and_disagreeing_opinions(backend):
     fake, _, _ = backend
     cases = datasets.extended_underwriting_cases()[1:4]
@@ -109,6 +165,7 @@ def test_incomplete_and_disagreeing_opinions(backend):
     assert result["configs"][MINI]["agreement_rate"] == 1
     assert result["comparison"] == {"compared": 5, "agreed": 4, "agreement_rate": .8}
     assert {(f["case"], f["repeat"], f["config"]) for f in result["failures"]} == {(cases[0].case_id, 2, FULL)}
+    assert {f["type"] for f in result["failures"]} == {"grounding_failed", "review_not_passed"}
 
 
 def test_boundary_citations(backend):

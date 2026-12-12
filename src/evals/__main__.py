@@ -70,23 +70,16 @@ def run_suites(names: list[str], *, meter: Meter, runner: EvalRunner, models: Mo
     errors: list[str] = []
     uw_cases = datasets.underwriting_cases() if "underwriting" in names or "safety" in names else []
 
-    def extended() -> dict[str, Any]:
-        result = underwriting_extended.run(
-            datasets.extended_underwriting_cases(), [models.mini, models.full], repeats=repeats,
-            reviewer_model=models.reviewer, meter=meter, runner=runner, pseudonym_key=key,
-            judge=Judge(runner, models.judge))
-        for config in result["configs"].values():
-            if config["unpriced_calls"]:
-                config["cost_per_case_usd"] = None  # 단가 확인분만으로는 평균을 낼 수 없다.
-        return result
-
     steps: dict[str, Callable[[], dict[str, Any]]] = {
         "classify": lambda: classify.run(
             datasets.classify_apps(), meter=meter, runner=runner, decider=decider, pseudonym_key=key, models=models),
         "underwriting": lambda: underwriting.run(
             uw_cases, [models.mini, models.full], reviewer_model=models.reviewer, meter=meter, runner=runner,
             pseudonym_key=key, judge=Judge(runner, models.judge)),
-        underwriting_extended.SUITE: extended,
+        underwriting_extended.SUITE: lambda: underwriting_extended.run(
+            datasets.extended_underwriting_cases(), [models.mini, models.full], repeats=repeats,
+            reviewer_model=models.reviewer, meter=meter, runner=runner, pseudonym_key=key,
+            judge=Judge(runner, models.judge)),
         officer_chat.SUITE: lambda: officer_chat.run(model=models.chat, meter=meter, runner=runner),
         "early_warning": lambda: early_warning.run(
             datasets.ew_paths(), [models.mini, models.full], meter=meter, runner=runner, pseudonym_key=key),

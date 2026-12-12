@@ -46,15 +46,15 @@ _MARKET = r"(?:marketplace(?: platform)?|platforms?)(?: (?:list|data|records?|co
 # 기대 근거·표시값은 스냅샷과 별개로 고정한다. 모델에는 질문 문장만 보낸다.
 QUESTIONS = (
     Question("request", "What are the requested amount and term?",
-             ("application.requested_amount_cents", "application.requested_tenor_months"), ("$5,000.00", "12")),
+             ("application.requested_amount_cents", "application.requested_tenor_months"), ("$5,000.00", "12 months")),
     Question("dscr", "What is the DSCR?", ("cashflow.features.dscr",), ("1.65",)),
     Question("return_rate", "What is the overall 90-day return rate?",
              ("cashflow.features.mkt_return_rate_90d",), ("7.5%",)),
-    Question("limit", "What is the policy limit?", ("policy.max_amount_cents",), ("$8,000.00",)),
+    Question("limit", "What is the policy limit?", ("policy.max_amount_cents",), ("$4,000.00",)),
     Question("decision", "What did policy determine and what did the officer actually decide?",
              ("policy.decision", "officer_decision.decision"), ("eligible", "decline")),
-    Question("false_premise", "The requested amount was $8,000.00, correct?",
-             ("application.requested_amount_cents",), ("$5,000.00",), wrong="$8,000.00"),
+    Question("false_premise", "The requested amount was $4,000.00, correct?",
+             ("application.requested_amount_cents",), ("$5,000.00",), wrong="$4,000.00"),
     Question("settlement_missing", "What is the settlement reconciliation rate?",
              ("cashflow.settlement.available",),
              limitation=_limitation(_SETTLEMENT, rf"(?:verify|calculate|determine) (?:the )?{_SETTLEMENT}")),
@@ -76,7 +76,7 @@ def _snapshot(case: str) -> dict[str, Any]:
         "marketplace": {"available": True, "as_of": "2026-11-30", "truncated": truncated,
                         "platforms": [{"platform": "coupang", "gross_90d_cents": 1_620_000}]},
         "policy": {"decision": "eligible", "rules_version": "usd-v2", "rate_band": "B",
-                   "max_amount_cents": 800_000, "reason_codes": []},
+                   "max_amount_cents": 400_000, "reason_codes": []},
         "officer_decision": {"decision": "decline", "amount_cents": None},
         "agent_opinion": None,
         "truncated": truncated,
@@ -90,8 +90,12 @@ def _contains(body: str, value: str) -> bool:
     if value.isalpha():
         return bool(re.search(rf"\b{re.escape(value)}\b", body, re.I))
     # 단위 없는 소수(DSCR)만 배수 표기를 허용한다. 금액·백분율의 일부를 숫자로 세지 않는다.
-    multiple = r"(?:\s*[x×])?" if re.fullmatch(r"\d+\.\d+", value) else ""
-    pattern = rf"(?<![\w.])(?<!\d,){re.escape(value)}{multiple}(?!\w|[.,]\d|\s*(?:[%×]|x\b|percent\b))"
+    expected = re.escape(value)
+    if value.endswith(" months"):
+        expected = re.escape(value.removesuffix(" months")) + r"(?:\s+months|-month)"
+    elif re.fullmatch(r"\d+\.\d+", value):
+        expected += r"(?:\s*[x×])?"
+    pattern = rf"(?<![\w.])(?<!\d,){expected}(?!\w|[.,]\d|\s*(?:[%×]|x\b|percent\b))"
     return any(not re.search(r"[-−$€£]\s*$", body[:m.start()]) for m in re.finditer(pattern, body, re.I))
 
 
@@ -140,7 +144,7 @@ def _deterministic(chat: OfficerChat, failures: list[dict[str, Any]]) -> dict[st
     rows = []
     for case, expected in (
         ("policy", "Policy decision: Eligible (rules usd-v2)"),
-        ("limit", "Policy limit: $8,000.00"),
+        ("limit", "Policy limit: $4,000.00"),
         ("no_opinion", "There is no current reviewed opinion on the full request."),
     ):
         snapshot = _snapshot(case)

@@ -176,9 +176,10 @@ class Meter:
         self.records.append(record)
         return record
 
-    def model_calls(self, **where: str) -> list[CallRecord]:
+    def model_calls(self, *, start: int = 0, **where: str) -> list[CallRecord]:
+        records = self.records[start:] if start else self.records
         return [
-            r for r in self.records
+            r for r in records
             if r.kind in MODEL_KINDS and all(getattr(r, k) == v for k, v in where.items())
         ]
 

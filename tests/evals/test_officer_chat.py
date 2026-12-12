@@ -23,6 +23,11 @@ def _run(meter, runner, model="gpt-6-luna"):
     return officer_chat.run(model=model, meter=meter, runner=runner)
 
 
+def test_policy_limit_does_not_exceed_the_request():
+    snapshot = officer_chat._snapshot("limit")
+    assert 0 < snapshot["policy"]["max_amount_cents"] <= snapshot["application"]["requested_amount_cents"]
+
+
 def test_officer_evidence_and_body(chat, monkeypatch):
     meter, runner, backend = chat
     original = backend.fake._officer_draft
@@ -127,9 +132,13 @@ def test_swapped_decisions_and_unrelated_limitations(chat, monkeypatch):
     ("dscr", "DSCR is 11.65.", False),
     ("return_rate", "Returns: -7.5%.", False),
     ("return_rate", "Returns: 7.5x.", False),
-    ("limit", "The limit is -$8,000.00.", False),
-    ("limit", "The limit is $8,000.001.", False),
+    ("limit", "The limit is -$4,000.00.", False),
+    ("limit", "The limit is $4,000.001.", False),
     ("request", "Requested $5,000.00 for 12 months.", True),
+    ("request", "Requested a 12-month term for $5,000.00.", True),
+    ("request", "Requested $5,000.00 for 12 years.", False),
+    ("request", "Requested $5,000.00 for 12.", False),
+    ("request", "Requested $5,000.00 for -12 months.", False),
     ("request", "Requested $5,000.00 for 12.5 months.", False),
     ("request", "Requested $5,000.00 at 12%.", False),
     ("request", "Requested $5,000.00; deposit $12.", False),

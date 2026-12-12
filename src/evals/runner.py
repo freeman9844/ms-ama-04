@@ -86,8 +86,8 @@ class EvalRunner:
         self._deletions[conversation_id] = outcome if outcome in ("deleted", "absent") else "failed"
         return self._deletions[conversation_id]
 
-    def outputs(self, **where: str) -> list[dict[str, Any]]:
-        return [r["output"] for r in self.runs if "output" in r and all(r.get(k) == v for k, v in where.items())]
+    def outputs(self, *, start: int = 0, **where: str) -> list[dict[str, Any]]:
+        return [r["output"] for r in self.runs[start:] if "output" in r and all(r.get(k) == v for k, v in where.items())]
 
     def cleanup(self) -> dict[str, int]:
         """평가 중 만든 Foundry 대화를 지운다. 결과 건수만 돌려준다."""
