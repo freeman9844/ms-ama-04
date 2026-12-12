@@ -74,10 +74,14 @@ def test_usd_grounding(text, valid):
     ("M:cash_buffer_days", "Buffer: 20.4 days.", "Buffer: 20 months."),
     ("M:pg_cash_conversion_days", "Lag: 4.5 business days.", "Lag: 4.5 weeks."),
     ("M:unknown", "Value: 0.5.", "Value: 50%."),
+    ("M:unknown", "Value: 0.5.", "Value: 0.5x."),
+    ("M:mkt_return_rate_90d", "Returns: 3%.", "Returns: 0.03×."),
     ("S:2026-10:index", "S:2026-10:index was 1 in 2026-10.", "Index: 100%."),
+    ("S:2026-10:index", "Index: 1×.", "Index: 1%."),
     ("S:2026-10:revenue_cents", "Revenue: $123.45.", "Revenue: $123.46."),
     ("P:R109:threshold", "Threshold: 15%.", "Threshold: 0.15%."),
     ("P:R002:observed", "Coverage: 0.8.", "Coverage: 80%."),
+    ("P:R002:observed", "Coverage: 0.8x.", "Coverage: -0.8×."),
     ("P:R003:threshold", "Period: 90 days.", "Period: 91 days."),
     ("P:R003:threshold", "Period: 90 days.", "Verify 90 deposits."),
     ("P:R113:threshold", "Change: 3 percentage points.", "Change: 300 pp."),
@@ -110,6 +114,13 @@ def test_review_count_rejects_scale_suffixes(scale):
     ctx = replace(context(), signals={"mkt_review_count": 2})
     assert not ctx.check_numbers("There are 2 reviews.", ["M:mkt_review_count"])
     assert ctx.check_numbers(f"There are 2{scale} reviews.", ["M:mkt_review_count"])
+
+
+@pytest.mark.parametrize("suffix", ["x", " X", "×", " ×"])
+def test_multiplier_requires_multiple_evidence(suffix):
+    ctx = replace(context(), signals={"mkt_review_count": 2})
+    assert ctx.check_numbers(f"Reviews increased 2{suffix}.", ["M:mkt_review_count"])
+    assert not ctx.check_numbers(f"DSCR is 2{suffix}.", ["M:dscr"])
 
 
 def test_summary_only_uses_cited_evidence():

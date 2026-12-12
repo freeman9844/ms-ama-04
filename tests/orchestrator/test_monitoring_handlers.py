@@ -23,6 +23,7 @@ from journey.monitoring import (
     ALERTS,
     LOANS,
     OutOfOrder,
+    PayoffCheckpointFailed,
     TOPIC_ALERT,
     TOPIC_FLOW,
     TOPIC_REPAYMENT,
@@ -1902,6 +1903,43 @@ def test_redelivered_final_week_settles_payoff_once(mock_app):
     assert loan(deps)["repaid_at"] and len(purpose_ends(deps)) == 2
 
 
+@pytest.mark.parametrize("fault", ["consents", "repaid_at"])
+def test_final_week_redelivery_after_revocation_only_settles_pending_payoff(mock_app, monkeypatch, fault):
+    outbox = Outbox()
+    deps = make_deps(mock_app, events=outbox)
+    cid = approved_loan(deps, BAKERY)["consent_id"]
+    replay(deps)
+    write = deps.store.replace
+
+    def fail_checkpoint(container, doc, etag):
+        if ((fault == "consents" and container == "consents" and doc.get("purpose_end_pending"))
+                or (fault == "repaid_at" and container == LOANS and doc.get("repaid_at"))):
+            raise TimeoutError()
+        return write(container, doc, etag)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(deps.store, "replace", fail_checkpoint)
+        with pytest.raises(PayoffCheckpointFailed):
+            pump(deps, outbox)
+    mon = loan(deps)["monitoring"]
+    assert mon["status"] == "completed" and mon["payoff_pending"] == fault
+    assert len(purpose_ends(deps)) == int(fault == "repaid_at")
+    deps.store.upsert("consents", dict(deps.store.read("consents", cid, cid), status="revoked"))
+    monkeypatch.setattr(deps.raw, "get_json", lambda *_: pytest.fail("read revoked data"))
+    monkeypatch.setattr(deps.queue, "send", lambda *_: pytest.fail("sent for revoked consent"))
+    monkeypatch.setattr(monitoring_module, "process_week", lambda *_: pytest.fail("week replayed"))
+    previous, last = outbox.bodies(TOPIC_FLOW)[-2:]
+    assert handle_flow_update(deps, previous) is None
+    assert handle_flow_update(deps, json.dumps(dict(json.loads(last), replay_id="rp-stale"))) is None
+    assert not loan(deps).get("repaid_at")
+    assert handle_flow_update(deps, last) is None
+    after = loan(deps)
+    assert after["repaid_at"] and not after["monitoring"].get("payoff_pending")
+    assert after["monitoring"]["status"] == "completed" and after["monitoring"]["weeks"] == mon["weeks"]
+    assert handle_flow_update(deps, last) is None
+    assert len(flows(outbox)) == WEEKS
+
+
 @pytest.mark.parametrize("paused_week", [None, WEEKS - 1, WEEKS], ids=["inline", "inline-resume", "final-resume"])
 @pytest.mark.parametrize("fault", ["consent", "checkpoint", "repaid_at"])
 def test_payoff_checkpoint_redelivery_only_retries_settlement(mock_app, monkeypatch, caplog, paused_week, fault):
@@ -1994,11 +2032,19 @@ def test_payoff_repaid_at_redelivery_does_not_settle_replacement_replay(mock_app
     assert not loan(deps).get("repaid_at") and len(purpose_ends(deps)) == 1
 
 
-def test_payoff_checkpoint_retries_read_failure_after_completion(mock_app, monkeypatch, caplog):
+@pytest.mark.parametrize("fault", ["read", "lost_completion_response"])
+def test_payoff_checkpoint_retries_failure_after_completion(mock_app, monkeypatch, caplog, fault):
     deps = make_deps(mock_app)
     approved_loan(deps, BAKERY)
     body = json.dumps({**USD, "loan_id": LOAN})
     read = deps.store.read
+    write = deps.store.replace
+
+    def lose_response(container, doc, etag):
+        saved = write(container, doc, etag)
+        if saved and container == LOANS and doc["monitoring"]["status"] == "completed":
+            raise TimeoutError("private loan write error")
+        return saved
 
     def fail_read(container, item_id, partition_key):
         doc = read(container, item_id, partition_key)
@@ -2008,13 +2054,22 @@ def test_payoff_checkpoint_retries_read_failure_after_completion(mock_app, monke
         return doc
 
     with monkeypatch.context() as patch:
-        patch.setattr(deps.store, "read", fail_read)
-        with pytest.raises(RuntimeError):
+        if fault == "read":
+            patch.setattr(deps.store, "read", fail_read)
+        else:
+            patch.setattr(deps.store, "replace", lose_response)
+        with pytest.raises(PayoffCheckpointFailed):
             handle_replay(deps, body, command_id="original")
+    mon = loan(deps)["monitoring"]
+    assert mon["status"] == "completed" and mon["payoff_pending"] == "consents"
     assert not purpose_ends(deps) and not loan(deps).get("repaid_at")
-    assert "private loan read error" not in caplog.text and LOAN not in caplog.text
+    assert "private loan" not in caplog.text and LOAN not in caplog.text
+    monkeypatch.setattr(monitoring_module, "process_week", lambda *_: pytest.fail("week replayed"))
+    assert handle_replay(deps, body, command_id="new-click") is None
+    assert not loan(deps).get("repaid_at")
     assert handle_replay(deps, body, command_id="original") is None
     assert len(purpose_ends(deps)) == 1 and loan(deps)["repaid_at"]
+    assert loan(deps)["monitoring"]["weeks"] == mon["weeks"]
 
 
 def refuse_repaid_writes(monkeypatch, deps):
@@ -2026,15 +2081,21 @@ def refuse_repaid_writes(monkeypatch, deps):
 def test_inline_payoff_conflict_keeps_replay_completed(mock_app, monkeypatch, caplog):
     deps = make_deps(mock_app)
     approved_loan(deps, BAKERY)
-    refuse_repaid_writes(monkeypatch, deps)
     body = json.dumps({**USD, "loan_id": LOAN})
-    handle_replay(deps, body, command_id="original")
+    with monkeypatch.context() as patch:
+        refuse_repaid_writes(patch, deps)
+        with pytest.raises(PayoffCheckpointFailed):
+            handle_replay(deps, body, command_id="original")
     mon = loan(deps)["monitoring"]
     assert (mon["status"], mon["processed_week"], mon["error"]) == ("completed", WEEKS, None)
+    assert mon["payoff_pending"] == "repaid_at"
     assert not loan(deps).get("repaid_at") and len(purpose_ends(deps)) == 1
     assert LOAN not in caplog.text and mon["replay_id"] not in caplog.text
-    monkeypatch.undo()
+    monkeypatch.setattr(deps.mock, "reissue_token", lambda *_: pytest.fail("replay restarted"))
+    assert handle_replay(deps, body, command_id="new-click") is None
+    assert not loan(deps).get("repaid_at")
     assert handle_replay(deps, body, command_id="original") is None
+    assert loan(deps)["repaid_at"] and not loan(deps)["monitoring"].get("payoff_pending")
     assert loan(deps)["monitoring"]["replay_id"] == mon["replay_id"] and len(purpose_ends(deps)) == 1
 
 
@@ -2047,13 +2108,19 @@ def test_resume_to_completion_survives_payoff_conflict(mock_app, monkeypatch, ca
     doc["monitoring"].update(status="awaiting_resume", paused_week=WEEKS)
     deps.store.upsert(LOANS, doc)
     deps.queue.sent.clear()
-    refuse_repaid_writes(monkeypatch, deps)
     body = json.dumps({**USD, "loan_id": LOAN, "action": "resume", "replay_id": rid})
-    assert handle_replay(deps, body, command_id="original")["from_week"] == WEEKS + 1
+    with monkeypatch.context() as patch:
+        refuse_repaid_writes(patch, deps)
+        with pytest.raises(PayoffCheckpointFailed):
+            handle_replay(deps, body, command_id="original")
     assert loan(deps)["monitoring"]["status"] == "completed" and len(purpose_ends(deps)) == 1
+    assert loan(deps)["monitoring"]["payoff_pending"] == "repaid_at"
     assert LOAN not in caplog.text and rid not in caplog.text
-    monkeypatch.undo()
+    assert replay(deps) is None
+    assert handle_replay(deps, body, command_id="new-click") is None
+    assert not loan(deps).get("repaid_at")
     assert handle_replay(deps, body, command_id="original") is None
+    assert loan(deps)["repaid_at"] and not loan(deps)["monitoring"].get("payoff_pending")
     assert replay(deps, action="resume", replay_id=rid) is None  # 큐 재시도는 accept에서 걸러진다
     assert len(purpose_ends(deps)) == 1
 

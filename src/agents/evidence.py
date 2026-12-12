@@ -23,7 +23,7 @@ _RATIOS = {
 @dataclass(frozen=True)
 class NumericEvidence:
     value: int | float
-    unit: Literal["cents", "ratio", "pp", "months", "days", "count", "scalar"]
+    unit: Literal["cents", "ratio", "pp", "months", "days", "count", "multiple", "scalar"]
     exact: bool = False
 
 
@@ -36,6 +36,8 @@ def numeric_evidence(metric_id: str, value: int | float, policy: Mapping[str, An
         return NumericEvidence(value, "cents", exact=True)
     if field in _RATIOS:
         return NumericEvidence(value, "ratio")
+    if field == "dscr" or (metric_id.startswith("S:") and field == "index"):
+        return NumericEvidence(value, "multiple")
     if field.endswith("_pp"):
         return NumericEvidence(value, "pp")
     if field.endswith("_months") or field in {"months_of_history", "months_used"}:
