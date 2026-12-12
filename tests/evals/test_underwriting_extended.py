@@ -173,7 +173,10 @@ def test_zero_budget_has_no_denominators(backend):
     assert all(cfg["agreement_rate"] is None and cfg["incomparable"] == 1 for cfg in result["configs"].values())
 
 
-@pytest.mark.parametrize(("repeats", "models"), [(0, [FULL, MINI]), (-1, [FULL, MINI]), (1, [FULL, FULL])])
+@pytest.mark.parametrize(("repeats", "models"), [
+    (0, [FULL, MINI]), (-1, [FULL, MINI]), (1, [FULL, FULL]),
+    (1, []), (1, [FULL]), (1, [FULL, MINI, "third-model"]),
+])
 def test_invalid_plan_is_rejected_before_attempts(backend, repeats, models):
     _, meter, runner = backend
     with pytest.raises(ValueError):

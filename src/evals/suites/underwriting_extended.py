@@ -54,8 +54,8 @@ def run(
 ) -> dict[str, Any]:
     if type(repeats) is not int or repeats < 1:
         raise ValueError("repeats는 양의 정수여야 합니다.")
-    if len(set(analyst_models)) != len(analyst_models):
-        raise ValueError("분석가 모델명이 중복되면 시도를 구분할 수 없습니다.")
+    if len(analyst_models) != 2 or len(set(analyst_models)) != 2:
+        raise ValueError("확장 심사에는 서로 다른 분석가 모델이 정확히 두 개 필요합니다.")
     result: dict[str, Any] = {
         "partial": False, "skipped": 0, "reviewer_model": reviewer_model, "rules_version": underwriting.RULES_VERSION,
         "case_count": len(cases), "repeats": repeats, "configs": {}, "cases": [], "failures": [],
