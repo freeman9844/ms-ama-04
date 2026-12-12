@@ -84,7 +84,8 @@ ANALYST_INSTRUCTIONS = (
     "Summarize the principal risks, conflicting evidence and next verification in six to eight sentences. "
     "Summary figures must come from metrics cited in claims, officer checks or counterfactuals, transactions "
     "cited in claims, the requested amount or tenor, or the policy cap. Never use hypothetical targets as facts. "
-    "Preserve signs and units, including months versus days. Show ratios as raw decimals or use the % symbol "
+    "Preserve signs and units. In prose, always follow each duration with its original unit (months or days). "
+    "Show ratios as raw decimals or use the % symbol "
     "for percentages; do not spell out percent or use pct. Keep multiples and percentage points unscaled; "
     "use exact counts and USD cents. "
     "On revision, rewrite each quoted unsupported phrase and keep already supported text unchanged. "
@@ -491,7 +492,8 @@ def check_grounding(draft: AnalystDraft, ctx: UnderwritingContext) -> list[str]:
     summary_ids.update(cf.metric_id for cf in draft.counterfactuals)
     if ctx.check_numbers(draft.summary, summary_ids, [t for c in draft.claims for t in c.txn_ids]):
         issues.append("summary: use qualitative English or only cited observations, claim transactions, the requested "
-                      "amount and tenor or policy cap. Preserve signs and units; omit hypothetical targets.")
+                      "amount and tenor or policy cap. Preserve signs, label durations in months or days, "
+                      "and omit hypothetical targets.")
     for i, chk in enumerate(draft.officer_checks):
         if not chk.metric_ids:
             issues.append(f"officer_checks[{i}]: cite an exact evidence ID.")

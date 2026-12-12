@@ -138,6 +138,27 @@ def test_summary_requires_requested_tenor_in_months(unit):
     assert any("summary" in s for s in uw.check_grounding(candidate, context()))
 
 
+@pytest.mark.parametrize("phrase", ["6 pending deposits", "6 customer reviews"])
+def test_summary_cannot_borrow_counts_from_the_requested_tenor(phrase):
+    candidate = draft("Review pending deposits.")
+    candidate.summary = f"There are {phrase}."
+    assert any("summary" in s for s in uw.check_grounding(candidate, context()))
+
+
+@pytest.mark.parametrize("field,unit", [("mkt_tenure_months", "months"), ("cash_buffer_days", "days")])
+def test_duration_needs_a_unit_in_prose_but_not_in_counterfactual_current(field, unit):
+    ctx = context()
+    ctx = replace(ctx, features={**ctx.features, field: 12})
+    candidate = draft("Review pending deposits.")
+    cf = uw.DraftCounterfactual(metric_id=f"M:{field}", current=12, target=18,
+                                explanation=f"The duration is 12 {unit}.")
+    candidate.counterfactuals = [cf]
+    assert not uw.check_grounding(candidate, ctx)
+    for text in ("The duration is 12.", "There are 12 pending deposits."):
+        cf.explanation = text
+        assert any("counterfactuals[0]" in s for s in uw.check_grounding(candidate, ctx))
+
+
 @pytest.mark.parametrize("suffix", ["pct.", "PCT", "per cent", "per-cent", "percentage", "p.c.", "％"])
 def test_ratio_cannot_use_nonstandard_percent_suffix(suffix):
     ctx = replace(context(), signals={"mkt_return_rate_90d": 0.03})

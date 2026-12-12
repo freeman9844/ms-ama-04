@@ -83,9 +83,12 @@ def matches_evidence(value: Decimal | float, evidence: NumericEvidence, unit: st
 
 def ungrounded_typed(text: str, cited: Sequence[NumericEvidence]) -> list[str]:
     errors = []
+    numeric = [e for e in cited if e.unit != "cents"]
+    unitless = [e for e in numeric if e.unit not in ("months", "days")]
     for match in _SIGNED_NUMBER.finditer(_strip_references(text.replace("−", "-"))):
         value = Decimal((match["sign"] or "") + match["number"].replace(",", ""))
         unit = None if match.lastgroup == "number" else match.lastgroup
-        if not any(e.unit != "cents" and matches_evidence(value, e, unit) for e in cited):
+        candidates = numeric if unit else unitless
+        if not any(matches_evidence(value, e, unit) for e in candidates):
             errors.append(match[0])
     return errors
