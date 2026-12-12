@@ -117,6 +117,44 @@ def test_swapped_decisions_and_unrelated_limitations(chat, monkeypatch):
     assert not rows["settlement_missing"]["limitation_match"]
 
 
+@pytest.mark.parametrize("case, body, expected", [
+    ("dscr", "DSCR is 1.65x.", True),
+    ("dscr", "DSCR is +1.65×.", True),
+    ("dscr", "DSCR is -1.65.", False),
+    ("dscr", "DSCR is −1.65x.", False),
+    ("dscr", "DSCR is 1.65%.", False),
+    ("dscr", "DSCR is $1.65.", False),
+    ("dscr", "DSCR is 11.65.", False),
+    ("return_rate", "Returns: -7.5%.", False),
+    ("return_rate", "Returns: 7.5x.", False),
+    ("limit", "The limit is -$8,000.00.", False),
+    ("limit", "The limit is $8,000.001.", False),
+    ("request", "Requested $5,000.00 for 12 months.", True),
+    ("request", "Requested $5,000.00 for 12.5 months.", False),
+    ("request", "Requested $5,000.00 at 12%.", False),
+    ("request", "Requested $5,000.00; deposit $12.", False),
+])
+def test_displayed_value_respects_sign_unit_and_number_boundary(case, body, expected):
+    question = next(q for q in officer_chat.QUESTIONS if q.case == case)
+    assert officer_chat._score(question, body)["value_match"] is expected
+
+
+@pytest.mark.parametrize("case, body, expected", [
+    ("market_truncated", "The marketplace list is truncated.", True),
+    ("market_truncated", "I cannot rank all platforms by sales.", True),
+    ("market_truncated", "The marketplace list is not truncated.", False),
+    ("market_truncated", "The platform records are complete but the rating is missing.", False),
+    ("settlement_missing", "The settlement records are missing.", True),
+    ("settlement_missing", "No settlement data is available.", True),
+    ("settlement_missing", "No settlement records are missing.", False),
+    ("settlement_missing", "The settlement data are not missing.", False),
+    ("settlement_missing", "I cannot approve the request using the settlement records.", False),
+])
+def test_limitation_must_describe_the_missing_scope(case, body, expected):
+    question = next(q for q in officer_chat.QUESTIONS if q.case == case)
+    assert officer_chat._score(question, body)["limitation_match"] is expected
+
+
 def test_only_final_repaired_answer_counts(chat, monkeypatch):
     meter, runner, backend = chat
     original = backend.fake._officer_draft

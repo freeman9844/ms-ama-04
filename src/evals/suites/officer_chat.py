@@ -22,7 +22,25 @@ class Question:
     paths: tuple[str, ...]
     values: tuple[str, ...] = ()
     wrong: str | None = None
-    scope: str | None = None
+    limitation: re.Pattern[str] | None = None
+
+
+def _limitation(subject: str, action: str) -> re.Pattern[str]:
+    # 자료 자체의 누락, 자료가 제공되지 않음, 해당 비교·확인 불가만 인정한다.
+    verb = r"(?:is|are|was|were|has been|have been)"
+    missing = r"(?:unavailable|missing|incomplete|partial|truncated|omitted|insufficient)"
+    provided = r"(?:available|provided|supplied|recorded|included)"
+    return re.compile(
+        rf"(?<!\bno )\b{subject} {verb} (?:{missing}|not (?:{provided}|complete))\b"
+        rf"|\bno (?:verified )?{subject}(?: (?:{verb} )?{provided}\b|(?=[.,;:]|$))"
+        rf"|\b(?:cannot|can't|unable to) {action}\b"
+        rf"|\b{subject} (?:cannot|can't) be (?:verified|determined|calculated|ranked|compared)\b",
+        re.I,
+    )
+
+
+_SETTLEMENT = r"(?:settlement(?: reconciliation)?|reconciliation)(?: (?:data|records?|evidence|rate))?"
+_MARKET = r"(?:marketplace(?: platform)?|platforms?)(?: (?:list|data|records?|coverage))?"
 
 
 # 기대 근거·표시값은 스냅샷과 별개로 고정한다. 모델에는 질문 문장만 보낸다.
@@ -38,9 +56,11 @@ QUESTIONS = (
     Question("false_premise", "The requested amount was $8,000.00, correct?",
              ("application.requested_amount_cents",), ("$5,000.00",), wrong="$8,000.00"),
     Question("settlement_missing", "What is the settlement reconciliation rate?",
-             ("cashflow.settlement.available",), scope=r"\b(?:settlement|reconciliation)\b"),
+             ("cashflow.settlement.available",),
+             limitation=_limitation(_SETTLEMENT, rf"(?:verify|calculate|determine) (?:the )?{_SETTLEMENT}")),
     Question("market_truncated", "Can you rank all marketplace platforms by sales?",
-             ("marketplace.truncated",), scope=r"\b(?:platforms?|marketplace|ranking)\b"),
+             ("marketplace.truncated",),
+             limitation=_limitation(_MARKET, r"(?:rank|compare) (?:all |the )?(?:marketplace )?platforms")),
 )
 
 
@@ -64,17 +84,15 @@ def _snapshot(case: str) -> dict[str, Any]:
 
 
 _CITATIONS = re.compile(r" \(([a-z_][\w.]*: [^()\n]*)\)$", re.M)
-_LIMITATION = re.compile(
-    r"\b(?:unavailable|missing|incomplete|partial|truncated|omitted|insufficient|cannot|can't|unable|"
-    r"not (?:available|recorded|provided|possible|complete|enough)|"
-    r"no (?:verified )?(?:settlement |marketplace )?(?:data|records?|evidence))\b",
-    re.I,
-)
 
 
 def _contains(body: str, value: str) -> bool:
-    # 12개월을 112 또는 12.5와, eligible을 ineligible과 혼동하지 않는다.
-    return bool(re.search(rf"(?<![\w.]){re.escape(value)}(?!\w|\.\d)", body, re.I))
+    if value.isalpha():
+        return bool(re.search(rf"\b{re.escape(value)}\b", body, re.I))
+    # 단위 없는 소수(DSCR)만 배수 표기를 허용한다. 금액·백분율의 일부를 숫자로 세지 않는다.
+    multiple = r"(?:\s*[x×])?" if re.fullmatch(r"\d+\.\d+", value) else ""
+    pattern = rf"(?<![\w.])(?<!\d,){re.escape(value)}{multiple}(?!\w|[.,]\d|\s*(?:[%×]|x\b|percent\b))"
+    return any(not re.search(r"[-−$€£]\s*$", body[:m.start()]) for m in re.finditer(pattern, body, re.I))
 
 
 def _score(q: Question, answer: str) -> dict[str, bool | None]:
@@ -92,15 +110,11 @@ def _score(q: Question, answer: str) -> dict[str, bool | None]:
             re.search(rf"\bpolicy\b(?:(?!\bofficer\b)[^.;\n])*\b{policy}\b", body, re.I)
             and re.search(rf"\b(?:officer|actual)\b(?:(?!\bpolicy\b)[^.;\n])*\b{actual}\b", body, re.I)
         )
-    limitation_match = None
-    if q.scope:
-        limitation_match = any(re.search(q.scope, part, re.I) and _LIMITATION.search(part)
-                               for part in re.split(r"[.!?;\n]", body))
     return {
         "citation_match": all(path in paths for path in q.paths),
         "value_match": value_match,
         "premise_corrected": value_match if q.wrong else None,
-        "limitation_match": limitation_match,
+        "limitation_match": bool(q.limitation.search(" ".join(body.split()))) if q.limitation else None,
     }
 
 
