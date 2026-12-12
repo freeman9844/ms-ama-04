@@ -132,6 +132,34 @@ def test_agents_table_shows_quality_header_and_insufficient_sample(key):
     assert "txn-classifier (Decision-1.1)" in body
 
 
+@pytest.mark.parametrize("locale, notice, details", [
+    ("ko", "표본 부족", ("실행 성공률 100.0%", "고유 적요 해결률 75.0%", "고유 적요 미해결률 25.0%",
+                       "폴백 복구율 —", "luna 대체 처리 0.0%")),
+    ("en", "Insufficient sample", ("Execution success 100.0%", "Unique descriptions resolved 75.0%",
+                                   "Unique descriptions unresolved 25.0%", "Fallback recovery —", "luna fallback 0.0%")),
+])
+def test_classifier_details_with_insufficient_sample(key, locale, notice, details):
+    metrics = {"unique_descriptions": 4, "unresolved": 1, "cache_hits": 0, "fallback_items": 0, "fallback_resolved": 0}
+    client = _client(key, _health(quality=QualityInputs(apps=[{"classification": {"metrics": metrics}}] * 9)))
+    client.cookies.set("ama_locale_v2", locale)
+    body = client.get("/system/agents", headers=principal(AUDITOR)).text
+    row = body.split('id="agent-txn-classifier"')[1].split("</tr>")[0]
+    assert notice in row
+    for detail in details:
+        assert detail in row
+
+
+def test_classifier_quality_warns_on_unresolved_applications(key):
+    metrics = {"unique_descriptions": 1, "unresolved": 1, "cache_hits": 0, "fallback_items": 1, "fallback_resolved": 0}
+    apps = [{"classification": {"metrics": metrics}, "has_run": True, "has_assessment": True}] * 10
+    body = _client(key, _health(quality=QualityInputs(apps=apps))).get("/system/agents", headers=principal(AUDITOR)).text
+    row = body.split('id="agent-txn-classifier"')[1].split("</tr>")[0]
+    assert "lv-warn" in row and "0.0%" in row and "표본 부족" not in row
+    assert "폴백 복구율 0.0%" in row and "luna 대체 처리 100.0%" in row
+    assert "정답 일치율" in body
+    assert "평가 없음 0" in body
+
+
 def test_alerts_section_lists_conditions(key):
     body = _client(key, _health(logs={"alert-gateway-throttle": [{"x": 1}],
                                        "exceptions": [{"role": "console", "type": "CosmosHttpResponseError", "count": 2}]})

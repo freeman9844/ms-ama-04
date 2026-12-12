@@ -15,6 +15,7 @@ class Quality:
     adopted: int
     extra_label: str = ""
     extra: float | int | None = None
+    details: tuple[tuple[str, float | None], ...] = ()
 
     @property
     def rate(self) -> float | None:
@@ -46,15 +47,46 @@ def _flags(app: dict) -> list:
     return flags if isinstance(flags, list) else []
 
 
+def _count(value) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
 def _classifier(apps: list[dict]) -> Quality:
     docs = [c for a in apps if isinstance(c := a.get("classification"), dict)]
+    total = adopted = errors = 0
+    descriptions = unresolved = 0
     fallback = fresh = 0
+    recovered = attempted = 0
     for c in docs:
         metrics = c.get("metrics") or {}
-        fallback += _num(metrics.get("fallback_items"))
-        fresh += _num(metrics.get("unique_descriptions")) - _num(metrics.get("cache_hits"))
-    return Quality(len(docs), sum(1 for c in docs if "error" not in c), "luna fallback",
-                   _pct(fallback, fresh) if fresh > 0 else None)
+        unique = _count(metrics.get("unique_descriptions"))
+        remaining = _count(metrics.get("unresolved"))
+        failed = "error" in c
+        errors += failed
+        measurable = unique is not None and unique > 0 and remaining is not None and remaining <= unique
+        if failed or measurable:
+            total += 1
+            adopted += not failed and remaining == 0
+        if measurable:
+            descriptions += unique
+            unresolved += remaining
+
+        items = _count(metrics.get("fallback_items"))
+        hits = _count(metrics.get("cache_hits"))
+        resolved = _count(metrics.get("fallback_resolved"))
+        if unique and hits is not None and items is not None and items <= unique - hits:
+            fallback += items
+            fresh += unique - hits
+        if items and resolved is not None and resolved <= items:
+            recovered += resolved
+            attempted += items
+
+    return Quality(total, adopted, "luna fallback", _pct(fallback, fresh), details=(
+        ("Execution success", _pct(len(docs) - errors, len(docs))),
+        ("Unique descriptions resolved", _pct(descriptions - unresolved, descriptions)),
+        ("Unique descriptions unresolved", _pct(unresolved, descriptions)),
+        ("Fallback recovery", _pct(recovered, attempted)),
+    ))
 
 
 def _analyst(apps: list[dict]) -> Quality:
