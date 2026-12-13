@@ -30,7 +30,7 @@ Tests had passed all week, but tests don't use the deployed app. So I asked for 
 
 The agent checked the deployment first. New applications were open, the WAF allowed my current IP, the failure-injection toggle was off and Service Bus was active. But the Application Gateway was stopped, to save money. Starting it takes six to ten minutes and costs money for as long as it runs. I chose to start it, run the test, and stop it again.
 
-Instead of reusing the demo cases, the agent registered a new synthetic seller, a pet-supplies shop, and applied for $5,000 over six months through the console at 14:48. Three consents, data collection, metrics. About two minutes later the application was in the officer queue. Policy said eligible, the analyst agent recommended full approval, and the review agent passed it in one round. The officer approval took effect at once: approved for $5,000, and monitoring registered at 0 of 26 weeks.
+Leaving the prepared demo cases alone, the agent picked a pet-supplies shop from the synthetic seller list and applied for $5,000 over six months through the console at 14:48. Three consents, data collection, metrics. About two minutes later the application was in the officer queue. Policy said eligible, the analyst agent recommended full approval, and the review agent passed it in one round. The officer approval took effect at once: approved for $5,000, and monitoring registered at 0 of 26 weeks.
 
 Then the 26-week replay, which simulates the loan's first half year week by week. It finished in about two minutes:
 
