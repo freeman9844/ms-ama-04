@@ -352,22 +352,23 @@ foreach ($item in $stamps) {
   - 우상단 한국어 배지 여백은 전 구간 `#F6F7FC` 단색이므로 `drawbox=x=1500:y=0:w=420:h=76:color=0xF6F7FC@1.0:t=fill`로 가리고 `Segoe UI` 3색 영문 단계 배지(`StageReview`/`StageAuto`/`StageHuman`)를 번인한다.
 - **실측 검증 기준 (2026-12-13):** `postloan-two-case-demo-en.mp4` (`1920x1126`, `30fps`, `115.60초`, `17.0 MB` / `17,805,601 bytes`, `H.264 yuv420p crf 18`, `AAC 48000 Hz 2ch 192k`, `faststart`) + `postloan-two-case-demo-en.en.srt` (`15 cues`, `max_line_px 1183 <= 1760`), 전 구간 `atempo` `1.000`\~`1.034` · 최소 여유 `0.15초` · `mean_volume -19.8 dB` / `max_volume -2.2 dB`, 대표 키프레임 시각 검수 통과.
 
-### 8.5 라이브 26주 주별 진행 재녹화 (상단 고정 + W8\~W25 타임랩스 + Case 2 라이브 승인)
+### 8.5 라이브 26주 주별 진행 재녹화 (`Agent watch journal` 메인 포커스 + `Medium` 경보 라이브 확인 + 하단 섹션 워크스루 + Case 2 라이브 승인)
 
 8.4절의 완료본 후처리 대신 **라이브 콘솔에서 `0/26` → `26/26` 주별 변화를 직접 녹화**해야 할 때는 아래 절차로 진행한다.
 
 - **전제 조건 (인프라 일시 기동·원복):** 녹화 직전 `rg-amalend`의 `agw-amalend`를 기동(`az network application-gateway start`)하고 로컬 공인 IP의 `waf-amalend` 허용을 확인한다. 콘솔이 사설 인증서를 쓰므로 Playwright 컨텍스트에 `ignore_https_errors=True`를 지정하고, 녹화가 끝나는 즉시 `agw-amalend`를 다시 `Stopped` 상태로 원복한다.
 - **Case 1 셀러 선택 시 7일 연락 한도 주의:** `seller-petcare-16`(`MISSED_DEBIT`)은 시뮬레이션 1회차 납기일이 고정(`2027-01-06`)되어 있어 같은 Cosmos DB 환경에서 반복 녹화 시 공정추심 7일 7회 한도(`weekly_limit`, 7/7)에 걸려 5주차에 `Awaiting officer approval`로 일시 정지될 수 있다. DB를 변경하지 않고 무중단 `0/26 → 26/26` 완주를 촬영할 때는 `STABLE` 시나리오 셀러인 **`Gapyeong Camp Gear`(`seller-campgear-23`)**를 사용한다.
-- **상단 고정(`scrollY=0`) 연속 촬영 & 선택 타임랩스:**
-  - Case 1 재생 중에는 `<meta http-equiv="refresh" content="3">`로 3초마다 화면 상단으로 리로드되므로, `0/26`에서 `Replay 26 post-loan weeks` 클릭 후 `26/26 Loan repaid` 도달까지 `scrollY=0`을 유지해 상단 KPI(`Replay progress`, `Repaid 1/6`\~`6/6`, `Alerts`)와 `#watch-journal` 주별 차트의 변화를 한 프레임에 연속 기록한다.
-  - `ffmpeg` 후처리에서 Service Bus 콜드스타트 대기 및 W6 LLM 조사 대기 무변화 구간을 깔끔히 제거하고, `W2`\~`W7` 실시간 변화(`W5` 1회차 자동 상환 `Repaid 1/6`, `W7` `Medium 1` 무중단 감사 경보)와 `W26` 완료(`Loan repaid`, `Repaid 6/6`)는 `1.0x`로 유지하되 **`W8`\~`W25` 구간만 `2.9x` 타임랩스(`12.55초`)**로 가속해 `Repaid 2/6`→`5/6` 및 `W20` 매출 회복(`Medium → Watch`)을 압축 전달한다.
-  - `26/26` 완료 후 하단으로 단방향 스크롤해 `Repayment ledger`(6/6 `Paid`, 미납 `0`)와 `Alert · week 6 · Medium`(`For officer review · no borrower contact made for this alert`)을 확인한다.
+- **`Agent watch journal` 메인 포커스 유지 & `Medium` 경보 라이브 확인:**
+  - Case 1 재생 중에는 `<meta http-equiv="refresh" content="3">`로 3초마다 화면 상단(`scrollY=0`)으로 리로드되므로, Playwright `add_init_script`에 `MutationObserver`와 `sessionStorage` 기반 스크롤 핀(`#watch-journal` 상단 `-14px` 고정)을 적용해 `Weekly signals and cash headroom` SVG 차트와 최신 주차가 맨 위에 쌓이는 저널 로그(`ul.claims.journal`)가 리로드 중에도 메인 뷰포트에 유지되도록 한다.
+  - `W1`\~`W6` 실시간 진행 중 6주차 `Medium` 경보가 차트와 저널에 기록되면, 상단 `Alert card` 링크를 라이브로 클릭해 `Alert · week 6 · Medium`(`Primary cause: Sales slump`, `For officer review · no borrower contact made for this alert`) 카드를 화면에서 직접 확인한다.
+  - 이후 `W17`\~`W26` 후반 진행은 `2.0x` 타임랩스로 압축해 5·6회차 상환 완료와 `26/26 Loan repaid` 전환을 보여주고, 3초 리로드 직후 순간적으로 발생하는 `scrollY=0` 깜빡임 프레임은 `ffmpeg` 편집 시 제거한다.
+- **완료 후 하단 섹션별 단방향 워크스루:** `26/26 Loan repaid` 도달 후 상단 KPI(`Repaid 6/6`, `Alerts: 1 · High 0 · Medium 1`) → `Agent watch journal` 26주 전체 곡선(`W20` `Medium → Watch` 자동 회복) → `Approval basis` & `Full ledger` → `Repayment ledger`(1\~6회차 전액 `$833` `Paid`, 미납 `0`) → `Actual vs expected inflow`(주간 유입 막대 vs 심사 기준선) → `4-week balance forecast`(최소 예상 잔고 `$7,018`, 부족액 `None`) 순서로 하단 각 항목을 위→아래로 매끄럽게 설명한다.
 - **Case 2 라이브 승인 대비:** `Seongsu Daily Look`(`seller-dailylook-01`, `Automatic schedule adjustment: Turned on`)이 `13/26 weeks` `Awaiting officer decision`(`Alerts: 2`, `High 1 · Medium 1`, `Repaid 2/6 · Missed 1`)에서 대기 중인 화면으로 전환해 `Agent watch journal` → `Actual vs expected inflow` & `4-week balance forecast` → `Alert · week 5 Medium / week 7 High` → `Installment 3 missed` 추심 제안(`Why officer approval: Hardship signal: revenue_shock · sales_slump · severity_high`, 정책 6/6 `Pass`)을 검토한 뒤 `Approve` + `Send decision`을 라이브 클릭해 `Officer decision: Approved` · `Delivery result: Sent`와 상단 `Awaiting resume confirmation` / `Continue replay` 배너를 확인한다.
-- **배지 글리프 주의:** Pillow(`seguisb.ttf`)로 우상단 3색 영문 단계 배지를 렌더링할 때 유니코드 `▶`(`U+25B6`)는 글리프 미지원(`□`)이 발생할 수 있으므로 `ImageDraw.polygon` 벡터 삼각형으로 직접 그린다.
-- **실측 검증 기준 (2026-12-13 라이브 재녹화):**
-  - 산출물: `postloan-two-case-demo-en.mp4` (`1920x1126`, `30fps`, `142.70초` / `2분 22.7초`, `26.04 MiB` / `27,309,965 bytes`, `H.264 yuv420p crf 18`, `AAC 48000 Hz 2ch 192k`, `faststart`) + `postloan-two-case-demo-en.en.srt` (`17 cues`, `max_line_px 1490.0 <= 1760`)
-  - 실측 케이스: Case 1 `app-20261213-51d819` (`Gapyeong Camp Gear` / `seller-campgear-23`, `0/26 → 26/26 Loan repaid`, `Repaid 6/6`, `W8`\~`W25` `2.9x` 타임랩스) · Case 2 `app-20261213-f0e11a` (`Seongsu Daily Look` / `seller-dailylook-01`, `13/26` `Hardship signal` 라이브 승인 `Approved` + `Delivery result: Sent`)
-  - 음성·자막 지표: `en-US-AvaMultilingualNeural`, 전 구간 `atempo` `1.000`\~`1.039` (`<= 1.06`), 최소 큐 간격 `0.360초` (`>= 0.35초`), `mean_volume -20.0 dB` / `max_volume -2.4 dB`, 8프레임 + 벡터 배지 크롭 시각 QA 통과, `agw-amalend` `Stopped` 원복 확인.
+- **배지 글리프 주의:** Pillow(`seguisb.ttf`)로 우상단 영문 단계 배지를 렌더링할 때 유니코드 `▶`(`U+25B6`)는 글리프 미지원(`□`)이 발생할 수 있으므로 `ImageDraw.polygon` 벡터 삼각형으로 직접 그린다. (`Medium` 경보 구간에는 앰버 배지 추가)
+- **실측 검증 기준 (2026-12-13 라이브 재녹화 v3):**
+  - 산출물: `postloan-two-case-demo-en.mp4` (`1920x1126`, `30fps`, `167.43초` / `2분 47.4초`, `28.37 MiB` / `29,748,758 bytes`, `H.264 yuv420p crf 17`, `AAC 48000 Hz 2ch`, `faststart`) + `postloan-two-case-demo-en.en.srt` (`21 cues`, `max_line_px 1730.0 <= 1760`)
+  - 실측 케이스: Case 1 `app-20261213-7dabc4` (`Gapyeong Camp Gear` / `seller-campgear-23`, `0/26 → 26/26 Loan repaid`, `#watch-journal` 메인 포커스 고정 · `W6 Medium` 경보 라이브 클릭 확인 · `W17`\~`W26` `2.0x` 타임랩스 · 하단 전 섹션 워크스루) · Case 2 `app-20261213-f0e11a` (`Seongsu Daily Look` / `seller-dailylook-01`, `13/26` `Hardship signal` 라이브 승인 `Approved` + `Delivery result: Sent`)
+  - 음성·자막 지표: `en-US-AvaMultilingualNeural`, Case 1 전 구간 `atempo` `1.000`\~`1.046` (`<= 1.06`, 13개 중 10개 무보정 `1.000`), 전체 최소 큐 간격 `0.360초` (`>= 0.35초`), `mean_volume -19.8 dB` / `max_volume -1.9 dB`, 10프레임 시각 QA 통과, `agw-amalend` `Stopped` 원복 확인.
 
 
 
