@@ -339,4 +339,17 @@ foreach ($item in $stamps) {
 - **글리프 주의:** `Malgun Gothic` ASS 렌더링에서 `✔`(`U+2714`) 대신 `(Pass)` 또는 `통과`를 사용하고, 단계 배지 화살표는 `▶`(`U+25B6`)를 사용한다.
 - **실측 검증 기준 (2026-12-06):** `postloan-two-case-demo.mp4` (`1920x1080`, `30fps`, `115.6초`, `14.2 MB`, `H.264 yuv420p`, `faststart`), Case 1 `app-20261206-b6160b` · Case 2 `app-20261206-1413e9` 기준 6개 키프레임 시각 검수 통과.
 
+### 8.4 영문 심사관 발표본(영어 나래이션 + 영문 오버레이) 현지화
+
+한국어 무음 원본(`postloan-two-case-demo.mp4`)을 보존한 상태에서 라이브 콘솔을 재녹화하지 않고 캡스톤 심사관용 영문 발표본(`postloan-two-case-demo-en.mp4`)을 제작하는 후처리 절차다.
+
+- **음성 합성 (`edge-tts`):** Python `edge-tts`의 `en-US-AvaMultilingualNeural` 음성(`rate="+0%"`)으로 15개 구간 대사를 개별 MP3로 합성한다. (`rg-amalend`의 `ais-<접미사>`는 사설망 전용이라 로컬 직접 호출 불가)
+- **무음 패딩 제거 및 슬롯 싱크:** 각 MP3 앞뒤의 TTS 무음 패딩(`-45dB` 기준 약 `0.5초`)을 `silenceremove`로 제거한 뒤 `ffprobe`로 실측 길이를 계산한다. 허용 슬롯 `(end - start) - 0.50`(`0.15초` 선행 + `0.35초` 후행 여유)을 초과하면 최대 `atempo <= 1.08`까지만 미세 보정하고, 이를 넘으면 문구를 단축해 재생성한다.
+- **마스터 오디오 믹싱:** `ffmpeg` `adelay` + `amix=inputs=15:duration=longest:normalize=0` (`normalize=0` 필수: 기본값 `1`은 15입력 평균 감쇠 유발) + `apad=whole_dur=115.60,atrim=0:115.60` + `loudnorm=I=-16:TP=-1.5:LRA=11`을 적용해 `48000 Hz` 스테레오 WAV로 조립하고 `volumedetect`로 클리핑 없음(`max_volume <= -1.0 dB`)을 검증한다.
+- **인플레이스 마스킹 및 영문 ASS 번인:**
+  - 우상단 한국어 배지 여백은 전 구간 `#F6F7FC` 단색이므로 `drawbox=x=1500:y=0:w=420:h=76:color=0xF6F7FC@1.0:t=fill`로 가리고, 하단 자막 바는 `drawbox=x=236:y=1006:w=1684:h=74:color=0x0F172A@1.0:t=fill` + 상단 `2px` `#3B82F6` 라인으로 덮는다.
+  - `Segoe UI` ASS(`Caption` `Fontsize=27` 1줄 중앙 정렬, `StageReview`/`StageAuto`/`StageHuman` `Fontsize=20` 우상단 3색 배지)로 영문 배지(`Officer Monitoring`, `Agent Auto-Handled`, `Agent Proactive Action`, `Officer Alert Review`, `Officer Approval`, `Final Audit`)와 역할 태그(`[Officer Monitoring]`/`[Officer Review]`/`[Final Audit]`, `[Agent Auto]`, `[Officer Action]`)를 번인하며 오디오를 `aac 192k 48kHz stereo`로 합성한다.
+- **실측 검증 기준 (2026-12-13):** `postloan-two-case-demo-en.mp4` (`1920x1080`, `30fps`, `115.60초`, `15.3 MB` / `16,049,704 bytes`, `H.264 yuv420p`, `AAC 48000 Hz 2ch 192k`, `faststart`), 15구간 전 구간 `atempo` `1.000`\~`1.038` · 겹침 0건 · `mean_volume -19.8 dB` / `max_volume -2.1 dB`, 6개 키프레임(`3s`, `32s`, `55s`, `65s`, `98s`, `110s`) 시각 검수 통과(한국어 잔상 0건 · 상단 버튼 겹침 0건 · 하단 1줄 정렬).
+
+
 
