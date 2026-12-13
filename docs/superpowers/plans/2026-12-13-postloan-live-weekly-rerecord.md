@@ -10,6 +10,11 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-13-postloan-live-weekly-rerecord-design.md`
 
+> **실행 중 확정 결정 (2026-12-13, 아래 원계획의 petcare 전용 항목 대체):**
+> - **Case 1 셀러 전환 (안 2):** `seller-petcare-16`은 동일 시뮬레이션 납기일(`2027-01-06`) 기준 기존 Cosmos DB 7일 연락 한도(`weekly_limit`, 7/7) 누적으로 5주차에서 일시 정지됨 → 운영 DB 변경 없이 무중단 `0/26 → 26/26` 완주를 촬영하기 위해 **`seller-campgear-23` (`Gapyeong Camp Gear`, `STABLE`, `app-20261213-51d819`)**로 전환. 따라서 아래 Task 2·3 및 Review Focus #2·#3의 `seller-petcare-16` 전용 단언(`w5_missed_seen == True`, `Sent by agent (auto, pre-approved script)`)은 대체되었으며, 실측 검증 단언은 `26/26 Loan repaid` · `Repaid 6/6` · `High 0` · `Alert · week 6 · Medium` (`For officer review · no borrower contact made for this alert`, KPI상 `Medium 1` 표시 및 W20 `Watch` 자동 복구)으로 적용됨.
+> - **타임랩스 및 배지 실측:** `W8~W25` 실측 구간(`36.40초`)에 **`2.9x`** 배속(`12.55초`)을 적용해 아래 Task 4의 `3.0x~4.2x` 범위와 `4x Time-lapse (W7–W25)` 배지 문구를 대체했으며, 우상단 배지 삼각형은 `seguisb.ttf`의 `▶`(`U+25B6`) 미지원 글리프를 피해 Pillow `ImageDraw.polygon` 벡터로 렌더링함.
+> - **Case 2 실측 정지 지점:** `Seongsu Daily Look` (`seller-dailylook-01`, `app-20261213-f0e11a`)은 **`13/26 weeks`** (`Alert · week 5 · Medium`, `Alert · week 7 · High`, `Installment 3 missed · $833`, `Hardship signal`)에서 정지해 라이브 `Approve` + `Send decision` → `Approved` · `Delivery result: Sent`로 검증됨(아래 `14/26` · `week 8 High` 표기 대체).
+
 ## Global Constraints
 
 - 출력 영상 경로: `C:\Users\jungwoonlee\Downloads\postloan-two-case-demo-en.mp4` (`1920x1126`, `30fps`, `H.264 yuv420p crf 18`, `AAC 48000Hz 2ch 192k`, `faststart`) + `C:\Users\jungwoonlee\Downloads\postloan-two-case-demo-en.en.srt` (기존 `postloan-two-case-demo.mp4` 무변경 보존).
@@ -35,18 +40,19 @@
 - Create: `%TEMP%\ama-rerecord\state.json`
 
 **Interfaces:**
-- Produces: `%TEMP%\ama-rerecord\state.json` (`{"base_url": str, "console_password": str, "public_ip": str, "waf_added": bool}`)
+- Produces: `%TEMP%\ama-rerecord\state.json` (`{"base_url": str, "public_ip": str, "waf_added": bool}`) 및 프로세스 환경 변수 `CONSOLE_DEMO_PASSWORD` (디스크·터미널 출력 금지)
 
-- [ ] **Step 1: 작업 폴더 준비 및 현재 KST 시각·공인 IP·콘솔 비밀번호 확인**
+- [ ] **Step 1: 작업 폴더 준비 및 현재 KST 시각·공인 IP·콘솔 비밀번호 환경 변수 적재**
 
 Run:
 ```powershell
 New-Item -ItemType Directory -Force "$env:TEMP\ama-rerecord" | Out-Null
 Get-Date -Format "yyyy-MM-dd HH:mm:ss K"
 curl.exe -s https://api.ipify.org
-azd env get-value CONSOLE_DEMO_PASSWORD
+$env:CONSOLE_DEMO_PASSWORD = (azd env get-value CONSOLE_DEMO_PASSWORD).Trim()
+if ($env:CONSOLE_DEMO_PASSWORD) { "CONSOLE_DEMO_PASSWORD loaded (length: $($env:CONSOLE_DEMO_PASSWORD.Length))" }
 ```
-Expected: KST 시각이 `08:00~21:00` 범위 내이며 공인 IP와 비밀번호 확인됨(비밀번호는 화면 출력·커밋 금지, `state.json`에만 임시 기록).
+Expected: KST 시각이 `08:00~21:00` 범위 내이며 공인 IP가 확인되고, `CONSOLE_DEMO_PASSWORD`는 화면 출력이나 `state.json` 저장 없이 현재 프로세스 환경 변수에만 적재됨.
 
 - [ ] **Step 2: `agw-amalend` 기동 (`Running` 대기, 약 6\~10분)**
 
