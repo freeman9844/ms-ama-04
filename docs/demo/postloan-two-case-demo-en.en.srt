@@ -1,0 +1,93 @@
+1
+00:00:00,350 --> 00:00:07,094
+In the post-loan console, we open Gapyeong Camp Gear at week zero for a live twenty-six-week replay.
+
+2
+00:00:08,100 --> 00:00:13,130
+After checking baseline metrics, we click Replay twenty-six post-loan weeks to start.
+
+3
+00:00:14,600 --> 00:00:20,272
+With Agent watch journal focused, weekly signals and journal entries update live from week one.
+
+4
+00:00:21,100 --> 00:00:27,400
+Through weeks four and five, settlement orders dip seasonally while bank revenue and cash headroom remain healthy.
+
+5
+00:00:28,100 --> 00:00:34,685
+At week six, a Medium alert appears on the chart and journal log, so we click Alert card to inspect it live.
+
+6
+00:00:35,800 --> 00:00:43,523
+The Medium alert logs a sales slump investigated by the agent,
+flagged for officer review with no borrower contact and no pause.
+
+7
+00:00:44,583 --> 00:00:52,345
+Continuing autonomously at two-times speed, Agent watch journal
+updates week by week as signals recover through week twenty-six.
+
+8
+00:00:55,267 --> 00:01:01,125
+At week twenty-six, top KPIs confirm six of six repaid and status Loan repaid.
+
+9
+00:01:02,067 --> 00:01:10,089
+Returning to Agent watch journal shows the full twenty-six-week arc, with
+status automatically recovering from Medium to Watch at week twenty.
+
+10
+00:01:12,267 --> 00:01:18,456
+Below, Approval basis tracks seasonality floors while Full ledger keeps raw weekly data ready.
+
+11
+00:01:19,317 --> 00:01:26,193
+In Repayment ledger, all six installments of eight hundred thirty-three dollars show Paid with zero missed.
+
+12
+00:01:27,067 --> 00:01:35,313
+Actual vs expected inflow compares weekly receipts against the underwriting
+baseline, highlighting the mid-term amber dip and blue recovery.
+
+13
+00:01:36,067 --> 00:01:44,117
+Finally, the four-week balance forecast projects seven thousand eighteen
+dollars minimum cash with zero shortfall before we switch to Case two.
+
+14
+00:01:44,551 --> 00:01:53,203
+Now we switch to Seongsu Daily Look, paused at week thirteen with two
+alerts, one missed installment, and automatic schedule adjustment turned on.
+
+15
+00:01:53,651 --> 00:02:00,041
+The agent watch journal tracks consecutive High weeks as orders, bank revenue, and cash deteriorate.
+
+16
+00:02:00,401 --> 00:02:06,691
+Weekly inflows drop sharply below baseline, and the four-week forecast projects a deep cash shortfall.
+
+17
+00:02:07,051 --> 00:02:15,351
+The week-five Medium and week-seven High alerts record full evidence
+and automatic stage notices governed by the seven-day contact cap.
+
+18
+00:02:15,801 --> 00:02:24,701
+When installment three misses under active hardship signals, the agent halts
+autonomous outreach and prepares a policy-checked collections proposal.
+
+19
+00:02:25,151 --> 00:02:31,751
+With all six fair-collections checks passing, the officer selects Approve and clicks Send decision live.
+
+20
+00:02:32,201 --> 00:02:42,601
+The officer decision is recorded as Approved with delivery confirmed
+as Sent, preserving a complete human-in-the-loop audit trail.
+
+21
+00:02:43,051 --> 00:02:50,522
+Healthy loans complete autonomously across all twenty-six
+weeks, while hardship cases pause cleanly for officer approval.
