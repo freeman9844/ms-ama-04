@@ -8,7 +8,7 @@ from typing import Callable
 
 from ops import console_access
 from ops import deploy as deploy_module
-from ops import faults, opsrun, sre_agent
+from ops import faults, model_compare, opsrun, sre_agent
 from ops.costs import FX_FLAG
 from ops.azcli import OpsError, Runner, subprocess_runner
 from ops.azdenv import get_env
@@ -68,6 +68,9 @@ def build_parser() -> argparse.ArgumentParser:
     evaluator.add_argument("--mini-model", metavar="DEPLOYMENT", help="mini 구성 모델(EVAL_MINI_MODEL) 덮어쓰기")
     evaluator.add_argument("--budget", type=float,
                            help=f"평가 비용 한도(USD, EVAL_BUDGET_USD, 최대 {MAX_EVAL_BUDGET_USD:g})")
+    eval_actions = evaluator.add_subparsers(dest="eval_action")
+    comparer = eval_actions.add_parser("compare", help="평가 실행들을 기준선과 비교해 분석 모델 후보 판정")
+    comparer.add_argument("executions", nargs="+", metavar="EXECUTION", help="eval/reports/<실행>/summary.json")
     gateway = commands.add_parser("gateway", help="AI 게이트웨이(APIM) 확인")
     gateway_actions = gateway.add_subparsers(dest="action", required=True)
     probe = gateway_actions.add_parser("probe", help="eval Job으로 토큰 한도(429)·콘텐츠 차단(403) 재현")
@@ -160,6 +163,11 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
             if console_access.ensure_gateway_running(runner):
                 print("App Gateway가 멈춰 있어 다시 시작했습니다.", file=out)
             print(f"콘솔 관문 확인: {check_console_gate(get_env(runner))}", file=out)
+        elif args.command == "eval" and args.eval_action == "compare":
+            selected, report = model_compare.compare_runs(args.executions)
+            choice = f"{selected.model} ({selected.execution}, {selected.slot})" if selected else "교체 없음"
+            print(f"선택: {choice}", file=out)
+            print(f"비교 리포트: {report}", file=out)
         elif args.command == "eval":
             overrides = eval_overrides(args.suite, args.full_model, args.mini_model, args.budget)
             result = run_eval(runner, suite=args.suite, collect=args.collect, overrides=overrides)
