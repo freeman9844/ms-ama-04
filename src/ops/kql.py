@@ -46,9 +46,10 @@ def relabel(deps: dict[str, list[dict]]) -> dict[str, list[dict]]:
         merged: dict[tuple[str, str], dict] = {}
         for r in rows:
             key = (target_label(r["target"]), r["role"])
-            m = merged.setdefault(key, {"target": key[0], "role": r["role"], "total": 0, "failed": 0})
+            m = merged.setdefault(key, {"target": key[0], "role": r["role"], "total": 0, "failed": 0, "throttled": 0})
             m["total"] += r["total"]
             m["failed"] += r["failed"]
+            m["throttled"] += r.get("throttled", 0)
         out[app] = list(merged.values())
     return out
 
@@ -63,7 +64,8 @@ def _query(application_ids: list[str]) -> str:
             # Policy ASGI 내부 send/receive 스팬(계측 수정 전 데이터)은 호출 수가 아니므로 뺀다.
             "| where not(Name endswith ' http send' or Name endswith ' http receive') "
             "| join kind=inner ops on OperationId "
-            "| summarize total = count(), failed = countif(Success == false) by app, Target, AppRoleName")
+            "| summarize total = count(), failed = countif(Success == false), throttled = countif(ResultCode == '429') "
+            "by app, Target, AppRoleName")
 
 
 def dependency_counts(az: Runner, workspace: str, application_ids: list[str], *,
@@ -81,5 +83,6 @@ def dependency_counts(az: Runner, workspace: str, application_ids: list[str], *,
     out: dict[str, list[dict]] = {a: [] for a in application_ids}
     for r in rows:
         out.setdefault(r["app"], []).append({"target": r["Target"], "role": r["AppRoleName"],
-                                             "total": int(r["total"]), "failed": int(r["failed"])})
+                                             "total": int(r["total"]), "failed": int(r["failed"]),
+                                             "throttled": int(r.get("throttled") or 0)})
     return relabel(out)

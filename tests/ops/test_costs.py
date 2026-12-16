@@ -60,7 +60,7 @@ def test_dependency_counts_single_line_query(fake_runner):
                         "total": "3", "failed": "3"}])
     runner = fake_runner().on("az", "monitor", "log-analytics", "query", results=[rows])
     assert dependency_counts(runner, "law", ["fault-1-01"], sleep=lambda s: None) == {
-        "fault-1-01": [{"target": "policy", "role": "orchestrator", "total": 3, "failed": 3}]}
+        "fault-1-01": [{"target": "policy", "role": "orchestrator", "total": 3, "failed": 3, "throttled": 0}]}
     call = runner.commands("az", "monitor")[0]
     kql = call[call.index("--analytics-query") + 1]
     # az.cmd는 큰따옴표·줄바꿈이 든 인자를 깨뜨린다.
@@ -94,9 +94,26 @@ def test_relabel_merges_rows_with_same_label_and_role():
                   {"target": "y.queue.core.windows.net:None", "role": "orchestrator", "total": 2, "failed": 1},
                   {"target": "y.queue.core.windows.net:None", "role": "policy", "total": 1, "failed": 0}],
             "b": []}
-    assert relabel(deps) == {"a": [{"target": "storage-queue", "role": "orchestrator", "total": 3, "failed": 1},
-                                   {"target": "storage-queue", "role": "policy", "total": 1, "failed": 0}],
+    assert relabel(deps) == {"a": [{"target": "storage-queue", "role": "orchestrator", "total": 3, "failed": 1,
+                                    "throttled": 0},
+                                   {"target": "storage-queue", "role": "policy", "total": 1, "failed": 0,
+                                    "throttled": 0}],
                              "b": []}
+
+
+def test_kql_throttled_counts(fake_runner):
+    rows = json.dumps([
+        {"app": "load-1-01", "Target": "ais-a.services.ai.azure.com", "AppRoleName": "orchestrator",
+         "total": "5", "failed": "2", "throttled": "2"},
+        {"app": "load-1-01", "Target": "ais-a.services.ai.azure.com:443", "AppRoleName": "orchestrator",
+         "total": "3", "failed": "1", "throttled": "1"},
+    ])
+    runner = fake_runner().on("az", "monitor", "log-analytics", "query", results=[rows])
+    assert dependency_counts(runner, "law", ["load-1-01"], sleep=lambda s: None) == {
+        "load-1-01": [{"target": "foundry", "role": "orchestrator", "total": 8, "failed": 3, "throttled": 3}]}
+    kql = runner.commands("az", "monitor")[0]
+    # az.cmd 때문에 큰따옴표 대신 작은따옴표를 쓴다.
+    assert "throttled = countif(ResultCode == '429')" in kql[kql.index("--analytics-query") + 1]
 
 
 def _named(cost_column, rows):

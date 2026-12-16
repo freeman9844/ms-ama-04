@@ -41,10 +41,10 @@ def _verdict(met: bool, insufficient: bool) -> str:
     return "표본 부족" if insufficient else ("충족" if met else "미달")
 
 
-def _slo(s: dict[str, Any]) -> list[str]:
+def _slo(s: dict[str, Any], overload: bool = False) -> list[str]:
     lat, ag = s["latency"], s["agent_success"]
     lines = [
-        "## 1. SLO", "",
+        "## 1. SLO (과부하 조건, 합격 기준 아님)" if overload else "## 1. SLO", "",
         "| 지표 | 목표 | 측정 | 판정 |", "|---|---|---|---|",
         f"| 접수 → 심사역 대기열 도달 건 p95 | ≤ {lat['target_min']:g}분 | {_num(lat['p95_min'])}분 "
         f"(p50 {_num(lat['p50_min'])}, 최대 {_num(lat['max_min'])}, n={lat['n']}) | "
@@ -155,6 +155,36 @@ def _faults(faults: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def _overload(o: dict[str, Any] | None) -> list[str]:
+    if not o:
+        return []
+    fault = o.get("fault") or {}
+    reverted = {True: "원복 확인", False: "원복 실패"}.get(fault.get("reverted"), "원복 기록 없음")
+    tpm = f"{fault.get('original_tpm') or 0:,} → {fault.get('tpm') or 0:,}"
+    lines = ["", "## 5. 과부하 복원력", "",
+             f"판정: **{'합격' if o['passed'] else '불합격'}** (기준: 일시 장애로 끝난 신청 0건, "
+             "나머지 모든 신청이 심사역 대기 도달 또는 내용 실패로 종료).", "",
+             f"{fault.get('product', 'gw-analyst')} TPM {tpm}({reverted}). "
+             f"도달 {o['reached']}/{o['submitted']}, 일시 장애 실패 {o['transient_failed']}건, "
+             f"그 밖의 미도달 {o['unreached']}건, 재시도 {o['retried']}회, 회복 {o['recovered']}건.", ""]
+    if o["content_failed"]:
+        lines += ["내용 실패(합격 판정 제외):", "", "| 결과 | 신청 |", "|---|---|"]
+        lines += [f"| {k} | {n} |" for k, n in sorted(o["content_failed"].items())]
+    else:
+        lines.append("내용 실패 없음.")
+    if o.get("dependencies_error"):
+        return lines + ["", f"의존성 조회 실패: {o['dependencies_error']}"]
+    totals: dict[tuple[str, str], list[int]] = {}
+    for rows in (o.get("dependencies") or {}).values():
+        for r in rows:
+            t = totals.setdefault((r["target"], r["role"]), [0, 0, 0])
+            t[0], t[1], t[2] = t[0] + r["total"], t[1] + r["failed"], t[2] + r.get("throttled", 0)
+    lines += ["", "| 대상 | 역할 | 호출 | 실패 | 429 |", "|---|---|---|---|---|"]
+    lines += [f"| {target} | {role} | {n} | {failed} | {throttled} |"
+              for (target, role), (n, failed, throttled) in sorted(totals.items())] or ["| — | — | 0 | 0 | 0 |"]
+    return lines
+
+
 def render(data: dict[str, Any]) -> str:
     s = data["summary"]
     lines = [f"# 운영 지표 보고서 — {data['run_id']}", "",
@@ -169,5 +199,7 @@ def render(data: dict[str, Any]) -> str:
             lines += ["예산 가드로 제출 중단: 표본 신청이 끝나지 않아 비용을 추정할 수 없음", ""]
         else:
             lines += [f"예산 가드로 제출 중단: 예상 {_usd(guard.get('projected_usd'))}", ""]
-    lines += _slo(s) + _assess(s) + _cost(s) + _fairness(s) + _faults(data.get("faults") or [])
+    overload = data.get("overload")
+    lines += (_slo(s, overload=bool(overload)) + _assess(s) + _cost(s) + _fairness(s)
+              + _faults(data.get("faults") or []) + _overload(overload))
     return "\n".join(lines) + "\n"

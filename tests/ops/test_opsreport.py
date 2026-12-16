@@ -105,3 +105,36 @@ def test_slo_rate_keeps_one_decimal_when_distinct_from_target():
     data = _data()
     data["summary"]["agent_success"] = _agent(17, 19)
     assert "| 에이전트 단계 성공률 | ≥ 99.0% | 89.5% (ok 17/19," in render(data)
+
+def _overload(**over):
+    base = {"submitted": 24, "reached": 23, "unreached": 0, "transient_failed": 0,
+            "content_failed": {"review_not_passed": 1}, "retried": 7, "recovered": 5, "passed": True,
+            "fault": {"scenario": "analyst-overload", "product": "gw-analyst", "tpm": 25000, "original_tpm": 250000,
+                      "reverted": True},
+            "dependencies": {"load-1-01": [{"target": "foundry", "role": "orchestrator", "total": 9, "failed": 2,
+                                            "throttled": 2}],
+                             "load-1-02": [{"target": "foundry", "role": "orchestrator", "total": 4, "failed": 0,
+                                            "throttled": 1}]},
+            "dependencies_error": None}
+    return base | over
+
+
+def test_report_overload_section():
+    report = render(_data() | {"overload": _overload()})
+    section = report.split("## 5. 과부하 복원력")[1]
+    assert "판정: **합격**" in section
+    assert "gw-analyst TPM 250,000 → 25,000" in section and "원복 확인" in section
+    assert "도달 23/24" in section and "일시 장애 실패 0건" in section
+    assert "| review_not_passed | 1 |" in section
+    assert "재시도 7회" in section and "회복 5건" in section
+    assert "| foundry | orchestrator | 13 | 2 | 3 |" in section
+    assert "과부하 조건, 합격 기준 아님" in report.split("## 2. 비용")[0]
+
+    failed = render(_data() | {"overload": _overload(passed=False, transient_failed=2, dependencies=None,
+                                                     dependencies_error="boom")})
+    assert "판정: **불합격**" in failed and "일시 장애 실패 2건" in failed and "의존성 조회 실패: boom" in failed
+
+
+def test_report_without_overload_has_no_note():
+    report = render(_data())
+    assert "과부하" not in report
