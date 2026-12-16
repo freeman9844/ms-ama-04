@@ -69,15 +69,20 @@ def _policy(runner: Runner, product: str) -> tuple[Runner, str]:
     return az, policy_url(env, apim_name(az, group), product)
 
 
+def _get_policy(az: Runner, url: str) -> tuple[str, str]:
+    # Accept 헤더가 없거나 format=rawxml이면 APIM이 BOM 붙은 XML 본문을 돌려주고, az가 cp949 콘솔 출력에서 죽는다.
+    raw = az(["az", "rest", "--method", "get", "--url", url, "--headers", "Accept=application/json"])
+    props = json.loads(raw)["properties"]
+    return props["format"], props["value"]
+
+
 def _get_xml(az: Runner, url: str) -> str:
-    # az.cmd는 인자의 &를 명령 구분자로 해석하므로 format은 URL에 붙이지 않고 --url-parameters로 넘긴다.
-    raw = az(["az", "rest", "--method", "get", "--url", url, "--url-parameters", "format=rawxml"])
-    return json.loads(raw)["properties"]["value"]
+    return _get_policy(az, url)[1]
 
 
-def _put_verified(az: Runner, url: str, xml: str, product: str) -> None:
+def _put_verified(az: Runner, url: str, xml: str, product: str, fmt: str) -> None:
     expected = read_tpm(xml)
-    rest_put(az, url, {"properties": {"format": "rawxml", "value": xml}})
+    rest_put(az, url, {"properties": {"format": fmt, "value": xml}})
     actual = read_tpm(_get_xml(az, url))
     if actual != expected:
         raise OpsError(f"{product} TPM이 반영되지 않았습니다: 기대 {expected}, 조회 {actual}")
@@ -91,21 +96,21 @@ def get_tpm(runner: Runner, product: str = ANALYST_PRODUCT) -> int:
 def set_tpm(runner: Runner, tpm: int, product: str = ANALYST_PRODUCT) -> int:
     """TPM을 바꾸고 다시 읽어 확인한다. 이전 값을 돌려준다."""
     az, url = _policy(runner, product)
-    xml = _get_xml(az, url)
+    fmt, xml = _get_policy(az, url)
     previous = read_tpm(xml)
-    _put_verified(az, url, replace_tpm(xml, tpm), product)
+    _put_verified(az, url, replace_tpm(xml, tpm), product, fmt)
     return previous
 
 
 def run_overload(runner: Runner, *, scenario: Overload = OVERLOAD, load_fn: Callable[..., Any] = opsrun.load,
                  sleep: Callable[[float], None] = time.sleep, **job_kw: Any) -> Any:
     az, url = _policy(runner, scenario.product)
-    original = _get_xml(az, url)
+    fmt, original = _get_policy(az, url)
     original_tpm = read_tpm(original)
     failure: BaseException | None = None
     try:
         # 낮추는 PUT이 실패해도(적용 여부 불명) finally에서 원래 XML로 되돌린다.
-        _put_verified(az, url, replace_tpm(original, scenario.tpm), scenario.product)
+        _put_verified(az, url, replace_tpm(original, scenario.tpm), scenario.product, fmt)
         sleep(scenario.settle_s)
         result = load_fn(runner, count=scenario.count, interval_s=scenario.interval_s, sleep=sleep, **job_kw)
     except BaseException as err:
@@ -113,7 +118,7 @@ def run_overload(runner: Runner, *, scenario: Overload = OVERLOAD, load_fn: Call
         raise
     finally:
         try:
-            _put_verified(az, url, original, scenario.product)
+            _put_verified(az, url, original, scenario.product, fmt)
         except Exception as err:  # 조회 응답 해석 오류(JSON·키)도 원복 실패로 알린다
             raise OpsError(f"{scenario.product} TPM 원복 실패. 수동 원복: python -m ops fault tpm {original_tpm}"
                            f"\n{err}") from (failure or err)

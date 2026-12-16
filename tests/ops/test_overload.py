@@ -26,6 +26,7 @@ def _policy_runner(fake_runner, xml=POLICY, *, apim='["apim-amalend"]', put_erro
             super().__init__(ENV)
             self.xml = xml
             self.puts: list[str] = []
+            self.put_formats: list[str] = []
             self.events: list[str] = []
             self.put_errors = list(put_error or [])
             self.on("az", "apim", "list", results=[apim])
@@ -36,9 +37,13 @@ def _policy_runner(fake_runner, xml=POLICY, *, apim='["apim-amalend"]', put_erro
                 self.calls.append(args)
                 method = args[args.index("--method") + 1]
                 if method == "get":
-                    return json.dumps({"properties": {"format": "rawxml", "value": self.xml}})
+                    # 실제 APIM은 Accept: application/json이 없거나 format=rawxml이면 BOM 붙은 XML 본문을 돌려준다.
+                    if "Accept=application/json" not in args or "--url-parameters" in args:
+                        return "\ufeff" + self.xml
+                    return json.dumps({"properties": {"format": "xml", "value": self.xml}})
                 body = json.loads(Path(args[args.index("--body") + 1][1:]).read_text(encoding="utf-8"))
                 value = body["properties"]["value"]
+                self.put_formats.append(body["properties"]["format"])
                 self.puts.append(value)
                 self.events.append(f"put:{overload.read_tpm(value)}")
                 if self.put_errors:
@@ -72,7 +77,7 @@ def test_replace_tpm_requires_single_limit(xml):
         overload.read_tpm(xml)
 
 
-def test_policy_url_and_rawxml_get(fake_runner):
+def test_policy_url_and_json_get(fake_runner):
     runner = _policy_runner(fake_runner)
     assert overload.get_tpm(runner) == 200000
     get = runner.commands("az", "rest")[0]
@@ -80,8 +85,8 @@ def test_policy_url_and_rawxml_get(fake_runner):
     assert url == ("https://management.azure.com/subscriptions/sub-1/resourceGroups/rg-amalend/providers/"
                    "Microsoft.ApiManagement/service/apim-amalend/products/gw-analyst/policies/policy"
                    "?api-version=2024-05-01")
-    # az.cmd는 & 를 명령 구분자로 해석하므로 쿼리는 --url-parameters로 넘긴다.
-    assert "&" not in url and get[get.index("--url-parameters") + 1] == "format=rawxml"
+    # az.cmd는 & 를 명령 구분자로 해석하므로 URL에 쿼리를 더 붙이지 않는다.
+    assert "&" not in url
 
 
 def test_set_tpm_verifies_after_put(fake_runner):
@@ -89,6 +94,7 @@ def test_set_tpm_verifies_after_put(fake_runner):
     assert overload.set_tpm(runner, 25000) == 200000
     assert 'tokens-per-minute="25000"' in runner.puts[0]
     assert runner.xml == runner.puts[0]
+    assert runner.put_formats == ["xml"]  # 조회한 형식 그대로 되돌려 쓴다
 
     stuck = _policy_runner(fake_runner, ignore=(0,))
     with pytest.raises(OpsError, match="25000"):
