@@ -117,8 +117,9 @@ def test_extended_and_officer_reports(tmp_path):
     assert "underwriting" not in summary["dataset"]
     chat = summary["suites"]["officer_chat"]
     config = chat["configs"][summary["models"]["chat"]]
-    assert config["unpriced_calls"] == 16 and config["avg_cost_usd"] is None
-    assert summary["total_cost_usd"] is None and summary["unpriced_calls"] == 16
+    # gpt-6-luna 단가가 들어가(2026-12-17) 채팅 비용이 집계된다. 단가 미확인 경로는 test_officer_chat에서 본다.
+    assert config["unpriced_calls"] == 0 and config["avg_cost_usd"] > 0
+    assert summary["total_cost_usd"] > 0 and summary["unpriced_calls"] == 0
     assert "배선" in summary["disclaimer"]
     files = reassemble(lines, summary["run_id"])
     assert files == {name: (tmp_path / name).read_bytes() for name in report.FILES}
@@ -126,7 +127,7 @@ def test_extended_and_officer_reports(tmp_path):
     assert "모델 질문 8건" in md and "결정적" in md and "3/3" in md
     assert "필수 근거 인용" in md and "8/8" in md and "6/6" in md and "1/1" in md and "2/2" in md
     assert "검증 반려" in md and "0/8" in md and "배선" in md
-    assert "단가 미확인 16회" in md and "$0.0000" not in md
+    assert "단가 미확인 16회" not in md and "$0.0000" not in md
     assert "심사 17건" not in md and "케이스당 1회" not in md
 
 

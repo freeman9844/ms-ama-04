@@ -154,6 +154,14 @@ def test_mock_authority_is_one_private_container(closed):
     assert grants == {"mock-authority-access": ["blobContributor"], "acr": ["acrPull"], "monitoring": ["metricsPublisher"]}
 
 
+def test_analyst_model_is_shared_with_eval_full_model():
+    # 분석 모델 교체는 analystModel 한 줄로 운영과 평가 기준선을 함께 바꾼다.
+    text = (INFRA / "resources.bicep").read_text(encoding="utf-8")
+    assert "var analystModel = 'gpt-5.6-sol'" in text
+    assert "ANALYST_MODEL: analystModel" in text
+    assert "{ name: 'EVAL_FULL_MODEL', value: analystModel }" in text
+
+
 def test_function_app_settings_point_to_runtime(closed, variant):
     settings = _settings(closed)
     assert settings["POLICY_URL"].startswith("https://ca-policy.")

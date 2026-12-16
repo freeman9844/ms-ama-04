@@ -9,9 +9,10 @@ param connections array
 param category string = 'ApiManagement'
 param modelDeployments array
 
-var models = string(map(filter(modelDeployments, d => d.format == 'OpenAI'), d => {
+// OpenAI 배포 전부와 gateway: true로 표시한 비 OpenAI 배포(분석 후보 MAI)를 연결에 노출합니다. Decision 모델은 게이트웨이를 거치지 않습니다.
+var models = string(map(filter(modelDeployments, d => d.format == 'OpenAI' || (d.?gateway ?? false)), d => {
   name: d.name
-  properties: { model: { name: d.name, version: d.version, format: 'OpenAI' } }
+  properties: { model: { name: d.name, version: d.version, format: d.format } }
 }))
 
 resource account 'Microsoft.CognitiveServices/accounts@2025-04-01-preview' existing = {
