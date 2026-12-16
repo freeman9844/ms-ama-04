@@ -19,7 +19,23 @@ from ops.smoke_runner import run_smoke
 from ops.window import close_window, fetch_public_ip, open_window, window_status
 
 EVAL_SUITES = ("all", "classify", "underwriting", "early_warning", "safety")
+MAX_EVAL_BUDGET_USD = 15.0
 GATEWAY_PROBE_MODES = ("all", "throttle", "unsafe")
+
+
+def eval_overrides(suite: str, full: str | None, mini: str | None, budget: float | None) -> dict[str, str] | None:
+    """모델·예산을 지정하면 평가 Job 환경 변수 덮어쓰기를 만든다. 아무것도 없으면 None(run_eval이 suite만 처리)."""
+    if budget is not None and not 0 < budget <= MAX_EVAL_BUDGET_USD:
+        raise OpsError(f"--budget은 0 초과 {MAX_EVAL_BUDGET_USD:g} 이하입니다(USD)")
+    if full is None and mini is None and budget is None:
+        return None
+    overrides = {} if suite == "all" else {"EVAL_SUITE": suite}
+    for key, value in (("EVAL_FULL_MODEL", full), ("EVAL_MINI_MODEL", mini)):
+        if value is not None:
+            overrides[key] = value
+    if budget is not None:
+        overrides["EVAL_BUDGET_USD"] = f"{budget:g}"
+    return overrides
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -48,6 +64,10 @@ def build_parser() -> argparse.ArgumentParser:
     evaluator = commands.add_parser("eval", help="평가 Job 실행 후 리포트를 eval/reports/<실행>/에 저장")
     evaluator.add_argument("--suite", default="all", choices=EVAL_SUITES)
     evaluator.add_argument("--collect", metavar="EXECUTION", help="Job을 다시 돌리지 않고 끝난 실행의 리포트만 회수")
+    evaluator.add_argument("--full-model", metavar="DEPLOYMENT", help="full 구성 모델(EVAL_FULL_MODEL) 덮어쓰기")
+    evaluator.add_argument("--mini-model", metavar="DEPLOYMENT", help="mini 구성 모델(EVAL_MINI_MODEL) 덮어쓰기")
+    evaluator.add_argument("--budget", type=float,
+                           help=f"평가 비용 한도(USD, EVAL_BUDGET_USD, 최대 {MAX_EVAL_BUDGET_USD:g})")
     gateway = commands.add_parser("gateway", help="AI 게이트웨이(APIM) 확인")
     gateway_actions = gateway.add_subparsers(dest="action", required=True)
     probe = gateway_actions.add_parser("probe", help="eval Job으로 토큰 한도(429)·콘텐츠 차단(403) 재현")
@@ -141,7 +161,8 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
                 print("App Gateway가 멈춰 있어 다시 시작했습니다.", file=out)
             print(f"콘솔 관문 확인: {check_console_gate(get_env(runner))}", file=out)
         elif args.command == "eval":
-            result = run_eval(runner, suite=args.suite, collect=args.collect)
+            overrides = eval_overrides(args.suite, args.full_model, args.mini_model, args.budget)
+            result = run_eval(runner, suite=args.suite, collect=args.collect, overrides=overrides)
             summary = result.summary
             failures = sum(summary.get("failure_counts", {}).values())
             print(f"평가 완료: {result.execution} (partial={summary.get('partial')}, "
