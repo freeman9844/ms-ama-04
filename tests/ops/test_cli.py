@@ -72,6 +72,7 @@ def test_fault_and_metrics_dispatch(monkeypatch, fake_runner, tmp_path):
     seen = []
     monkeypatch.setattr(cli.faults, "set_fault", lambda r, target, on: seen.append(("set", target, on)))
     monkeypatch.setattr(cli.faults, "status", lambda r: {"source": "off", "policy": "unavailable"})
+    monkeypatch.setattr(cli.overload, "get_tpm", lambda r: 200000)
     monkeypatch.setattr(cli.opsrun, "metrics", lambda r, run, **kw: seen.append(("metrics", run, kw)) or tmp_path)
     out = io.StringIO()
     assert cli.main(["fault", "source", "flaky"], runner=fake_runner(), out=out) == 0

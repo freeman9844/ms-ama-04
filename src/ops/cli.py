@@ -8,7 +8,7 @@ from typing import Callable
 
 from ops import console_access
 from ops import deploy as deploy_module
-from ops import faults, model_compare, opsrun, sre_agent
+from ops import faults, model_compare, opsrun, overload, sre_agent
 from ops.costs import FX_FLAG
 from ops.azcli import OpsError, Runner, subprocess_runner
 from ops.azdenv import get_env
@@ -92,7 +92,9 @@ def build_parser() -> argparse.ArgumentParser:
     fault_actions.add_parser("policy", help="Policy 서비스 503").add_argument("mode", choices=("on", "off"))
     fault_actions.add_parser("status", help="현재 장애 모드")
     fault_actions.add_parser("run", help="토글 → 제출 → 대기 → 원복").add_argument(
-        "scenario", choices=tuple(faults.SCENARIOS))
+        "scenario", choices=(*faults.SCENARIOS, overload.OVERLOAD.name))
+    fault_actions.add_parser("tpm", help=f"{overload.ANALYST_PRODUCT} 토큰 한도(TPM) 조회·설정").add_argument(
+        "value", nargs="?", type=int, help="설정할 TPM(없으면 현재 값 출력)")
     deployer = commands.add_parser("deploy", help="정책·Mock·콘솔·평가 이미지(ACR Build)와 Function 코드 배포")
     deployer.add_argument("target", nargs="?", default="all", choices=deploy_module.TARGETS)
     deployer.add_argument("--provision", action="store_true",
@@ -206,6 +208,19 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
         elif args.command == "fault" and args.action == "status":
             for target, mode in faults.status(runner).items():
                 print(f"{target}: {mode}", file=out)
+            print(f"analyst-tpm: {overload.get_tpm(runner)}", file=out)
+        elif args.command == "fault" and args.action == "tpm":
+            if args.value is None:
+                print(f"{overload.ANALYST_PRODUCT} TPM: {overload.get_tpm(runner)}", file=out)
+            else:
+                if args.value <= 0:
+                    raise OpsError("TPM은 0보다 커야 합니다")
+                previous = overload.set_tpm(runner, args.value)
+                print(f"{overload.ANALYST_PRODUCT} TPM: {previous} → {args.value}", file=out)
+        elif args.command == "fault" and args.action == "run" and args.scenario == overload.OVERLOAD.name:
+            result = overload.run_overload(runner, progress=lambda m: print(m, file=out))
+            print(f"{args.scenario} 완료, 원복 확인: run {result.run_id} "
+                  f"(도달 {result.summary['reached']}/{result.summary['submitted']})", file=out)
         elif args.command == "fault" and args.action == "run":
             result = faults.run_scenario(runner, args.scenario, progress=lambda m: print(m, file=out))
             print(f"{args.scenario} 완료, 원복 확인: run {result.run_id} "
