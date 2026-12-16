@@ -98,6 +98,9 @@ var tags = {
 // gpt-5.4 200 = 평가 판정(EVAL_JUDGE_MODEL)·이전 분석 용량(쿼터 보유만).
 // gpt-6.1-sol 50 = 보유만. 게이트웨이 연결(chat completions)에서 함수 도구 + 추론을 거부해(400) 분석가로 쓰지 않습니다.
 // gpt-6-luna 250 = 심사역 채팅(gw-officer-chat 200K) + 콘솔 즉시 번역·Functions 사전 번역(gw-translator 50K 공유, 2026-11-09 쿼터 100/250에서 전량으로 증설).
+// 2026-12-17 분석 모델 후보(spec 2026-12-17-model-upgrade-resilience): gpt-6.2-sol·gpt-6.2-astra·gpt-6.3-astra·gpt-6.1-terra·MAI-Thinking-1을
+// 평가 비교용으로 250K로 배포합니다(용량을 나중에 올리면 반영이 늦으므로 처음부터 250). 선정 뒤 탈락 후보는 정리합니다.
+// MAI-Thinking-1(Preview)은 GlobalStandard만 지원해 DataZone 변형에서는 뺍니다. gateway: true로 분석 게이트웨이 연결 목록에 넣습니다.
 // DataZoneStandard 쿼터는 100이라 100으로 낮추며, 이때는 APIM TPM보다 배포 한도(100K)가 먼저 걸립니다.
 // ARM은 리소스 이름에 예약어 MICROSOFT를 허용하지 않으므로 Decision 모델은 배포 이름을 따로 둡니다.
 // Decision-1(배포 decision-1)은 2027-02-04 종료 예정이라 2026-11-28 GA인 Decision-1.1로 바꿨습니다(ADR-005).
@@ -106,14 +109,20 @@ var tags = {
 // 2026-12-03 7일 분석: 부하 중 decision 호출이 분당 최대 118회였고 백엔드(용량 50) 429가 111건(1분 최대 36건)이라
 // 제자리에서 150으로 올립니다(쿼터 4,500, 종량제라 고정비 없음). 배포 뒤 응답 헤더 x-ratelimit-limit-requests로
 // 실제 한도가 바뀌었는지 확인합니다(runbook/deploy-history.md).
-var modelDeployments = [
+var modelDeployments = concat([
   { name: 'gpt-5.4', format: 'OpenAI', version: '2026-03-05', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 200 : 100 }
   { name: 'gpt-5.6-luna', format: 'OpenAI', version: '2026-07-09',   sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 300 : 100 }
   { name: 'gpt-6.1-sol', format: 'OpenAI', version: '2026-09-29', sku: chatModelSku, capacity: 50 }
   { name: 'gpt-5.6-sol', format: 'OpenAI', version: '2026-07-09', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 250 : 100 }
   { name: 'gpt-6-luna', format: 'OpenAI', version: '2026-09-22', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 250 : 100 }
+  { name: 'gpt-6.2-sol', format: 'OpenAI', version: '2026-11-17', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 250 : 100 }
+  { name: 'gpt-6.2-astra', format: 'OpenAI', version: '2026-11-17', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 250 : 100 }
+  { name: 'gpt-6.3-astra', format: 'OpenAI', version: '2026-12-11', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 250 : 100 }
+  { name: 'gpt-6.1-terra', format: 'OpenAI', version: '2026-10-26', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 250 : 100 }
   { name: 'Microsoft-Decision-1.1', deploymentName: 'decision-1-1', format: 'Microsoft', version: '1', sku: decisionModelSku, capacity: 150 }
-]
+], chatModelSku == 'GlobalStandard' ? [
+  { name: 'MAI-Thinking-1', format: 'Microsoft', version: '2026-06-01', sku: 'GlobalStandard', capacity: 250, gateway: true }
+] : [])
 
 resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
   name: 'rg-${environmentName}'

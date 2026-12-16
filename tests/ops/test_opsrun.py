@@ -188,3 +188,50 @@ def test_run_job_default_poll_budget_covers_job_timeout(fake_runner, tmp_path):
     assert result.execution == "job-ops-x1"
     show_calls = runner.commands("az", "containerapp", "job", "execution", "show")
     assert len(show_calls) >= math.ceil(JOB_TIMEOUT_S / poll_wait)
+
+
+def _overload_run(tmp_path, docs):
+    _save(tmp_path, "load-1", docs, {"submitted": 3, "unreached": []})
+    (tmp_path / "load-1" / "run.json").write_text(json.dumps({"run_id": "load-1", "fault": {
+        "scenario": "analyst-overload", "product": "gw-analyst", "tpm": 25000, "original_tpm": 250000,
+        "reverted": True}}), encoding="utf-8")
+
+
+def test_metrics_adds_overload_section(fake_runner, tmp_path):
+    retried = {**doc("load-1", 2), "assessment_attempts": [
+        {"attempt": 1, "outcome": "analyst_unavailable", "rounds": []}, {"attempt": 2, "outcome": "passed", "rounds": []}]}
+    _overload_run(tmp_path, [doc("load-1", 1), retried])
+    seen = {}
+
+    def deps(az, workspace, ids, **kw):
+        seen["ids"] = ids
+        return {ids[0]: [{"target": "foundry", "role": "orchestrator", "total": 4, "failed": 1, "throttled": 1}]}
+
+    out = metrics(fake_runner(ENV), "load-1", out_root=tmp_path, now=T0, fixed_monthly_usd=0.0, kql_fn=deps,
+                  sleep=lambda s: None)
+    o = json.loads((out / "metrics.json").read_text(encoding="utf-8"))["overload"]
+    assert seen["ids"] == ["load-1-01", "load-1-02"]
+    assert (o["submitted"], o["reached"], o["unreached"], o["recovered"], o["retried"]) == (3, 2, 1, 1, 1)
+    assert o["passed"] is False and o["fault"]["original_tpm"] == 250000
+    assert o["dependencies"]["load-1-01"][0]["throttled"] == 1 and o["dependencies_error"] is None
+    assert "과부하 복원력" in (out / "report.md").read_text(encoding="utf-8")
+
+
+def test_metrics_overload_survives_kql_failure(fake_runner, tmp_path):
+    _overload_run(tmp_path, [doc("load-1", 1)])
+
+    def broken(*a, **k):
+        raise OpsError("명령 실패(1): az monitor\nboom")
+
+    out = metrics(fake_runner(ENV), "load-1", out_root=tmp_path, now=T0, fixed_monthly_usd=0.0, kql_fn=broken,
+                  sleep=lambda s: None)
+    o = json.loads((out / "metrics.json").read_text(encoding="utf-8"))["overload"]
+    assert o["dependencies"] is None and o["dependencies_error"] == "명령 실패(1): az monitor"
+    assert o["reached"] == 1
+
+
+def test_metrics_without_overload_meta_has_no_section(fake_runner, tmp_path):
+    _save(tmp_path, "load-1", [doc("load-1", 1)])
+    out = metrics(fake_runner(ENV), "load-1", out_root=tmp_path, now=T0, fixed_monthly_usd=0.0,
+                  kql_fn=lambda *a, **k: pytest.fail("과부하 회차가 아니면 KQL을 부르지 않음"))
+    assert "overload" not in json.loads((out / "metrics.json").read_text(encoding="utf-8"))

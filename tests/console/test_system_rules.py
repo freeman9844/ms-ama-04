@@ -95,7 +95,7 @@ def _default_deployment_capacity():
     main = (ROOT / "infra" / "main.bicep").read_text(encoding="utf-8")
     for sku in ("chatModelSku", "decisionModelSku"):
         assert re.search(rf"^param {sku} string = 'GlobalStandard'", main, re.M)
-    deployments = main.split("var modelDeployments = [", 1)[1].split("]", 1)[0]
+    deployments = main.split("var modelDeployments = ", 1)[1].split("\n\n", 1)[0]
     # 기본 SKU의 삼항식 참 분기 또는 고정 용량만 읽는다. Decision은 모델명이 아닌 배포 별칭을 쓴다.
     rows = re.findall(
         r"^\s*\{ name: '([^']+)', (?:deploymentName: '([^']+)', )?format: [^{}]+?"
@@ -105,15 +105,21 @@ def _default_deployment_capacity():
     return {alias or name: int(capacity) for name, alias, capacity in rows}
 
 
-def _env_models(module):
-    # 선언이 없을 때만 폴백을 허용한다. 변수·식은 오프라인에서 배포명을 확정할 수 없다.
+def _bicep_literal_vars(text):
+    return dict(re.findall(r"^var (\w+) = '([\w.-]+)'", text, re.M))
+
+
+def _env_models(module, variables=None):
+    # 선언이 없을 때만 폴백을 허용한다. 식은 오프라인에서 배포명을 확정할 수 없다. 리터럴만 담은 var는 풀어서 본다.
+    variables = variables or {}
     models = {}
     module = re.sub(r"^[ \t]*//.*$|/\*[\s\S]*?\*/", "", module, flags=re.M)
     for entry in re.finditer(r"\bname\s*:\s*'(\w+_MODEL|DECISION_DEPLOYMENT)'", module):
         name = entry[1]
-        literal = re.match(r"\s*,?\s*value\s*:\s*'([\w.-]+)'\s*\}", module[entry.end():])
-        assert literal, f"{name} must have a literal deployment name"
-        models[name] = literal[1]
+        literal = re.match(r"\s*,?\s*value\s*:\s*(?:'([\w.-]+)'|(\w+))\s*\}", module[entry.end():])
+        value = literal and (literal[1] or variables.get(literal[2]))
+        assert value, f"{name} must have a literal deployment name"
+        models[name] = value
     return models
 
 
@@ -153,6 +159,8 @@ def test_active_model_configuration():
         return resources.split(f"module {name} ", 1)[1].split("\n}", 1)[0]
 
     function_settings = dict(re.findall(r"^\s*(\w+_MODEL|DECISION_DEPLOYMENT):\s*'?([^'\s]+)", module("functions"), re.M))
+    bicep_vars = _bicep_literal_vars(resources)
+    function_settings = {k: bicep_vars.get(v, v) for k, v in function_settings.items()}
     assert {"DATA_ASSEMBLY_MODEL", "GRIEVANCE_MODEL"}.isdisjoint(function_settings)
     roles = {
         "underwriting-analyst": "ANALYST_MODEL", "underwriting-reviewer": "REVIEWER_MODEL",
@@ -168,7 +176,7 @@ def test_active_model_configuration():
     console = _env_models(module("caConsole"))
     assert console["CHAT_MODEL"] == models.chat
     assert console.get("TRANSLATE_MODEL", console["CHAT_MODEL"]) == function_settings["TRANSLATE_MODEL"]
-    eval_job = _env_models(module("evalJob"))
+    eval_job = _env_models(module("evalJob"), bicep_vars)
     assert eval_job == {
         "EVAL_FULL_MODEL": models.full, "EVAL_MINI_MODEL": models.mini, "REVIEWER_MODEL": models.reviewer,
         "EVAL_JUDGE_MODEL": models.judge, "DECISION_DEPLOYMENT": models.decision,
@@ -179,8 +187,8 @@ def test_active_model_configuration():
     active = set(configured.values()) | set(eval_job.values())
     assert active <= capacity.keys()
     assert active <= prices.keys()
-    assert prices["gpt-6-luna"]["input_per_1m"] is None
-    assert prices["gpt-6-luna"]["output_per_1m"] is None
+    # 2026-12-17 gpt-6-luna 단가가 확인돼 활성 모델은 모두 비용 집계 대상이다.
+    assert all(prices[m]["input_per_1m"] is not None and prices[m]["output_per_1m"] is not None for m in active)
 
     # 한 연결을 공유하는 즉시·사전 번역은 한 번만 센다. 평가와 별도 Decision API는 합산하지 않는다.
     total = Counter()

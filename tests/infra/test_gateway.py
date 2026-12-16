@@ -191,7 +191,11 @@ def test_gateway_connections(closed):
         assert meta["inferenceAPIVersion"] == "2025-04-01-preview"
         # PSRule은 '['로 시작하는 문자열을 ARM 리터럴 이스케이프('[[')로 펼칩니다.
         models = meta["models"].removeprefix("[") if meta["models"].startswith("[[") else meta["models"]
-        assert {m["name"] for m in json.loads(models)} == {"gpt-5.4", "gpt-5.6-luna", "gpt-6.1-sol", "gpt-5.6-sol", "gpt-6-luna"}
+        formats = {m["name"]: m["properties"]["model"]["format"] for m in json.loads(models)}
+        assert set(formats) == {"gpt-5.4", "gpt-5.6-luna", "gpt-6.1-sol", "gpt-5.6-sol", "gpt-6-luna", "gpt-6.2-sol",
+                                "gpt-6.2-astra", "gpt-6.3-astra", "gpt-6.1-terra", "MAI-Thinking-1"}
+        # Decision은 게이트웨이를 거치지 않는다. 분석 후보 MAI-Thinking-1만 gateway 표시로 연결 목록에 들어간다.
+        assert formats["MAI-Thinking-1"] == "Microsoft"
 
 
 def test_connection_keys_from_list_secrets():

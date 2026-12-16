@@ -125,6 +125,8 @@ var role = {
 var sp = 'ServicePrincipal'
 var hasOperator = !empty(operatorPrincipalId)
 var evalReportsContainer = 'eval-reports'
+// 분석 에이전트 모델. 운영(ANALYST_MODEL)과 평가 full 구성(EVAL_FULL_MODEL)이 같은 값을 써야 기준선이 맞으므로 한 곳에서 바꿉니다.
+var analystModel = 'gpt-5.6-sol'
 
 // ── 네트워크와 Private DNS (T1) ─────────────────────────────────────────
 module network 'modules/network.bicep' = {
@@ -604,7 +606,7 @@ module functions 'modules/functions.bicep' = {
       AI_PROJECT_ENDPOINT: aiProjectEndpoint
       AI_ACCOUNT_ENDPOINT: 'https://${names.ais}.services.ai.azure.com'
       DECISION_DEPLOYMENT: 'decision-1-1'
-      ANALYST_MODEL: 'gpt-5.6-sol'
+      ANALYST_MODEL: analystModel
       REVIEWER_MODEL: 'gpt-5.6-luna'
       CLASSIFIER_MODEL: 'gpt-5.6-luna'
       EW_MODEL: 'gpt-5.6-luna'
@@ -825,7 +827,7 @@ module evalJob 'modules/eval-job.bicep' = {
       { name: 'AI_PROJECT_ENDPOINT', value: aiProjectEndpoint }
       { name: 'AI_ACCOUNT_ENDPOINT', value: 'https://${names.ais}.services.ai.azure.com' }
       { name: 'DECISION_DEPLOYMENT', value: 'decision-1-1' }
-      { name: 'EVAL_FULL_MODEL', value: 'gpt-5.6-sol' }
+      { name: 'EVAL_FULL_MODEL', value: analystModel }
       { name: 'EVAL_MINI_MODEL', value: 'gpt-5.6-luna' }
       { name: 'REVIEWER_MODEL', value: 'gpt-5.6-luna' }
       { name: 'EVAL_JUDGE_MODEL', value: 'gpt-5.4' }
@@ -872,7 +874,7 @@ module opsJob 'modules/eval-job.bicep' = {
 
 // ── AI 게이트웨이(APIM) ────────────────────────────────────────────────
 // 에이전트마다 제품·구독·Foundry 연결 하나. TPM은 Task 11 실측(운영 부하+평가) 피크 기준입니다.
-// gw-analyst 250K는 GlobalStandard gpt-5.6-sol 배포 용량(250K, 평가 Job과 공유), gw-early-warning 150K는 gpt-5.6-luna 배포 용량 300K(main.bicep) 안에 듭니다.
+// gw-analyst 250K는 GlobalStandard 분석 모델(analystModel) 배포 용량(250K, 평가 Job과 공유), gw-early-warning 150K는 gpt-5.6-luna 배포 용량 300K(main.bicep) 안에 듭니다.
 // gpt-5.6-luna 운영 한도 합계: 조기경보 150K + 검토·분류 폴백·추심·동의 안내 85K = 235K ≤ 300K.
 // 데이터 수집·이의 회신은 모델을 호출하지 않습니다. 과거 지표 비교를 위해 두 연결은 유지합니다.
 // gw-reviewer 50K: 15K에서 7일간 호출의 27%가 429였고 성공 호출의 1분 피크가 25.4K였습니다(2026-11-28 App Insights).

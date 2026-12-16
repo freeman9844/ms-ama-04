@@ -17,6 +17,7 @@ from ops.azdenv import get_env
 from ops.jobs import collect_with_retry, log_hint, start_job, wait_job
 from ops.opsreport import render
 from opsmetrics.fairness import gap_pp_from_env
+from opsmetrics.overload import overload_verdict
 from opsmetrics.prices import load_prices
 from opsmetrics.summary import summarize
 from shared.segments import LOAD_GRID
@@ -135,6 +136,23 @@ def _fault_section(az: Runner, env: dict[str, str], run_id: str, docs: list[dict
     }
 
 
+def _overload_section(az: Runner, env: dict[str, str], run_id: str, docs: list[dict[str, Any]], root: Path,
+                      kql_fn: Callable[..., dict], sleep: Callable[[float], None]) -> dict[str, Any] | None:
+    meta_path = root / run_id / "run.json"
+    fault = (_read(meta_path) if meta_path.exists() else {}).get("fault") or {}
+    if fault.get("scenario") != "analyst-overload":
+        return None
+    summary_path = root / run_id / "summary.json"
+    submitted = (_read(summary_path) if summary_path.exists() else {}).get("submitted") or len(docs)
+    ids = [d["application_id"] for d in docs]
+    deps, error = None, None
+    try:
+        deps = kql_fn(az, env.get("LOG_ANALYTICS_CUSTOMER_ID", ""), ids, sleep=sleep) if ids else {}
+    except OpsError as err:
+        error = str(err).splitlines()[0]
+    return {**overload_verdict(docs, submitted), "dependencies": deps, "dependencies_error": error, "fault": fault}
+
+
 def metrics(runner: Runner, run_id: str, *, fault_runs: Sequence[str] = (), fixed_monthly_usd: float | None = None,
             fx_krw_per_usd: float | None = None, recollect: bool = False, out_root: Path | None = None,
             now: datetime | None = None, sleep: Callable[[float], None] | None = None,
@@ -169,6 +187,9 @@ def metrics(runner: Runner, run_id: str, *, fault_runs: Sequence[str] = (), fixe
         "summary": summarize(docs[run_id], load_prices(), fixed, source, gap_pp=gap_pp_from_env()),
         "faults": [_fault_section(az, env, r, docs[r], root, kql_fn, sleep) for r in fault_runs],
     }
+    overload = _overload_section(az, env, run_id, docs[run_id], root, kql_fn, sleep)
+    if overload is not None:
+        data["overload"] = overload
     _write(out / "metrics.json", data)
     (out / "report.md").write_text(render(data), encoding="utf-8")
     return out

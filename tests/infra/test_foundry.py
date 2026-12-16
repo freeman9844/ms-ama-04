@@ -13,7 +13,9 @@ ROLE_COSMOS_OPERATOR = "230815da-be43-4aae-9cb4-875f7bd000aa"
 ROLE_SEARCH_INDEX_CONTRIBUTOR = "8ebe5a00-799e-43f5-93ac-243d3dce84a7"
 ROLE_SEARCH_SERVICE_CONTRIBUTOR = "7ca78c08-252a-4471-8644-bb5ff32d4ba0"
 COSMOS_CONTRIBUTOR = "00000000-0000-0000-0000-000000000002"
-MODELS = {"gpt-5.4", "gpt-5.6-luna", "gpt-6.1-sol", "gpt-5.6-sol", "gpt-6-luna", "decision-1-1"}
+CANDIDATES = {"gpt-6.2-sol": "2026-11-17", "gpt-6.2-astra": "2026-11-17", "gpt-6.3-astra": "2026-12-11",
+              "gpt-6.1-terra": "2026-10-26", "MAI-Thinking-1": "2026-06-01"}
+MODELS = {"gpt-5.4", "gpt-5.6-luna", "gpt-6.1-sol", "gpt-5.6-sol", "gpt-6-luna", "decision-1-1", *CANDIDATES}
 
 
 def _deployments(exp) -> dict[str, dict]:
@@ -64,6 +66,15 @@ def test_model_deployments_default_to_global_standard(closed):
     assert deployments["gpt-5.6-sol"]["sku"]["capacity"] == 250
     assert deployments["gpt-6-luna"]["properties"]["model"]["version"] == "2026-09-22"
     assert deployments["gpt-6-luna"]["sku"]["capacity"] == 250
+
+
+def test_candidate_deployments(closed):
+    deployments = _deployments(closed)
+    for name, version in CANDIDATES.items():
+        assert deployments[name]["properties"]["model"]["version"] == version
+        assert deployments[name]["sku"] == {"name": "GlobalStandard", "capacity": 250}
+    assert deployments["MAI-Thinking-1"]["properties"]["model"]["format"] == "Microsoft"
+    assert {deployments[n]["properties"]["model"]["format"] for n in CANDIDATES if n != "MAI-Thinking-1"} == {"OpenAI"}
 
 
 def test_model_deployment_names_avoid_reserved_words(closed):
