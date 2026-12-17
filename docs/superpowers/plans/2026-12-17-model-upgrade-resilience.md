@@ -167,7 +167,15 @@
 - [ ] `python -m ops eval compare <실행1> <실행2> <실행3>`으로 비교 보고서를 만든다. 호환성 400으로 `incompatible`이 된 후보는 그 오류를 `calls.jsonl`에서 확인해 기록한다.
 - [ ] `needs_counterfactual`인 mini 후보가 eligible 후보보다 p95가 짧거나 같고 비용이 싸면, **승인 요청** 뒤 그 모델을 full 자리로 한 회 더 돌린다(`--full-model <후보> --mini-model gpt-5.6-luna`). 그 실행을 포함해 비교를 다시 만든다.
 - [ ] `gpt-6.3-astra`가 선택되면 교체 전에 Retail Prices API로 실제 단가를 다시 조회한다. 확인되면 `prices.json`의 `estimated`를 지우고 값을 고친 뒤 비교를 다시 만든다. 확인되지 않으면 다음 순위를 고른다.
-- [ ] 비교 결과(선택 모델 또는 "교체 없음")를 사용자에게 보고한다.
+- [x] 비교 결과(선택 모델 또는 "교체 없음")를 사용자에게 보고한다.
+
+**Task 7 실행 기록(2026-12-17):**
+
+- 회차 1\~3(`job-eval-17i61v3`, `job-eval-uyfs4a5`, `job-eval-qd3ujg4`)은 후보 6개 모두 `incompatible`이었다(`compare-20261216T233751Z`). gpt-6 계열은 chat completions에서 함수 도구+추론을 400으로 거부했다("use /v1/responses"). `MAI-Thinking-1`은 응답이 200이지만 평가 0건이었다.
+- 계획 변경(사용자 승인): APIM에 Responses API 경로(`/openai/v1/responses`)와 연결 `gw-analyst-v1`(`upstreamSurface: responses`, 같은 `gw-analyst` 구독·TPM)을 더했다. `gateway_model`은 analyst의 gpt-6 계열만 이 연결로 보낸다. 스파이크 `job-eval-178px1v`에서 `gpt-6.2-sol`·`gpt-6-luna`·`gpt-5.6-sol`은 함수 도구+code_interpreter가 200, `MAI-Thinking-1`은 Responses에서도 400("unsupported")이었다.
+- Responses 경로 회차 1 첫 실행 `job-eval-vfcxclp`는 Job 한도 1시간을 넘겨 끊겼다(DeadlineExceeded). 평가 Job은 호출을 순차로 하고 기준선도 47분(모델 지연 합계 46.0분)이 걸렸다. 한도를 7200초로 늘렸다.
+- 재실행 `job-eval-mwr34cq`($6.35, `compare-20261217T034807Z`): `gpt-6.2-sol`(full) 검토 통과율 0.4375·건당 $0.272로 탈락. `gpt-6-luna`(mini) 검토 통과율 0.9412·건당 $0.0103·p95 28.3초였지만 1회차 근거율 0.8235로 `below_quality`.
+- 결론(사용자 결정): **교체 없음, `gpt-5.6-sol` 유지.** Task 8은 건너뛴다. 나머지 후보(`gpt-6.2-astra`·`gpt-6.3-astra`·`gpt-6.1-terra`)는 평가하지 않았다.
 
 ### Task 8: 운영 교체 (선택 모델이 있을 때만)
 
