@@ -35,7 +35,7 @@ def test_ops_job_runs_opsjob_with_ops_identity(variant):
 def test_eval_job_unchanged_by_shared_module(variant):
     container = variant.one(JOB, "job-eval")["properties"]["template"]["containers"][0]
     assert container["name"] == "eval" and not container.get("command")
-    assert variant.one(JOB, "job-eval")["properties"]["configuration"]["replicaTimeout"] == 3600
+    assert variant.one(JOB, "job-eval")["properties"]["configuration"]["replicaTimeout"] == 7200
 
 
 def test_ops_identity_is_least_privilege():

@@ -818,6 +818,8 @@ module evalJob 'modules/eval-job.bicep' = {
     name: names.evalJob
     location: location
     tags: tags
+    // gpt-6 계열 후보는 건당 호출이 많아 두 구성 순차 실행이 1시간을 넘습니다(job-eval-vfcxclp, 2026-12-17).
+    replicaTimeout: 7200
     environmentId: acaInt.outputs.id
     identityId: identities.outputs.evalId
     identityClientId: identities.outputs.evalClientId
