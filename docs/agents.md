@@ -245,6 +245,7 @@
   | 에이전트 | 연결 | TPM |
   |---|---|---|
   | `underwriting-analyst` | `gw-analyst` | 250,000 |
+  | `underwriting-analyst`(gpt-6 계열 후보만, Responses API) | `gw-analyst-v1` | `gw-analyst`와 공유 |
   | `early-warning-investigator` | `gw-early-warning` | 150,000 |
   | `underwriting-reviewer` | `gw-reviewer` | 50,000 |
   | (미사용, KRW 시절 `data-assembly`) | `gw-data-assembly` | 40,000 |
