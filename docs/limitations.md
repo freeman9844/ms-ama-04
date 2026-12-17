@@ -108,6 +108,8 @@
   - 데모 셀러의 규칙 미분류 거래는 공급업체 재고 이체(`TRANSFER_OUT`) 1종뿐이라 신청당 Decision 약 1회이고, 이체는 캐시하지 않아 데모 데이터에서 캐시 적중률은 0에 가깝다. 그 이체가 `loan_repayment`·`high_cost_lender`로 가지 않는 한 데모 DSCR·결정은 바뀌지 않는다. 운영에서 붙은 라벨은 Cosmos가 사설망 전용이라 관찰하지 못했다.
 - **미사용 게이트웨이 연결(이월 M7):** USD 경로는 [데이터 수집](agents.md#데이터-수집결정적-l3)에 결정적 안전망을, [이의 회신](agents.md#이의-회신)에 템플릿을 쓴다. 두 모델 설정은 Functions 배포 정의에서 제거했다. 과거 지표 비교를 위해 APIM 연결 `gw-data-assembly`(40K TPM)와 `gw-grievance`(5K TPM)는 유지하되 운영 모델의 TPM 합계에는 넣지 않는다. 2026-11-30 이전 수집 단계 기록에는 `agent_fallback`이 항상 붙어 단계 성공률이 낮게 집계됐다(아래 USD 부하 항목). `CLASSIFIER_MODEL`과 `classifications` 컨테이너(KRW 분류 118건은 삭제함)는 2026-11-30부터 USD 분류 경로가 다시 쓴다.
 - 심사역 채팅·번역 모델 `gpt-6-luna`의 입력·출력 단가는 확인하지 못했다. `src/evals/prices.json`의 `null`은 무료가 아니라 단가 미확인이다.
+- **분석가 후보 비교의 한계(2026-12-17).** gpt-6 계열은 게이트웨이 Responses 경로(`gw-analyst-v1`)로만 함수 도구와 함께 동작한다. 그 경로에서 평가한 후보는 `gpt-6.2-sol`·`gpt-6-luna` 둘이고, `gpt-6.2-astra`·`gpt-6.3-astra`·`gpt-6.1-terra`는 chat 경로 호환성(400)만 확인했다. `gpt-6-luna`는 mini 자리에서만 재서 반사실 일관성을 재지 않았다. 케이스당 1회 실행이라 LLM 변동과 구분되지 않는다. `MAI-Thinking-1`은 두 경로 모두 함수 도구 조합을 지원하지 않는다. ([ADR-002](adr/ADR-002-model-deployment.md))
+- 평가 Job은 모델 호출을 순차로 해서 실행 시간이 모델 지연의 합이다. 기준선 `job-eval-vt80bia`도 47분(지연 합 46.0분)이었고, 느린 후보(`gpt-6-luna` p95 37초)는 1시간 한도를 넘었다(`job-eval-vfcxclp`). 그래서 `job-eval` `replicaTimeout`을 7200초로 늘렸다. 병렬화는 하지 않았다.
 - 수치 근거 검사는 숫자 일치만 본다. 해석의 타당성은 검토 에이전트 판정에 의존한다. (P4a)
 - 승인 가능성 점수(`approval_score`)는 LLM 의견이라 같은 입력에서도 흔들릴 수 있다. 코드는 권고 구간만 강제하고 구간 안의 값은 검토자 판정에 기댄다. 실모델 점수 분포·반복 변동은 아직 측정하지 않았다(2026-12-03, [에이전트](agents.md#심사분석가검토자)).
 - `demo-stress-003`은 고금리 대출이 감지되어도 정책상 eligible이고, 분석가는 이를 claim·counterfactual로 드러낸다. (P4a)

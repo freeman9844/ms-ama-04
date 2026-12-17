@@ -1593,3 +1593,13 @@ python -m ops smoke
   - 임시 권한은 바로 회수했고, 다시 조회한 결과(`job-smoke-5lp4heg`) 0건이었습니다.
 - **후속:** spec §7의 확인 기준은 이 배포 이후 0건으로 유지됩니다. 새 코드에서 펜스가 남는 경우는 시도가 진행 중일 때와, 1시간이 지나 stale로 풀리는 경우뿐입니다.
 - **되돌릴 때:** main `d4add96`에서 `ops deploy orchestrator`를 다시 합니다. 이전 코드는 `targets: "registered"` 메타를 모르므로, 되돌리기 전에 진행 중인 시도가 없는지 확인합니다.
+
+## 2026-12-16\~17 분석가 후보 평가와 Responses 경로(PR #128, #129, #130)
+
+- **후보 배포(PR #128·#129):** `azd provision`으로 분석가 후보 5개(`gpt-6.2-sol`·`gpt-6.2-astra`·`gpt-6.3-astra`·`gpt-6.1-terra`·`MAI-Thinking-1`)를 용량 250으로 배포하고 `gw-analyst` 연결 모델 목록에 넣었습니다. `gpt-6-luna`는 기존 배포를 같이 씁니다. 종량제라 호출이 없으면 비용이 없어 평가 뒤에도 보유합니다.
+- **chat 경로 평가:** `job-eval-17i61v3`·`job-eval-uyfs4a5`·`job-eval-qd3ujg4`에서 6개 모두 호환되지 않았습니다(`compare-20261216T233751Z`).
+- **Responses 경로(PR #130, `bc64d73`):** APIM openai API에 `responses` 작업(POST `/v1/responses`)과 바뀐 정책, Foundry 연결 `gw-analyst-v1`을 더했습니다. 라이브에는 ARM REST로 먼저 적용했고(`az rest`가 APIM 응답의 BOM에서 cp949 오류를 내서 Python urllib로 호출), 적용한 정책이 Bicep과 같음을 비교했습니다. 스파이크 `job-eval-178px1v`(job-eval을 명령 재정의로 실행)에서 `gpt-6.2-sol`·`gpt-6-luna`·`gpt-5.6-sol`이 200, `MAI-Thinking-1`이 400이었습니다.
+- **평가 Job 한도(`fe04e15`):** `job-eval-vfcxclp`가 1시간 한도(`DeadlineExceeded`)에 걸려 `replicaTimeout`을 3600 → 7200초로 늘렸습니다. 라이브는 `az containerapp job update --replica-timeout 7200`으로 바꿨고, 평가 이미지는 `eval:20261217005421`입니다(`ops window open --acr` → `ops deploy eval` → `ops window close`).
+- **재평가:** `job-eval-mwr34cq`($6.35)·`compare-20261217T034807Z`에서 선택은 기준선 `gpt-5.6-sol`입니다. 운영 분석가 설정(`ANALYST_MODEL`)과 TPM은 바꾸지 않았고, 과부하 회차(TPM 임시 하향)는 하지 않았습니다.
+- **비용:** 스파이크 약 $0.01, `job-eval-vfcxclp` 약 $3.0(보고서 없음, 추정), `job-eval-mwr34cq` $6.35. chat 경로 3회차는 400으로 $0입니다.
+- **되돌릴 때:** `gw-analyst-v1`과 `responses` 작업은 gpt-6 계열 모델만 쓰므로 운영 경로에 영향이 없습니다. 지우려면 `infra/resources.bicep`의 `responsesGateways`를 비우고 `apim.bicep`의 `responsesOperation`을 뺀 뒤 provision 합니다(Bicep은 연결을 지우지 않으니 연결은 따로 삭제).

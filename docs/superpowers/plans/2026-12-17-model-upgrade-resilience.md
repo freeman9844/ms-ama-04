@@ -179,6 +179,8 @@
 
 ### Task 8: 운영 교체 (선택 모델이 있을 때만)
 
+> **건너뜀(2026-12-17):** Task 7 결론이 교체 없음이다.
+
 **Files:** `infra\resources.bicep`(`analystModel`), `src\orchestrator\journey\activities.py`(39\~44 `ANALYST_MODEL` 기본값), `src\evals\backend.py`(`Models.full`), `tests\infra\test_app_runtime.py`, `tests\infra\test_eval_job.py`, 해당 기본값을 단언하는 테스트.
 
 - [ ] 새 브랜치 `feat/analyst-model-swap`에서 세 곳을 Task 7 선택 모델로 바꾸고 테스트 기대값을 고친다. `main.bicep` 주석에 선택 이유와 되돌리기 방법(`analystModel`을 `gpt-5.6-sol`로 되돌려 provision, 이전 배포 유지)을 적는다. `python -m pytest -q` 통과 뒤 커밋한다.
@@ -187,6 +189,8 @@
 - [ ] 실행 뒤 Functions 앱 설정 `ANALYST_MODEL`이 선택 모델인지와 smoke 통과를 확인한다.
 
 ### Task 9: 정상 48건과 과부하 회차
+
+> **건너뜀(2026-12-17, 사용자 결정):** 교체가 없어 정상 회차는 필요 없고, 과부하 회차도 하지 않았다. 재시도 경로 미실측 한계는 [한계](../../limitations.md)에 그대로 남는다.
 
 - [ ] **승인 요청:** 정상 회차(교체했을 때만, 예상 약 $15)와 과부하 회차(예상 약 $8, `gw-analyst` TPM을 25000으로 잠시 낮춤).
 - [ ] 정상 회차: `python -m ops load` → `python -m ops metrics --run <run>`. 합격 기준은 SLO2 ≥ 99%, 48/48 도달, p95 ≤ 10분이다. 도달 48/48 미만, SLO2 98.97% 미만, p95 5.8분 초과 중 하나면 **승인 요청** 뒤 Task 8의 되돌리기로 `gpt-5.6-sol`에 돌린다. SLO2가 98.97% 이상 99% 미만이면 되돌리지 않고 "목표 미달"로 적는다.

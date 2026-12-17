@@ -81,6 +81,11 @@
 - 비용이 오른 이유: 게이트웨이 경로는 라운드마다 전체 맥락을 다시 보내고 라운드 수도 늘어, 부하 한 번에 `gpt-5.4` 입력이 1.16M 토큰이었다. 전체 평가 `job-eval-aqisk13`는 $2.11(콘텐츠 차단·토큰 한도 0건)이다.
 - 지표: AppMetrics `Total Tokens`(`Properties.agent`, `model`)로 에이전트별 1분 피크를 본다. 최종 부하 피크는 분석가 147.7K, 검토자 15.4K, 데이터 수집 13.2K, 분류 3.8K다.
 
+**Responses 경로(2026-12-17)**
+- gpt-6 계열은 chat completions에서 함수 도구 + 추론을 400("use /v1/responses")으로 거부한다. 그래서 openai API에 `POST /v1/responses` 작업을 더하고(백엔드 `…/openai/v1/responses`, 모델은 본문 `model`), 같은 `gw-analyst` 구독 키·TPM을 쓰는 연결 `gw-analyst-v1`(`upstreamSurface: responses`, `deploymentInPath: false`)을 만들었다.
+- 정책은 그대로 공유한다. `promptChars`는 `instructions`와 `input`(문자열·배열)도 세고, 토큰 지표의 `model` 차원은 경로에 배포 이름이 없으면 본문 `model`을 쓴다. 콘텐츠 안전과 토큰 지표가 Responses 본문에서도 동작함을 실측했다(`job-eval-178px1v`).
+- `gateway_model`(`src/agents/gateway.py`)은 `underwriting-analyst`의 gpt-6 계열 모델만 이 연결로 보낸다. 운영 분석가(`gpt-5.6-sol`)는 기존 chat completions 경로 그대로다.
+
 **기타**
 - 고정비 약 $51/월 추가. 공인 IP 없음.
 - LLM 요청·응답 본문은 게이트웨이 로그에 남기지 않는다.
