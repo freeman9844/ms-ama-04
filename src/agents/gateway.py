@@ -26,6 +26,11 @@ CONNECTIONS: dict[str, str] = {
     "gateway-probe": "gw-probe",
 }
 PROBE_AGENT = "gateway-probe"
+# gpt-6 계열은 chat completions에서 함수 도구+추론을 거부한다(400 "use /v1/responses", 2026-12-17 실측).
+# 이 모델은 Responses 연결(<연결>-v1, APIM /openai/v1/responses)로 보낸다. 같은 제품 구독 키라 TPM을 나눠 쓴다.
+# 연결 이름은 infra/resources.bicep의 responsesGateways와 같아야 한다(테스트가 교차 확인).
+RESPONSES_CONNECTIONS: dict[str, str] = {"underwriting-analyst": "gw-analyst-v1"}
+RESPONSES_MODELS = frozenset({"gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-luna"})
 # 평가 채점자는 운영 경로가 아니므로 게이트웨이를 거치지 않는다(운영 TPM을 쓰지 않게).
 DIRECT_AGENTS = frozenset({"quality-judge"})
 DECISION_PATH = "/decision"
@@ -41,6 +46,8 @@ def gateway_model(agent: str, model: str) -> str:
     """에이전트의 연결을 모델 앞에 붙인다. 표에 없는 에이전트는 KeyError(조용히 우회하지 않는다)."""
     if "/" in model:
         return model
+    if model in RESPONSES_MODELS and agent in RESPONSES_CONNECTIONS:
+        return f"{RESPONSES_CONNECTIONS[agent]}/{model}"
     return f"{CONNECTIONS[agent]}/{model}"
 
 

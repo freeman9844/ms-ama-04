@@ -20,6 +20,7 @@ GATEWAYS = {
     "gw-translator": 50000,
     "gw-probe": 1000,
 }
+RESPONSES = {"gw-analyst-v1": "gw-analyst"}
 
 
 def _leaf(resource: dict, depth: int = 1) -> str:
@@ -108,8 +109,17 @@ def test_openai_api_policy(closed):
     assert openai["subscriptionKeyParameterNames"]["header"] == "api-key"
     ops = _by_leaf(closed, "Microsoft.ApiManagement/service/apis/operations")
     assert ops["chat-completions"]["properties"]["urlTemplate"] == "/deployments/{deployment-id}/chat/completions"
+    # gpt-6 계열은 chat completions에서 함수 도구+추론을 거부해 Responses API로 부른다(모델은 본문 model).
+    assert ops["responses"]["properties"]["method"] == "POST"
+    assert ops["responses"]["properties"]["urlTemplate"] == "/v1/responses"
     policy = _by_leaf(closed, "Microsoft.ApiManagement/service/apis/policies", 2)["openai"]["properties"]["value"]
     assert '<set-variable name="promptChars"' in policy
+    # Responses 본문은 instructions·input(문자열 또는 항목 배열, 도구 결과는 output)으로 온다.
+    assert 'body["instructions"]' in policy and 'body["input"]' in policy
+    assert '(body["messages"] as JArray) ?? (input as JArray)' in policy
+    assert '?["content"] ?? (message as JObject)?["output"]' in policy
+    assert "&&" not in policy
+    assert 'MatchedParameters.ContainsKey("deployment-id")' in policy and '["model"]' in policy
     # 제품 없이 들어오는 구독(master·전체 API 구독)은 제품 TPM을 우회하므로 맨 앞에서 403으로 막습니다.
     assert '<when condition="@(context.Product == null)">' in policy
     assert '<set-status code="403"' in policy
@@ -180,15 +190,22 @@ def _gateway_connections(exp) -> dict[str, dict]:
 
 def test_gateway_connections(closed):
     conns = _gateway_connections(closed)
-    assert set(conns) == set(GATEWAYS)
-    for props in conns.values():
+    assert set(conns) == set(GATEWAYS) | set(RESPONSES)
+    for name, props in conns.items():
         assert props["category"] == "ApiManagement"
-        assert re.fullmatch(r"https://apim-[a-z0-9]+\.azure-api\.net/openai", props["target"])
         assert props["authType"] == "ApiKey"
         assert props["isSharedToAll"] is True
         meta = props["metadata"]
-        assert meta["deploymentInPath"] == "true"
-        assert meta["inferenceAPIVersion"] == "2025-04-01-preview"
+        if name in RESPONSES:
+            # Responses 연결: {target}/responses로 부르고 모델은 본문에 넣는다. 키는 같은 제품 구독(TPM 공유).
+            assert re.fullmatch(r"https://apim-[a-z0-9]+\.azure-api\.net/openai/v1", props["target"])
+            assert meta["deploymentInPath"] == "false"
+            assert meta["upstreamSurface"] == "responses"
+            assert "inferenceAPIVersion" not in meta
+        else:
+            assert re.fullmatch(r"https://apim-[a-z0-9]+\.azure-api\.net/openai", props["target"])
+            assert meta["deploymentInPath"] == "true"
+            assert meta["inferenceAPIVersion"] == "2025-04-01-preview"
         # PSRule은 '['로 시작하는 문자열을 ARM 리터럴 이스케이프('[[')로 펼칩니다.
         models = meta["models"].removeprefix("[") if meta["models"].startswith("[[") else meta["models"]
         formats = {m["name"]: m["properties"]["model"]["format"] for m in json.loads(models)}
@@ -201,7 +218,10 @@ def test_gateway_connections(closed):
 def test_connection_keys_from_list_secrets():
     text = (INFRA / "modules" / "foundry" / "gateway-connections.bicep").read_text(encoding="utf-8")
     assert "listSecrets(resourceId('Microsoft.ApiManagement/service/subscriptions', apimName, c)" in text
-    assert "@batchSize(1)" in text
+    assert text.count("@batchSize(1)") == 2
+    # Responses 연결은 원래 제품 구독 키를 쓴다(별도 구독·TPM을 만들지 않음).
+    assert "name: '${c}-v1'" in text
+    assert "dependsOn: [ connection ]" in text
 
 
 def test_no_secret_outputs():
