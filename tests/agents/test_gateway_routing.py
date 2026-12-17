@@ -9,6 +9,7 @@ from agents.gateway import (
     CONNECTIONS,
     DIRECT_AGENTS,
     PROBE_AGENT,
+    RESPONSES_CONNECTIONS,
     GatewayRunner,
     decision_base,
     gateway_enabled,
@@ -51,6 +52,21 @@ def test_gateway_enabled():
 def test_gateway_model_prefixes_connection():
     assert gateway_model("underwriting-analyst", "gpt-5.4") == "gw-analyst/gpt-5.4"
     assert gateway_model(PROBE_AGENT, "gpt-5.4-mini") == "gw-probe/gpt-5.4-mini"
+
+
+def test_gateway_model_routes_responses_models_to_responses_connection():
+    assert gateway_model("underwriting-analyst", "gpt-6.2-sol") == "gw-analyst-v1/gpt-6.2-sol"
+    assert gateway_model("underwriting-analyst", "gpt-5.6-sol") == "gw-analyst/gpt-5.6-sol"
+    # Responses 연결이 없는 에이전트는 기존 chat 연결을 쓴다.
+    assert gateway_model("officer-assistant", "gpt-6-luna") == "gw-officer-chat/gpt-6-luna"
+
+
+def test_responses_connections_match_bicep():
+    text = RESOURCES.read_text(encoding="utf-8")
+    declared = re.search(r"var responsesGateways = \[([^\]]*)\]", text).group(1)
+    names = re.findall(r"'(gw-[a-z-]+)'", declared)
+    assert sorted(f"{n}-v1" for n in names) == sorted(RESPONSES_CONNECTIONS.values())
+    assert all(CONNECTIONS[agent] == conn.removesuffix("-v1") for agent, conn in RESPONSES_CONNECTIONS.items())
 
 
 def test_gateway_model_keeps_routed_model():

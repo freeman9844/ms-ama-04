@@ -5,6 +5,8 @@ param projectName string
 @description('APIM 이름. 모듈 출력으로 넘겨 APIM 구독 생성 뒤에 실행되게 합니다.')
 param apimName string
 param connections array
+@description('Responses API 연결(<이름>-v1)을 추가로 만들 게이트웨이. 원래 연결과 같은 APIM 구독 키(같은 TPM)를 씁니다.')
+param responsesConnections array = []
 @description('ApiManagement(기본). Task 4 관문 1이 실패하면 ModelGateway로 바꿉니다.')
 param category string = 'ApiManagement'
 param modelDeployments array
@@ -43,4 +45,26 @@ resource connection 'Microsoft.CognitiveServices/accounts/projects/connections@2
       models: models
     }
   }
+}]
+
+// Responses 연결: Agent Service가 {target}/responses로 부르고 모델 이름은 본문 model에 넣습니다(APIM /openai/v1/responses).
+@batchSize(1)
+resource responsesConnection 'Microsoft.CognitiveServices/accounts/projects/connections@2025-04-01-preview' = [for c in responsesConnections: {
+  parent: project
+  name: '${c}-v1'
+  properties: {
+    category: category
+    target: 'https://${apimName}.azure-api.net/openai/v1'
+    authType: 'ApiKey'
+    isSharedToAll: true
+    credentials: {
+      key: listSecrets(resourceId('Microsoft.ApiManagement/service/subscriptions', apimName, c), '2024-05-01').primaryKey
+    }
+    metadata: {
+      deploymentInPath: 'false'
+      upstreamSurface: 'responses'
+      models: models
+    }
+  }
+  dependsOn: [ connection ]
 }]

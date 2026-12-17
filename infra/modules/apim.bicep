@@ -187,6 +187,8 @@ resource safetyBackend 'Microsoft.ApiManagement/service/backends@2024-05-01' = {
 // 제품 없는 구독(기본 master·전체 API 범위 구독)은 제품 TPM 정책을 거치지 않으므로 403으로 막습니다.
 // Prompt Shields 10,000자 한도 — 넘는 프롬프트는 범주 검사만(모델 배포 기본 콘텐츠 필터 DefaultV2가 탈옥 검사를 이어서 함).
 // 길이는 모든 역할(system 포함)의 messages[*].content 합계로, Prompt Shields가 받는 길이의 상한입니다.
+// Responses 요청(/v1/responses)은 instructions + input(문자열 또는 항목 배열의 content, 도구 결과는 output)으로 셉니다.
+// 정책 식은 XML 속성 안에 있으므로 &&를 쓰지 않습니다(?. 연산자로 대신함).
 // 범주 검사도 요청 전체 길이 한도가 있어 넘으면 403 "Request is too large to perform content-safety check."로 막습니다
 // (2026-12-06 실측: 합계 64,009자 통과, 65,546자 차단). 그래서 60,000자를 넘으면 APIM 검사를 건너뛰고 DefaultV2에 맡깁니다.
 // 연결이 보내는 구독 키(api-key)는 백엔드로 넘기지 않습니다.
@@ -206,11 +208,16 @@ var openaiPolicy = '''
     </choose>
     <set-variable name="promptChars" value='@{
       try {
-        var messages = context.Request.Body.As<JObject>(preserveContent: true)["messages"] as JArray;
-        if (messages == null) { return 0; }
+        var body = context.Request.Body.As<JObject>(preserveContent: true);
         var total = 0;
+        var instructions = body["instructions"];
+        if (instructions?.Type == JTokenType.String) { total += ((string)instructions).Length; }
+        var input = body["input"];
+        if (input?.Type == JTokenType.String) { total += ((string)input).Length; }
+        var messages = (body["messages"] as JArray) ?? (input as JArray);
+        if (messages == null) { return total; }
         foreach (var message in messages) {
-          var content = (message as JObject)?["content"];
+          var content = (message as JObject)?["content"] ?? (message as JObject)?["output"];
           if (content == null) { continue; }
           if (content.Type == JTokenType.String) {
             total += ((string)content).Length;
@@ -246,7 +253,7 @@ var openaiPolicy = '''
     <set-backend-service backend-id="foundry-openai" />
     <llm-emit-token-metric namespace="ama-llm">
       <dimension name="agent" value="@(context.Subscription.Name)" />
-      <dimension name="model" value='@(context.Request.MatchedParameters["deployment-id"])' />
+      <dimension name="model" value='@(context.Request.MatchedParameters.ContainsKey("deployment-id") ? context.Request.MatchedParameters["deployment-id"] : (string)context.Request.Body.As<JObject>(preserveContent: true)["model"])' />
       <dimension name="api" value="@(context.Api.Name)" />
     </llm-emit-token-metric>
   </inbound>
@@ -337,6 +344,17 @@ resource chatOperation 'Microsoft.ApiManagement/service/apis/operations@2024-05-
     method: 'POST'
     urlTemplate: '/deployments/{deployment-id}/chat/completions'
     templateParameters: [ { name: 'deployment-id', type: 'string', required: true } ]
+  }
+}
+
+// gpt-6 계열 분석 후보용 Responses API(모델은 본문 model). 백엔드 foundry-openai(…/openai)에 붙어 /openai/v1/responses로 갑니다.
+resource responsesOperation 'Microsoft.ApiManagement/service/apis/operations@2024-05-01' = {
+  parent: openaiApi
+  name: 'responses'
+  properties: {
+    displayName: 'Responses'
+    method: 'POST'
+    urlTemplate: '/v1/responses'
   }
 }
 

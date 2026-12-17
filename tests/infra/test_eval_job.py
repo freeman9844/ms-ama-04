@@ -18,7 +18,8 @@ def test_eval_job_is_placeholder_until_image_deployed(closed):
     props = job["properties"]
     assert props["environmentId"].endswith("/managedEnvironments/cae-int-amatest")
     assert props["configuration"]["triggerType"] == "Manual"
-    assert props["configuration"]["replicaTimeout"] == 3600
+    # gpt-6 계열 후보는 건당 호출이 많아 두 구성 순차 실행이 1시간을 넘는다(job-eval-vfcxclp, 2026-12-17).
+    assert props["configuration"]["replicaTimeout"] == 7200
     assert props["configuration"]["replicaRetryLimit"] == 0
     assert props["configuration"]["registries"] == []
     assert list(job["identity"]["userAssignedIdentities"])[0].endswith("/id-eval-amatest")

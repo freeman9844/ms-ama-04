@@ -26,7 +26,7 @@ class EvalResult:
 
 
 def run_eval(runner: Runner, *, suite: str = "all", collect: str | None = None, out_root: Path | None = None,
-             sleep: Callable[[float], None] | None = None, poll_wait: float = 15, poll_limit: int = 250,
+             sleep: Callable[[float], None] | None = None, poll_wait: float = 15, poll_limit: int = 500,
              log_wait: float = 30, log_limit: int = 20, overrides: dict[str, str] | None = None,
              required: tuple[str, ...] = REQUIRED, rerun: str = "python -m ops eval --collect",
              blob_copy: bool = True) -> EvalResult:

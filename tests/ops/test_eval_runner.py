@@ -37,6 +37,13 @@ def _runner(fake_runner, *queries, status=("Running\n", "Succeeded\n")):
             .on(*QUERY, results=list(queries)))
 
 
+def test_run_eval_default_wait_covers_eval_job_timeout():
+    import inspect
+    params = inspect.signature(run_eval).parameters
+    # job-eval replicaTimeout 7200초가 끝나기 전에 로컬 대기를 포기하면 안 된다.
+    assert params["poll_wait"].default * params["poll_limit"].default >= 7200
+
+
 def test_run_eval_waits_for_logs_then_saves_reassembled_report(fake_runner, tmp_path):
     runner = _runner(fake_runner, "[]", _rows(FILES, drop=3), _rows(FILES))
     sleeps = []

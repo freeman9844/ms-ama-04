@@ -818,6 +818,8 @@ module evalJob 'modules/eval-job.bicep' = {
     name: names.evalJob
     location: location
     tags: tags
+    // gpt-6 계열 후보는 건당 호출이 많아 두 구성 순차 실행이 1시간을 넘습니다(job-eval-vfcxclp, 2026-12-17).
+    replicaTimeout: 7200
     environmentId: acaInt.outputs.id
     identityId: identities.outputs.evalId
     identityClientId: identities.outputs.evalClientId
@@ -898,6 +900,9 @@ var gateways = [
   { name: 'gw-translator', tpm: 50000 }
   { name: 'gw-probe', tpm: 1000 }
 ]
+// Responses API 연결(<이름>-v1)을 추가로 만들 게이트웨이. gpt-6 계열 분석 후보가 함수 도구+추론을 쓰려면 필요합니다.
+// src/agents/gateway.py RESPONSES_CONNECTIONS와 같아야 합니다(테스트가 교차 확인).
+var responsesGateways = [ 'gw-analyst' ]
 
 module apim 'modules/apim.bicep' = {
   name: 'apim'
@@ -923,6 +928,7 @@ module gatewayConnections 'modules/foundry/gateway-connections.bicep' = {
     projectName: aiProject.outputs.name
     apimName: apim.outputs.name
     connections: map(gateways, g => g.name)
+    responsesConnections: responsesGateways
     modelDeployments: modelDeployments
   }
   // caphost 프로비저닝 중이거나 다른 연결 PUT과 겹치면 409가 나므로 뒤에 둡니다.
