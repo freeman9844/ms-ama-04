@@ -143,6 +143,8 @@ def pause(runner: Runner, *, drain_timeout_s: float = 900, poll_s: float = 15,
     _ignore_not_found(lambda: az(["az", "network", "private-endpoint", "delete", "-g", group,
                                   "-n", f"pe-{namespace}-namespace"]))
     az(["az", "servicebus", "namespace", "delete", "-g", group, "-n", namespace], stream=True)
+    # DLQ 경보는 네임스페이스 범위라 증분 배포가 지우지 않는다. 다음 resume 프로비저닝이 다시 만든다.
+    _ignore_not_found(lambda: az(["az", "monitor", "metrics", "alert", "delete", "-g", group, "-n", "alert-sb-deadletter"]))
     _set_bus(runner, enabled=False, draining=False)
     provision(runner)  # SERVICEBUS_FQDN·KEDA 규칙 제거, 콘솔은 계속 503
     return True

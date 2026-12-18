@@ -41,7 +41,7 @@ def test_console_runs_in_internal_environment_with_own_identity(closed):
     assert ingress["allowInsecure"] is False
     env = {e["name"] for e in app["properties"]["template"]["containers"][0]["env"]}
     assert env == {"AZURE_CLIENT_ID", "COSMOS_ENDPOINT", "COSMOS_DATABASE", "DATA_BLOB_ENDPOINT",
-                   "QUEUE_ENDPOINT", "KEYVAULT_URI",  # 가명 키는 Key Vault에서만 읽습니다.
+                   "SERVICEBUS_FQDN", "SERVICEBUS_ENABLED", "KEYVAULT_URI",  # 가명 키는 Key Vault에서만 읽습니다.
                    "AI_PROJECT_ENDPOINT", "AI_GATEWAY", "AI_GATEWAY_URL", "CHAT_MODEL", "USD_ORIGINATION_ENABLED",
                    "APPLICATIONINSIGHTS_CONNECTION_STRING", "OTEL_SERVICE_NAME", "OTEL_PYTHON_FASTAPI_EXCLUDED_URLS",
                    "MONITOR_WORKSPACE_ID", "MONITOR_SCOPE", "MONITOR_APPI_ID", "MONITOR_WORKBOOK_ID",
@@ -51,9 +51,8 @@ def test_console_runs_in_internal_environment_with_own_identity(closed):
     assert values["CHAT_MODEL"] == "gpt-6-luna" and values["AI_GATEWAY"] == "apim"
     assert re.fullmatch(r"https://ais-[0-9a-z]+\.services\.ai\.azure\.com/api/projects/[0-9a-z-]+",
                         values["AI_PROJECT_ENDPOINT"])
-    queue = next(e["value"] for e in app["properties"]["template"]["containers"][0]["env"]
-                 if e["name"] == "QUEUE_ENDPOINT")
-    assert re.fullmatch(r"https://stfn[0-9a-z]+\.queue\.core\.windows\.net/", queue)
+    assert values["SERVICEBUS_ENABLED"] == "true"
+    assert re.fullmatch(r"sb-[0-9a-z]{13}\.servicebus\.windows\.net", values["SERVICEBUS_FQDN"])
 
 
 def test_console_has_no_ingress_ip_rules_behind_gateway(closed, opened):
@@ -117,14 +116,15 @@ def test_console_app_registration_defines_roles_and_requires_assignment():
     assert "Microsoft.Graph/appRoleAssignedTo@v1.0" in by_type
 
 
-# 콘솔 ID는 읽기 + 결정 큐 보내기 + 심사역 채팅 에이전트 호출만 합니다(쓰기·삭제 없음).
+# 콘솔 ID는 읽기 + 결정·명령 보내기 + 심사역 채팅 에이전트 호출만 합니다. Cosmos 쓰기는 consent_commands(inbox) 하나뿐입니다.
 EXPECTED_CONSOLE_GRANTS = {
     "foundry-account": {"foundryUser", "openAiUser"},
     "keyvault": {"kvValueReader"},
     "storage-data": {"blobReader"},
     "storage-functions": {"queueSender"},
+    "servicebus": {"sbSender"},
     "acr": {"acrPull"},
-    "cosmos": {COSMOS_READER},
+    "cosmos": {COSMOS_READER, "00000000-0000-0000-0000-000000000002"},  # 쓰기는 container:consent_commands 범위
     "monitoring": {"metricsPublisher"},  # OTel 내보내기(App Insights 로컬 인증 끔)
     "console-rg-roles": {"monitoringReader"},  # 시스템 상태 화면: 로그 쿼리·Resource Health 읽기
 }

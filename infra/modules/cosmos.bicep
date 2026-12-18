@@ -7,7 +7,7 @@ param zoneId string
 param appDatabaseName string = 'lending'
 @description('[{ name, partitionKey }] — 앱 DB 컨테이너')
 param containers array = []
-@description('[{ principalId, roleDefinitionGuid, scope: account|database }] — Cosmos 데이터 평면 SQL 역할')
+@description('[{ principalId, roleDefinitionGuid, scope: account|database|container:<이름> }] — Cosmos 데이터 평면 SQL 역할')
 param sqlRoleAssignments array = []
 @description('감사 로그를 보낼 Log Analytics 작업 영역 ID')
 param lawId string
@@ -69,9 +69,9 @@ resource sqlRa 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2024-11
   properties: {
     principalId: a.principalId
     roleDefinitionId: '${cosmos.id}/sqlRoleDefinitions/${a.roleDefinitionGuid}'
-    scope: a.scope == 'database' ? '${cosmos.id}/dbs/${appDatabaseName}' : cosmos.id
+    scope: startsWith(a.scope, 'container:') ? '${cosmos.id}/dbs/${appDatabaseName}/colls/${substring(a.scope, 10)}' : (a.scope == 'database' ? '${cosmos.id}/dbs/${appDatabaseName}' : cosmos.id)
   }
-  dependsOn: [ appDb, pe ]
+  dependsOn: [ appDb, appContainers, pe ]
 }]
 
 // 감사 로그(쓰기·삭제·접근)만 보냅니다. 대량 읽기 로그는 비용 때문에 뺍니다.

@@ -10,6 +10,7 @@ param operatorIp = operatorIpRaw == 'closed' ? '' : operatorIpRaw
 param acrPublic = readEnvironmentVariable('ACR_PUBLIC', 'false') == 'true'
 param operatorPrincipalId = readEnvironmentVariable('AZURE_PRINCIPAL_ID', '')
 param serviceBusEnabled = readEnvironmentVariable('SERVICEBUS_ENABLED', 'true') == 'true'
+param serviceBusDraining = readEnvironmentVariable('SERVICEBUS_DRAINING', 'false') == 'true'
 param deployCapabilityHost = readEnvironmentVariable('DEPLOY_CAPHOST', 'true') == 'true'
 param chatModelSku = readEnvironmentVariable('CHAT_MODEL_SKU', 'GlobalStandard')
 param decisionModelSku = readEnvironmentVariable('DECISION_MODEL_SKU', 'GlobalStandard')
@@ -19,6 +20,8 @@ param policyImage = readEnvironmentVariable('SERVICE_POLICY_IMAGE_NAME', '')
 param mockapiImage = readEnvironmentVariable('SERVICE_MOCKAPI_IMAGE_NAME', '')
 param consoleImage = readEnvironmentVariable('SERVICE_CONSOLE_IMAGE_NAME', '')
 param evalImage = readEnvironmentVariable('SERVICE_EVAL_IMAGE_NAME', '')
+param runtimeImage = readEnvironmentVariable('SERVICE_RUNTIME_IMAGE_NAME', '')
+param sandboxDiskId = readEnvironmentVariable('SANDBOX_DISK_ID', '')
 param consoleIp = readEnvironmentVariable('CONSOLE_IP', '')
 param consoleIpFilter = readEnvironmentVariable('WAF_IP_FILTER', 'true') != 'false'
 param consoleDemoPassword = readEnvironmentVariable('CONSOLE_DEMO_PASSWORD', '')

@@ -222,7 +222,7 @@ def test_delete_consent_data_removes_everything_and_writes_proof(mock_client):
     response = mock_client.get("/mydata/profile", headers={"Authorization": f"Bearer {consent['token']}"})
     assert response.status_code == 401
     topic, message, message_id = deps.events.sent[-1]
-    assert (topic, message["type"], message_id) == ("consent", "consent.revoked", f"consent.revoked:{cid}")
+    assert (topic, message["type"], message_id) == ("consent.events", "consent.revoked", f"consent.revoked:{cid}")
     assert message["proof_id"] == cid and proof["event_published"] is True
 
 

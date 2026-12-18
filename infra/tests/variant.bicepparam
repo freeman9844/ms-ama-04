@@ -15,4 +15,5 @@ param mockapiImage = 'acramatest.azurecr.io/mockapi:v1'
 param mockConsentSecret = 'test-mock-consent-secret-0123456789abcdef'
 param consoleImage = 'acramatest.azurecr.io/console:v1'
 param evalImage = 'acramatest.azurecr.io/eval:v1'
+param runtimeImage = 'acramatest.azurecr.io/runtime:v1'
 param aiGatewayRouting = false

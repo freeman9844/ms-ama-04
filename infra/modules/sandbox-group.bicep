@@ -1,0 +1,31 @@
+// 분석 에이전트 코드 실행용 Container Apps Sandbox Group(프리뷰). 내부 VNet 환경(cae-int, snet-apps-int)에 묶입니다.
+// ARM 리소스(2026-07-01)에는 환경 ID만 있고(관리 ID·서브넷·egress 속성 없음), egress 정책·유휴 일시정지·자동 삭제는 sandbox마다 데이터 평면
+// (api-version 2026-09-01-preview, src/agents/sandbox.py)에서 정합니다.
+// 워커(오케스트레이터 ID)와 평가 Job만 sandbox를 만들고 실행할 수 있습니다(SandboxGroup Data Owner).
+param name string
+param location string
+param tags object
+param environmentId string
+@description('[{ principalId, roleId, principalType }] 그룹 범위 역할')
+param roleAssignments array = []
+
+resource group 'Microsoft.App/sandboxGroups@2026-07-01' = {
+  name: name
+  location: location
+  tags: tags
+  properties: {
+    environmentId: environmentId
+  }
+}
+
+resource ra 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for a in roleAssignments: {
+  scope: group
+  name: guid(group.id, a.principalId, a.roleId)
+  properties: {
+    principalId: a.principalId
+    principalType: a.principalType
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', a.roleId)
+  }
+}]
+
+output name string = group.name

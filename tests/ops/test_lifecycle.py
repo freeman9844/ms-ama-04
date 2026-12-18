@@ -98,6 +98,10 @@ def test_pause_drains_then_deletes_endpoint_and_namespace_then_disables(fake_run
     pe = runner.index("az", "network", "private-endpoint", "delete")
     assert runner.calls[pe][runner.calls[pe].index("-n") + 1] == "pe-sb-x-namespace"
     assert provisions[0] < pe < runner.index("az", "servicebus", "namespace", "delete") < provisions[1]
+    # DLQ 경보(Bicep servicebus 모듈)는 증분 배포로 지워지지 않으므로 네임스페이스와 함께 지운다.
+    alert = runner.index("az", "monitor", "metrics", "alert", "delete")
+    assert runner.index("az", "servicebus", "namespace", "delete") < alert < provisions[1]
+    assert runner.calls[alert][runner.calls[alert].index("-n") + 1] == "alert-sb-deadletter"
     # 판정 R17: outbox 확인은 운영자 PC가 아니라 job-wake 1회 실행(outbox-pending)으로 VNet 안에서 한다.
     assert bodies[0]["containers"][0]["args"] == ["outbox-pending"]
     url = runner.commands("az", "rest")[0]

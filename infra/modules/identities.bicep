@@ -1,4 +1,4 @@
-// 워크로드별 사용자 할당 관리 ID. 오케스트레이터(Functions), 앱(Container Apps), smoke Job, 심사역 콘솔, 평가 Job, 운영 지표 Job, App Gateway.
+// 워크로드별 사용자 할당 관리 ID. 오케스트레이터(Functions), 앱(Container Apps), smoke Job, 심사역 콘솔, 평가 Job, 운영 지표 Job, KEDA 스케일러, App Gateway.
 param names object
 param location string
 param tags object
@@ -48,6 +48,14 @@ resource ops 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   tags: tags
 }
 
+// KEDA Service Bus 스케일러는 큐 런타임 지표를 읽으려면 Manage(Data Owner)가 필요합니다.
+// 워커 컨테이너가 이 토큰을 얻지 못하도록 스케일 규칙 전용으로만 붙입니다(identitySettings lifecycle None).
+resource keda 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: names.keda
+  location: location
+  tags: tags
+}
+
 // App Gateway는 Key Vault의 TLS 인증서 비밀만 읽습니다.
 resource appgw 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   name: names.appgw
@@ -76,5 +84,7 @@ output evalClientId string = eval.properties.clientId
 output opsId string = ops.id
 output opsPrincipalId string = ops.properties.principalId
 output opsClientId string = ops.properties.clientId
+output kedaId string = keda.id
+output kedaPrincipalId string = keda.properties.principalId
 output appgwId string = appgw.id
 output appgwPrincipalId string = appgw.properties.principalId

@@ -206,7 +206,7 @@ def test_request_consent_stores_doc_without_token_and_publishes(deps):
     assert doc["event_published"] is True
     assert consent["token"] not in json.dumps(doc)
     topic, message, message_id = deps.events.sent[0]
-    assert topic == "consent"
+    assert topic == "consent.events"
     assert message["type"] == "consent.granted"
     assert message_id == f"consent.granted:{consent['consent_id']}"
 
