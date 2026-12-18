@@ -135,9 +135,10 @@ def assess(
     max_rounds: int = MAX_ROUNDS,
     checkpoint: TargetCheckpoint | None = None,
     register: Register | None = None,
+    analyst_code_runtime: str = "foundry",
 ) -> AssessmentResult:
     session = _Session(runner, checkpoint, register)
-    analyst, reviewer = analyst_spec(analyst_model), reviewer_spec(reviewer_model)
+    analyst, reviewer = analyst_spec(analyst_model, analyst_code_runtime), reviewer_spec(reviewer_model)
     models = {"analyst": analyst_model, "reviewer": reviewer_model}
     if ctx.policy.get("decision") not in ("eligible", "refer", "ineligible"):
         if checkpoint:

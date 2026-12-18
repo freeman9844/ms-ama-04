@@ -14,8 +14,10 @@ from agents.data_assembly import SourceError
 from agents.gateway import GatewayRunner, decision_base, gateway_enabled
 from agents.pretranslate import _OWNER_KEY
 from agents.runtime import FoundryAgents
+from agents.sandbox import SANDBOX_SCOPE, RestSandboxGroupClient, SandboxRunner, endpoint_for_region
 from agents.translator import TRANSLATE_MODEL, Translator
 from agents.txn_classify import DecisionClient
+from agents.underwriting_specs import CODE_RUNTIMES
 from journey import telemetry
 from journey.activities import (
     ANALYST_MODEL,
@@ -405,11 +407,45 @@ def load_pseudonym_key(env: Mapping[str, str], credential: Any) -> bytes:
     return SecretClient(env["KEYVAULT_URI"], credential).get_secret(PSEUDONYM_SECRET).value.encode()
 
 
+def sandbox_runner(env: Mapping[str, str], token: Callable[[str], str]) -> SandboxRunner | None:
+    """SANDBOX_GROUP이 있으면 분석가 run_python용 SandboxRunner를 만든다. 클라이언트는 첫 호출 때 만든다."""
+    group = env.get("SANDBOX_GROUP")
+    if not group:
+        return None
+    timeout_s = int(env.get("SANDBOX_TIMEOUT_S") or 120)
+    subscription_id = env.get("SANDBOX_SUBSCRIPTION_ID") or env.get("AZURE_SUBSCRIPTION_ID")
+    resource_group = env.get("SANDBOX_RESOURCE_GROUP") or env.get("AZURE_RESOURCE_GROUP")
+    if not subscription_id or not resource_group:
+        raise ValueError("SANDBOX_GROUP requires a subscription and resource group")
+
+    def client() -> RestSandboxGroupClient:
+        return RestSandboxGroupClient(
+            endpoint_for_region(env.get("SANDBOX_REGION") or "koreacentral"),
+            lambda: token(SANDBOX_SCOPE),
+            subscription_id=subscription_id,
+            resource_group=resource_group,
+            sandbox_group=group,
+            exec_timeout=timeout_s + 60,
+        )
+
+    return SandboxRunner(client, tier=env.get("SANDBOX_TIER") or "S", timeout_s=timeout_s,
+                         disk=env.get("SANDBOX_DISK") or "ubuntu", disk_id=env.get("SANDBOX_DISK_ID") or None)
+
+
 def agent_settings(env: Mapping[str, str], token: Callable[[str], str]) -> dict[str, Any]:
     """Foundry 에이전트·Decision·모델 설정. 엔드포인트가 없으면 해당 기능은 꺼진다."""
     settings: dict[str, Any] = {}
+    code_runtime = env.get("ANALYST_CODE_RUNTIME") or "foundry"
+    if code_runtime not in CODE_RUNTIMES:
+        raise ValueError(f"Unknown ANALYST_CODE_RUNTIME: {code_runtime}")
+    # 플래그를 foundry로 되돌려도 SANDBOX_GROUP이 있으면 남은 sandbox:<id> 대상을 동의 삭제가 지울 수 있다.
+    sandbox = sandbox_runner(env, token)
+    if code_runtime == "sandbox" and sandbox is None:
+        raise ValueError("ANALYST_CODE_RUNTIME=sandbox requires SANDBOX_GROUP")
+    if sandbox is not None:
+        settings["sandbox"] = sandbox
     if endpoint := env.get("AI_PROJECT_ENDPOINT"):
-        agents = FoundryAgents(endpoint, lambda: token(FOUNDRY_SCOPE))
+        agents = FoundryAgents(endpoint, lambda: token(FOUNDRY_SCOPE), sandbox=sandbox)
         # AI 게이트웨이가 켜지면 에이전트 정의의 모델을 gw-<agent>/<model>로 바꿔 APIM을 거친다.
         settings["agents"] = GatewayRunner(agents) if gateway_enabled(env) else agents
         settings["analyst_model"] = env.get("ANALYST_MODEL", ANALYST_MODEL)
@@ -422,6 +458,8 @@ def agent_settings(env: Mapping[str, str], token: Callable[[str], str]) -> dict[
         settings["translator"] = Translator(settings["agents"], settings["translate_model"])
     if env.get("AI_ACCOUNT_ENDPOINT") and (deployment := env.get("DECISION_DEPLOYMENT")):
         settings["decider"] = DecisionClient(decision_base(env), deployment, lambda: token(COGNITIVE_SCOPE))
+    if code_runtime == "sandbox":
+        settings["analyst_code_runtime"] = code_runtime
     return settings
 
 

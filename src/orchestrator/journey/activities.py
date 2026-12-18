@@ -152,6 +152,10 @@ class Deps:
     sleep: Callable[[float], None] = time.sleep
     # Service Bus 송신자. None이면(pause·로컬) 동의 명령은 inbox에만 남고 job-wake가 처리한다.
     bus: BusSender | None = None
+    # 분석가 계산 도구: "foundry"(code_interpreter, 기본) 또는 "sandbox"(ACA Sandbox의 run_python).
+    analyst_code_runtime: str = "foundry"
+    # 동의 삭제가 `sandbox:<id>` 대상을 지울 때 쓰는 SandboxRunner. None이면 그 항목은 실패로 남는다.
+    sandbox: Any | None = None
 
 
 class Conflict(RuntimeError):
@@ -621,8 +625,10 @@ def assess_credit(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
         settlement=uw.get("pg_ledger"),
         marketplace=uw.get("marketplace"),
     )
+    code_runtime = getattr(deps, "analyst_code_runtime", "foundry")
     result = run_consent_agent(deps, payload["consent_id"], assess, ctx,
-                               analyst_model=deps.analyst_model, reviewer_model=deps.reviewer_model)
+                               analyst_model=deps.analyst_model, reviewer_model=deps.reviewer_model,
+                               **({} if code_runtime == "foundry" else {"analyst_code_runtime": code_runtime}))
     return {
         "assessment": result.assessment.model_dump(mode="json") if result.assessment else None,
         "flags": result.flags,
