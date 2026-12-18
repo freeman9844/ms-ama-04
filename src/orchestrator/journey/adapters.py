@@ -425,22 +425,8 @@ def agent_settings(env: Mapping[str, str], token: Callable[[str], str]) -> dict[
     return settings
 
 
-def build_deps(env: Mapping[str, str] = os.environ) -> Deps:
-    from azure.identity import ManagedIdentityCredential
-
-    credential = ManagedIdentityCredential(client_id=env["AZURE_CLIENT_ID"])
-    cosmos = CosmosStore(env["COSMOS_ENDPOINT"], env["COSMOS_DATABASE"], credential)
-    store: DocumentStore = cosmos
-    bus: ServiceBusSender | None = None
-    events: ServiceBusPublisher | None = None
-    queue: BusQueueSender | None = None
-    if is_bus_enabled(env):
-        # 프로세스마다 sender 하나를 만들어 모든 처리기가 함께 쓴다(워커가 종료 때 닫는다).
-        bus = ServiceBusSender(env["SERVICEBUS_FQDN"], credential)
-        events = ServiceBusPublisher(env["SERVICEBUS_FQDN"], credential)
-        queue = BusQueueSender(bus)
-        # 번역 대상 문서를 쓰면 pretranslate 큐에 요청을 낸다(스펙 5.7).
-        store = PublishingStore(cosmos, bus)
+def _assemble(env: Mapping[str, str], credential: Any, cosmos: CosmosStore, store: DocumentStore, *,
+              events: ServiceBusPublisher | None, queue: Any, bus: ServiceBusSender | None) -> Deps:
     return Deps(
         store=store,
         raw=BlobRawStore(env["DATA_BLOB_ENDPOINT"], credential),
@@ -456,3 +442,36 @@ def build_deps(env: Mapping[str, str] = os.environ) -> Deps:
         collections_auto_send=env.get("COLLECTIONS_AUTO_SEND", "true").lower() != "false",
         **agent_settings(env, lambda scope: credential.get_token(scope).token),
     )
+
+
+def build_deps(env: Mapping[str, str] = os.environ) -> Deps:
+    """Service Bus 워커(python -m runtime)용 Deps. 버스 사용 여부는 SERVICEBUS_ENABLED로 정한다."""
+    from azure.identity import ManagedIdentityCredential
+
+    credential = ManagedIdentityCredential(client_id=env["AZURE_CLIENT_ID"])
+    cosmos = CosmosStore(env["COSMOS_ENDPOINT"], env["COSMOS_DATABASE"], credential)
+    if not is_bus_enabled(env):
+        return _assemble(env, credential, cosmos, cosmos, events=None, queue=None, bus=None)
+    # 프로세스마다 sender 하나를 만들어 모든 처리기가 함께 쓴다(워커가 종료 때 닫는다).
+    bus = ServiceBusSender(env["SERVICEBUS_FQDN"], credential)
+    # 번역 대상 문서를 쓰면 pretranslate 큐에 요청을 낸다(스펙 5.7).
+    return _assemble(env, credential, cosmos, PublishingStore(cosmos, bus),
+                     events=ServiceBusPublisher(env["SERVICEBUS_FQDN"], credential),
+                     queue=BusQueueSender(bus), bus=bus)
+
+
+def build_function_deps(env: Mapping[str, str] = os.environ) -> Deps:
+    """퇴역 전 Functions 앱용 Deps. 이전 규칙 그대로다.
+
+    Functions 앱에는 SERVICEBUS_ENABLED가 없고 SERVICEBUS_FQDN만 있으므로, 이벤트 발행은 FQDN만 보고 켠다.
+    예약 큐는 Storage Queue를 쓴다.
+    """
+    from azure.identity import ManagedIdentityCredential
+
+    credential = ManagedIdentityCredential(client_id=env["AZURE_CLIENT_ID"])
+    cosmos = CosmosStore(env["COSMOS_ENDPOINT"], env["COSMOS_DATABASE"], credential)
+    fqdn = env.get("SERVICEBUS_FQDN")
+    return _assemble(env, credential, cosmos, cosmos,
+                     events=ServiceBusPublisher(fqdn, credential) if fqdn else None,
+                     # 동의 수명주기 예약에 꼭 필요하다(없으면 시작하지 않는다).
+                     queue=StorageQueueSender(env["QUEUE_ENDPOINT"], credential), bus=None)
