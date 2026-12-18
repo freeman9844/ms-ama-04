@@ -299,17 +299,22 @@ def _on_consent(doc: dict[str, Any], event: Event, now: datetime) -> Step:
     # 동의 토큰은 문서에 남기지 않는다(단계 입력으로만 전달).
     doc["consent"] = {k: consent[k] for k in ("consent_id", "scopes", "expires_at")}
     _advance(doc, Status.CONSENT_GRANTED, now)
-    payload = _tagged(
+    return Step(doc, [_command(doc, "assemble", "assemble_data", _assemble_payload(doc, consent["token"]))])
+
+
+def _assemble_payload(doc: dict[str, Any], token: str) -> dict[str, Any]:
+    """조립 단계 입력. 동의 토큰은 문서에 없어 부르는 쪽이 넘긴다(낡은 표시 재전송은 재발급 토큰)."""
+    consent = doc["consent"]
+    return _tagged(
         {
             "application_id": doc["application_id"],
             "consent_id": consent["consent_id"],
-            "token": consent["token"],
+            "token": token,
             **_product(doc),
             "scopes": consent["scopes"],
         },
         _doc_tags(doc),
     )
-    return Step(doc, [_command(doc, "assemble", "assemble_data", payload)])
 
 
 def _on_assemble(doc: dict[str, Any], event: Event, now: datetime) -> Step:

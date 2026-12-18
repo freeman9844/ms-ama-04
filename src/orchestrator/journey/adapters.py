@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 from collections.abc import Callable, Mapping
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -28,6 +28,7 @@ from journey.activities import (
 )
 from journey.circuit import CircuitBreaker
 from journey.models import KST
+from shared.consent_inbox import INBOX_CONTAINER
 from shared.contracts import UsdPolicyDecision, UsdProduct
 
 FOUNDRY_SCOPE = "https://ai.azure.com/.default"
@@ -50,6 +51,32 @@ SOURCE_PATHS = {
 
 def _http(base_url: str, client: httpx.Client | None, timeout: float) -> httpx.Client:
     return client or httpx.Client(base_url=base_url.rstrip("/"), timeout=timeout)
+
+
+# 문서의 ISO 시각은 오프셋이 제각각이다(KST·UTC). Cosmos 문자열 비교로는 정확히 거를 수 없어,
+# 가장 큰 오프셋(+14시간)만큼 넓힌 경계로 후보를 고른 뒤 실제 시각으로 다시 거른다.
+_OFFSET_SLACK = timedelta(hours=14, minutes=1)
+
+
+def _parse_at(value: Any) -> datetime:
+    at = datetime.fromisoformat(value)
+    return at if at.tzinfo is not None else at.replace(tzinfo=UTC)
+
+
+def _string_bound(iso: str) -> str:
+    return (_parse_at(iso).astimezone(UTC) + _OFFSET_SLACK).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _at_or_before(value: Any, limit: datetime, *, invalid: bool) -> bool:
+    try:
+        return _parse_at(value) <= limit
+    except (TypeError, ValueError):
+        return invalid
+
+
+def _ids_at_or_before(rows: list[dict[str, Any]], iso: str, *, invalid: bool) -> list[str]:
+    limit = _parse_at(iso)
+    return [r["id"] for r in rows if _at_or_before(r.get("at"), limit, invalid=invalid)]
 
 
 class HttpMockApi:
@@ -154,6 +181,57 @@ class CosmosStore:
             "c.foundry_repair_pending = true OR c.deletion_notice_pending = true OR c.raw_repair_pending = true OR "
             f"(c.raw_write_count > 0 AND c.status IN ({_ENDED_SQL})) OR "
             f"(c.deletion_complete = false AND c.status IN ({_ENDED_SQL}))",
+            enable_cross_partition_query=True))
+
+    # ---- job-wake 질의(스펙 5.3·5.5b) ----
+
+    def due_journeys(self, now_iso: str) -> list[str]:
+        """run.wake_at이 지난 진행 중 신청."""
+        rows = self._query(
+            "applications",
+            "SELECT c.id, c.run.wake_at AS at FROM c WHERE c.run.phase != 'done' AND IS_STRING(c.run.wake_at) "
+            "AND c.run.wake_at <= @bound", now_iso)
+        return _ids_at_or_before(rows, now_iso, invalid=False)
+
+    def stale_runnings(self, before_iso: str) -> list[str]:
+        """실행 중 표시(run.running.started_at)가 before_iso 이전인 진행 중 신청. 시각을 읽을 수 없으면 낡은 것으로 본다."""
+        rows = self._query(
+            "applications",
+            "SELECT c.id, c.run.running.started_at AS at FROM c WHERE c.run.phase != 'done' "
+            "AND IS_OBJECT(c.run.running) AND (NOT IS_STRING(c.run.running.started_at) "
+            "OR c.run.running.started_at <= @bound)", before_iso)
+        return _ids_at_or_before(rows, before_iso, invalid=True)
+
+    def pending_outboxes(self, before_iso: str) -> list[tuple[str, str]]:
+        """outbox가 남은 채 before_iso 뒤로 바뀌지 않은 문서(컨테이너, ID). 지금은 신청 문서만 outbox를 쓴다."""
+        ts = int(datetime.fromisoformat(before_iso).timestamp())
+        ids = self._db.get_container_client("applications").query_items(
+            "SELECT VALUE c.id FROM c WHERE ARRAY_LENGTH(c.run.outbox) > 0 AND c._ts <= @ts",
+            parameters=[{"name": "@ts", "value": ts}], enable_cross_partition_query=True)
+        return [("applications", i) for i in ids]
+
+    def due_consents(self, now_iso: str) -> list[str]:
+        """lifecycle.wake_at이 지난 대기·삭제 중 동의. 삭제 중은 처리자가 멈췄을 때의 30분 재시도다."""
+        rows = self._query(
+            "consents",
+            "SELECT c.id, c.lifecycle.wake_at AS at FROM c WHERE c.lifecycle.state IN ('waiting', 'deleting') "
+            "AND IS_STRING(c.lifecycle.wake_at) AND c.lifecycle.wake_at <= @bound", now_iso)
+        return _ids_at_or_before(rows, now_iso, invalid=False)
+
+    def pending_inbox(self, before_iso: str | None) -> list[dict[str, Any]]:
+        """처리되지 않은 동의 명령 inbox 문서. before_iso가 있으면 그 전에 받은 것만."""
+        unprocessed = "(NOT IS_DEFINED(c.processed_at) OR IS_NULL(c.processed_at))"
+        if before_iso is None:
+            return list(self._db.get_container_client(INBOX_CONTAINER).query_items(
+                f"SELECT * FROM c WHERE {unprocessed}", enable_cross_partition_query=True))
+        docs = self._query(INBOX_CONTAINER,
+                           f"SELECT * FROM c WHERE {unprocessed} AND c.received_at <= @bound", before_iso)
+        limit = _parse_at(before_iso)
+        return [d for d in docs if _at_or_before(d.get("received_at"), limit, invalid=True)]
+
+    def _query(self, container: str, sql: str, iso: str) -> list[dict[str, Any]]:
+        return list(self._db.get_container_client(container).query_items(
+            sql, parameters=[{"name": "@bound", "value": _string_bound(iso)}],
             enable_cross_partition_query=True))
 
     def prior_contact_slots(self, borrower: str, lo: str, hi: str) -> list[dict[str, str]]:

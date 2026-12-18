@@ -197,8 +197,10 @@ def _fence_released(deps: Deps, consent: dict, proof: dict) -> bool:
     return not _release_stale_fences(deps, consent).get("assessment_runs")
 
 
-def sweep_raw_repairs(deps: Deps) -> None:
-    for cid in deps.store.pending_raw_repairs():
+def sweep_raw_repairs(deps: Deps) -> int:
+    """삭제 복구 대상을 하나씩 다시 처리한다. 살펴본 동의 수를 돌려준다."""
+    ids = list(deps.store.pending_raw_repairs())
+    for cid in ids:
         ref = hashlib.sha256(cid.encode()).hexdigest()[:12]
         try:
             consent = deps.store.read("consents", cid, cid)
@@ -225,6 +227,7 @@ def sweep_raw_repairs(deps: Deps) -> None:
                 send_consent_notice(deps, {"consent_id": cid, "kind": "deletion"})
         except Exception:  # Per-item retry: never log raw SDK errors or block the rest of the scan.
             log.warning("raw_repair_deferred ref=%s reason=checkpoint", ref)
+    return len(ids)
 
 
 def _delete_conversation(deps: Deps, conversation_id: str) -> dict[str, Any]:
