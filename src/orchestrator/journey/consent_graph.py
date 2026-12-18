@@ -65,6 +65,18 @@ def _ref(consent_id: str) -> str:
 
 def consent_transition(consent: dict, event: ConsentEvent, now: datetime) -> ConsentStep:
     """동의 문서와 이벤트로 다음 문서와 명령을 낸다. 입력 문서는 바꾸지 않는다."""
+    step = _transition(consent, event, now)
+    if (event.kind == "command" and event.action == "revoke" and step.commands
+            and not any(c.mode == "send" for c in step.commands)):
+        # 철회 명령으로 삭제를 (다시) 걸면 신청 철회도 다시 낸다. 첫 전달에서 철회 기록이 실패했을 수 있다.
+        payload = event.payload or {}
+        withdrawal = _withdrawal(consent, payload, str(payload.get("requested_by") or "unknown")[:64])
+        if withdrawal is not None:
+            step.commands.insert(0, withdrawal)
+    return step
+
+
+def _transition(consent: dict, event: ConsentEvent, now: datetime) -> ConsentStep:
     if consent.get("status") == "void":
         return ConsentStep(consent)
     doc = deepcopy(consent)

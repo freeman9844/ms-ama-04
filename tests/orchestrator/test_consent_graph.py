@@ -511,3 +511,37 @@ def test_revoke_without_bus_puts_withdrawal_in_application_outbox():
     assert item["message_id"] == "app-1~g2:withdrawn:c-1"
     assert item["body"]["kind"] == "withdrawn"
     assert h.lc["result"]["reason"] == "revoked"
+
+
+def test_redelivered_revoke_after_failed_withdrawal_and_deletion_sends_withdrawal():
+    # 첫 전달: 신청 문서 읽기가 실패하고, 삭제는 동의를 revoked로 바꾼 뒤 실패한다(deletion_failed).
+    # 재전달은 삭제 재시도 분기로 가지만 신청 철회도 다시 내야 한다.
+    bus = FakeBus()
+    attempts = []
+
+    def delete(payload):
+        attempts.append(payload["trigger"])
+        h.store.upsert("consents", {**h.doc(), "status": "revoked", "deletion_complete": False})
+        if len(attempts) <= 3:
+            raise RuntimeError("down")
+        return {"proof_id": "c-1", "complete": True, "reason": payload["reason"]}
+
+    h = Harness(lifecycle_acts(delete_consent_data=delete), bus=bus)
+    application(h, "waiting", 1)
+    read = h.store.read
+    failures = []
+
+    def flaky_read(container, item_id, partition_key):
+        if container == "applications" and not failures:
+            failures.append(item_id)
+            raise TimeoutError("cosmos down")
+        return read(container, item_id, partition_key)
+
+    h.store.read = flaky_read
+    with pytest.raises(TimeoutError):
+        h.command(application_id="app-1")
+    assert not bus.sent and h.lc["state"] == "deletion_failed" and h.doc()["status"] == "revoked"
+
+    assert h.command(application_id="app-1") == "retried"
+    assert [e.message_id for e in bus.sent] == ["app-1:withdrawn:c-1"]
+    assert h.lc["state"] == "deleted" and attempts == ["revoke"] * 4
