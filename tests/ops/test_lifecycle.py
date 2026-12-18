@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from ops.azcli import OpsError
@@ -17,18 +19,86 @@ ENV = {
 NOT_FOUND = OpsError("(ResourceNotFound) The resource was not found")
 
 
-def test_pause_deletes_endpoint_then_namespace_then_provisions(fake_runner):
-    runner = fake_runner(ENV).on("az", "servicebus", "namespace", "list", results=['["sb-x"]'])
-    assert pause(runner) is True
+IDLE = json.dumps({"activeMessageCount": 0, "scheduledMessageCount": 0, "deadLetterMessageCount": 4})
+BUSY = json.dumps({"activeMessageCount": 2, "scheduledMessageCount": 0})
+SCHEDULED = json.dumps({"activeMessageCount": 0, "scheduledMessageCount": 1})
+
+
+def _bus(fake_runner, queue_counts, subscription_counts=(IDLE,)):
+    return (fake_runner(ENV)
+            .on("az", "servicebus", "namespace", "list", results=['["sb-x"]'])
+            .on("az", "servicebus", "queue", "list", results=['["journey", "agent-assess"]'])
+            .on("az", "servicebus", "topic", "subscription", "list", results=['["console"]'])
+            .on("az", "servicebus", "topic", "subscription", "show", results=list(subscription_counts))
+            .on("az", "servicebus", "topic", "list", results=['["translations"]'])
+            .on("az", "servicebus", "queue", "show", results=list(queue_counts)))
+
+
+def test_pause_deletes_endpoint_then_namespace_after_provisioning(fake_runner):
+    runner = _bus(fake_runner, [IDLE])
+    assert pause(runner, pending_outboxes=lambda: 0) is True
     assert runner.env["SERVICEBUS_ENABLED"] == "false"
     pe = runner.index("az", "network", "private-endpoint", "delete")
     assert runner.calls[pe][runner.calls[pe].index("-n") + 1] == "pe-sb-x-namespace"
-    assert pe < runner.index("az", "servicebus", "namespace", "delete") < runner.index("azd", "provision")
+    assert runner.index("azd", "provision") < pe < runner.index("az", "servicebus", "namespace", "delete")
+
+
+def test_pause_waits_for_drain_then_deletes(fake_runner):
+    # 콘솔 쓰기를 먼저 503으로 막고(프로비저닝), 큐·구독·outbox가 빌 때까지 기다린 뒤에만 삭제한다.
+    runner = _bus(fake_runner, [BUSY, IDLE, SCHEDULED, IDLE, IDLE, IDLE])
+    outbox = iter([0, 0, 1, 0])
+    sleeps = []
+    assert pause(runner, pending_outboxes=lambda: next(outbox), sleep=sleeps.append, poll_s=15) is True
+    assert sleeps == [15, 15, 15]
+    disabled = next(i for i, c in enumerate(runner.calls) if c[:5] == ["azd", "env", "set", "SERVICEBUS_ENABLED",
+                                                                       "false"])
+    provision = runner.index("azd", "provision")
+    first_check = runner.index("az", "servicebus", "queue", "show")
+    delete = runner.index("az", "servicebus", "namespace", "delete")
+    assert disabled < provision < first_check < delete
+    assert len(runner.commands("azd", "provision")) == 1
+    show = runner.commands("az", "servicebus", "queue", "show")[0]
+    assert show[show.index("--query") + 1] == "countDetails"
+    sub = runner.commands("az", "servicebus", "topic", "subscription", "show")[0]
+    assert sub[sub.index("--topic-name") + 1] == "translations" and sub[sub.index("-n") + 1] == "console"
+
+
+def test_pause_refuses_when_queues_do_not_drain(fake_runner):
+    runner = _bus(fake_runner, [BUSY])
+    with pytest.raises(OpsError, match="pause 거부: 남은 메시지"):
+        pause(runner, pending_outboxes=lambda: 0, drain_timeout_s=30, poll_s=15, sleep=lambda s: None)
+    assert runner.commands("az", "servicebus", "namespace", "delete") == []
+    assert runner.commands("az", "network", "private-endpoint", "delete") == []
+    assert runner.env["SERVICEBUS_ENABLED"] == "true"
+    provisions = [i for i, c in enumerate(runner.calls) if c[:2] == ["azd", "provision"]]
+    assert len(provisions) == 2
+    assert provisions[1] > max(i for i, c in enumerate(runner.calls) if c[:4] == ["az", "servicebus", "queue", "show"])
+
+
+def test_pause_refuses_when_outbox_pending(fake_runner):
+    runner = _bus(fake_runner, [IDLE])
+    with pytest.raises(OpsError, match="pause 거부: 남은 메시지.*outbox 3"):
+        pause(runner, pending_outboxes=lambda: 3, drain_timeout_s=15, poll_s=15, sleep=lambda s: None)
+    assert runner.commands("az", "servicebus", "namespace", "delete") == []
+    assert runner.env["SERVICEBUS_ENABLED"] == "true"
+    assert len(runner.commands("azd", "provision")) == 2
+
+
+def test_pause_restores_service_bus_when_drain_check_fails(fake_runner):
+    runner = _bus(fake_runner, [IDLE])
+
+    def unreachable():
+        raise ConnectionError("cosmos private endpoint")
+
+    with pytest.raises(OpsError, match="pause 거부"):
+        pause(runner, pending_outboxes=unreachable, sleep=lambda s: None)
+    assert runner.commands("az", "servicebus", "namespace", "delete") == []
+    assert runner.env["SERVICEBUS_ENABLED"] == "true"
 
 
 def test_pause_is_idempotent_when_already_deleted(fake_runner):
     runner = fake_runner(ENV).on("az", "servicebus", "namespace", "list", results=["[]"])
-    assert pause(runner) is False
+    assert pause(runner, pending_outboxes=lambda: 1 / 0) is False
     assert runner.commands("az", "servicebus", "namespace", "delete") == []
     assert len(runner.commands("azd", "provision")) == 1
 
@@ -156,8 +226,8 @@ def test_teardown_targets_azd_subscription_not_cli_default(fake_runner):
 
 
 def test_pause_targets_azd_subscription(fake_runner):
-    runner = fake_runner(ENV).on("az", "servicebus", "namespace", "list", results=['["sb-x"]'])
-    pause(runner)
+    runner = _bus(fake_runner, [IDLE])
+    pause(runner, pending_outboxes=lambda: 0)
     _assert_scoped_to(runner, "sub-azd")
 
 

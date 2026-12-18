@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import uuid
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
@@ -215,6 +216,14 @@ class CosmosStore:
             "SELECT VALUE c.id FROM c WHERE ARRAY_LENGTH(c.run.outbox) > 0 AND c._ts <= @ts",
             parameters=[{"name": "@ts", "value": ts}], enable_cross_partition_query=True)
         return [("applications", i) for i in ids]
+
+    def without_field(self, container: str, field: str) -> list[dict[str, Any]]:
+        """field가 없거나 null인 문서 전체(컷오버 이전 스크립트용, 스펙 5.9). field는 최상위 이름만 받는다."""
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", field):
+            raise ValueError(f"잘못된 필드 이름: {field!r}")
+        return list(self._db.get_container_client(container).query_items(
+            f"SELECT * FROM c WHERE NOT IS_DEFINED(c.{field}) OR IS_NULL(c.{field})",
+            enable_cross_partition_query=True))
 
     def due_consents(self, now_iso: str) -> list[str]:
         """lifecycle.wake_at이 지난 대기·삭제 중 동의. 삭제 중은 처리자가 멈췄을 때의 30분 재시도다."""

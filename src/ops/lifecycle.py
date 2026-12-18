@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import UTC, datetime
 from typing import Callable
 
 from ops import sre_agent
@@ -21,23 +22,80 @@ def _ignore_not_found(action: Callable[[], object]) -> None:
             raise
 
 
-def pause(runner: Runner) -> bool:
-    """Service Bus Premium(월 약 $677)을 삭제합니다. 삭제했으면 True, 이미 없으면 False."""
+def _names(az: Runner, args: list[str]) -> list[str]:
+    return json.loads(az([*args, "--query", "[].name", "-o", "json"]) or "[]")
+
+
+def _remaining(az: Runner, group: str, namespace: str) -> list[str]:
+    """활성 메시지나 예약 메시지가 남은 큐·구독("이름 활성 n, 예약 m")."""
+    base = ["-g", group, "--namespace-name", namespace]
+    entities = [(queue, ["az", "servicebus", "queue", "show", *base, "-n", queue])
+                for queue in _names(az, ["az", "servicebus", "queue", "list", *base])]
+    for topic in _names(az, ["az", "servicebus", "topic", "list", *base]):
+        for sub in _names(az, ["az", "servicebus", "topic", "subscription", "list", *base, "--topic-name", topic]):
+            entities.append((f"{topic}/{sub}", ["az", "servicebus", "topic", "subscription", "show", *base,
+                                                "--topic-name", topic, "-n", sub]))
+    left = []
+    for name, show in entities:
+        counts = json.loads(az([*show, "--query", "countDetails", "-o", "json"]) or "{}")
+        active, scheduled = counts.get("activeMessageCount", 0), counts.get("scheduledMessageCount", 0)
+        # countDetails에는 예약 시각이 없다. 생산자가 거는 예약은 수 분짜리 재시도뿐이라 모두 1시간 안에 올 것으로 본다.
+        if active or scheduled:
+            left.append(f"{name} 활성 {active}, 예약 {scheduled}")
+    return left
+
+
+def _cosmos_outboxes(env: dict[str, str]) -> Callable[[], int]:
+    from ops.cutover import cosmos_store
+
+    store = cosmos_store(env)
+    return lambda: len(store.pending_outboxes(datetime.now(UTC).isoformat()))
+
+
+def pause(runner: Runner, *, drain_timeout_s: float = 900, poll_s: float = 15,
+          sleep: Callable[[float], None] = time.sleep,
+          pending_outboxes: Callable[[], int] | None = None) -> bool:
+    """Service Bus Premium(월 약 $677)을 비운 뒤 삭제합니다. 삭제했으면 True, 이미 없으면 False.
+
+    1) SERVICEBUS_ENABLED=false로 프로비저닝해 콘솔 쓰기를 503으로 막고, 2) 모든 큐·구독의 활성·예약 메시지와
+    신청 outbox(`pending_outboxes`, 기본은 Cosmos 조회)가 0이 될 때까지 기다린 뒤, 3) 네임스페이스를 지웁니다.
+    drain_timeout_s 안에 비지 않거나 확인이 실패하면 Service Bus를 다시 켜고(프로비저닝) OpsError로 거부합니다.
+    """
     env = get_env(runner)
     group, namespace = env["AZURE_RESOURCE_GROUP"], env["SERVICEBUS_NAME"]
     az = subscription_runner(runner, env)
     ensure_caphost_skip(runner, env)
+    existing = _names(az, ["az", "servicebus", "namespace", "list", "-g", group])
     set_env(runner, "SERVICEBUS_ENABLED", "false")
-    existing = json.loads(az(["az", "servicebus", "namespace", "list", "-g", group,
-                              "--query", "[].name", "-o", "json"]) or "[]")
-    deleted = namespace in existing
-    if deleted:
-        _ignore_not_found(lambda: az(["az", "network", "private-endpoint", "delete", "-g", group,
-                                      "-n", f"pe-{namespace}-namespace"]))
-        az(["az", "servicebus", "namespace", "delete", "-g", group, "-n", namespace], stream=True)
-    provision(runner)  # SERVICEBUS_FQDN, smoke 설정 등 출력을 pause 상태로 갱신
-    return deleted
-
+    provision(runner)  # 콘솔 쓰기 503, SERVICEBUS_FQDN·smoke 설정 등 출력을 pause 상태로 갱신
+    if namespace not in existing:
+        return False
+    try:
+        outboxes = pending_outboxes or _cosmos_outboxes(env)
+        checks = int(drain_timeout_s // poll_s) + 1
+        for attempt in range(checks):
+            left = _remaining(az, group, namespace)
+            outbox = outboxes()
+            if outbox:
+                left.append(f"outbox {outbox}")
+            if not left:
+                break
+            if attempt < checks - 1:
+                sleep(poll_s)
+        else:
+            raise OpsError(f"pause 거부: 남은 메시지 {', '.join(left)} ({drain_timeout_s:g}초 대기). "
+                           "Service Bus를 다시 켰습니다.")
+    except Exception as err:
+        set_env(runner, "SERVICEBUS_ENABLED", "true")
+        provision(runner)
+        if isinstance(err, OpsError) and str(err).startswith("pause 거부"):
+            raise
+        raise OpsError(f"pause 거부: 남은 메시지 확인 실패({type(err).__name__}: {err}). "
+                       "Service Bus를 다시 켰습니다.") from err
+    _ignore_not_found(lambda: az(["az", "network", "private-endpoint", "delete", "-g", group,
+                                  "-n", f"pe-{namespace}-namespace"]))
+    az(["az", "servicebus", "namespace", "delete", "-g", group, "-n", namespace], stream=True)
+    return True
 
 def resume(runner: Runner) -> None:
     ensure_caphost_skip(runner, get_env(runner))
