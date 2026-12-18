@@ -16,6 +16,7 @@ ENV = {
     "KEYVAULT_NAME": "kvx",
     "SERVICEBUS_NAME": "sb-x",
     "WAKE_JOB_NAME": "job-wake",
+    "LOG_ANALYTICS_CUSTOMER_ID": "law-1",
     "DEPLOY_CAPHOST": "false",
 }
 NOT_FOUND = OpsError("(ResourceNotFound) The resource was not found")
@@ -29,8 +30,28 @@ WAKE_TEMPLATE = {"containers": [{"name": "wake", "image": "acr.io/runtime:t", "a
 BUS_FLAGS = ("SERVICEBUS_ENABLED", "SERVICEBUS_DRAINING")
 
 
-def _bus(fake_runner, queue_counts, subscription_counts=(IDLE,), outbox=("Succeeded",), env=ENV):
-    """outbox: 비우기 확인 job 실행 상태(판정 R17, 0건이면 exit 0 → Succeeded, 남으면 exit 3 → Failed)."""
+PENDING_LOG = json.dumps([{"Log_s": "OUTBOX_PENDING 1"}])
+
+
+class Clock:
+    """time.monotonic 대역. sleep과 지정한 az 호출만큼 시간이 흐른다."""
+
+    def __init__(self):
+        self.now = 0.0
+        self.sleeps = []
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def _bus(fake_runner, queue_counts, subscription_counts=(IDLE,), outbox=("Succeeded",), logs=(PENDING_LOG,),
+         env=ENV):
+    """outbox: 비우기 확인 job 실행 상태(판정 R17, 0건이면 exit 0 → Succeeded, 남으면 exit 3 → Failed).
+    logs: Failed일 때 읽는 Log Analytics 결과(`OUTBOX_PENDING n` 줄)."""
     return (fake_runner(env)
             .on("az", "servicebus", "namespace", "list", results=['["sb-x"]'])
             .on("az", "servicebus", "queue", "list", results=['["journey", "agent-assess"]'])
@@ -40,6 +61,7 @@ def _bus(fake_runner, queue_counts, subscription_counts=(IDLE,), outbox=("Succee
             .on("az", "servicebus", "queue", "show", results=list(queue_counts))
             .on("az", "containerapp", "job", "show", results=[json.dumps(WAKE_TEMPLATE)])
             .on("az", "containerapp", "job", "execution", "show", results=list(outbox))
+            .on("az", "monitor", "log-analytics", "query", results=list(logs))
             .on("az", "rest", results=['{"name": "job-wake-o1"}']))
 
 
@@ -90,6 +112,8 @@ def test_pause_waits_for_drain_then_deletes(fake_runner):
     assert pause(runner, sleep=sleeps.append, poll_s=15, job_poll_s=1) is True
     assert sleeps == [15, 15, 1, 15]
     assert len(runner.commands("az", "rest")) == 2
+    query = runner.commands("az", "monitor", "log-analytics", "query")[0]
+    assert query[query.index("-w") + 1] == "law-1" and "job-wake-o1" in query[query.index("--analytics-query") + 1]
     first_check = runner.index("az", "servicebus", "queue", "show")
     assert runner.index("azd", "provision") < first_check < runner.index("az", "servicebus", "namespace", "delete")
     assert _steps(runner) == DRAINED
@@ -99,10 +123,73 @@ def test_pause_waits_for_drain_then_deletes(fake_runner):
     assert sub[sub.index("--topic-name") + 1] == "translations" and sub[sub.index("-n") + 1] == "console"
 
 
+def test_pause_rechecks_queues_after_outbox_before_deleting(fake_runner):
+    # 큐 0 확인 뒤 outbox job이 도는 사이 job-wake가 outbox를 큐로 보내거나(검토 Important 1b),
+    # 개별 확인 사이에 워커가 다른 큐로 넘기면(1a) outbox는 0이어도 큐가 다시 찬다. 큐 0 → outbox 0 → 큐 0일 때만 지운다.
+    runner = _bus(fake_runner, [IDLE, IDLE, IDLE, BUSY, IDLE])
+    sleeps = []
+    assert pause(runner, sleep=sleeps.append, poll_s=15) is True
+    assert sleeps == [15]
+    assert len(runner.commands("az", "rest")) == 2
+    shows = [i for i, c in enumerate(runner.calls) if c[:4] == ["az", "servicebus", "queue", "show"]]
+    assert len(shows) == 8
+    assert shows[-1] < runner.index("az", "servicebus", "namespace", "delete")
+
+
+def test_pause_refuses_when_queues_refill_after_outbox_until_timeout(fake_runner):
+    runner = _bus(fake_runner, [IDLE, IDLE, BUSY])
+    clock = Clock()
+    with pytest.raises(OpsError, match="pause 거부: 남은 메시지 journey 활성 2"):
+        pause(runner, drain_timeout_s=30, poll_s=15, sleep=clock.sleep, clock=clock)
+    assert runner.commands("az", "servicebus", "namespace", "delete") == []
+    assert _steps(runner) == RESTORED
+
+
+def test_pause_deadline_is_wall_clock_not_iterations(fake_runner):
+    # 검토 Important 2: 확인 한 번에 az 호출이 여러 번이라 반복 횟수(900//15+1=61회)로 세면 실제 대기가 몇 배가 된다.
+    clock = Clock()
+    runner = _bus(fake_runner, [BUSY])
+
+    def slow(args, *, stream=False):
+        if args[:3] == ["az", "servicebus", "queue"] or args[:4] == ["az", "servicebus", "topic", "subscription"]:
+            clock.now += 50
+        return runner(args, stream=stream)
+
+    with pytest.raises(OpsError, match="pause 거부: 남은 메시지.*900초"):
+        pause(slow, drain_timeout_s=900, poll_s=15, sleep=clock.sleep, clock=clock)
+    # 확인 한 번 = 큐·구독 az 5회(250초) + 15초. 0·265·530·795초에 확인하고 1045초에 거부한다(옛 방식은 61회).
+    assert len(runner.commands("az", "servicebus", "queue", "show")) == 8
+    assert clock.now == 1045
+    assert _steps(runner) == RESTORED
+
+
+def test_pause_bounds_outbox_job_wait_by_deadline(fake_runner):
+    clock = Clock()
+    runner = _bus(fake_runner, [IDLE], outbox=["Running"])
+    with pytest.raises(OpsError, match="pause 거부: 남은 메시지 확인 실패.*대기 시간 초과"):
+        pause(runner, drain_timeout_s=60, poll_s=15, sleep=clock.sleep, clock=clock, job_poll_s=5)
+    assert clock.now <= 60
+    assert _steps(runner) == RESTORED
+
+
+def test_pause_refuses_at_once_when_outbox_job_fails_without_result(fake_runner):
+    # 이미지에 역할이 없거나(usage, exit 2) Cosmos 권한 오류면 Failed인데 OUTBOX_PENDING 줄이 없다. 다시 돌리지 않는다.
+    clock = Clock()
+    runner = _bus(fake_runner, [IDLE], outbox=["Failed"], logs=["[]"])
+    with pytest.raises(OpsError, match="pause 거부: 남은 메시지 확인 실패.*OUTBOX_PENDING.*job-wake-o1"):
+        pause(runner, sleep=clock.sleep, clock=clock)
+    assert len(runner.commands("az", "rest")) == 1
+    assert runner.commands("az", "servicebus", "namespace", "delete") == []
+    assert _steps(runner) == RESTORED
+    assert clock.now < 900
+
+
 def test_pause_timeout_restores_draining_false(fake_runner):
     runner = _bus(fake_runner, [BUSY])
+    clock = Clock()
     with pytest.raises(OpsError, match="pause 거부: 남은 메시지"):
-        pause(runner, drain_timeout_s=30, poll_s=15, sleep=lambda s: None)
+        pause(runner, drain_timeout_s=30, poll_s=15, sleep=clock.sleep, clock=clock)
+    assert clock.sleeps == [15, 15]
     assert runner.commands("az", "servicebus", "namespace", "delete") == []
     assert runner.commands("az", "network", "private-endpoint", "delete") == []
     assert _steps(runner) == RESTORED
@@ -112,9 +199,10 @@ def test_pause_timeout_restores_draining_false(fake_runner):
 
 
 def test_pause_refuses_when_outbox_pending(fake_runner):
-    runner = _bus(fake_runner, [IDLE], outbox=["Failed"])
-    with pytest.raises(OpsError, match="pause 거부: 남은 메시지.*outbox.*job-wake-o1"):
-        pause(runner, drain_timeout_s=15, poll_s=15, sleep=lambda s: None)
+    runner = _bus(fake_runner, [IDLE], outbox=["Failed"], logs=[json.dumps([{"Log_s": "OUTBOX_PENDING 2"}])])
+    clock = Clock()
+    with pytest.raises(OpsError, match="pause 거부: 남은 메시지 outbox 2건.*job-wake-o1"):
+        pause(runner, drain_timeout_s=15, poll_s=15, sleep=clock.sleep, clock=clock)
     assert runner.commands("az", "servicebus", "namespace", "delete") == []
     assert _steps(runner) == RESTORED
 
@@ -128,10 +216,11 @@ def test_pause_restores_when_drain_check_fails(fake_runner):
     assert _steps(runner) == RESTORED
 
 
-def test_pause_needs_wake_job_before_draining(fake_runner):
-    env = {k: v for k, v in ENV.items() if k != "WAKE_JOB_NAME"}
+@pytest.mark.parametrize("key", ["WAKE_JOB_NAME", "LOG_ANALYTICS_CUSTOMER_ID"])
+def test_pause_needs_wake_job_before_draining(fake_runner, key):
+    env = {k: v for k, v in ENV.items() if k != key}
     runner = _bus(fake_runner, [IDLE], env=env)
-    with pytest.raises(OpsError, match="WAKE_JOB_NAME"):
+    with pytest.raises(OpsError, match=key):
         pause(runner, sleep=lambda s: None)
     assert _steps(runner) == []
 
