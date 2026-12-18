@@ -36,14 +36,6 @@ from shared.segments import segment_of
 
 INLINE_STEPS = ("request_consent", "underwrite", "evaluate_policy", "register_monitoring", "end_consent_purpose")
 REMOTE_STEPS = {"assemble_data": "agent-assemble", "assess_credit": "agent-assess"}
-# 단계 이름 → steps[] 기록 이름(metering.STEPS와 같다).
-_RECORD = {
-    "request_consent": "consent",
-    "assemble_data": "assemble",
-    "underwrite": "underwrite",
-    "evaluate_policy": "policy",
-    "assess_credit": "assess",
-}
 _STEP_ERROR = re.compile(r"([A-Za-z_][A-Za-z0-9_]*): ?(.*)", re.S)
 
 
@@ -114,6 +106,12 @@ def _command(doc: dict[str, Any], phase: str, step: str, payload: dict[str, Any]
     token = f"{step}:{attempt}"
     run = doc["run"]
     run.update(phase=phase, token=token, attempt=attempt, running=None, result=None, wake_at=None, wake_kind=None)
+    return _emit(doc, step, payload, token, not_before)
+
+
+def _emit(doc: dict[str, Any], step: str, payload: dict[str, Any], token: str,
+          not_before: datetime | None = None) -> Command:
+    """run을 건드리지 않고 명령만 만든다."""
     if step not in REMOTE_STEPS:
         return Command("inline", step, payload, token)
     app_id = doc["application_id"]
@@ -293,8 +291,8 @@ def _on_policy(doc: dict[str, Any], event: Event, now: datetime) -> Step:
     return Step(doc, [_assess_command(doc, 1)])
 
 
-def _assess_command(doc: dict[str, Any], attempt: int, not_before: datetime | None = None) -> Command:
-    payload = _tagged(
+def _assess_payload(doc: dict[str, Any]) -> dict[str, Any]:
+    return _tagged(
         {
             "application_id": doc["application_id"],
             "consent_id": doc["consent"]["consent_id"],
@@ -304,18 +302,36 @@ def _assess_command(doc: dict[str, Any], attempt: int, not_before: datetime | No
         },
         _doc_tags(doc),
     )
-    return _command(doc, "assess", "assess_credit", payload, attempt, not_before)
+
+
+def _assess_command(doc: dict[str, Any], attempt: int, not_before: datetime | None = None) -> Command:
+    return _command(doc, "assess", "assess_credit", _assess_payload(doc), attempt, not_before)
+
+
+def _on_assess_timer(doc: dict[str, Any], event: Event, now: datetime) -> Step:
+    """백오프 대기의 안전망. 예약 메시지가 사라졌을 때만 의미가 있다.
+
+    token·running·result는 그대로 둔다(워커가 이미 받았을 수 있다). 대기 표시만 지우고,
+    아직 시작·완료 기록이 없으면 같은 봉투를 다시 낸다. 같은 MessageId라 이미 보냈으면 중복 감지가 거른다.
+    """
+    run = doc["run"]
+    wake_at = run["wake_at"]
+    if run["wake_kind"] != "assess_backoff" or event.token != wake_at or now < datetime.fromisoformat(wake_at):
+        return Step(doc, [])
+    doc = deepcopy(doc)
+    run = doc["run"]
+    run.update(wake_at=None, wake_kind=None)
+    token = run["token"]
+    seen = any(isinstance(run.get(k), dict) and run[k].get("token") == token for k in ("running", "result"))
+    if seen:
+        return Step(doc, [])
+    return Step(doc, [_emit(doc, "assess_credit", _assess_payload(doc), token)])
 
 
 def _on_assess(doc: dict[str, Any], event: Event, now: datetime) -> Step:
     """평가가 없으면 다시 시도한다. 내용 실패는 2회, 일시 장애가 한 번이라도 있으면 3회까지(60·120초 대기)."""
-    run = doc["run"]
     if event.kind == "timer":
-        if run["wake_kind"] != "assess_backoff" or event.token != run["wake_at"]:
-            return Step(doc, [])
-        # 예약 메시지가 사라졌을 때의 복구 경로. 같은 MessageId라 이미 보냈으면 중복 감지가 거른다.
-        doc = deepcopy(doc)
-        return Step(doc, [_assess_command(doc, doc["run"]["attempt"])])
+        return _on_assess_timer(doc, event, now)
     if not _matches(doc, event):
         return Step(doc, [])
     doc = deepcopy(doc)

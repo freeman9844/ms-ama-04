@@ -238,6 +238,38 @@ def test_assess_backoff_timer_resends_due_attempt():
     assert stale.doc == waiting and stale.commands == []
 
 
+def test_assess_backoff_timer_keeps_running_and_result():
+    # 워커가 이미 받은 시도에 안전망 타이머가 와도 시작·완료 기록을 지우지 않고 다시 보내지 않는다.
+    _, trace = drive(START, acts(assess_credit=sequence(failed_with("analyst_unavailable"), ASSESSED)))
+    waiting = next(d for d in trace.saved if d["run"]["token"] == "assess_credit:2")
+    wake = waiting["run"]["wake_at"]
+    due = datetime.fromisoformat(wake)
+    running = deepcopy(waiting)
+    running["run"]["running"] = {"token": "assess_credit:2", "started_at": due.isoformat()}
+    step = transition(running, Event("timer", token=wake), due + timedelta(seconds=5))
+    assert step.commands == []
+    run = step.doc["run"]
+    assert run["running"] == running["run"]["running"] and run["token"] == "assess_credit:2"
+    assert (run["wake_at"], run["wake_kind"]) == (None, None)
+    failed = transition(step.doc, Event("step_failed", token="assess_credit:2", payload="RuntimeError: x"),
+                        due + timedelta(seconds=30))
+    assert failed.doc["steps"][-1]["started_at"] == due.isoformat()
+    assert failed.doc["steps"][-1]["duration_ms"] == 30000
+
+    done = deepcopy(waiting)
+    done["run"]["result"] = {"token": "assess_credit:2", "value": {}}
+    step = transition(done, Event("timer", token=wake), due)
+    assert step.commands == [] and step.doc["run"]["result"] == done["run"]["result"]
+
+
+def test_assess_backoff_timer_before_wake_at_is_ignored():
+    _, trace = drive(START, acts(assess_credit=sequence(failed_with("analyst_unavailable"), ASSESSED)))
+    waiting = next(d for d in trace.saved if d["run"]["token"] == "assess_credit:2")
+    wake = waiting["run"]["wake_at"]
+    early = transition(waiting, Event("timer", token=wake), datetime.fromisoformat(wake) - timedelta(seconds=1))
+    assert early.doc == waiting and early.commands == []
+
+
 def test_stale_step_done_is_ignored():
     doc = at_consent_done()
     step = transition(doc, Event("step_done", token="request_consent:0", payload=CONSENT), NOW)
