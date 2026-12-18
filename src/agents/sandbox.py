@@ -9,13 +9,14 @@ write_file·exec·delete)을 httpx로 문서의 REST 경로에 맞춰 구현했�
 
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 SANDBOX_PREFIX = "sandbox:"
+CODE_RUNTIMES = ("foundry", "sandbox")
 STDOUT_LIMIT = 20000
 STDERR_LIMIT = 4000
 # SDK 기본값이 작은 등급(S)이다. SDK에는 등급 개념이 없어 CPU·메모리 쌍으로 옮긴다.
@@ -32,6 +33,48 @@ _FAILED = {"failed", "deleting", "stopfailed"}
 def endpoint_for_region(region: str) -> str:
     """SDK의 endpoint_for_region과 같은 규칙."""
     return f"https://management.{region}.azuredevcompute.io"
+
+
+def code_runtime_from_env(env: Mapping[str, str]) -> str:
+    """ANALYST_CODE_RUNTIME(기본 foundry). 모르는 값은 조용히 foundry로 두지 않고 실패한다."""
+    runtime = env.get("ANALYST_CODE_RUNTIME") or "foundry"
+    if runtime not in CODE_RUNTIMES:
+        raise ValueError(f"Unknown ANALYST_CODE_RUNTIME: {runtime}")
+    return runtime
+
+
+def runner_from_env(env: Mapping[str, str], token: Callable[[], str]) -> "SandboxRunner | None":
+    """SANDBOX_GROUP이 있으면 SandboxRunner를 만든다(token은 SANDBOX_SCOPE 토큰). 클라이언트는 첫 호출 때 만든다.
+
+    오케스트레이터(agent_settings)와 평가 백엔드가 같은 해석을 쓴다.
+    """
+    group = env.get("SANDBOX_GROUP")
+    if not group:
+        return None
+    timeout_s = int(env.get("SANDBOX_TIMEOUT_S") or 120)
+    subscription_id = env.get("SANDBOX_SUBSCRIPTION_ID") or env.get("AZURE_SUBSCRIPTION_ID")
+    resource_group = env.get("SANDBOX_RESOURCE_GROUP") or env.get("AZURE_RESOURCE_GROUP")
+    if not subscription_id or not resource_group:
+        raise ValueError("SANDBOX_GROUP requires a subscription and resource group")
+
+    def client() -> RestSandboxGroupClient:
+        return RestSandboxGroupClient(
+            endpoint_for_region(env.get("SANDBOX_REGION") or "koreacentral"), token,
+            subscription_id=subscription_id, resource_group=resource_group, sandbox_group=group,
+            exec_timeout=timeout_s + 60,
+        )
+
+    return SandboxRunner(client, tier=env.get("SANDBOX_TIER") or "S", timeout_s=timeout_s,
+                         disk=env.get("SANDBOX_DISK") or "ubuntu", disk_id=env.get("SANDBOX_DISK_ID") or None)
+
+
+def sandbox_from_env(env: Mapping[str, str], token: Callable[[], str]) -> tuple[str, "SandboxRunner | None"]:
+    """(런타임, 러너). sandbox인데 SANDBOX_GROUP이 없으면 foundry로 떨어지지 않고 실패한다."""
+    runtime = code_runtime_from_env(env)
+    runner = runner_from_env(env, token)
+    if runtime == "sandbox" and runner is None:
+        raise ValueError("ANALYST_CODE_RUNTIME=sandbox requires SANDBOX_GROUP")
+    return runtime, runner
 
 
 def is_sandbox_target(target: str) -> bool:

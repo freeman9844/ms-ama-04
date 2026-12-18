@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from agents.agent_session import _fn
 from agents.classify import Category
 from agents.runtime import CONTAINER_TEMPLATE, AgentSpec
+from agents.sandbox import CODE_RUNTIMES as CODE_RUNTIMES
 from shared.contracts import EVIDENCE_ID_PATTERN, Recommendation
 
 ANALYST_AGENT = "underwriting-analyst"
@@ -78,7 +79,6 @@ RUN_PYTHON_TOOL = _fn(
     "and exit code. Use it only to compute over values returned by other tools.",
     {"code": {"type": "string"}},
 )
-CODE_RUNTIMES = ("foundry", "sandbox")
 
 
 def analyst_tools(runtime: str) -> tuple[dict[str, Any], ...]:

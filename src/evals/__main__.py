@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from agents.gateway import gateway_enabled
+from agents.sandbox import code_runtime_from_env
 from agents.txn_classify import Decider
 from evals import datasets, gateway_probe, report, transport
 from evals.backend import Backend, Models, azure_backend, fake_backend
@@ -149,9 +150,10 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] = os.environ,
     models = Models.from_env(env)
     probe = env.get("EVAL_TASK") == gateway_probe.TASK
     # 프로브는 첫 429를 그대로 본다. 클라이언트 재시도가 기다리면 1분 토큰 창이 풀려 한도가 재현되지 않는다.
-    backend = (fake_backend(meter, models, retry_throttle=not probe) if args.fake
-               else azure_backend(meter, models, env, retry_throttle=not probe))
-    runner = EvalRunner(backend.agents, meter, gateway=gateway_enabled(env) and not args.fake)
+    backend = (fake_backend(meter, models, retry_throttle=not probe, analyst_code_runtime=code_runtime_from_env(env))
+               if args.fake else azure_backend(meter, models, env, retry_throttle=not probe))
+    runner = EvalRunner(backend.agents, meter, gateway=gateway_enabled(env) and not args.fake,
+                        analyst_code_runtime=backend.analyst_code_runtime)
     if probe:
         return run_gateway_probe(env, runner=runner, meter=meter, backend=backend, models=models, run_id=run_id,
                                  out_dir=out_dir, emit=args.emit, log=log)
@@ -175,7 +177,7 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] = os.environ,
             "full": models.full, "mini": models.mini, "decision": models.decision, "reviewer": models.reviewer,
             "judge": models.judge},
         prices_source=prices.get("_source", ""), suites=results, by_model=meter.by_model(), cleanup=cleanup, errors=errors,
-        gateway=runner.gateway_summary(),
+        gateway=runner.gateway_summary(), analyst_code_runtime=backend.analyst_code_runtime,
     )
     paths = report.write(out_dir, summary, meter.records)
     log(f"[eval] 리포트 {out_dir} (partial={summary['partial']}, 실패 {sum(summary['failure_counts'].values())}건)")

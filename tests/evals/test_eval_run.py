@@ -516,3 +516,118 @@ def test_report_shows_usd_detection_columns_and_dash_for_missing(tmp_path):
     del config["settlement_gap_detection_rate"]
     section = report.render_markdown(summary).split("## 3.")[1].split("## 4.")[0]
     assert "| — |" in section
+
+
+class _SandboxGroup:
+    """SDK SandboxGroupClient 모양의 가짜. 평가에서 Sandbox 경로 배선만 확인한다."""
+
+    def __init__(self):
+        self.created, self.deleted = [], []
+
+    def create_sandbox(self, **kwargs):
+        self.created.append(kwargs)
+        group, sandbox_id = self, f"sb{len(self.created)}"
+
+        class Sandbox:
+            def wait_for_running(self, timeout):
+                pass
+
+            def delete(self):
+                group.deleted.append(sandbox_id)
+
+        sandbox = Sandbox()
+        sandbox.sandbox_id = sandbox_id
+        return sandbox
+
+    def get_sandbox_client(self, sandbox_id):
+        group = self
+
+        class Client:
+            def delete(self):
+                group.deleted.append(sandbox_id)
+
+        return Client()
+
+
+def _analyst_tools(runtime, sandbox=None):
+    from agents.sandbox import SandboxRunner
+
+    meter = Meter(load_prices(), 5.0)
+    group = _SandboxGroup()
+    backend = fake_backend(meter, Models(), analyst_code_runtime=runtime,
+                           sandbox=SandboxRunner(lambda: group) if sandbox else None)
+    runner = EvalRunner(backend.agents, meter, analyst_code_runtime=backend.analyst_code_runtime)
+    seen = []
+    run = backend.agents.run
+
+    def spy(spec, *args, **kwargs):
+        seen.append(spec)
+        return run(spec, *args, **kwargs)
+
+    backend.agents.run = spy
+    try:
+        row = underwriting.run_case(datasets.underwriting_cases()[0], Models().full, reviewer_model=Models().reviewer,
+                                    meter=meter, runner=runner, pseudonym_key=b"k" * 32)
+    finally:
+        runner.cleanup()
+        backend.close()
+    analyst = [s for s in seen if "underwriting-analyst" in s.name]
+    assert analyst and row["status"] == "ok"
+    return [{t.get("name") or t["type"] for t in s.tools} for s in analyst], group
+
+
+def test_eval_sandbox_runtime_runs_analyst_with_run_python():
+    tools, group = _analyst_tools("sandbox", sandbox=True)
+    assert all("run_python" in t and "code_interpreter" not in t for t in tools)
+    # 분석가 실행마다 Sandbox를 열고, 실행이 끝나면 지운다.
+    assert group.created and [f"sb{i}" for i in range(1, len(group.created) + 1)] == group.deleted
+
+
+def test_eval_default_runtime_keeps_code_interpreter():
+    tools, group = _analyst_tools("foundry")
+    assert all("code_interpreter" in t and "run_python" not in t for t in tools)
+    assert group.created == []
+
+
+def test_eval_azure_backend_reads_analyst_code_runtime():
+    from agents.sandbox import SandboxRunner
+    from evals.backend import azure_backend
+
+    meter = Meter(load_prices(), 5.0)
+    base = {"AI_PROJECT_ENDPOINT": "https://ais.example/api/projects/p", "AI_ACCOUNT_ENDPOINT": "https://ais.example",
+            "AZURE_SUBSCRIPTION_ID": "sub", "AZURE_RESOURCE_GROUP": "rg"}
+    default = azure_backend(meter, Models(), base)
+    assert default.analyst_code_runtime == "foundry" and default.agents._sandbox is None
+    assert default.info["analyst_code_runtime"] == "foundry"
+    on = azure_backend(meter, Models(), {**base, "ANALYST_CODE_RUNTIME": "sandbox", "SANDBOX_GROUP": "grp"})
+    assert on.analyst_code_runtime == "sandbox" and isinstance(on.agents._sandbox, SandboxRunner)
+    assert on.info["analyst_code_runtime"] == "sandbox"
+    for backend in (default, on):
+        backend.close()
+    # sandbox를 골랐는데 설정이 없으면 foundry로 떨어지지 않고 실패한다.
+    with pytest.raises(ValueError, match="SANDBOX_GROUP"):
+        azure_backend(meter, Models(), {**base, "ANALYST_CODE_RUNTIME": "sandbox"})
+    with pytest.raises(ValueError, match="ANALYST_CODE_RUNTIME"):
+        azure_backend(meter, Models(), {**base, "ANALYST_CODE_RUNTIME": "docker"})
+
+
+def test_eval_report_records_sandbox_runtime(monkeypatch, tmp_path):
+    import evals.__main__ as entry
+    from agents.sandbox import SandboxRunner
+
+    monkeypatch.setattr(entry.otel, "configure_monitor", lambda name, **kw: True)
+    monkeypatch.setattr(entry, "azure_backend", lambda meter, models, env, retry_throttle: fake_backend(
+        meter, models, retry_throttle=retry_throttle, analyst_code_runtime="sandbox",
+        sandbox=SandboxRunner(lambda: _SandboxGroup())))
+    assert main(["--suite", "classify", "--out", str(tmp_path)], env={"ANALYST_CODE_RUNTIME": "sandbox"},
+                log=lambda _: None) == 0
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["analyst_code_runtime"] == "sandbox"
+    assert "분석가 계산 런타임: sandbox" in report.render_markdown(summary)
+
+    plain, _ = _run(tmp_path / "plain", "--suite", "classify")
+    assert "analyst_code_runtime" not in plain and "분석가 계산 런타임" not in report.render_markdown(plain)
+    # 가짜 에뮬레이터에는 Sandbox가 없으니 조용히 foundry로 돌지 않는다.
+    with pytest.raises(ValueError, match="--fake"):
+        main(["--fake", "--suite", "classify", "--out", str(tmp_path / "x")], env={"ANALYST_CODE_RUNTIME": "sandbox"},
+             log=lambda _: None)
