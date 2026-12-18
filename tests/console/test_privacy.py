@@ -339,6 +339,26 @@ def test_revoke_sends_consent_command_as_borrower(env):
                                                 "requested_by": "borrower:seller-dailylook-01", "application_id": "app-1"})]
 
 
+def test_consent_command_when_paused_writes_inbox_only_and_other_writes_503(env):
+    from console.adapters import ConsoleBusSender
+    from tests.console.test_adapters import FakeInbox
+
+    client, queue, _ = env
+    inbox = FakeInbox()
+    queue.send = ConsoleBusSender(None, inbox).send
+    # pause 중에도 동의 철회는 inbox에 남기고 접수한다(job-wake가 처리, 스펙 5.5b).
+    resp = post(client, CUSTOMER, f"{HOME}/consents/c-1/revoke", f"{HOME}/consents")
+    assert resp.status_code == 202
+    assert [d["command"] for d in inbox.docs] == [{"consent_id": "c-1", "action": "revoke",
+                                                   "requested_by": "borrower:seller-dailylook-01",
+                                                   "application_id": "app-1"}]
+    path = f"{HOME}/grievances"
+    resp = post(client, CUSTOMER, path, path, application_id="app-2", text="한도가 낮습니다")
+    assert resp.status_code == 503
+    assert resp.json() == {"detail": "시스템 일시정지 중입니다. 잠시 뒤 다시 시도하세요."}
+    assert len(inbox.docs) == 1 and queue.sent == []
+
+
 @pytest.mark.parametrize("consent_id, status", [("c-9", 404), ("c-x", 404), ("c-0", 409)])
 def test_revoke_only_own_granted_consent(env, consent_id, status):
     client, queue, _ = env

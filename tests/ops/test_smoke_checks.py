@@ -4,8 +4,6 @@ import json
 import sys
 from pathlib import Path
 
-import xml.etree.ElementTree as ET
-
 import pytest
 
 from ops import smoke_checks as sc
@@ -22,10 +20,6 @@ CFG = {
     "chat_models": ["gpt-5.4", "gpt-5.4-mini"],
     "agent_model": "gpt-5.4-mini",
     "private_hosts": ["ais-x.openai.azure.com", "kvx.vault.azure.net"],
-    "queue_host": "stfnx.queue.core.windows.net",
-    "start_queue": "applications-start",
-    "decision_queue": "officer-decisions",
-    "consent_command_queue": "consent-commands",
     "cosmos_database": "lending",
     "policy_url": "https://ca-policy.int.example",
     "mockapi_url": "https://ca-mockapi.int.example",
@@ -94,7 +88,7 @@ def healthy_routes():
         ("GET", "/colls/loans/docs/"): ok(LOAN),
         ("GET", "/colls/deletion_proofs/docs/"): ok(PROOF),
         ("GET", "/colls/consents/docs/"): ok({"id": "c-smoke", "status": "expired", "deletion_complete": True}),
-        ("POST", "/consent-commands/messages"): ok(status=201),
+        ("POST", "/consent/messages"): ok(status=201),
         ("GET", "/msi/token"): ok({"access_token": "tok"}),
         ("POST", "/openai/v1/chat/completions"): ok({"model": "gpt"}),
         ("GET", "?comp=list"): ok(),
@@ -103,8 +97,7 @@ def healthy_routes():
         ("GET", "ca-policy.int.example/healthz"): ok({"status": "ok", "rules_version": "r1"}),
         ("GET", "ca-mockapi.int.example/healthz"): ok({"status": "ok"}),
         ("POST", "/flow.updated/messages"): ok(status=201),
-        ("POST", "/applications-start/messages"): ok(status=201),
-        ("POST", "/officer-decisions/messages"): ok(status=201),
+        ("POST", "/journey/messages"): ok(status=201),
         ("POST", "/agents/p2-smoke/versions?api-version=v1"): ok({"name": "p2-smoke", "version": "1"}),
         ("POST", "/openai/v1/responses"): ok({"id": "resp_1", "status": "completed"}),
         ("DELETE", "/agents/p2-smoke?api-version=v1"): ok(),
@@ -189,7 +182,35 @@ def test_main_reports_failure_and_skips_paused_service_bus():
 
 
 def queue_text(call):
-    return json.loads(ET.fromstring(call["body"]).findtext("MessageText"))
+    return json.loads(call["body"])
+
+
+def broker(call):
+    return json.loads(call["headers"]["BrokerProperties"])
+
+
+def test_smoke_enqueue_uses_servicebus_rest():
+    http = FakeHttp({("GET", "/msi/token"): ok({"access_token": "tok"}),
+                     ("POST", "/journey/messages"): ok(status=201)})
+    message = {"application_id": "a-1", "x": "가"}
+    sc.enqueue(CFG, http, token_for(http), "journey", message, message_id="start:a-1", session_id="a-1")
+    [token_call] = http.find("GET", "/msi/token")
+    assert "resource=https%3A%2F%2Fservicebus.azure.net" in token_call["url"]
+    [call] = http.find("POST", "/journey/messages")
+    assert call["url"] == "https://sb-x.servicebus.windows.net/journey/messages"
+    assert call["headers"]["Authorization"] == "Bearer tok"
+    assert call["headers"]["Content-Type"] == "application/json"
+    assert broker(call) == {"MessageId": "start:a-1", "SessionId": "a-1"}
+    assert queue_text(call) == message
+    # 201이 아니면 실패, Service Bus가 꺼져(pause) 있으면 보내지 않고 실패한다.
+    http = FakeHttp({("GET", "/msi/token"): ok({"access_token": "tok"}),
+                     ("POST", "/journey/messages"): ok(status=401)})
+    with pytest.raises(sc.CheckFailed, match="401"):
+        sc.enqueue(CFG, http, token_for(http), "journey", message, message_id="start:a-1", session_id="a-1")
+    http = FakeHttp({})
+    with pytest.raises(sc.CheckFailed, match="pause"):
+        sc.enqueue({**CFG, "servicebus_host": ""}, http, token_for(http), "journey", message, message_id="m")
+    assert http.calls == []
 
 
 def journey_http(docs, loan=None):
@@ -217,14 +238,15 @@ def test_journey_starts_application_and_approves_within_policy_limit():
     detail = sc.check_journey(CFG, http, token_for(http), sleeps.append, "smoke-e2e-test")
     assert detail == ("smoke-e2e-test approved $2,500.00 (3 steps); "
                       "assessment conditional, review passed in 2 rounds; monitoring registered (패션의류)")
-    [start] = http.find("POST", "/applications-start/messages")
-    assert start["url"] == "https://stfnx.queue.core.windows.net/applications-start/messages"
-    assert start["headers"]["x-ms-version"] == "2023-11-03"
+    start, decision = http.find("POST", "/journey/messages")
+    assert start["url"] == "https://sb-x.servicebus.windows.net/journey/messages"
+    assert broker(start) == {"MessageId": "start:smoke-e2e-test", "SessionId": "smoke-e2e-test"}
+    assert broker(decision)["SessionId"] == "smoke-e2e-test"
+    assert broker(decision)["MessageId"].startswith("decision:")
     assert sc.E2E_PRODUCT == USD_V1.model_dump()
     assert queue_text(start) == {**USD_V1.model_dump(), "application_id": "smoke-e2e-test",
                                  "applicant_id": "seller-dailylook-01",
                                  "requested_amount_cents": 500_000, "requested_tenor_months": 6}
-    [decision] = http.find("POST", "/officer-decisions/messages")
     assert queue_text(decision) == {"application_id": "smoke-e2e-test", "decision": {
         **USD_V1.model_dump(), "decision": "approve", "officer_id": "smoke", "amount_cents": 250_000,
         "reason": "smoke e2e"}}
@@ -264,14 +286,14 @@ def test_journey_fails_fast_when_application_fails():
     http = journey_http(app_doc("failed", error={"stage": "assemble_data", "message": "boom"}))
     with pytest.raises(sc.CheckFailed, match="failed.*assemble_data"):
         sc.check_journey(CFG, http, token_for(http), lambda s: None, "smoke-e2e-test")
-    assert http.find("POST", "/officer-decisions/messages") == []
+    assert [queue_text(c) for c in http.find("POST", "/journey/messages") if "decision" in queue_text(c)] == []
 
 
 def test_journey_does_not_approve_without_eligible_policy():
     http = journey_http(app_doc("awaiting_officer", policy=None, flags=["policy_unavailable"], assessment=ASSESSMENT))
     with pytest.raises(sc.CheckFailed, match="policy_unavailable"):
         sc.check_journey(CFG, http, token_for(http), lambda s: None, "smoke-e2e-test")
-    assert http.find("POST", "/officer-decisions/messages") == []
+    assert [queue_text(c) for c in http.find("POST", "/journey/messages") if "decision" in queue_text(c)] == []
 
 
 def test_journey_times_out_when_status_does_not_advance():
@@ -299,7 +321,7 @@ def test_journey_requires_credit_assessment():
                                 flags=["assessment_unavailable"]))
     with pytest.raises(sc.CheckFailed, match="assessment_unavailable"):
         sc.check_journey(CFG, http, token_for(http), lambda s: None, "smoke-e2e-test")
-    assert http.find("POST", "/officer-decisions/messages") == []
+    assert [queue_text(c) for c in http.find("POST", "/journey/messages") if "decision" in queue_text(c)] == []
 
 
 def test_decision_check_asks_systemone_choice_question():
@@ -334,8 +356,11 @@ def test_consent_check_expires_underwriting_consent_and_waits_for_complete_proof
     http = consent_http(app_doc("approved", consent=CONSENT), [sc.Response(404, b"{}"), incomplete, ok(PROOF)])
     detail = sc.check_consent_deletion(CFG, http, token_for(http), sleeps.append, "smoke-e2e-test")
     assert detail == "c-smoke expired; proof complete (3 items verified, 2 files in manifest); application retained"
-    [command] = http.find("POST", "/consent-commands/messages")
-    assert command["url"] == "https://stfnx.queue.core.windows.net/consent-commands/messages"
+    [command] = http.find("POST", "/consent/messages")
+    assert command["url"] == "https://sb-x.servicebus.windows.net/consent/messages"
+    assert broker(command)["SessionId"] == "c-smoke"
+    # inbox 표시(consent-cmd:)를 건드리지 않는 별도 접두사.
+    assert broker(command)["MessageId"].startswith("smoke-consent:")
     # 오케스트레이터(UsdConsentCommand)는 상품 태그가 없는 명령을 버린다.
     assert queue_text(command) == {**USD_V1.model_dump(), "consent_id": "c-smoke", "action": "expire_now",
                                    "requested_by": "smoke", "application_id": "smoke-e2e-test"}
@@ -357,7 +382,7 @@ def test_consent_check_runs_only_on_approved_application_with_consent(app, match
     http = consent_http(app, ok(PROOF))
     with pytest.raises(sc.CheckFailed, match=match):
         sc.check_consent_deletion(CFG, http, token_for(http), lambda s: None, "smoke-e2e-test")
-    assert http.find("POST", "/consent-commands/messages") == []
+    assert http.find("POST", "/consent/messages") == []
 
 
 def test_consent_check_fails_on_incomplete_proof_timeout_or_lost_record():

@@ -11,6 +11,8 @@ COPY src/mockapis /app/mockapis
 COPY src/evals /app/evals
 COPY src/opsmetrics /app/opsmetrics
 COPY src/opsjob /app/opsjob
+# opsjob이 신청을 journey 큐에 보낼 때 쓰는 송신 모듈만 복사한다(R3).
+COPY src/runtime/__init__.py src/runtime/bus.py /app/runtime/
 ENV PYTHONPATH=/app PYTHONUNBUFFERED=1
 WORKDIR /app
 # 리포트 기본 경로(eval/reports/<실행 이름>). /app은 root 소유라 비루트 사용자에게 미리 넘긴다
