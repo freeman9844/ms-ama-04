@@ -49,6 +49,9 @@ class Event:
     kind: Literal["start", "step_done", "step_failed", "timer", "officer_decision", "withdrawn", "resume"]
     token: str | None = None
     payload: Any = None
+    # 세대 범위 메시지(단계 완료·실패, 타이머, resume)의 세대(판정 R14). None이면 세대와 무관한 이벤트다
+    # (시작, 콘솔 결정, 동의 철회). 드라이버가 run 세대와 다르면 버린다. 전이 함수는 보지 않는다.
+    generation: int | None = None
 
 
 @dataclass(frozen=True)
@@ -126,13 +129,21 @@ def _emit(doc: dict[str, Any], step: str, payload: dict[str, Any], token: str,
     if step not in REMOTE_STEPS:
         return Command("inline", step, payload, token)
     app_id = doc["application_id"]
+    generation = generation_of(doc)
     envelope = Envelope(
         queue=REMOTE_STEPS[step],
-        body={"application_id": app_id, "step": step, "token": token, "payload": payload},
-        message_id=message_id(app_id, doc["run"].get("generation"), token),
+        body={"application_id": app_id, "step": step, "token": token, "payload": payload, "generation": generation},
+        message_id=message_id(app_id, generation, token),
         not_before=not_before,
     )
     return Command("send", step, payload, token, envelope)
+
+
+def generation_of(doc: dict[str, Any]) -> int:
+    """문서의 실행 세대. run.generation이 없으면 1(판정 R12)."""
+    run = doc.get("run")
+    generation = run.get("generation") if isinstance(run, dict) else None
+    return generation if isinstance(generation, int) and generation > 1 else 1
 
 
 def message_id(application_id: str, generation: int | None, *parts: str) -> str:

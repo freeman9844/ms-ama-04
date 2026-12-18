@@ -75,7 +75,7 @@ def test_consent_done_sends_assemble_to_agent_queue():
     assert (env.queue, env.message_id, env.session_id, env.not_before) == (
         "agent-assemble", "app-1:assemble_data:1", None, None)
     assert env.body == {"application_id": "app-1", "step": "assemble_data", "token": "assemble_data:1",
-                        "payload": cmd.payload}
+                        "payload": cmd.payload, "generation": 1}
     assert cmd.payload["token"] == "secret-token" and cmd.payload["consent_id"] == "c-1"
     consent_step = new["steps"][0]
     assert consent_step["step"] == "consent" and consent_step["duration_ms"] == 3000

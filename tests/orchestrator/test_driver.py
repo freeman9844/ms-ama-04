@@ -408,18 +408,59 @@ def test_start_message_maps_to_event():
 
 
 def test_runtime_messages_map_to_events():
+    # 세대가 없는 본문은 1세대다(판정 R14).
     assert event_from_message({"application_id": APP, "kind": "step_done", "token": "assemble_data:1",
-                               "payload": COMPLETE}) == (APP, Event("step_done", "assemble_data:1", COMPLETE))
+                               "payload": COMPLETE}) == (APP, Event("step_done", "assemble_data:1", COMPLETE, 1))
     assert event_from_message({"application_id": APP, "kind": "step_failed", "token": "assess_credit:2",
-                               "payload": "AgentError: down"}) == (APP, Event("step_failed", "assess_credit:2",
-                                                                              "AgentError: down"))
+                               "payload": "AgentError: down", "generation": 2}) == (
+        APP, Event("step_failed", "assess_credit:2", "AgentError: down", 2))
     wake = "2026-11-03T15:00:00+00:00"
-    assert event_from_message({"kind": "timer", "token": wake}, session_id=APP) == (APP, Event("timer", wake))
-    assert event_from_message({"kind": "resume"}, session_id=APP) == (APP, Event("resume"))
+    assert event_from_message({"kind": "timer", "token": wake}, session_id=APP) == (APP, Event("timer", wake,
+                                                                                             generation=1))
+    assert event_from_message({"kind": "resume", "generation": 3}, session_id=APP) == (
+        APP, Event("resume", generation=3))
     assert event_from_message({"application_id": APP, "kind": "withdrawn", "consent_id": "c-1",
                                "requested_by": "applicant"}) == (
         APP, Event("withdrawn", payload={"consent_id": "c-1", "requested_by": "applicant"}))
     for bad in ({"kind": "resume"}, {"application_id": APP, "kind": "explode"},
-                {"application_id": APP, "kind": "step_done"}):
+                {"application_id": APP, "kind": "step_done"},
+                *({"application_id": APP, "kind": "resume", "generation": g} for g in (0, "2", True))):
         with pytest.raises(InvalidMessage):
             event_from_message(bad)
+
+
+def assemble_done(**extra):
+    return event_from_message({"application_id": APP, "kind": "step_done", "token": "assemble_data:1",
+                               "payload": COMPLETE, **extra})[1]
+
+
+def test_body_without_generation_applies_to_first_generation():
+    e = Env()
+    e.driver.handle(APP, start())
+    assert e.bus.sent[-1].body["generation"] == 1
+    e.driver.handle(APP, assemble_done())
+    assert e.doc()["status"] == "underwritten"
+    assert e.calls == ["request_consent", "underwrite", "evaluate_policy"]
+
+
+def test_old_generation_events_are_ignored_after_restart():
+    e = Env()
+    e.driver.handle(APP, start())
+    e.seed(fail_done(e.doc()))
+    e.driver.handle(APP, start())
+    assert e.bus.sent[-1].body["generation"] == 2
+    before, sent, calls = deepcopy(e.doc()), list(e.bus.sent), list(e.calls)
+    saves = len(e.store.history)
+    # 이전 실행의 늦은 완료(세대 없음 = 1, 같은 토큰)와 resume은 문서를 바꾸지 않고 명령도 내지 않는다.
+    e.driver.handle(APP, assemble_done())
+    e.driver.handle(APP, assemble_done(generation=1))
+    e.driver.handle(APP, Event("resume", generation=1))
+    assert e.doc() == before
+    assert len(e.store.history) == saves
+    assert (e.bus.sent, e.calls) == (sent, calls)
+    # 현재 세대의 완료는 적용한다.
+    e.driver.handle(APP, assemble_done(generation=2))
+    assert e.doc()["status"] == "underwritten"
+    assert e.calls == calls + ["underwrite", "evaluate_policy"]
+    assert e.bus.sent[-1].message_id == "app-1~g2:assess_credit:1"
+    assert e.bus.sent[-1].body["generation"] == 2

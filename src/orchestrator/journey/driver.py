@@ -18,7 +18,7 @@ from typing import Any, TypeVar
 
 from journey.activities import ACTIVITIES, Conflict, Deps, update_doc
 from journey.entry import parse_decision, parse_start, start_payload
-from journey.graph import INLINE_STEPS, Command, Event, message_id, transition
+from journey.graph import INLINE_STEPS, Command, Event, generation_of, message_id, transition
 from journey.metering import STEPS, run_metered
 from runtime.bus import BusSender, Envelope
 
@@ -42,6 +42,10 @@ class InvalidMessage(ValueError):
     """이벤트로 바꿀 수 없는 메시지. 워커가 배달 못 함 큐로 보낸다."""
 
 
+class _OtherGeneration(Exception):
+    """이벤트 세대가 문서의 run 세대와 다르다."""
+
+
 class JourneyDriver:
     def __init__(
         self,
@@ -56,15 +60,22 @@ class JourneyDriver:
         self.activities = ACTIVITIES if activities is None else activities
 
     def handle(self, application_id: str, event: Event) -> None:
-        if event.kind == "resume":
-            self.flush_outbox(application_id)
-            cmd = self._continue(application_id, resume=True)
-        else:
-            changed, cmd = self._apply(application_id, event)
-            if not changed:
-                # 재전달·늦은 메시지다. 남은 outbox를 보내고, 기록된 인라인 결과가 있으면 이어 간다.
+        try:
+            if event.generation is not None:
+                _check_generation(self._read(application_id), event)
+            if event.kind == "resume":
                 self.flush_outbox(application_id)
-                cmd = self._continue(application_id, resume=False)
+                cmd = self._continue(application_id, resume=True)
+            else:
+                changed, cmd = self._apply(application_id, event)
+                if not changed:
+                    # 재전달·늦은 메시지다. 남은 outbox를 보내고, 기록된 인라인 결과가 있으면 이어 간다.
+                    self.flush_outbox(application_id)
+                    cmd = self._continue(application_id, resume=False)
+        except _OtherGeneration as e:
+            # 재시작 전 실행의 늦은 메시지(판정 R14). 문서를 바꾸지 않고 명령도 내지 않는다.
+            log.info("다른 세대 메시지 버림: %s %s (%s)", application_id, event.kind, e)
+            return
         self._run_inline(application_id, cmd)
 
     def flush_outbox(self, application_id: str) -> int:
@@ -113,6 +124,8 @@ class JourneyDriver:
             elif stored is None or not isinstance(stored.get("run"), dict):
                 return False, None
             else:
+                # 확인과 저장 사이에 재시작됐을 수 있어 읽을 때마다 다시 본다.
+                _check_generation(stored, event)
                 base = stored
             now = self.clock()
             step = transition(base, event, now)
@@ -123,7 +136,7 @@ class JourneyDriver:
             if base is None and stored is not None:
                 # 실패한 신청 재시작(판정 R12): 세대를 올려 MessageId가 이전 실행과 겹치지 않게 하고,
                 # 아직 못 보낸 이전 outbox는 그대로 넘겨 보낸다. 시작 전이는 인라인 명령만 내므로 봉투 ID는 새 세대로 만들어진다.
-                run["generation"] = _generation(stored) + 1
+                run["generation"] = generation_of(stored) + 1
                 run["outbox"] = list((stored.get("run") or {}).get("outbox") or [])
             envelopes = [c.envelope.to_dict() for c in step.commands if c.mode == "send" and c.envelope is not None]
             run["outbox"] = [*(run.get("outbox") or []), *envelopes]
@@ -291,15 +304,18 @@ def _restartable(stored: dict[str, Any]) -> bool:
     return stored.get("status") == "failed" and (not isinstance(run, dict) or run.get("phase") == "done")
 
 
-def _generation(doc: dict[str, Any]) -> int:
-    run = doc.get("run")
-    generation = run.get("generation") if isinstance(run, dict) else None
-    return generation if isinstance(generation, int) and generation > 1 else 1
+def _check_generation(doc: dict[str, Any] | None, event: Event) -> None:
+    """세대 범위 이벤트가 문서의 현재 세대와 다르면 _OtherGeneration(판정 R14). 문서가 없으면 통과(전이가 거른다)."""
+    if event.generation is None or doc is None or not isinstance(doc.get("run"), dict):
+        return
+    current = generation_of(doc)
+    if event.generation != current:
+        raise _OtherGeneration(f"메시지 {event.generation}세대, 현재 {current}세대")
 
 
 def run_message_id(doc: dict[str, Any], *parts: str) -> str:
     """문서의 현재 세대로 여정 MessageId를 만든다(완료·타이머·resume 등, 판정 R12). 예: run_message_id(doc, "resume", at)."""
-    return message_id(doc["application_id"], _generation(doc), *parts)
+    return message_id(doc["application_id"], generation_of(doc), *parts)
 
 
 def _marker(cmd: Command, now: datetime, owner: str) -> dict[str, Any]:
@@ -346,12 +362,21 @@ def event_from_message(body: Mapping[str, Any], session_id: str | None = None) -
         token = body.get("token")
         if not isinstance(token, str) or not token:
             raise InvalidMessage(f"{kind} 메시지에 token 없음")
-        return application_id, Event(kind, token=token, payload=None if kind == "timer" else body.get("payload"))
+        payload = None if kind == "timer" else body.get("payload")
+        return application_id, Event(kind, token=token, payload=payload, generation=_body_generation(body))
     if kind == "resume":
-        return application_id, Event("resume")
+        return application_id, Event("resume", generation=_body_generation(body))
     if kind == "withdrawn":
         payload = body.get("payload")
         if payload is None:
             payload = {k: body[k] for k in ("consent_id", "requested_by") if k in body}
         return application_id, Event("withdrawn", payload=payload)
     raise InvalidMessage(f"알 수 없는 메시지 종류: {kind}")
+
+
+def _body_generation(body: Mapping[str, Any]) -> int:
+    """세대 범위 메시지의 세대. 없으면 1(판정 R14)."""
+    generation = body.get("generation", 1)
+    if type(generation) is not int or generation < 1:
+        raise InvalidMessage("generation은 1 이상의 정수")
+    return generation
