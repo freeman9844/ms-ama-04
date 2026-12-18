@@ -11,6 +11,7 @@ import httpx
 
 from agents.data_assembly import SourceError
 from agents.gateway import GatewayRunner, decision_base, gateway_enabled
+from agents.pretranslate import _OWNER_KEY
 from agents.runtime import FoundryAgents
 from agents.translator import TRANSLATE_MODEL, Translator
 from agents.txn_classify import DecisionClient
@@ -228,6 +229,14 @@ class CosmosStore:
                            f"SELECT * FROM c WHERE {unprocessed} AND c.received_at <= @bound", before_iso)
         limit = _parse_at(before_iso)
         return [d for d in docs if _at_or_before(d.get("received_at"), limit, invalid=True)]
+
+    def recent_changes(self, container: str, since_ts: int, until_ts: int) -> list[dict[str, Any]]:
+        """_ts(초)가 since_ts 이상 until_ts 이하인 문서의 {id, pk, _etag}만. 번역 요청 재발행용이다."""
+        key = _OWNER_KEY[container]
+        return list(self._db.get_container_client(container).query_items(
+            f"SELECT c.id, c.{key} AS pk, c._etag FROM c WHERE c._ts >= @since AND c._ts <= @until",
+            parameters=[{"name": "@since", "value": since_ts}, {"name": "@until", "value": until_ts}],
+            enable_cross_partition_query=True))
 
     def _query(self, container: str, sql: str, iso: str) -> list[dict[str, Any]]:
         return list(self._db.get_container_client(container).query_items(

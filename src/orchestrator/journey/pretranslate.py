@@ -12,7 +12,7 @@ from typing import Any
 
 from agents.data_assembly import case_entities
 from agents.pretranslate import (
-    active_scope, batches, extract, load_case_raw, owner_of, tokens_kept, translation_doc, translation_id, translation_scope,
+    SOURCES, active_scope, batches, extract, load_case_raw, owner_of, tokens_kept, translation_doc, translation_id, translation_scope,
 )
 from journey.activities import Deps
 from shared.lang import detect_lang
@@ -136,6 +136,17 @@ def _translate_batch(
             report["failed"] += 1
         else:
             report["translated"] += 1
+
+
+def handle_pretranslate(deps: Deps, body: dict[str, Any]) -> dict[str, int]:
+    """`pretranslate` 큐 메시지 처리. 문서를 읽어 번역한다. 문서가 없거나 메시지가 이상하면 건너뛴다."""
+    source, item_id, pk = body.get("source"), body.get("id"), body.get("pk")
+    if source not in SOURCES or not isinstance(item_id, str) or not isinstance(pk, str):
+        return dict.fromkeys(_COUNTS, 0)
+    doc = deps.store.read(source, item_id, pk)
+    if doc is None:
+        return dict.fromkeys(_COUNTS, 0)
+    return handle_changes(deps, source, [doc])
 
 
 def handle_changes(deps: Deps, source: str, docs: Sequence[Mapping[str, Any]]) -> dict[str, int]:

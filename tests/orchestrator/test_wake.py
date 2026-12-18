@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from agents.data_assembly import SourceError
+from agents.pretranslate import owner_of
 from journey.activities import Deps, assemble_data, request_consent
 from journey.consent import PROOFS_CONTAINER
 from journey.driver import event_from_message
@@ -77,6 +78,14 @@ class WakeStore(MemoryStore):
 
     def pending_raw_repairs(self):
         return []
+
+    def recent_changes(self, container, since_ts, until_ts):
+        """CosmosStore.recent_changes와 같다: _ts가 [since_ts, until_ts]인 문서의 {id, pk, _etag}."""
+        out = []
+        for d in self._docs(container):
+            if since_ts <= int(self.written[(container, d["id"])].timestamp()) <= until_ts:
+                out.append({"id": d["id"], "pk": owner_of(container, d), "_etag": str(self.etags[(container, d["id"])])})
+        return out
 
 
 class Mock:

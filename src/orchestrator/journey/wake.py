@@ -1,7 +1,8 @@
 """job-wake 한 회차(스펙 5.3, 5.4, 5.5b). 1분마다 도는 Container Apps Job이 부른다.
 
 - Service Bus가 켜져 있으면 1분 넘게 남은 신청 outbox를 다시 보내고, 만기된 신청 타이머(`run.wake_at`)와
-  30분 넘은 실행 중 표시(`run.running`)를 메시지로 깨운다. 꺼져 있으면(pause) 신청 여정은 멈춰 있으므로 건너뛴다.
+  30분 넘은 실행 중 표시(`run.running`)를 메시지로 깨운다. 또 2~10분 전에 바뀐 번역 대상 문서의 번역 요청을
+  같은 MessageId로 다시 보낸다. 꺼져 있으면(pause) 신청 여정은 멈춰 있으므로 건너뛴다.
 - 동의 명령 inbox와 동의 타이머는 버스와 관계없이 `ConsentDriver`로 직접 처리한다. 버스가 켜져 있으면
   inbox는 `consent` 큐 워커의 몫이라 2분 넘게 처리되지 않은 명령만 집는다.
 - 삭제 복구(`sweep_raw_repairs`)는 늘 돈다.
@@ -15,12 +16,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, TypeVar
 
 from agents.data_assembly import SourceError
+from agents.pretranslate import SOURCES
 from journey.activities import Deps, update_doc
 from journey.agent_steps import _result_envelope
 from journey.consent import sweep_raw_repairs
 from journey.consent_graph import ConsentDriver, ConsentEvent
 from journey.driver import CONTAINER, SAVE_ATTEMPTS, STALE_RUNNING, JourneyDriver, _failure, run_message_id
 from journey.graph import INLINE_STEPS, REMOTE_STEPS, _assemble_payload, _assess_payload, generation_of
+from journey.publishing import pretranslate_envelope
 from runtime.bus import BusSender, Envelope
 from shared.consent_inbox import INBOX_CONTAINER
 
@@ -28,6 +31,8 @@ log = logging.getLogger("journey.wake")
 JOURNEY_QUEUE = "journey"
 OUTBOX_GRACE = timedelta(minutes=1)
 INBOX_GRACE = timedelta(minutes=2)
+PRETRANSLATE_WINDOW = timedelta(minutes=10)
+PRETRANSLATE_GRACE = timedelta(minutes=2)
 # 동의 토큰 재발급의 영구 실패(철회·만료 401, 권한 403, 모르는 동의 404). 나머지(503, 연결 오류)는 다음 분에 다시 한다.
 PERMANENT_SOURCE_STATUS = frozenset({401, 403, 404})
 T = TypeVar("T")
@@ -37,7 +42,7 @@ def run_wake(deps: Deps, bus: BusSender | None, clock: Callable[[], datetime]) -
     """한 회차를 돈다. 항목별 처리 수를 돌려준다."""
     now = clock()
     store = deps.store
-    counts = dict.fromkeys(("journey_timers", "stale", "outbox", "consent_timers", "inbox", "repairs"), 0)
+    counts = dict.fromkeys(("journey_timers", "stale", "outbox", "pretranslate", "consent_timers", "inbox", "repairs"), 0)
     if bus is not None:
         journeys = JourneyDriver(deps, bus, clock)
         counts["outbox"] = _each("outbox", lambda: store.pending_outboxes((now - OUTBOX_GRACE).isoformat()),
@@ -46,6 +51,7 @@ def run_wake(deps: Deps, bus: BusSender | None, clock: Callable[[], datetime]) -
                                          lambda app: _send_timer(deps, bus, app, now))
         counts["stale"] = _each("stale", lambda: store.stale_runnings((now - STALE_RUNNING).isoformat()),
                                 lambda app: _resend_stale(deps, bus, app, now))
+        counts["pretranslate"] = _resend_pretranslate(deps, bus, now)
     consents = ConsentDriver(deps, bus, clock)
     before = None if bus is None else (now - INBOX_GRACE).isoformat()
     # 명령을 타이머보다 먼저 적용한다. 철회·목적 종료가 같은 회차의 만료 타이머보다 앞서야 사유가 맞다.
@@ -175,6 +181,30 @@ def _is_stale(started_at: str, now: datetime) -> bool:
         return now - datetime.fromisoformat(started_at) >= STALE_RUNNING
     except (TypeError, ValueError):
         return True
+
+
+# ---- 번역 요청 ----
+
+def _resend_pretranslate(deps: Deps, bus: BusSender, now: datetime) -> int:
+    """쓰기 시 발행이 유실됐을 수 있는 최근 변경 문서의 번역 요청을 같은 MessageId로 다시 보낸다(스펙 5.7).
+
+    창은 (now-10분, now-2분]이다. 방금 쓴 문서는 쓰기 경로가 보내 중복을 만들지 않게 2분 비우고, MessageId에
+    `_etag`가 있어 이미 보낸 요청은 Service Bus가 버린다.
+    """
+    since, until = int((now - PRETRANSLATE_WINDOW).timestamp()), int((now - PRETRANSLATE_GRACE).timestamp())
+    sent = 0
+    for source in SOURCES:
+        sent += _each(
+            "pretranslate", lambda source=source: [(source, c) for c in deps.store.recent_changes(source, since, until)],
+            lambda item: _send_pretranslate(bus, *item))
+    return sent
+
+
+def _send_pretranslate(bus: BusSender, source: str, change: dict[str, Any]) -> bool:
+    if not (change.get("id") and change.get("pk") and change.get("_etag")):
+        return False
+    bus.send(pretranslate_envelope(source, change["id"], change["pk"], change["_etag"]))
+    return True
 
 
 # ---- 동의 ----
