@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +15,7 @@ ENV = {
     "FOUNDRY_PROJECT_CAPHOST": "caphost-lending",
     "KEYVAULT_NAME": "kvx",
     "SERVICEBUS_NAME": "sb-x",
+    "WAKE_JOB_NAME": "job-wake",
     "DEPLOY_CAPHOST": "false",
 }
 NOT_FOUND = OpsError("(ResourceNotFound) The resource was not found")
@@ -22,93 +24,132 @@ NOT_FOUND = OpsError("(ResourceNotFound) The resource was not found")
 IDLE = json.dumps({"activeMessageCount": 0, "scheduledMessageCount": 0, "deadLetterMessageCount": 4})
 BUSY = json.dumps({"activeMessageCount": 2, "scheduledMessageCount": 0})
 SCHEDULED = json.dumps({"activeMessageCount": 0, "scheduledMessageCount": 1})
+WAKE_TEMPLATE = {"containers": [{"name": "wake", "image": "acr.io/runtime:t", "args": ["wake"],
+                                 "env": [{"name": "COSMOS_DATABASE", "value": "lending"}]}]}
+BUS_FLAGS = ("SERVICEBUS_ENABLED", "SERVICEBUS_DRAINING")
 
 
-def _bus(fake_runner, queue_counts, subscription_counts=(IDLE,)):
-    return (fake_runner(ENV)
+def _bus(fake_runner, queue_counts, subscription_counts=(IDLE,), outbox=("Succeeded",), env=ENV):
+    """outbox: 비우기 확인 job 실행 상태(판정 R17, 0건이면 exit 0 → Succeeded, 남으면 exit 3 → Failed)."""
+    return (fake_runner(env)
             .on("az", "servicebus", "namespace", "list", results=['["sb-x"]'])
             .on("az", "servicebus", "queue", "list", results=['["journey", "agent-assess"]'])
             .on("az", "servicebus", "topic", "subscription", "list", results=['["console"]'])
             .on("az", "servicebus", "topic", "subscription", "show", results=list(subscription_counts))
             .on("az", "servicebus", "topic", "list", results=['["translations"]'])
-            .on("az", "servicebus", "queue", "show", results=list(queue_counts)))
+            .on("az", "servicebus", "queue", "show", results=list(queue_counts))
+            .on("az", "containerapp", "job", "show", results=[json.dumps(WAKE_TEMPLATE)])
+            .on("az", "containerapp", "job", "execution", "show", results=list(outbox))
+            .on("az", "rest", results=['{"name": "job-wake-o1"}']))
 
 
-def test_pause_deletes_endpoint_then_namespace_after_provisioning(fake_runner):
+def _steps(runner):
+    """Service Bus 플래그 설정과 프로비저닝 순서."""
+    return [("set", c[3], c[4]) if c[:3] == ["azd", "env", "set"] else ("provision",) for c in runner.calls
+            if (c[:3] == ["azd", "env", "set"] and c[3] in BUS_FLAGS) or c[:2] == ["azd", "provision"]]
+
+
+def _job_args(runner):
+    bodies = []
+
+    def call(args, *, stream=False):
+        if args[:2] == ["az", "rest"]:
+            bodies.append(json.loads(Path(args[args.index("--body") + 1][1:]).read_text(encoding="utf-8")))
+        return runner(args, stream=stream)
+
+    return call, bodies
+
+
+DRAINED = [("set", "SERVICEBUS_DRAINING", "true"), ("provision",),
+           ("set", "SERVICEBUS_ENABLED", "false"), ("set", "SERVICEBUS_DRAINING", "false"), ("provision",)]
+RESTORED = [("set", "SERVICEBUS_DRAINING", "true"), ("provision",),
+            ("set", "SERVICEBUS_DRAINING", "false"), ("provision",)]
+
+
+def test_pause_drains_then_deletes_endpoint_and_namespace_then_disables(fake_runner):
+    # 판정 R16: DRAINING=true로 콘솔 쓰기만 막고(워커·job-wake는 버스 유지) 비운 뒤 지우고, 마지막에 끈다.
     runner = _bus(fake_runner, [IDLE])
-    assert pause(runner, pending_outboxes=lambda: 0) is True
-    assert runner.env["SERVICEBUS_ENABLED"] == "false"
+    call, bodies = _job_args(runner)
+    assert pause(call, sleep=lambda s: None) is True
+    assert _steps(runner) == DRAINED
+    provisions = [i for i, c in enumerate(runner.calls) if c[:2] == ["azd", "provision"]]
     pe = runner.index("az", "network", "private-endpoint", "delete")
     assert runner.calls[pe][runner.calls[pe].index("-n") + 1] == "pe-sb-x-namespace"
-    assert runner.index("azd", "provision") < pe < runner.index("az", "servicebus", "namespace", "delete")
+    assert provisions[0] < pe < runner.index("az", "servicebus", "namespace", "delete") < provisions[1]
+    # 판정 R17: outbox 확인은 운영자 PC가 아니라 job-wake 1회 실행(outbox-pending)으로 VNet 안에서 한다.
+    assert bodies[0]["containers"][0]["args"] == ["outbox-pending"]
+    url = runner.commands("az", "rest")[0]
+    assert "/jobs/job-wake/start?" in url[url.index("--url") + 1]
 
 
 def test_pause_waits_for_drain_then_deletes(fake_runner):
-    # 콘솔 쓰기를 먼저 503으로 막고(프로비저닝), 큐·구독·outbox가 빌 때까지 기다린 뒤에만 삭제한다.
-    runner = _bus(fake_runner, [BUSY, IDLE, SCHEDULED, IDLE, IDLE, IDLE])
-    outbox = iter([0, 0, 1, 0])
+    # 큐·구독이 비어야 outbox 확인 job을 띄우고, outbox도 비면(exit 0) 지운다.
+    runner = _bus(fake_runner, [BUSY, IDLE, SCHEDULED, IDLE, IDLE, IDLE, IDLE, IDLE],
+                  outbox=["Running", "Failed", "Succeeded"])
     sleeps = []
-    assert pause(runner, pending_outboxes=lambda: next(outbox), sleep=sleeps.append, poll_s=15) is True
-    assert sleeps == [15, 15, 15]
-    disabled = next(i for i, c in enumerate(runner.calls) if c[:5] == ["azd", "env", "set", "SERVICEBUS_ENABLED",
-                                                                       "false"])
-    provision = runner.index("azd", "provision")
+    assert pause(runner, sleep=sleeps.append, poll_s=15, job_poll_s=1) is True
+    assert sleeps == [15, 15, 1, 15]
+    assert len(runner.commands("az", "rest")) == 2
     first_check = runner.index("az", "servicebus", "queue", "show")
-    delete = runner.index("az", "servicebus", "namespace", "delete")
-    assert disabled < provision < first_check < delete
-    assert len(runner.commands("azd", "provision")) == 1
+    assert runner.index("azd", "provision") < first_check < runner.index("az", "servicebus", "namespace", "delete")
+    assert _steps(runner) == DRAINED
     show = runner.commands("az", "servicebus", "queue", "show")[0]
     assert show[show.index("--query") + 1] == "countDetails"
     sub = runner.commands("az", "servicebus", "topic", "subscription", "show")[0]
     assert sub[sub.index("--topic-name") + 1] == "translations" and sub[sub.index("-n") + 1] == "console"
 
 
-def test_pause_refuses_when_queues_do_not_drain(fake_runner):
+def test_pause_timeout_restores_draining_false(fake_runner):
     runner = _bus(fake_runner, [BUSY])
     with pytest.raises(OpsError, match="pause 거부: 남은 메시지"):
-        pause(runner, pending_outboxes=lambda: 0, drain_timeout_s=30, poll_s=15, sleep=lambda s: None)
+        pause(runner, drain_timeout_s=30, poll_s=15, sleep=lambda s: None)
     assert runner.commands("az", "servicebus", "namespace", "delete") == []
     assert runner.commands("az", "network", "private-endpoint", "delete") == []
-    assert runner.env["SERVICEBUS_ENABLED"] == "true"
-    provisions = [i for i, c in enumerate(runner.calls) if c[:2] == ["azd", "provision"]]
-    assert len(provisions) == 2
-    assert provisions[1] > max(i for i, c in enumerate(runner.calls) if c[:4] == ["az", "servicebus", "queue", "show"])
+    assert _steps(runner) == RESTORED
+    assert runner.env["SERVICEBUS_DRAINING"] == "false" and "SERVICEBUS_ENABLED" not in runner.env
+    last_check = max(i for i, c in enumerate(runner.calls) if c[:4] == ["az", "servicebus", "queue", "show"])
+    assert [i for i, c in enumerate(runner.calls) if c[:2] == ["azd", "provision"]][1] > last_check
 
 
 def test_pause_refuses_when_outbox_pending(fake_runner):
-    runner = _bus(fake_runner, [IDLE])
-    with pytest.raises(OpsError, match="pause 거부: 남은 메시지.*outbox 3"):
-        pause(runner, pending_outboxes=lambda: 3, drain_timeout_s=15, poll_s=15, sleep=lambda s: None)
+    runner = _bus(fake_runner, [IDLE], outbox=["Failed"])
+    with pytest.raises(OpsError, match="pause 거부: 남은 메시지.*outbox.*job-wake-o1"):
+        pause(runner, drain_timeout_s=15, poll_s=15, sleep=lambda s: None)
     assert runner.commands("az", "servicebus", "namespace", "delete") == []
-    assert runner.env["SERVICEBUS_ENABLED"] == "true"
-    assert len(runner.commands("azd", "provision")) == 2
+    assert _steps(runner) == RESTORED
 
 
-def test_pause_restores_service_bus_when_drain_check_fails(fake_runner):
-    runner = _bus(fake_runner, [IDLE])
-
-    def unreachable():
-        raise ConnectionError("cosmos private endpoint")
-
-    with pytest.raises(OpsError, match="pause 거부"):
-        pause(runner, pending_outboxes=unreachable, sleep=lambda s: None)
+def test_pause_restores_when_drain_check_fails(fake_runner):
+    runner = _bus(fake_runner, [IDLE]).on("az", "containerapp", "job", "show", results=[OpsError("forbidden")])
+    runner._responses.insert(0, runner._responses.pop())
+    with pytest.raises(OpsError, match="pause 거부: 남은 메시지 확인 실패"):
+        pause(runner, sleep=lambda s: None)
     assert runner.commands("az", "servicebus", "namespace", "delete") == []
-    assert runner.env["SERVICEBUS_ENABLED"] == "true"
+    assert _steps(runner) == RESTORED
+
+
+def test_pause_needs_wake_job_before_draining(fake_runner):
+    env = {k: v for k, v in ENV.items() if k != "WAKE_JOB_NAME"}
+    runner = _bus(fake_runner, [IDLE], env=env)
+    with pytest.raises(OpsError, match="WAKE_JOB_NAME"):
+        pause(runner, sleep=lambda s: None)
+    assert _steps(runner) == []
 
 
 def test_pause_is_idempotent_when_already_deleted(fake_runner):
     runner = fake_runner(ENV).on("az", "servicebus", "namespace", "list", results=["[]"])
-    assert pause(runner, pending_outboxes=lambda: 1 / 0) is False
+    assert pause(runner) is False
     assert runner.commands("az", "servicebus", "namespace", "delete") == []
-    assert len(runner.commands("azd", "provision")) == 1
+    assert runner.commands("az", "rest") == []
+    assert _steps(runner) == [("set", "SERVICEBUS_ENABLED", "false"), ("set", "SERVICEBUS_DRAINING", "false"),
+                              ("provision",)]
 
 
 def test_resume_enables_service_bus_and_provisions(fake_runner):
-    runner = fake_runner({**ENV, "SERVICEBUS_ENABLED": "false"})
+    runner = fake_runner({**ENV, "SERVICEBUS_ENABLED": "false", "SERVICEBUS_DRAINING": "true"})
     resume(runner)
-    assert runner.env["SERVICEBUS_ENABLED"] == "true"
-    assert len(runner.commands("azd", "provision")) == 1
-
+    assert _steps(runner) == [("set", "SERVICEBUS_ENABLED", "true"), ("set", "SERVICEBUS_DRAINING", "false"),
+                              ("provision",)]
 
 def test_teardown_requires_matching_confirmation(fake_runner):
     runner = fake_runner(ENV)
@@ -227,7 +268,7 @@ def test_teardown_targets_azd_subscription_not_cli_default(fake_runner):
 
 def test_pause_targets_azd_subscription(fake_runner):
     runner = _bus(fake_runner, [IDLE])
-    pause(runner, pending_outboxes=lambda: 0)
+    pause(runner, sleep=lambda s: None)
     _assert_scoped_to(runner, "sub-azd")
 
 

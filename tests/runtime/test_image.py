@@ -29,7 +29,7 @@ def test_dockerfile_copies_everything_the_workers_import(tmp_path):
         f"sys.path[:] = [p for p in sys.path if p in {keep!r} or not (pathlib.Path(p) / 'shared').is_dir()]; "
         "sys.modules.update({m: None for m in ('azure.durable_functions', 'azure.functions', 'azure.storage.queue')}); "
         "import runtime.__main__, runtime.worker, journey.adapters, journey.wake, journey.publishing, "
-        "journey.agent_steps, journey.consent_graph, journey.monitoring"
+        "journey.agent_steps, journey.consent_graph, journey.monitoring, runtime.cutover"
     )
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(keep)}
     result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True)

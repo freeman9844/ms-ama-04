@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import UTC, datetime
 from typing import Callable
 
 from ops import sre_agent
 from ops.azcli import OpsError, Runner, is_not_found, subscription_runner
 from ops.azdenv import get_env, provision, set_env
+from ops.jobs import start_job, wait_status
 from ops.window import ensure_caphost_skip
 
 CAPHOST_API_VERSION = "2025-04-01-preview"
@@ -45,61 +45,81 @@ def _remaining(az: Runner, group: str, namespace: str) -> list[str]:
     return left
 
 
-def _cosmos_outboxes(env: dict[str, str]) -> Callable[[], int]:
-    from ops.cutover import cosmos_store
+def _set_bus(runner: Runner, **flags: bool) -> None:
+    for name, value in flags.items():
+        set_env(runner, f"SERVICEBUS_{name.upper()}", "true" if value else "false")
 
-    store = cosmos_store(env)
-    return lambda: len(store.pending_outboxes(datetime.now(UTC).isoformat()))
+
+def _outbox_empty(az: Runner, env: dict[str, str], *, sleep: Callable[[float], None], poll_s: float,
+                  poll_limit: int) -> tuple[bool, str]:
+    """job-wake를 `outbox-pending`으로 한 번 실행해 VNet 안에서 신청 outbox를 센다(판정 R17).
+
+    0건이면 exit 0(Succeeded), 남았으면 exit 3(Failed)이다. 확인 자체가 실패해도 Failed라 "비지 않음"으로 본다.
+    """
+    group, job = env["AZURE_RESOURCE_GROUP"], env["WAKE_JOB_NAME"]
+    execution = start_job(az, env, group, job, args=["outbox-pending"])
+    status = wait_status(az, env, group, job, execution, sleep=sleep, poll_wait=poll_s, poll_limit=poll_limit,
+                         label="outbox 확인 job")
+    return status == "Succeeded", execution
 
 
 def pause(runner: Runner, *, drain_timeout_s: float = 900, poll_s: float = 15,
-          sleep: Callable[[float], None] = time.sleep,
-          pending_outboxes: Callable[[], int] | None = None) -> bool:
-    """Service Bus Premium(월 약 $677)을 비운 뒤 삭제합니다. 삭제했으면 True, 이미 없으면 False.
+          sleep: Callable[[float], None] = time.sleep, job_poll_s: float = 5, job_poll_limit: int = 120) -> bool:
+    """Service Bus Premium(월 약 $677)을 비운 뒤 삭제합니다. 삭제했으면 True, 이미 없으면 False(판정 R16).
 
-    1) SERVICEBUS_ENABLED=false로 프로비저닝해 콘솔 쓰기를 503으로 막고, 2) 모든 큐·구독의 활성·예약 메시지와
-    신청 outbox(`pending_outboxes`, 기본은 Cosmos 조회)가 0이 될 때까지 기다린 뒤, 3) 네임스페이스를 지웁니다.
-    drain_timeout_s 안에 비지 않거나 확인이 실패하면 Service Bus를 다시 켜고(프로비저닝) OpsError로 거부합니다.
+    1) SERVICEBUS_DRAINING=true로 프로비저닝해 콘솔·opsjob·smoke 쓰기만 503으로 막고(워커·job-wake는 버스 유지),
+    2) 모든 큐·구독의 활성·예약 메시지가 0이고 신청 outbox도 0일 때까지(job-wake `outbox-pending`, VNet 안) 기다린 뒤,
+    3) Private Endpoint와 네임스페이스를 지우고 4) SERVICEBUS_ENABLED=false, DRAINING=false로 프로비저닝합니다.
+    drain_timeout_s 안에 비지 않거나 확인이 실패하면 DRAINING=false로 되돌려 프로비저닝하고 OpsError로 거부합니다.
     """
     env = get_env(runner)
     group, namespace = env["AZURE_RESOURCE_GROUP"], env["SERVICEBUS_NAME"]
     az = subscription_runner(runner, env)
     ensure_caphost_skip(runner, env)
-    existing = _names(az, ["az", "servicebus", "namespace", "list", "-g", group])
-    set_env(runner, "SERVICEBUS_ENABLED", "false")
-    provision(runner)  # 콘솔 쓰기 503, SERVICEBUS_FQDN·smoke 설정 등 출력을 pause 상태로 갱신
-    if namespace not in existing:
+    if namespace not in _names(az, ["az", "servicebus", "namespace", "list", "-g", group]):
+        _set_bus(runner, enabled=False, draining=False)
+        provision(runner)
         return False
+    if not env.get("WAKE_JOB_NAME"):
+        raise OpsError("azd 환경에 WAKE_JOB_NAME이 없습니다. outbox 비우기 확인에 job-wake가 필요합니다. "
+                       "인프라 갱신(azd provision) 후 다시 실행하세요.")
+    _set_bus(runner, draining=True)
+    provision(runner)  # 콘솔 쓰기 503. 워커·job-wake는 남은 메시지와 outbox를 계속 보낸다.
     try:
-        outboxes = pending_outboxes or _cosmos_outboxes(env)
         checks = int(drain_timeout_s // poll_s) + 1
         for attempt in range(checks):
             left = _remaining(az, group, namespace)
-            outbox = outboxes()
-            if outbox:
-                left.append(f"outbox {outbox}")
+            if not left:
+                # outbox가 보내지면 큐에 다시 쌓이므로 큐·구독이 빌 때만 확인한다.
+                empty, execution = _outbox_empty(az, env, sleep=sleep, poll_s=job_poll_s,
+                                                 poll_limit=job_poll_limit)
+                if not empty:
+                    left.append(f"outbox 남음 또는 확인 실패(실행 {execution})")
             if not left:
                 break
             if attempt < checks - 1:
                 sleep(poll_s)
         else:
             raise OpsError(f"pause 거부: 남은 메시지 {', '.join(left)} ({drain_timeout_s:g}초 대기). "
-                           "Service Bus를 다시 켰습니다.")
+                           "SERVICEBUS_DRAINING=false로 되돌렸습니다.")
     except Exception as err:
-        set_env(runner, "SERVICEBUS_ENABLED", "true")
+        _set_bus(runner, draining=False)
         provision(runner)
         if isinstance(err, OpsError) and str(err).startswith("pause 거부"):
             raise
         raise OpsError(f"pause 거부: 남은 메시지 확인 실패({type(err).__name__}: {err}). "
-                       "Service Bus를 다시 켰습니다.") from err
+                       "SERVICEBUS_DRAINING=false로 되돌렸습니다.") from err
     _ignore_not_found(lambda: az(["az", "network", "private-endpoint", "delete", "-g", group,
                                   "-n", f"pe-{namespace}-namespace"]))
     az(["az", "servicebus", "namespace", "delete", "-g", group, "-n", namespace], stream=True)
+    _set_bus(runner, enabled=False, draining=False)
+    provision(runner)  # SERVICEBUS_FQDN·KEDA 규칙 제거, 콘솔은 계속 503
     return True
+
 
 def resume(runner: Runner) -> None:
     ensure_caphost_skip(runner, get_env(runner))
-    set_env(runner, "SERVICEBUS_ENABLED", "true")
+    _set_bus(runner, enabled=True, draining=False)
     provision(runner)
 
 
