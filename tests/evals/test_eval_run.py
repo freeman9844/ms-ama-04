@@ -539,6 +539,12 @@ class _SandboxGroup:
         sandbox.sandbox_id = sandbox_id
         return sandbox
 
+    def get_sandbox(self, sandbox_id):
+        from agents.sandbox import EGRESS_POLICY
+
+        # 실제 서비스처럼 생성 때 받은 egress 차단 정책을 돌려준다(SandboxRunner.open이 확인한다).
+        return {"id": sandbox_id, "state": "Running", "egressPolicy": dict(EGRESS_POLICY)}
+
     def get_sandbox_client(self, sandbox_id):
         group = self
 

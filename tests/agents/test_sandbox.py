@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict
 
 from agents.runtime import AgentError, AgentSpec, FoundryAgents
 from agents.sandbox import (
+    AUTO_DELETE_S,
+    EGRESS_POLICY,
     SANDBOX_API_VERSION,
     STDERR_LIMIT,
     STDOUT_LIMIT,
@@ -18,6 +20,7 @@ from agents.sandbox import (
     RestSandboxGroupClient,
     SandboxHttpError,
     SandboxRunner,
+    egress_locked,
 )
 from agents.underwriting_specs import ANALYST_TOOLS, RUN_PYTHON_TOOL, analyst_spec, analyst_tools
 from journey.activities import Deps
@@ -107,8 +110,8 @@ class FakeSandbox:
 class FakeGroup:
     """SDK SandboxGroupClient 모양의 가짜. 실제 Azure 리소스는 만들지 않는다."""
 
-    def __init__(self, *, fail_create=False, fail_wait=False, result=None):
-        self.fail_create, self.fail_wait = fail_create, fail_wait
+    def __init__(self, *, fail_create=False, fail_wait=False, result=None, egress=EGRESS_POLICY):
+        self.fail_create, self.fail_wait, self.egress = fail_create, fail_wait, egress
         self.result = result or ExecResult("4\n", "", 0)
         self.created: list[dict] = []
         self.live: set[str] = set()
@@ -131,7 +134,7 @@ class FakeGroup:
     def get_sandbox(self, sandbox_id):
         if sandbox_id not in self.live:
             raise NotFound()
-        return {"id": sandbox_id, "state": "Running"}
+        return {"id": sandbox_id, "state": "Running", "egressPolicy": deepcopy(self.egress)}
 
 
 def foundry(fake: FakeFoundry, group: FakeGroup | None = None) -> FoundryAgents:
@@ -213,8 +216,9 @@ def test_run_python_handler_rejects_empty_code():
     assert run.tool_calls[0].output == {"error": "invalid_arguments"} and group.commands == []
 
 
-@pytest.mark.parametrize("group", [FakeGroup(fail_create=True), FakeGroup(fail_wait=True)],
-                         ids=["create", "wait"])
+@pytest.mark.parametrize("group", [FakeGroup(fail_create=True), FakeGroup(fail_wait=True),
+                                   FakeGroup(egress={"defaultAction": "Allow"})],
+                         ids=["create", "wait", "egress-open"])
 def test_sandbox_open_failure_is_agent_error_with_no_leftover(group):
     fake = FakeFoundry()
     registered = []
@@ -227,7 +231,7 @@ def test_sandbox_open_failure_is_agent_error_with_no_leftover(group):
     assert "sb-secret" not in str(e.value) and "sb1" not in str(e.value)
     assert e.value.conversation_id == "conv_1" and e.value.containers == ()
     assert registered == [] and fake.paths("POST", "/responses") == []
-    # 만들어졌다가 Running이 되지 못한 Sandbox는 그 자리에서 지운다.
+    # 만들어졌다가 Running이 되지 못했거나 egress 차단을 확인하지 못한 Sandbox는 그 자리에서 지운다.
     assert group.live == set()
     assert group.deleted == (["sb1"] if group.created else [])
 
@@ -332,7 +336,7 @@ def test_sandbox_target_without_runner_stays_failed():
 
 def test_rest_client_matches_documented_endpoints():
     seen: list[httpx.Request] = []
-    states = iter(["Creating", "Running", "Stopped", "Running"])
+    states = iter(["Creating", "Running", "Running", "Stopped", "Running"])
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
@@ -340,7 +344,9 @@ def test_rest_client_matches_documented_endpoints():
         if request.method == "POST" and path.endswith("/sandboxes"):
             return httpx.Response(201, json={"id": "sb1", "state": "Creating"})
         if request.method == "GET" and path.endswith("/sandboxes/sb1"):
-            return httpx.Response(200, json={"id": "sb1", "state": next(states)})
+            # 서비스는 정책을 http 절로 정규화해 돌려줄 수 있다.
+            return httpx.Response(200, json={"id": "sb1", "state": next(states), "egressPolicy": {
+                "http": {"defaultAction": "Deny", "rules": [], "trafficInspection": "Full"}}})
         if request.method == "GET":
             return httpx.Response(404, json={"error": {"message": "sb-missing"}})
         if path.endswith("/executeShellCommand"):
@@ -366,9 +372,15 @@ def test_rest_client_matches_documented_endpoints():
     create = json.loads(seen[0].content)
     assert create["sourcesRef"] == {"diskImage": {"id": "img-1"}}
     assert create["resources"] == {"cpu": "1000m", "memory": "2048Mi"} and create["labels"]["app"] == "amalend"
+    # 스펙 5.8: egress 기본 차단(비HTTP 포함)과 유휴 일시정지·자동 삭제를 생성 요청에 싣는다.
+    assert create["egressPolicy"] == {"defaultAction": "Deny", "rules": [], "trafficInspection": "Full",
+                                      "enforcementMode": "Enforced"}
+    assert create["lifecycle"] == {
+        "autoSuspendPolicy": {"enabled": True, "interval": 300, "mode": "Memory"},
+        "autoDeletePolicy": {"enabled": True, "deleteIntervalInSeconds": AUTO_DELETE_S, "trigger": "AfterSuspend"}}
     calls = [(r.method, r.url.path.rsplit("/sb1", 1)[-1]) for r in seen]
     assert calls == [("POST", "/subscriptions/sub/resourceGroups/rg/sandboxGroups/grp/sandboxes"),
-                     ("GET", ""), ("GET", ""), ("GET", ""), ("POST", "/resume"), ("GET", ""),
+                     ("GET", ""), ("GET", ""), ("GET", ""), ("GET", ""), ("POST", "/resume"), ("GET", ""),
                      ("POST", "/files"), ("POST", "/executeShellCommand")]
     write = seen[-2]
     assert write.content == code.encode() and write.url.params["createDirs"] == "true"
@@ -404,3 +416,23 @@ def test_agent_settings_wires_sandbox_only_when_configured():
         agent_settings({**base, "ANALYST_CODE_RUNTIME": "docker"}, token)
     with pytest.raises(ValueError):
         agent_settings({"SANDBOX_GROUP": "grp"}, token)
+
+
+@pytest.mark.parametrize("policy, locked", [
+    (EGRESS_POLICY, True),
+    ({"defaultAction": "Deny"}, True),
+    ({"http": {"defaultAction": "Deny", "rules": [], "enforcementMode": "Enforced"}}, True),
+    (None, False),
+    ({}, False),
+    ({"defaultAction": "Allow"}, False),
+    ({"defaultAction": "Deny", "enforcementMode": "Audit"}, False),
+    ({"defaultAction": "Deny", "trafficInspection": "Partial"}, False),
+    ({"defaultAction": "Deny", "trafficInspection": "None"}, False),
+    ({"defaultAction": "Deny", "rules": [{"match": {"host": "*"}, "action": {"type": "Allow"}}]}, False),
+    ({"defaultAction": "Deny", "hostRules": [{"pattern": "*", "action": "Allow"}]}, False),
+    ({"http": {"defaultAction": "Deny"}, "defaultAction": "Allow"}, False),
+    ({"defaultAction": "Deny", "transportRules": {"defaultAction": "Allow", "rules": []}}, False),
+], ids=["sent", "minimal", "http-section", "missing", "empty", "allow", "audit", "partial", "no-inspection",
+        "allow-rule", "host-rule", "mixed", "transport-allow"])
+def test_egress_locked_accepts_only_deny_all_enforced(policy, locked):
+    assert egress_locked({"id": "sb1", "egressPolicy": policy}) is locked

@@ -5,10 +5,16 @@ SDK와 같은 메서드 모양(create_sandbox·get_sandbox·get_sandbox_client, 
 write_file·exec·delete)을 httpx로 문서의 REST 경로에 맞춰 구현했다(`RestSandboxGroupClient`).
 런타임이 3.13이 되면 client_factory만 SDK의 SandboxGroupClient로 바꿔 끼우면 된다.
 코드는 파일로 써서 고정 명령으로 실행하고 명령 문자열에 끼워 넣지 않는다. 로그에 ID·코드를 남기지 않는다.
+
+격리(스펙 5.8): Sandbox Group ARM 리소스(2026-07-01)에는 네트워크 속성이 없어, egress 차단과 자동 삭제는 sandbox 생성
+요청(데이터 평면 egressPolicy·lifecycle)에 싣는다. 생성 뒤 서비스가 돌려준 egressPolicy가 전면 차단인지 다시 확인하고,
+아니면 sandbox를 지우고 실행을 거부한다(fail closed). 필드 근거: SDK azure-containerapps-sandbox 1.0.0b2의
+EgressPolicy·LifecyclePolicy·AutoDeletePolicy 타입과 learn.microsoft.com/azure/container-apps/sandboxes-egress-policies.
 """
 
 import time
 import uuid
+from copy import deepcopy
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -26,6 +32,15 @@ SANDBOX_API_VERSION = "2026-09-01-preview"
 OPEN_TIMEOUT_S = 180
 WORKDIR = "/tmp/amalend"
 LABELS = {"app": "amalend", "role": "underwriting-analyst"}
+# 모든 HTTP(S)를 막고(규칙 없음) Full 검사로 비HTTP(TCP·UDP)도 막는다. Audit은 기록만 하므로 Enforced를 못 박는다.
+EGRESS_POLICY = {"defaultAction": "Deny", "rules": [], "trafficInspection": "Full", "enforcementMode": "Enforced"}
+AUTO_SUSPEND_S = 300
+# 정상 경로는 실행 직후 지운다. 생성 응답을 못 받아 추적되지 않는 sandbox도 유휴 일시정지 뒤 이 시간이 지나면 지워진다.
+AUTO_DELETE_S = 900
+LIFECYCLE = {
+    "autoSuspendPolicy": {"enabled": True, "interval": AUTO_SUSPEND_S, "mode": "Memory"},
+    "autoDeletePolicy": {"enabled": True, "deleteIntervalInSeconds": AUTO_DELETE_S, "trigger": "AfterSuspend"},
+}
 _RESUMABLE = {"stopped", "suspended", "idle"}
 _FAILED = {"failed", "deleting", "stopfailed"}
 
@@ -77,6 +92,35 @@ def sandbox_from_env(env: Mapping[str, str], token: Callable[[], str]) -> tuple[
     return runtime, runner
 
 
+def egress_locked(sandbox: Mapping[str, Any]) -> bool:
+    """서비스가 돌려준 egressPolicy가 전면 차단(기본 Deny, 허용 규칙 없음, Full 검사, 강제)인지.
+
+    정책은 최상위 또는 http 절로 올 수 있다. 확인할 수 없는 모양은 모두 False다.
+    """
+    policy = sandbox.get("egressPolicy")
+    if not isinstance(policy, Mapping):
+        return False
+    http = policy.get("http")
+    if http is not None and not isinstance(http, Mapping):
+        return False
+    sections = [s for s in (policy, http) if s]
+    actions = [s["defaultAction"] for s in sections if "defaultAction" in s]
+    if not actions or any(a != "Deny" for a in actions):
+        return False
+    for section in sections:
+        if section.get("rules") or section.get("hostRules"):
+            return False
+        if section.get("trafficInspection", "Full") != "Full":
+            return False
+        if section.get("enforcementMode", "Enforced") != "Enforced":
+            return False
+    transport = policy.get("transportRules")
+    if transport is not None and (not isinstance(transport, Mapping) or transport.get("defaultAction") != "Deny"
+                                  or transport.get("rules")):
+        return False
+    return True
+
+
 def is_sandbox_target(target: str) -> bool:
     return isinstance(target, str) and target.startswith(SANDBOX_PREFIX)
 
@@ -117,6 +161,8 @@ class SandboxRunner:
         sandbox = self._group().create_sandbox(cpu=self._cpu, memory=self._memory, labels=dict(LABELS), **self._source)
         try:
             sandbox.wait_for_running(timeout=OPEN_TIMEOUT_S)
+            if not egress_locked(self._group().get_sandbox(sandbox.sandbox_id)):
+                raise SandboxIsolationError("sandbox egress block not confirmed")
         except Exception:
             # 기록 전이라 아무도 지우지 않을 대상이다. 정리 실패는 삼키고 원래 예외를 올린다.
             try:
@@ -156,6 +202,10 @@ class SandboxRunner:
         except Exception as e:  # noqa: BLE001
             return False if _not_found(e) else None
         return True
+
+
+class SandboxIsolationError(RuntimeError):
+    """생성한 sandbox에 egress 차단이 걸렸는지 확인하지 못했다. 코드를 실행하지 않는다."""
 
 
 class SandboxHttpError(RuntimeError):
@@ -213,7 +263,8 @@ class RestSandboxGroupClient:
         body: dict[str, Any] = {
             "sourcesRef": {"diskImage": image},
             "resources": {"cpu": cpu, "memory": memory},
-            "lifecycle": {"autoSuspendPolicy": {"enabled": True, "interval": 300, "mode": "Memory"}},
+            "egressPolicy": deepcopy(EGRESS_POLICY),
+            "lifecycle": deepcopy(LIFECYCLE),
         }
         if labels:
             body["labels"] = labels

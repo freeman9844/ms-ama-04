@@ -223,10 +223,49 @@ def test_pause_restores_when_drain_check_fails(fake_runner):
 @pytest.mark.parametrize("key", ["WAKE_JOB_NAME", "LOG_ANALYTICS_CUSTOMER_ID"])
 def test_pause_needs_wake_job_before_draining(fake_runner, key):
     env = {k: v for k, v in ENV.items() if k != key}
-    runner = _bus(fake_runner, [IDLE], env=env)
+    # job-wake가 이미 있으면(출력만 못 남긴 프로비저닝) 컷오버 전으로 보지 않는다.
+    runner = _bus(fake_runner, [IDLE], env=env).on("az", "containerapp", "job", "list", results=['["job-wake"]'])
     with pytest.raises(OpsError, match=key):
         pause(runner, sleep=lambda s: None)
     assert _steps(runner) == []
+    assert runner.commands("az", "servicebus", "namespace", "delete") == []
+
+
+def _pre_cutover(fake_runner, queue_counts=(IDLE,), jobs='["job-ops", "job-eval"]',
+                 apps='["ca-console", "ca-policy"]'):
+    env = {k: v for k, v in ENV.items() if k != "WAKE_JOB_NAME"}
+    return (_bus(fake_runner, list(queue_counts), env=env)
+            .on("az", "containerapp", "job", "list", results=[jobs])
+            .on("az", "containerapp", "list", results=[apps]))
+
+
+def test_pause_before_cutover_deletes_without_wake_job(fake_runner):
+    # 컷오버 전(Durable만 돎, 워커·job-wake 없음)에는 outbox가 없으니 드레인 없이 지운다.
+    runner = _pre_cutover(fake_runner)
+    assert pause(runner, sleep=lambda s: None) is True
+    assert _steps(runner) == [("set", "SERVICEBUS_ENABLED", "false"), ("set", "SERVICEBUS_DRAINING", "false"),
+                              ("provision",)]
+    assert runner.commands("az", "rest") == [] and runner.commands("az", "containerapp", "job", "start") == []
+    assert (runner.index("az", "servicebus", "queue", "show") < runner.index("az", "servicebus", "namespace", "delete")
+            < runner.index("az", "monitor", "metrics", "alert", "delete") < runner.index("azd", "provision"))
+    jobs = runner.commands("az", "containerapp", "job", "list")[0]
+    assert jobs[jobs.index("-g") + 1] == "rg-amalend" and jobs[jobs.index("--subscription") + 1] == "sub-azd"
+
+
+def test_pause_before_cutover_refuses_when_messages_left(fake_runner):
+    runner = _pre_cutover(fake_runner, queue_counts=[BUSY])
+    with pytest.raises(OpsError, match="pause 거부: 남은 메시지 journey 활성 2"):
+        pause(runner, sleep=lambda s: None)
+    assert runner.commands("az", "servicebus", "namespace", "delete") == [] and _steps(runner) == []
+
+
+@pytest.mark.parametrize("jobs, apps", [('["job-wake"]', "[]"), ("[]", '["ca-console", "wk-journey"]')],
+                         ids=["wake-job", "worker"])
+def test_pause_without_wake_env_refuses_when_runtime_exists(fake_runner, jobs, apps):
+    runner = _pre_cutover(fake_runner, jobs=jobs, apps=apps)
+    with pytest.raises(OpsError, match="WAKE_JOB_NAME"):
+        pause(runner, sleep=lambda s: None)
+    assert runner.commands("az", "servicebus", "namespace", "delete") == [] and _steps(runner) == []
 
 
 def test_pause_is_idempotent_when_already_deleted(fake_runner):

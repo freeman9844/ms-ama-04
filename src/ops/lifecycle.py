@@ -14,6 +14,9 @@ from ops.window import ensure_caphost_skip
 
 CAPHOST_API_VERSION = "2025-04-01-preview"
 OUTBOX_PENDING = "OUTBOX_PENDING"  # runtime.worker.OUTBOX_PENDING_PREFIX와 같다(ops는 journey를 import하지 않는다).
+# infra/resources.bicep names.wakeJob·wk*. 컷오버 전(워커·job-wake 없음)인지 가리는 데 쓴다.
+WAKE_JOB = "job-wake"
+WORKER_PREFIX = "wk-"
 
 
 def _ignore_not_found(action: Callable[[], object]) -> None:
@@ -96,6 +99,23 @@ def _drain_left(az: Runner, env: dict[str, str], group: str, namespace: str, dea
     return _remaining(az, group, namespace)
 
 
+def _runtime_resources(az: Runner, group: str) -> list[str]:
+    """이 그룹에 있는 job-wake·워커 앱 이름. 비어 있으면 Service Bus 런타임이 아직 없는 컷오버 전이다."""
+    jobs = [n for n in _names(az, ["az", "containerapp", "job", "list", "-g", group]) if n == WAKE_JOB]
+    apps = [n for n in _names(az, ["az", "containerapp", "list", "-g", group]) if n.startswith(WORKER_PREFIX)]
+    return jobs + apps
+
+
+def _delete_namespace(runner: Runner, az: Runner, group: str, namespace: str) -> None:
+    _ignore_not_found(lambda: az(["az", "network", "private-endpoint", "delete", "-g", group,
+                                  "-n", f"pe-{namespace}-namespace"]))
+    az(["az", "servicebus", "namespace", "delete", "-g", group, "-n", namespace], stream=True)
+    # DLQ 경보는 네임스페이스 범위라 증분 배포가 지우지 않는다. 다음 resume 프로비저닝이 다시 만든다.
+    _ignore_not_found(lambda: az(["az", "monitor", "metrics", "alert", "delete", "-g", group, "-n", "alert-sb-deadletter"]))
+    _set_bus(runner, enabled=False, draining=False)
+    provision(runner)  # SERVICEBUS_FQDN·KEDA 규칙 제거, 콘솔은 계속 503
+
+
 def pause(runner: Runner, *, drain_timeout_s: float = 900, poll_s: float = 15,
           sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
           job_poll_s: float = 5, job_poll_limit: int = 120, log_wait: float = 20, log_limit: int = 15) -> bool:
@@ -107,6 +127,10 @@ def pause(runner: Runner, *, drain_timeout_s: float = 900, poll_s: float = 15,
     4) SERVICEBUS_ENABLED=false, DRAINING=false로 프로비저닝합니다.
     drain_timeout_s(실제 시간, clock 기준) 안에 비지 않거나 확인이 실패하면 DRAINING=false로 되돌려
     프로비저닝하고 OpsError로 거부합니다. 확인 실패는 기다리지 않고 바로 거부합니다.
+
+    컷오버 전(azd 환경에 WAKE_JOB_NAME이 없고 그룹에 job-wake·워커 앱도 없음)에는 Durable만 돌고 outbox가 없으므로
+    드레인 없이 큐·구독이 비었는지만 한 번 보고 지웁니다. 옛 토픽 consent 때문에 T13 프로비저닝이 409로 실패해
+    WAKE_JOB_NAME을 못 남긴 경우가 여기 해당합니다. 런타임 리소스가 하나라도 있으면 여전히 거부합니다.
     """
     env = get_env(runner)
     group, namespace = env["AZURE_RESOURCE_GROUP"], env["SERVICEBUS_NAME"]
@@ -116,6 +140,16 @@ def pause(runner: Runner, *, drain_timeout_s: float = 900, poll_s: float = 15,
         _set_bus(runner, enabled=False, draining=False)
         provision(runner)
         return False
+    if not env.get("WAKE_JOB_NAME"):
+        runtime = _runtime_resources(az, group)
+        if runtime:
+            raise OpsError(f"azd 환경에 WAKE_JOB_NAME이 없는데 Service Bus 런타임({', '.join(runtime)})이 있습니다. "
+                           "outbox 비우기 확인에 job-wake가 필요합니다. 인프라 갱신(azd provision) 후 다시 실행하세요.")
+        left = _remaining(az, group, namespace)
+        if left:
+            raise OpsError(f"pause 거부: 남은 메시지 {', '.join(left)} (컷오버 전). 처리된 뒤 다시 실행하세요.")
+        _delete_namespace(runner, az, group, namespace)
+        return True
     for key in ("WAKE_JOB_NAME", "LOG_ANALYTICS_CUSTOMER_ID"):
         if not env.get(key):
             raise OpsError(f"azd 환경에 {key}가 없습니다. outbox 비우기 확인에 job-wake와 로그가 필요합니다. "
@@ -140,13 +174,7 @@ def pause(runner: Runner, *, drain_timeout_s: float = 900, poll_s: float = 15,
             raise
         raise OpsError(f"pause 거부: 남은 메시지 확인 실패({type(err).__name__}: {err}). "
                        "SERVICEBUS_DRAINING=false로 되돌렸습니다.") from err
-    _ignore_not_found(lambda: az(["az", "network", "private-endpoint", "delete", "-g", group,
-                                  "-n", f"pe-{namespace}-namespace"]))
-    az(["az", "servicebus", "namespace", "delete", "-g", group, "-n", namespace], stream=True)
-    # DLQ 경보는 네임스페이스 범위라 증분 배포가 지우지 않는다. 다음 resume 프로비저닝이 다시 만든다.
-    _ignore_not_found(lambda: az(["az", "monitor", "metrics", "alert", "delete", "-g", group, "-n", "alert-sb-deadletter"]))
-    _set_bus(runner, enabled=False, draining=False)
-    provision(runner)  # SERVICEBUS_FQDN·KEDA 규칙 제거, 콘솔은 계속 503
+    _delete_namespace(runner, az, group, namespace)
     return True
 
 
