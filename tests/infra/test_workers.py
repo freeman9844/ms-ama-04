@@ -188,11 +188,11 @@ def test_console_can_write_only_consent_commands(closed):
     assert grants == {(COSMOS_READER, "database"), (COSMOS_CONTRIBUTOR, "container:consent_commands")}
 
 
-def test_sandbox_group_in_vnet_with_data_owner_role(closed):
+def test_sandbox_group_unlinked_with_data_owner_role(closed):
     group = closed.one(SANDBOX, "sbx-")
     assert group["name"] == "sbx-amatest"
-    # Sandbox는 내부 VNet 환경(cae-int, snet-apps-int)에 묶인다. ARM(2026-07-01)에 서브넷·관리 ID 속성은 없다.
-    assert group["properties"]["environmentId"].endswith("/managedEnvironments/cae-int-amatest")
+    # 환경 연결은 Express 환경만 받고(cae-int는 Consumption) 한 번 묶으면 풀 수 없어 묶지 않는다.
+    assert "environmentId" not in group.get("properties", {})
     assert "identity" not in group
     assert closed.roles_on("sbx-") == {ROLE_SANDBOX_DATA_OWNER}  # 주체(워커·평가)는 아래 컴파일 검사가 본다.
     env = _env(closed.one(JOB, "job-eval"))

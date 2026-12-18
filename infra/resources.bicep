@@ -1084,14 +1084,13 @@ module wakeJob 'modules/wake-job.bicep' = {
   }
 }
 
-// Sandbox는 내부 VNet 환경에 묶입니다. egress 차단·유휴 정리는 sandbox마다 데이터 평면에서 정합니다(모듈 주석).
+// Sandbox Group은 환경에 묶지 않습니다(Express 환경만 연결 가능, 모듈 주석). egress 차단·유휴 정리는 sandbox마다 데이터 평면에서 정합니다.
 module sandboxGroup 'modules/sandbox-group.bicep' = {
   name: 'sandbox-group'
   params: {
     name: names.sandboxGroup
     location: location
     tags: tags
-    environmentId: acaInt.outputs.id
     roleAssignments: [
       { principalId: identities.outputs.orchestratorPrincipalId, roleId: role.sandboxDataOwner, principalType: sp }
       { principalId: identities.outputs.evalPrincipalId, roleId: role.sandboxDataOwner, principalType: sp }
