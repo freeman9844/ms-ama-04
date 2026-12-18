@@ -1,15 +1,13 @@
-"""신청 여정 전이 함수(접수~평가). 시각은 직접 넣고, 활동은 테스트 안의 작은 드라이버가 스텁으로 실행한다."""
+"""신청 여정 전이 함수(접수~평가). 시각은 직접 넣고, 활동은 작은 드라이버 흉내(graph_driver)가 스텁으로 실행한다."""
 
 import json
 from copy import deepcopy
-from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
-from typing import Any
+from datetime import datetime, timedelta
 
 import pytest
 from pydantic import ValidationError
 
-from journey.graph import INLINE_STEPS, REMOTE_STEPS, Command, Event, transition
+from journey.graph import INLINE_STEPS, REMOTE_STEPS, Event, transition
 from journey.metering import METER_KEY
 from journey.models import UsdStartRequest
 from journey.orchestration import (
@@ -20,124 +18,25 @@ from journey.orchestration import (
     FLAG_DATA_INCOMPLETE,
     FLAG_POLICY_UNAVAILABLE,
 )
-from shared.contracts import USD_V1
-
-# test_journey.py와 같은 상수(importlib 모드라 테스트 모듈끼리 import할 수 없다).
-NOW = datetime(2026, 11, 1, 15, 0, tzinfo=UTC)  # KST 2026-11-02 00:00
-USD = USD_V1.model_dump()
-START = {
-    **USD,
-    "application_id": "app-1",
-    "applicant_id": "seller-dailylook-01",
-    "requested_amount_cents": 500_000,
-    "requested_tenor_months": 6,
-}
-CONSENT = {
-    "consent_id": "c-1",
-    "token": "secret-token",
-    "scopes": ["account", "tax", "pg"],
-    "expires_at": "2027-01-30T15:00:00+00:00",
-}
-COMPLETE = {"status": "complete", "missing_sources": [], "flags": [], "conversation_id": "conv_1"}
-UNDERWRITING = {
-    "features": {"application_id": "app-1", "dscr": 3.8},
-    "monthly": [{"month": "2026-10", "revenue": 1}],
-    "signals": {},
-    "flags": ["high_cost_lender_detected"],
-}
-ELIGIBLE = {**USD, "application_id": "app-1", "decision": "eligible", "max_amount_cents": 800_000, "rate_band": "A"}
-ASSESSMENT = {"schema_version": "2", "application_id": "app-1", "recommendation": "approve",
-              "review": {"passed": True, "rounds": 1}}
-ASSESSED = {"assessment": ASSESSMENT, "flags": [], "record": {"rounds": [{"round": 1}]}}
-UNAVAILABLE = {"assessment": None, "flags": [FLAG_ASSESSMENT_UNAVAILABLE],
-               "record": {"rounds": [{"round": 1, "analyst_error": "AgentError: HTTP 400 tools not supported"}]}}
-
-
-def acts(**overrides):
-    base = {
-        "request_consent": lambda _: CONSENT,
-        "assemble_data": lambda _: COMPLETE,
-        "underwrite": lambda _: UNDERWRITING,
-        "evaluate_policy": lambda _: ELIGIBLE,
-        "assess_credit": lambda _: ASSESSED,
-        "end_consent_purpose": lambda p: {"consent_id": p["consent_id"], "delete_at": None},
-    }
-    return base | overrides
-
-
-def boom(_):
-    raise RuntimeError("down")
-
-
-def sequence(*results):
-    """호출마다 다음 결과를 낸다(예외 함수면 호출)."""
-    it = iter(results)
-
-    def act(payload):
-        r = next(it)
-        return r(payload) if callable(r) else r
-
-    return act
-
-
-def failed_with(outcome):
-    return {**UNAVAILABLE, "attempt": {"outcome": outcome, "rounds": []}}
-
-
-@dataclass
-class Trace:
-    calls: list[Command] = field(default_factory=list)
-    saved: list[dict] = field(default_factory=list)
-    clock: datetime = NOW
-
-    def called(self, name):
-        return [c for c in self.calls if c.step == name]
-
-    def waits(self):
-        return [(c.envelope.not_before - c.at).total_seconds()
-                for c in self.calls if c.envelope is not None and c.envelope.not_before is not None]
-
-
-def drive(payload, activities, *, start=NOW):
-    """드라이버 흉내: 실행 중 표시를 채우고, 명령을 스텁으로 실행해 결과 이벤트를 되먹인다.
-
-    예약 전송(not_before)은 그 시각에 도착한 것으로 보고 시계를 옮긴다. 명령이 없으면(심사역 대기·종료) 멈춘다.
-    """
-    trace = Trace(clock=start)
-    step = transition(None, Event("start", payload=payload), trace.clock)
-    doc = step.doc
-    trace.saved.append(deepcopy(doc))
-    pending = list(step.commands)
-    while pending:
-        cmd = pending.pop(0)
-        sent_at = trace.clock
-        if cmd.envelope is not None and cmd.envelope.not_before is not None:
-            trace.clock = cmd.envelope.not_before
-        trace.calls.append(_Called(cmd, sent_at))
-        doc["run"]["running"] = {"token": cmd.token, "started_at": trace.clock.isoformat()}
-        try:
-            event = Event("step_done", token=cmd.token, payload=activities[cmd.step](deepcopy(cmd.payload)))
-        except Exception as e:  # noqa: BLE001
-            event = Event("step_failed", token=cmd.token, payload=f"{type(e).__name__}: {e}")
-        step = transition(doc, event, trace.clock)
-        doc = step.doc
-        trace.saved.append(deepcopy(doc))
-        pending.extend(step.commands)
-    return doc, trace
-
-
-class _Called:
-    """명령과 보낸 시각."""
-
-    def __init__(self, cmd: Command, at: datetime):
-        self.cmd, self.at = cmd, at
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self.cmd, name)
-
-
-def statuses(doc):
-    return [s["status"] for s in doc["timeline"]]
+from tests.orchestrator.graph_driver import (
+    ASSESSED,
+    ASSESSMENT,
+    COMPLETE,
+    CONSENT,
+    ELIGIBLE,
+    NOW,
+    START,
+    UNAVAILABLE,
+    UNDERWRITING,
+    USD,
+    acts,
+    boom,
+    drive,
+    failed_with,
+    purpose_ends,
+    sequence,
+    statuses,
+)
 
 
 def at_consent_done():
@@ -445,10 +344,6 @@ def test_stage_failure_marks_application_failed(override, stage):
 def test_input_as_json_string_is_accepted():
     doc, _ = drive(json.dumps(START), acts())
     assert doc["status"] == "awaiting_officer"
-
-
-def purpose_ends(trace):
-    return [c.payload for c in trace.called("end_consent_purpose")]
 
 
 def test_failure_after_consent_ends_purpose():

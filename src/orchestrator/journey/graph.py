@@ -17,11 +17,13 @@ from agents.underwriting import FLAG_ASSESSMENT_UNAVAILABLE
 from journey.metering import failed_record
 from journey.models import Status
 from journey.orchestration import (
+    _FINAL,
     _TRANSIENT,
     ASSESS_ATTEMPTS,
     ASSESS_BACKOFF_S,
     ASSESS_MAX_ATTEMPTS,
     FLAG_DATA_INCOMPLETE,
+    FLAG_MONITORING_UNAVAILABLE,
     FLAG_POLICY_UNAVAILABLE,
     _json,
     _metered,
@@ -29,13 +31,15 @@ from journey.orchestration import (
     _tagged,
     _tags,
 )
-from journey.validation import parse_start_request
+from journey.validation import parse_start_request, validate_officer_decision
 from runtime.bus import Envelope
 from shared.product_context import require_product
 from shared.segments import segment_of
 
 INLINE_STEPS = ("request_consent", "underwrite", "evaluate_policy", "register_monitoring", "end_consent_purpose")
 REMOTE_STEPS = {"assemble_data": "agent-assemble", "assess_credit": "agent-assess"}
+# 심사역 대기 전 단계. 이때 온 결정은 기록만 하고, 철회는 대기에 들어갈 때까지 보관한다.
+_PRE_OFFICER = ("consent", "assemble", "underwrite", "policy", "assess")
 _STEP_ERROR = re.compile(r"([A-Za-z_][A-Za-z0-9_]*): ?(.*)", re.S)
 
 
@@ -67,6 +71,11 @@ def transition(doc: dict | None, event: Event, now: datetime) -> Step:
         return _start(event.payload, now) if doc is None else Step(doc, [])
     if doc is None:
         return Step(doc, [])
+    if doc["run"]["phase"] in _PRE_OFFICER:
+        if event.kind == "officer_decision":
+            return _decision_not_awaiting(doc, event, now)
+        if event.kind == "withdrawn":
+            return _hold_withdrawal(doc, event, now)
     handler = TRANSITIONS.get(doc["run"]["phase"])
     if handler is None:
         return Step(doc, [])
@@ -94,6 +103,7 @@ def _new_run(sla_hours: float, close_hours: float) -> dict[str, Any]:
         "result": None,
         "outbox": [],
         "end_purpose": None,
+        "pending_withdrawal": None,
         # 심사역 대기에 들어갈 때 SLA를 정하려고 시작 요청 값을 남긴다.
         "sla_hours": sla_hours,
         "close_hours": close_hours,
@@ -170,7 +180,7 @@ def _end_purpose(doc: dict[str, Any], purpose: str, now: datetime) -> Step:
 
 
 def _finish(doc: dict[str, Any]) -> None:
-    doc["run"].update(phase="done", running=None, result=None, wake_at=None, wake_kind=None)
+    doc["run"].update(phase="done", running=None, result=None, wake_at=None, wake_kind=None, pending_withdrawal=None)
 
 
 def _await_officer(doc: dict[str, Any], now: datetime) -> Step:
@@ -181,6 +191,63 @@ def _await_officer(doc: dict[str, Any], now: datetime) -> Step:
     _advance(doc, Status.AWAITING_OFFICER, now)
     run.update(phase="officer", token="await_officer:1", attempt=1, running=None, result=None,
                wake_at=deadline.isoformat(), wake_kind="sla")
+    # Durable은 대기 전에 온 철회 이벤트를 쌓아 두었다가 대기에 들어가자마자 받았다.
+    pending = run.get("pending_withdrawal")
+    run["pending_withdrawal"] = None
+    if _is_application_consent(doc, pending):
+        return _withdraw(doc, pending, now)
+    return Step(doc, [])
+
+
+def _is_application_consent(doc: dict[str, Any], payload: Any) -> bool:
+    return (isinstance(payload, dict) and doc["consent"] is not None
+            and payload.get("consent_id") == doc["consent"]["consent_id"])
+
+
+def _withdraw(doc: dict[str, Any], payload: dict[str, Any], now: datetime) -> Step:
+    """신청 동의가 철회되면 신청을 끝낸다. 동의 자체가 철회됐으므로 목적 종료 명령은 내지 않는다."""
+    doc["withdrawal"] = {
+        "consent_id": payload["consent_id"],
+        "requested_by": str(payload.get("requested_by", ""))[:64],
+        "at": now.isoformat(),
+    }
+    _advance(doc, Status.WITHDRAWN, now)
+    _finish(doc)
+    return Step(doc, [])
+
+
+def _record_attempt(doc: dict[str, Any], payload: Any, error: str, now: datetime) -> None:
+    recorded = payload if isinstance(payload, dict) else {"raw": str(payload)[:200]}
+    doc["decision_attempts"].append({"at": now.isoformat(), "error": error, "payload": recorded})
+
+
+def _decision_not_awaiting(doc: dict[str, Any], event: Event, now: datetime) -> Step:
+    """대기 전에 온 결정(콘솔 중복 제출 등)은 기록만 하고 버린다. 상태와 run은 그대로 둔다."""
+    doc = deepcopy(doc)
+    _record_attempt(doc, _json(event.payload), "not_awaiting", now)
+    return Step(doc, [])
+
+
+def _hold_withdrawal(doc: dict[str, Any], event: Event, now: datetime) -> Step:
+    """대기 전에 온 철회를 run.pending_withdrawal에 보관한다. 신청 동의가 아니면 무시한다.
+
+    동의가 아직 정해지지 않았으면(동의 단계) 일단 보관하고, 대기에 들어갈 때 동의와 맞춰 본다.
+    """
+    payload = _json(event.payload)
+    if not isinstance(payload, dict) or not isinstance(payload.get("consent_id"), str):
+        return Step(doc, [])
+    known = doc["consent"] is not None
+    if known and not _is_application_consent(doc, payload):
+        return Step(doc, [])
+    held = doc["run"].get("pending_withdrawal")
+    if held is not None and (not known or _is_application_consent(doc, held)):
+        return Step(doc, [])
+    doc = deepcopy(doc)
+    doc["run"]["pending_withdrawal"] = {
+        "consent_id": payload["consent_id"],
+        "requested_by": str(payload.get("requested_by", ""))[:64],
+        "at": now.isoformat(),
+    }
     return Step(doc, [])
 
 
@@ -383,11 +450,99 @@ def _on_end_purpose(doc: dict[str, Any], event: Event, now: datetime) -> Step:
     return Step(doc, [])
 
 
+def _on_officer(doc: dict[str, Any], event: Event, now: datetime) -> Step:
+    """심사역 결정·철회·마감 타이머를 기다린다. 결정이 없으면 SLA에 상향하고, 대기 시작부터 close_hours에 미결 종료한다."""
+    if event.kind == "timer":
+        return _on_officer_timer(doc, event, now)
+    if event.kind == "withdrawn":
+        payload = _json(event.payload)
+        # 다른 동의(사후 모니터링 동의 등)의 철회는 신청 여정을 끝내지 않는다.
+        if not _is_application_consent(doc, payload):
+            return Step(doc, [])
+        return _withdraw(deepcopy(doc), payload, now)
+    if event.kind != "officer_decision":
+        return Step(doc, [])
+    doc = deepcopy(doc)
+    payload = _json(event.payload)
+    decision, error = validate_officer_decision(payload, doc["policy"], doc.get("requested_amount_cents"))
+    if error:
+        _record_attempt(doc, payload, error, now)
+        return Step(doc, [])
+    doc["officer_decision"] = {**decision.model_dump(mode="json"), "at": now.isoformat()}
+    _advance(doc, _FINAL[decision.decision], now)
+    if decision.decision == "decline":
+        return _end_purpose(doc, "declined", now)
+    return _register_monitoring(doc)
+
+
+def _on_officer_timer(doc: dict[str, Any], event: Event, now: datetime) -> Step:
+    run = doc["run"]
+    wake_at = run["wake_at"]
+    if not wake_at or event.token != wake_at or now < datetime.fromisoformat(wake_at):
+        return Step(doc, [])
+    doc = deepcopy(doc)
+    if doc["sla"]["escalated"]:
+        _advance(doc, Status.CLOSED_NO_DECISION, now)
+        return _end_purpose(doc, "closed_no_decision", now)
+    # orchestration._await_officer와 같이 미결 종료 시각은 대기 시작 시각 + close_hours다.
+    started = next(t["at"] for t in reversed(doc["timeline"]) if t["status"] == Status.AWAITING_OFFICER.value)
+    close_at = (datetime.fromisoformat(started) + timedelta(hours=doc["sla"]["close_hours"])).isoformat()
+    doc["sla"].update(escalated=True, deadline=close_at)
+    _advance(doc, Status.ESCALATED, now)
+    doc["run"].update(wake_at=close_at, wake_kind="close")
+    return Step(doc, [])
+
+
+def _register_monitoring(doc: dict[str, Any]) -> Step:
+    """승인된 대출을 사후 모니터링에 등록한다. 실패해도 승인은 유지하고 플래그만 남긴다."""
+    if doc["underwriting"] is None or doc["consent"] is None:
+        doc["flags"].append(FLAG_MONITORING_UNAVAILABLE)
+        _finish(doc)
+        return Step(doc, [])
+    decision = doc["officer_decision"]
+    payload = {
+        "application_id": doc["application_id"],
+        "applicant_id": doc["applicant_id"],
+        "consent_id": doc["consent"]["consent_id"],
+        "decision": decision["decision"],
+        **_product(doc),
+        "amount_cents": decision["amount_cents"],
+        "tenor_months": doc["requested_tenor_months"],
+        "decided_at": decision["at"],
+        "underwriting": {
+            k: doc["underwriting"][k] for k in ("features", "monthly", "settlement_profile") if k in doc["underwriting"]
+        },
+    }
+    return Step(doc, [_command(doc, "monitoring", "register_monitoring", payload)])
+
+
+def _on_monitoring(doc: dict[str, Any], event: Event, now: datetime) -> Step:
+    if not _matches(doc, event):
+        return Step(doc, [])
+    doc = deepcopy(doc)
+    result = event.payload
+    loan_id = result.get("loan_id") if event.kind == "step_done" and isinstance(result, dict) else None
+    if loan_id is None:
+        doc["flags"].append(FLAG_MONITORING_UNAVAILABLE)
+    else:
+        doc["monitoring"] = {"loan_id": loan_id, "registered_at": now.isoformat()}
+    _finish(doc)
+    return Step(doc, [])
+
+
+def _on_done(doc: dict[str, Any], event: Event, now: datetime) -> Step:
+    """끝난 신청에 늦게 온 타이머·결정·철회·단계 완료는 무시한다."""
+    return Step(doc, [])
+
+
 TRANSITIONS: dict[str, Callable[[dict[str, Any], Event, datetime], Step]] = {
     "consent": _on_consent,
     "assemble": _on_assemble,
     "underwrite": _on_underwrite,
     "policy": _on_policy,
     "assess": _on_assess,
+    "officer": _on_officer,
+    "monitoring": _on_monitoring,
     "end_purpose": _on_end_purpose,
+    "done": _on_done,
 }
