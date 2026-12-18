@@ -28,10 +28,11 @@ from journey.activities import (
 )
 from agents.txn_classify import DecisionClient
 from journey.adapters import HttpMockApi, HttpPolicyApi, PolicyUnavailable, agent_settings
-from journey.models import KST
+from journey.models import KST, new_lifecycle
 from mockapis.app import create_app as create_mock_app
 from mockapis.demo import FlowStore
 from policy.app import create_app as create_policy_app
+from shared.consent_inbox import INBOX_CONTAINER
 from shared.contracts import USD_V1
 
 AS_OF = date(2026, 11, 2)
@@ -48,6 +49,10 @@ class MemoryStore:
     def upsert(self, container, document):
         self.docs[(container, document["id"])] = deepcopy(document)
         self.etags[(container, document["id"])] = self.etags.get((container, document["id"]), 0) + 1
+
+    def create_if_absent(self, container, document):
+        if (container, document["id"]) not in self.docs:
+            self.upsert(container, document)
 
     def read(self, container, item_id, partition_key):
         doc = self.docs.get((container, item_id))
@@ -448,7 +453,7 @@ def test_full_journey_sources_down_goes_incomplete(deps, mock_client, run_journe
     assert final["assembly"]["status"] == "incomplete"
     assert "data_incomplete" in final["flags"]
     assert not ctx.called("underwrite")
-    (command,) = [m for q, m in deps.queue.sent if q == "consent-commands"]
+    (command,) = [d["command"] for (c, _), d in deps.store.docs.items() if c == INBOX_CONTAINER]
     assert (command["consent_id"], command["action"], command["purpose"]) == (
         final["consent"]["consent_id"], "purpose_end", "declined")
 
@@ -802,25 +807,38 @@ def test_agent_settings_gateway_off_calls_directly():
 
 def test_request_consent_schedules_lifecycle(deps):
     consent = consent_for(deps)
-    ((queue, message),) = deps.queue.sent
-    assert queue == "consent-lifecycle"
-    assert message == {**USD, "consent_id": consent["consent_id"], "expires_at": consent["expires_at"]}
+    assert not deps.queue.sent  # 수명주기 큐는 없다. 동의 문서의 lifecycle이 타이머다.
     doc = deps.store.read("consents", consent["consent_id"], consent["consent_id"])
-    assert doc["lifecycle_error"] is None and doc["status"] == "granted"
+    assert doc["lifecycle"] == new_lifecycle(datetime.fromisoformat(consent["expires_at"]))
+    assert "lifecycle_error" not in doc and doc["status"] == "granted"
 
 
-def test_request_consent_without_queue_records_error(deps):
+def test_request_consent_without_queue_still_schedules_lifecycle(deps):
     d = with_deps(deps, queue=None)
     consent = consent_for(d)
-    assert d.store.read("consents", consent["consent_id"], consent["consent_id"])["lifecycle_error"] == "queue_disabled"
+    doc = d.store.read("consents", consent["consent_id"], consent["consent_id"])
+    assert doc["lifecycle"]["state"] == "waiting" and "lifecycle_error" not in doc
 
 
-def test_request_consent_fails_closed_when_lifecycle_cannot_be_scheduled(deps):
-    d = with_deps(deps, queue=MemoryQueue(fail=True))
-    with pytest.raises(RuntimeError, match="queue down"):
+def fail_lifecycle_write(monkeypatch, store):
+    """수명주기를 담은 동의 문서 쓰기만 실패시킨다(무효 처리 기록은 남는다)."""
+    write = store.upsert
+
+    def upsert(container, document):
+        if container == "consents" and "lifecycle" in document:
+            raise RuntimeError("cosmos down")
+        write(container, document)
+
+    monkeypatch.setattr(store, "upsert", upsert)
+
+
+def test_request_consent_fails_closed_when_lifecycle_cannot_be_scheduled(deps, monkeypatch):
+    d = deps
+    fail_lifecycle_write(monkeypatch, d.store)
+    with pytest.raises(RuntimeError, match="cosmos down"):
         consent_for(d)
     ((_, doc),) = [(k, v) for k, v in d.store.docs.items() if k[0] == "consents"]
-    assert doc["status"] == "void" and "queue down" in doc["lifecycle_error"]
+    assert doc["status"] == "void" and "cosmos down" in doc["lifecycle_error"] and "lifecycle" not in doc
     # 재시도가 새 동의를 만들므로 버린 동의는 제공기관에서 철회하고 원천 컨테이너도 지운다.
     assert doc["void_cleanup"] == {"provider": "revoked", "raw": "absent"}
     with pytest.raises(SourceError) as err:
@@ -828,11 +846,11 @@ def test_request_consent_fails_closed_when_lifecycle_cannot_be_scheduled(deps):
     assert err.value.status == 401
 
 
-def test_request_consent_does_not_publish_when_lifecycle_fails(deps):
-    d = with_deps(deps, queue=MemoryQueue(fail=True))
-    with pytest.raises(RuntimeError, match="queue down"):
-        consent_for(d)
-    assert not d.events.sent
+def test_request_consent_does_not_publish_when_lifecycle_fails(deps, monkeypatch):
+    fail_lifecycle_write(monkeypatch, deps.store)
+    with pytest.raises(RuntimeError, match="cosmos down"):
+        consent_for(deps)
+    assert not deps.events.sent
 
 
 def test_request_consent_cleans_up_when_raw_container_fails(deps, monkeypatch):
@@ -848,8 +866,9 @@ def test_request_consent_cleans_up_when_raw_container_fails(deps, monkeypatch):
     assert not deps.events.sent
 
 
-def test_request_consent_revokes_once_when_queue_fails(deps, monkeypatch):
-    d = with_deps(deps, queue=MemoryQueue(fail=True))
+def test_request_consent_revokes_once_when_lifecycle_write_fails(deps, monkeypatch):
+    d = deps
+    fail_lifecycle_write(monkeypatch, d.store)
     calls = []
     revoke = d.mock.revoke
     monkeypatch.setattr(d.mock, "revoke", lambda cid: calls.append(cid) or revoke(cid))

@@ -1,9 +1,12 @@
 """동의 수명주기: 만료 타이머, 갱신 안내, 삭제와 삭제 증명.
 
-동의마다 consent_lifecycle 오케스트레이션(인스턴스 consent-{id})이 만료까지 기다린다.
-철회·지금 만료·갱신 안내는 consent-commands 큐 명령이 외부 이벤트로 전달한다.
+수명주기 상태는 동의 문서의 `lifecycle`에 두고 `journey.consent_graph`의 상태 기계가 진행한다.
+명령은 inbox(`consent_commands`)와 `consent` 큐로 들어온다(스펙 5.5b).
 끝나면 원천 데이터(Blob), 목업 동의 레지스트리, Foundry 대화·컨테이너를 지우고
 삭제 증명(deletion_proofs, id = consent_id)을 남긴다. 신청 문서(판단 기록)는 남긴다.
+
+`consent_lifecycle`·`handle_lifecycle_start`·`handle_consent_command`는 Function App(Durable) 진입점용으로만
+남아 있다. Durable 진입점을 지우는 작업(T17)에서 함께 지운다.
 """
 
 import hashlib

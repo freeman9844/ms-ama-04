@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import ValidationError
 
-from journey.activities import COMMAND_QUEUE, Deps, end_consent_purpose, send_purpose_end
+from journey.activities import Deps, end_consent_purpose, send_purpose_end
 from journey.consent import sweep_raw_repairs
 from journey.graph import Event, Step, transition
 from journey.models import PURPOSE_END_GRACE_DAYS, UsdConsentCommand
@@ -17,6 +17,7 @@ from journey.orchestration import (
     FLAG_MONITORING_UNAVAILABLE,
     FLAG_POLICY_UNAVAILABLE,
 )
+from shared.consent_inbox import INBOX_CONTAINER
 from tests.orchestrator.graph_driver import (
     ASSESSED,
     COMPLETE,
@@ -33,6 +34,7 @@ from tests.orchestrator.graph_driver import (
     resume,
     statuses,
 )
+from tests.runtime.fakes import FakeBus
 
 INELIGIBLE = {**USD, "application_id": "app-1", "decision": "ineligible", "max_amount_cents": 0, "rate_band": None}
 APPROVE = {**USD, "decision": "approve", "officer_id": "officer-1", "amount_cents": 800_000}
@@ -477,6 +479,7 @@ def test_meta_and_tags_are_passed_only_when_present():
 class _Store:
     def __init__(self, *docs):
         self.docs = {d["id"]: dict(deepcopy(d), _etag="1") for d in docs}
+        self.inbox = []
 
     def read(self, container, item_id, partition_key):
         assert container == "consents"
@@ -492,32 +495,35 @@ class _Store:
     def pending_raw_repairs(self):
         return [cid for cid, doc in self.docs.items() if doc.get("purpose_end_pending")]
 
+    def create_if_absent(self, container, document):
+        assert container == INBOX_CONTAINER
+        self.inbox.append(deepcopy(document))
 
-class _Queue:
-    def __init__(self):
-        self.sent = []
 
-    def send(self, queue, message):
-        self.sent.append((queue, message))
+def inbox(deps):
+    """inbox에 남은 동의 명령."""
+    return [d["command"] for d in deps.store.inbox]
 
 
 P_NOW = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
 
 
-def purpose_deps(status="granted", queue=None):
+def purpose_deps(status="granted", bus=None):
     store = _Store({**USD, "id": "c-1", "consent_id": "c-1", "status": status})
     return Deps(store=store, raw=None, mock=None, policy=None, events=None, pseudonym_key=b"k" * 32,
-                clock=lambda: P_NOW, queue=queue)
+                clock=lambda: P_NOW, bus=bus)
 
 
 def test_end_consent_purpose_queues_command_after_grace():
-    queue = _Queue()
-    result = end_consent_purpose(
-        purpose_deps(queue=queue), {"consent_id": "c-1", "purpose": "declined", "application_id": "app-1"})
+    bus = FakeBus()
+    deps = purpose_deps(bus=bus)
+    result = end_consent_purpose(deps, {"consent_id": "c-1", "purpose": "declined", "application_id": "app-1"})
     delete_at = P_NOW + timedelta(days=PURPOSE_END_GRACE_DAYS)
     assert result == {"consent_id": "c-1", "delete_at": delete_at.isoformat()}
-    ((name, message),) = queue.sent
-    assert name == COMMAND_QUEUE == "consent-commands"
+    (message,) = inbox(deps)
+    ((doc,), (envelope,)) = deps.store.inbox, bus.sent
+    assert (envelope.queue, envelope.message_id, envelope.session_id) == ("consent", f"consent-cmd:{doc['id']}", "c-1")
+    assert envelope.body == message and doc["processed_at"] is None
     command = UsdConsentCommand.model_validate(message)
     assert (command.action, command.purpose, command.requested_by) == ("purpose_end", "declined", "system:journey")
     assert command.delete_at == P_NOW + timedelta(days=30)
@@ -527,39 +533,45 @@ def test_end_consent_purpose_queues_command_after_grace():
 
 @pytest.mark.parametrize("status", ["expired", "revoked", "purpose_ended"])
 def test_send_purpose_end_skips_ended_consent(status):
-    queue = _Queue()
-    assert send_purpose_end(purpose_deps(status, queue), "c-1", "declined", "system:journey") is None
-    assert queue.sent == []
+    bus = FakeBus()
+    deps = purpose_deps(status, bus)
+    assert send_purpose_end(deps, "c-1", "declined", "system:journey") is None
+    assert bus.sent == [] and inbox(deps) == []
 
 
-def test_send_purpose_end_skips_missing_consent_or_queue():
-    queue = _Queue()
-    assert send_purpose_end(purpose_deps(queue=queue), "c-9", "failed", "system:journey") is None
-    assert queue.sent == []
-    assert send_purpose_end(purpose_deps(), "c-1", "failed", "system:journey") is None
+def test_send_purpose_end_skips_missing_consent_and_uses_inbox_without_bus():
+    bus = FakeBus()
+    missing = purpose_deps(bus=bus)
+    assert send_purpose_end(missing, "c-9", "failed", "system:journey") is None
+    assert bus.sent == [] and inbox(missing) == []
+    # 버스가 꺼져 있어도(pause) 명령은 inbox에 남아 job-wake가 처리한다.
+    paused = purpose_deps()
+    assert send_purpose_end(paused, "c-1", "failed", "system:journey") is not None
+    assert [c["action"] for c in inbox(paused)] == ["purpose_end"]
+    assert not paused.store.docs["c-1"].get("purpose_end_pending")
 
 
 @pytest.mark.parametrize("purpose", ["declined", "closed_no_decision", "failed"])
 def test_purpose_end_activity_retry_after_checkpoint_failure_keeps_deadline(purpose, monkeypatch):
-    deps = purpose_deps(queue=_Queue())
+    deps = purpose_deps(bus=FakeBus())
     payload = {"consent_id": "c-1", "purpose": purpose, "application_id": "app-1", "requested_at": P_NOW.isoformat()}
     with monkeypatch.context() as m:
         m.setattr(deps.store, "replace", lambda *_: False)
         with pytest.raises(RuntimeError):
             end_consent_purpose(deps, payload)
-    assert not deps.queue.sent and not deps.store.docs["c-1"].get("purpose_end_pending")
+    assert not inbox(deps) and not deps.store.docs["c-1"].get("purpose_end_pending")
     result = end_consent_purpose(replace(deps, clock=lambda: P_NOW + timedelta(days=1)), payload)
-    ((_, message),) = deps.queue.sent
+    (message,) = inbox(deps)
     assert result["delete_at"] == message["delete_at"] == (P_NOW + timedelta(days=30)).isoformat()
     UsdConsentCommand.model_validate(message)
 
 
 @pytest.mark.parametrize("purpose", ["declined", "closed_no_decision", "failed"])
 def test_purpose_end_retry_keeps_deadline(purpose, monkeypatch):
-    deps = purpose_deps(queue=_Queue())
+    deps = purpose_deps(bus=FakeBus())
     payload = {"consent_id": "c-1", "purpose": purpose, "application_id": "app-1"}
     with monkeypatch.context() as m:
-        m.setattr(deps.queue, "send", lambda q, msg: boom(msg))
+        m.setattr(deps.store, "create_if_absent", lambda c, doc: boom(doc))
         with pytest.raises(RuntimeError):
             end_consent_purpose(deps, payload)
     pending = deps.store.docs["c-1"].get("purpose_end_pending")
@@ -569,34 +581,34 @@ def test_purpose_end_retry_keeps_deadline(purpose, monkeypatch):
     sweep_raw_repairs(later)
     assert not deps.store.docs["c-1"].get("purpose_end_pending")
     sweep_raw_repairs(later)
-    ((name, message),) = deps.queue.sent
-    assert name == COMMAND_QUEUE
+    (message,) = inbox(deps)
+    assert len(deps.bus.sent) == 1
     assert message == {**USD, "consent_id": "c-1", "action": "purpose_end", **pending}
 
 
 @pytest.mark.parametrize("prior", ["purpose_end_pending", "purpose_end"])
 def test_purpose_end_repeat_uses_earlier_deadline(prior):
-    deps = purpose_deps(queue=_Queue())
+    deps = purpose_deps(bus=FakeBus())
     earlier = (P_NOW + timedelta(days=2)).isoformat()
     record = {"purpose": "declined", "delete_at": earlier}
     record.update({"requested_by": "system:journey"} if prior == "purpose_end_pending" else {"at": P_NOW.isoformat()})
     deps.store.docs["c-1"][prior] = record
     assert send_purpose_end(deps, "c-1", "declined", "system:journey") == earlier
-    assert deps.queue.sent[0][1]["delete_at"] == earlier
+    assert inbox(deps)[0]["delete_at"] == earlier
     assert not deps.store.docs["c-1"].get("purpose_end_pending")
 
 
 def test_purpose_end_invalid_request_cannot_dispatch_existing_pending():
-    deps = purpose_deps(queue=_Queue())
+    deps = purpose_deps(bus=FakeBus())
     pending = {"purpose": "failed", "requested_by": "system:journey", "delete_at": P_NOW.isoformat()}
     deps.store.docs["c-1"]["purpose_end_pending"] = pending
     with pytest.raises(ValidationError):
         send_purpose_end(deps, "c-1", "invalid", "system:journey")
-    assert not deps.queue.sent and deps.store.docs["c-1"]["purpose_end_pending"] == pending
+    assert not inbox(deps) and deps.store.docs["c-1"]["purpose_end_pending"] == pending
 
 
 def test_purpose_end_cleanup_preserves_concurrent_request(monkeypatch):
-    deps = purpose_deps(queue=_Queue())
+    deps = purpose_deps(bus=FakeBus())
     newer = {"purpose": "failed", "requested_by": "system:journey",
              "delete_at": (P_NOW + timedelta(days=1)).isoformat()}
     write = deps.store.replace
@@ -608,12 +620,12 @@ def test_purpose_end_cleanup_preserves_concurrent_request(monkeypatch):
 
     monkeypatch.setattr(deps.store, "replace", race)
     send_purpose_end(deps, "c-1", "declined", "system:journey")
-    assert len(deps.queue.sent) == 1
+    assert len(inbox(deps)) == 1
     assert deps.store.docs["c-1"].get("purpose_end_pending") == newer
 
 
 def test_purpose_end_checkpoint_conflict_rechecks_revocation(monkeypatch):
-    deps = purpose_deps(queue=_Queue())
+    deps = purpose_deps(bus=FakeBus())
     write = deps.store.replace
 
     def revoke(container, doc, etag):
@@ -623,4 +635,4 @@ def test_purpose_end_checkpoint_conflict_rechecks_revocation(monkeypatch):
 
     monkeypatch.setattr(deps.store, "replace", revoke)
     assert send_purpose_end(deps, "c-1", "declined", "system:journey") is None
-    assert deps.store.docs["c-1"]["status"] == "revoked" and not deps.queue.sent
+    assert deps.store.docs["c-1"]["status"] == "revoked" and not inbox(deps)

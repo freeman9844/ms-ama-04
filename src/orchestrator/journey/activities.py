@@ -27,8 +27,10 @@ from journey.models import (
     CONSENT_TTL_DAYS,
     PURPOSE_END_GRACE_DAYS,
     UsdConsentCommand,
-    UsdLifecycleStart,
+    new_lifecycle,
 )
+from runtime.bus import BusSender
+from shared.consent_inbox import INBOX_CONTAINER, envelope_for, inbox_doc
 from shared.contracts import UsdProduct, UsdTransaction
 from shared.product_context import has_foreign_money, is_usd, validate_usd_evidence
 from shared.repayment import usd_installments
@@ -43,8 +45,6 @@ COLLECTIONS_MODEL = "gpt-5.6-luna"
 NOTICE_MODEL = "gpt-5.6-luna"
 CLASSIFIER_MODEL = "gpt-5.6-luna"
 CLASSIFICATION_CONTAINER = "classifications"
-LIFECYCLE_QUEUE = "consent-lifecycle"
-COMMAND_QUEUE = "consent-commands"
 ENDED_CONSENT = ("expired", "revoked", "purpose_ended")
 LOANS_CONTAINER = "loans"
 TOPIC_CONSENT = "consent"
@@ -140,6 +140,8 @@ class Deps:
     # 인라인 재생(Service Bus 꺼짐)에서 한 주차가 최소 이만큼 걸리도록 쉰다. 0이면 쉬지 않는다(테스트 기본).
     week_pace_seconds: float = 0.0
     sleep: Callable[[float], None] = time.sleep
+    # Service Bus 송신자. None이면(pause·로컬) 동의 명령은 inbox에만 남고 job-wake가 처리한다.
+    bus: BusSender | None = None
 
 
 class Conflict(RuntimeError):
@@ -192,28 +194,13 @@ def save_document(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def schedule_lifecycle(deps: Deps, doc: dict[str, Any]) -> None:
-    """동의 수명주기(만료 타이머·갱신 안내·삭제)를 예약한다.
+    """동의 수명주기(만료 타이머·갱신 안내·삭제)를 동의 문서와 같은 쓰기로 건다.
 
-    큐가 없으면(로컬·테스트) 기록만 남긴다. 전송이 실패하면 동의를 무효(void)로 남기고 예외를 올린다.
-    만료 처리가 예약되지 않은 동의로는 데이터를 가져오지 않는다(fail-closed).
+    타이머의 원천은 `lifecycle.wake_at`이다(스펙 5.5). job-wake가 만기를 찾아 동의 상태 기계를 깨운다.
     """
-    doc["lifecycle_error"] = None
     deps.raw.open_container(doc["raw_container"])
-    if deps.queue is None:
-        doc["lifecycle_error"] = "queue_disabled"
-        deps.store.upsert("consents", doc)
-        return
+    doc["lifecycle"] = new_lifecycle(datetime.fromisoformat(doc["expires_at"]))
     deps.store.upsert("consents", doc)
-    message = UsdLifecycleStart(
-        **_product(doc).model_dump(), consent_id=doc["consent_id"], expires_at=doc["expires_at"])
-    try:
-        deps.queue.send(LIFECYCLE_QUEUE, message.model_dump(mode="json", exclude_defaults=True))
-    except Exception as e:
-        doc["status"] = "void"
-        doc["lifecycle_error"] = f"{type(e).__name__}: {e}"[:300]
-        deps.store.upsert("consents", doc)
-        _discard_unscheduled(deps, doc)
-        raise
 
 
 def _discard_unscheduled(deps: Deps, doc: dict[str, Any]) -> None:
@@ -221,6 +208,8 @@ def _discard_unscheduled(deps: Deps, doc: dict[str, Any]) -> None:
 
     정리 실패는 문서(`void_cleanup`)에만 남기고 원래 예외를 올린다.
     """
+    # 무효 동의는 깨우지 않는다.
+    doc.pop("lifecycle", None)
     cleanup: dict[str, str] = {}
     try:
         cleanup["provider"] = deps.mock.revoke(doc["consent_id"])
@@ -233,7 +222,7 @@ def _discard_unscheduled(deps: Deps, doc: dict[str, Any]) -> None:
     doc["void_cleanup"] = cleanup
     try:
         deps.store.upsert("consents", doc)
-    except Exception:  # noqa: BLE001, S110 - void 상태는 이미 저장했다
+    except Exception:  # noqa: BLE001, S110 - 수명주기 쓰기가 실패했으면 문서가 없고, 없는 동의는 깨우지 않는다
         pass
 
 
@@ -275,11 +264,10 @@ def request_consent(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     try:
         schedule_lifecycle(deps, doc)
     except Exception as e:
-        # 수명주기를 못 건 동의는 쓰지 않는다. 큐 전송 실패는 schedule_lifecycle이 이미 거뒀다.
-        if "void_cleanup" not in doc:
-            doc["status"] = "void"
-            doc["lifecycle_error"] = f"{type(e).__name__}: {e}"[:300]
-            _discard_unscheduled(deps, doc)
+        # 수명주기를 못 건 동의(원천 컨테이너·문서 쓰기 실패)는 쓰지 않는다(fail-closed).
+        doc["status"] = "void"
+        doc["lifecycle_error"] = f"{type(e).__name__}: {e}"[:300]
+        _discard_unscheduled(deps, doc)
         raise
     # 예약까지 끝난 동의만 알린다. 알림 결과는 문서에 다시 남긴다.
     if deps.events is None:
@@ -709,9 +697,7 @@ def _purpose_end_command(consent: dict, pending: dict) -> UsdConsentCommand:
 
 def checkpoint_purpose_end(deps: Deps, consent_id: str, purpose: str, requested_by: str,
                            *, requested_at: str | None = None) -> bool:
-    """최초 기한을 먼저 기록한다. 이후의 발송 장애는 타이머에서 복구할 수 있다."""
-    if deps.queue is None:
-        return False
+    """최초 기한을 먼저 기록한다. 이후의 inbox 기록 장애는 타이머에서 복구할 수 있다."""
     requested = datetime.fromisoformat(requested_at) if requested_at is not None else deps.clock()
     wanted = requested + timedelta(days=PURPOSE_END_GRACE_DAYS)
 
@@ -744,18 +730,28 @@ def send_purpose_end(deps: Deps, consent_id: str, purpose: str, requested_by: st
 
 
 def retry_purpose_end(deps: Deps, consent_id: str) -> str | None:
-    """발송 직전 동의를 다시 읽는다. 타이머는 저장된 명령만 보내며 기한을 새로 계산하지 않는다."""
+    """발송 직전 동의를 다시 읽는다. 타이머는 저장된 명령만 보내며 기한을 새로 계산하지 않는다.
+
+    명령은 inbox(`consent_commands`)에 먼저 남기고 대기를 푼다. 버스 전송은 빠른 처리용이라 실패해도
+    inbox에 남은 명령을 job-wake가 처리한다(스펙 5.5b).
+    """
     consent = deps.store.read("consents", consent_id, consent_id)
     if not consent or not (pending := consent.get("purpose_end_pending")):
         return None
     ended = consent.get("status") in ENDED_CONSENT
     delete_at = None
     if not ended:
-        if consent.get("status") != "granted" or deps.queue is None:
+        if consent.get("status") != "granted":
             return None
         command = _purpose_end_command(consent, pending)
         delete_at = command.delete_at.isoformat()
-        deps.queue.send(COMMAND_QUEUE, {**command.model_dump(mode="json", exclude_none=True), "delete_at": delete_at})
+        doc = inbox_doc({**command.model_dump(mode="json", exclude_none=True), "delete_at": delete_at}, deps.clock())
+        deps.store.create_if_absent(INBOX_CONTAINER, doc)
+        if deps.bus is not None:
+            try:
+                deps.bus.send(envelope_for(doc))
+            except Exception as exc:  # noqa: BLE001 - inbox에 남았으니 job-wake가 처리한다
+                log.warning("목적 종료 명령 전송 실패(inbox 대기) reason=%s", type(exc).__name__)
 
     def clear(doc: dict) -> bool | None:
         if doc.get("purpose_end_pending") != pending or (ended and doc.get("status") not in ENDED_CONSENT):
