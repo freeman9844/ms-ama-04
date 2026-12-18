@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from agents.data_assembly import SourceError
 from journey.activities import Deps, assemble_data, request_consent
 from journey.consent import PROOFS_CONTAINER
 from journey.driver import event_from_message
@@ -81,9 +82,12 @@ class WakeStore(MemoryStore):
 class Mock:
     def __init__(self):
         self.reissued = []
+        self.error = None
 
     def reissue_token(self, consent_id, scopes):
         self.reissued.append((consent_id, list(scopes)))
+        if self.error is not None:
+            raise self.error
         return {"consent_id": consent_id, "token": "reissued-token", "scopes": scopes}
 
 
@@ -224,6 +228,61 @@ def test_wake_resends_stale_assemble_with_reissued_token():
     assert envelope.message_id == f"{APP}:assemble_data:1:stale:{NOW.isoformat()}"
     assert envelope.body == {**cmd.envelope.body, "payload": {**cmd.payload, "token": "reissued-token"}}
     assert deps.mock.reissued == [(doc["consent"]["consent_id"], doc["consent"]["scopes"])]
+
+
+@pytest.mark.parametrize("value", [{"token": "t"}, None])
+def test_wake_resends_recorded_remote_result_without_reissue(value):
+    deps, store, clock = env(NOW + timedelta(minutes=31))
+    doc, cmd = at_step("assemble_data", NOW)
+    doc["run"]["generation"] = 2
+    result = {"token": cmd.token, "value": value} if value else {"token": cmd.token, "error": "SourceError: x"}
+    doc["run"]["result"] = result
+    store.upsert("applications", doc)
+    bus = FakeBus()
+    assert run_wake(deps, bus, clock)["stale"] == 1
+    (envelope,) = bus.sent
+    assert deps.mock.reissued == []
+    assert (envelope.queue, envelope.session_id) == ("journey", APP)
+    assert envelope.message_id == f"{APP}~g2:{cmd.token}:done"
+    kind = "step_done" if value else "step_failed"
+    assert envelope.body == {"kind": kind, "application_id": APP, "token": cmd.token,
+                             "payload": value if value else "SourceError: x", "generation": 2}
+
+
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_wake_fails_stale_assemble_when_consent_ended(status):
+    deps, store, clock = env(NOW + timedelta(minutes=31))
+    doc, cmd = at_step("assemble_data", NOW)
+    store.upsert("applications", doc)
+    deps.mock.error = SourceError(status, "consent_revoked")
+    bus = FakeBus()
+    assert run_wake(deps, bus, clock)["stale"] == 1
+    (envelope,) = bus.sent
+    assert (envelope.queue, envelope.session_id) == ("journey", APP)
+    assert envelope.message_id == f"{APP}:{cmd.token}:done"
+    assert envelope.body == {"kind": "step_failed", "application_id": APP, "token": cmd.token,
+                             "payload": "SourceError: consent_revoked", "generation": 1}
+    # 이 step_failed로 여정이 신청을 실패로 끝내고 목적 종료로 간다(매분 같은 재발급 실패를 반복하지 않는다).
+    _, event = event_from_message(envelope.body, envelope.session_id)
+    step = transition(store.read("applications", APP, APP), event, clock.now)
+    assert step.doc["run"]["phase"] == "end_purpose"
+    assert [c.step for c in step.commands] == ["end_consent_purpose"]
+
+
+@pytest.mark.parametrize("error", [SourceError(503, "unavailable"), SourceError(None, "ConnectError")])
+def test_wake_retries_stale_assemble_on_transient_reissue_error(error, caplog):
+    deps, store, clock = env(NOW + timedelta(minutes=31))
+    doc, cmd = at_step("assemble_data", NOW)
+    store.upsert("applications", doc)
+    deps.mock.error = error
+    bus = FakeBus()
+    with caplog.at_level(logging.WARNING, logger="journey.wake"):
+        assert run_wake(deps, bus, clock)["stale"] == 0
+    assert bus.sent == [] and "reason=SourceError" in caplog.text
+    deps.mock.error = None
+    clock.now += timedelta(minutes=1)
+    assert run_wake(deps, bus, clock)["stale"] == 1
+    assert [e.queue for e in bus.sent] == ["agent-assemble"]
 
 
 def test_wake_sends_resume_for_stale_inline_marker_even_with_result():
