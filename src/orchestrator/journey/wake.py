@@ -222,6 +222,12 @@ def _apply_inbox(deps: Deps, consents: ConsentDriver, doc: dict[str, Any], clock
     command = doc.get("command")
     consent_id = doc["consent_id"]
     consents.handle(consent_id, ConsentEvent("command", None, command if isinstance(command, dict) else None))
+    mark_inbox_processed(deps, doc["id"], consent_id, clock)
+    return True
+
+
+def mark_inbox_processed(deps: Deps, inbox_id: str, consent_id: str, clock: Callable[[], datetime]) -> None:
+    """inbox 문서에 processed_at을 ETag 조건부로 채운다. 이미 채워졌거나 문서가 없으면 그대로 둔다."""
 
     def mark(d: dict[str, Any]) -> bool | None:
         if d.get("processed_at"):
@@ -229,5 +235,4 @@ def _apply_inbox(deps: Deps, consents: ConsentDriver, doc: dict[str, Any], clock
         d["processed_at"] = clock().isoformat()
         return None
 
-    update_doc(deps.store, INBOX_CONTAINER, doc["id"], consent_id, mark, SAVE_ATTEMPTS)
-    return True
+    update_doc(deps.store, INBOX_CONTAINER, inbox_id, consent_id, mark, SAVE_ATTEMPTS)

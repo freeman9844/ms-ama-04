@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import uuid
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -25,10 +26,13 @@ from journey.activities import (
     NOTICE_MODEL,
     REVIEWER_MODEL,
     Deps,
+    DocumentStore,
     StoreCache,
 )
 from journey.circuit import CircuitBreaker
 from journey.models import KST
+from journey.publishing import PublishingStore
+from runtime.bus import BusSender, Envelope, ServiceBusSender, is_bus_enabled
 from shared.consent_inbox import INBOX_CONTAINER
 from shared.contracts import UsdPolicyDecision, UsdProduct
 
@@ -360,6 +364,16 @@ class StorageQueueSender:
         self._svc.get_queue_client(queue).send_message(json.dumps(message, ensure_ascii=False))
 
 
+class BusQueueSender:
+    """QueueSender를 Service Bus 큐로 보낸다. MessageId는 본문의 message_id, 없으면 새 UUID다."""
+
+    def __init__(self, bus: BusSender) -> None:
+        self._bus = bus
+
+    def send(self, queue: str, message: dict[str, Any]) -> None:
+        self._bus.send(Envelope(queue, message, message.get("message_id") or uuid.uuid4().hex))
+
+
 class ServiceBusPublisher:
     def __init__(self, fqdn: str, credential: Any) -> None:
         from azure.servicebus import ServiceBusClient
@@ -415,19 +429,29 @@ def build_deps(env: Mapping[str, str] = os.environ) -> Deps:
     from azure.identity import ManagedIdentityCredential
 
     credential = ManagedIdentityCredential(client_id=env["AZURE_CLIENT_ID"])
-    fqdn = env.get("SERVICEBUS_FQDN")
-    store = CosmosStore(env["COSMOS_ENDPOINT"], env["COSMOS_DATABASE"], credential)
+    cosmos = CosmosStore(env["COSMOS_ENDPOINT"], env["COSMOS_DATABASE"], credential)
+    store: DocumentStore = cosmos
+    bus: ServiceBusSender | None = None
+    events: ServiceBusPublisher | None = None
+    queue: BusQueueSender | None = None
+    if is_bus_enabled(env):
+        # 프로세스마다 sender 하나를 만들어 모든 처리기가 함께 쓴다(워커가 종료 때 닫는다).
+        bus = ServiceBusSender(env["SERVICEBUS_FQDN"], credential)
+        events = ServiceBusPublisher(env["SERVICEBUS_FQDN"], credential)
+        queue = BusQueueSender(bus)
+        # 번역 대상 문서를 쓰면 pretranslate 큐에 요청을 낸다(스펙 5.7).
+        store = PublishingStore(cosmos, bus)
     return Deps(
         store=store,
         raw=BlobRawStore(env["DATA_BLOB_ENDPOINT"], credential),
         mock=HttpMockApi(env["MOCKAPI_URL"]),
         policy=HttpPolicyApi(env["POLICY_URL"], breaker=CircuitBreaker(on_change=telemetry.circuit_changed)),
-        events=ServiceBusPublisher(fqdn, credential) if fqdn else None,
+        events=events,
         pseudonym_key=load_pseudonym_key(env, credential),
-        cache=StoreCache(store),
+        cache=StoreCache(cosmos),
         clock=lambda: datetime.now(KST),
-        # 동의 수명주기 예약에 꼭 필요하다(없으면 시작하지 않는다).
-        queue=StorageQueueSender(env["QUEUE_ENDPOINT"], credential),
+        queue=queue,
+        bus=bus,
         week_pace_seconds=float(env.get("REPLAY_WEEK_SECONDS", REPLAY_WEEK_SECONDS)),
         collections_auto_send=env.get("COLLECTIONS_AUTO_SEND", "true").lower() != "false",
         **agent_settings(env, lambda scope: credential.get_token(scope).token),

@@ -29,6 +29,7 @@ updates:
       - /src/mockapis
       - /src/ops
       - /src/policy
+      - /src/runtime
     schedule:
       interval: weekly
       day: monday

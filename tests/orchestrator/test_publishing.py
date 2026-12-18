@@ -128,3 +128,51 @@ def test_missing_doc_is_skipped():
     report = handle_pretranslate(deps, {"source": "applications", "id": "nope", "pk": "nope"})
     assert set(report.values()) == {0} and deps.translator.calls == []
     assert set(handle_pretranslate(deps, {"source": "consents", "id": "c1", "pk": "c1"}).values()) == {0}
+
+# ---- build_deps 연결 ----
+
+DEPS_ENV = {"AZURE_CLIENT_ID": "cid", "COSMOS_ENDPOINT": "https://cos", "COSMOS_DATABASE": "lending",
+            "DATA_BLOB_ENDPOINT": "https://blob", "MOCKAPI_URL": "https://mock", "POLICY_URL": "https://policy",
+            "PSEUDONYM_KEY": "k" * 32}
+
+
+def fake_adapters(monkeypatch):
+    import azure.identity
+
+    from journey import adapters
+
+    class Stub:
+        def __init__(self, *args, **kwargs):
+            self.args = args
+
+    for name in ("CosmosStore", "BlobRawStore", "HttpMockApi", "HttpPolicyApi", "ServiceBusPublisher"):
+        monkeypatch.setattr(adapters, name, type(name, (Stub,), {}))
+    class Sender(FakeBus):
+        def __init__(self, *args):
+            super().__init__()
+            self.args = args
+
+    monkeypatch.setattr(adapters, "ServiceBusSender", Sender)
+    monkeypatch.setattr(azure.identity, "ManagedIdentityCredential", Stub)
+    return adapters
+
+
+def test_build_deps_uses_bus_when_enabled(monkeypatch):
+    adapters = fake_adapters(monkeypatch)
+    deps = adapters.build_deps({**DEPS_ENV, "SERVICEBUS_ENABLED": "true", "SERVICEBUS_FQDN": "ns.servicebus"})
+
+    assert deps.bus.args[0] == "ns.servicebus" and deps.events.args[0] == "ns.servicebus"
+    assert isinstance(deps.store, PublishingStore) and type(deps.store._inner).__name__ == "CosmosStore"
+    # QueueSender는 같은 sender로 보낸다. MessageId는 본문의 message_id, 없으면 새로 만든다.
+    deps.queue.send("grievances", {"message_id": "g-1", "메모": "한글"})
+    deps.queue.send("grievances", {"a": 1})
+    first, second = deps.bus.sent
+    assert (first.queue, first.message_id, first.body) == ("grievances", "g-1", {"message_id": "g-1", "메모": "한글"})
+    assert second.message_id and second.message_id != "g-1"
+
+
+def test_build_deps_without_bus(monkeypatch):
+    adapters = fake_adapters(monkeypatch)
+    deps = adapters.build_deps({**DEPS_ENV, "SERVICEBUS_FQDN": "ns.servicebus"})
+    assert (deps.bus, deps.events, deps.queue) == (None, None, None)
+    assert type(deps.store).__name__ == "CosmosStore"
