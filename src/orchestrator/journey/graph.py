@@ -45,7 +45,8 @@ _STEP_ERROR = re.compile(r"([A-Za-z_][A-Za-z0-9_]*): ?(.*)", re.S)
 
 @dataclass(frozen=True)
 class Event:
-    kind: Literal["start", "step_done", "step_failed", "timer", "officer_decision", "withdrawn"]
+    # "resume"은 전이에 넣지 않고 드라이버가 처리한다(판정 R1). transition에 오면 무시된다.
+    kind: Literal["start", "step_done", "step_failed", "timer", "officer_decision", "withdrawn", "resume"]
     token: str | None = None
     payload: Any = None
 
@@ -128,10 +129,20 @@ def _emit(doc: dict[str, Any], step: str, payload: dict[str, Any], token: str,
     envelope = Envelope(
         queue=REMOTE_STEPS[step],
         body={"application_id": app_id, "step": step, "token": token, "payload": payload},
-        message_id=f"{app_id}:{token}",
+        message_id=message_id(app_id, doc["run"].get("generation"), token),
         not_before=not_before,
     )
     return Command("send", step, payload, token, envelope)
+
+
+def message_id(application_id: str, generation: int | None, *parts: str) -> str:
+    """신청 여정 MessageId(단계·완료·타이머·resume 공용, 판정 R12).
+
+    1세대(generation 없음·1)는 "<app>:<parts>"다. 실패 뒤 재시작한 세대는 "<app>~g<세대>:<parts>"로 바꿔
+    1시간 중복 감지 창에 이전 실행의 같은 토큰이 걸리지 않게 한다. 토큰 자체는 세대와 무관하다.
+    """
+    prefix = application_id if not generation or generation <= 1 else f"{application_id}~g{generation}"
+    return ":".join((prefix, *parts))
 
 
 def _doc_tags(doc: dict[str, Any]) -> dict[str, str]:

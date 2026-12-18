@@ -18,7 +18,7 @@ from typing import Any, TypeVar
 
 from journey.activities import ACTIVITIES, Conflict, Deps, update_doc
 from journey.entry import parse_decision, parse_start, start_payload
-from journey.graph import INLINE_STEPS, Command, Event, transition
+from journey.graph import INLINE_STEPS, Command, Event, message_id, transition
 from journey.metering import STEPS, run_metered
 from runtime.bus import BusSender, Envelope
 
@@ -30,6 +30,7 @@ STALE_RUNNING = timedelta(minutes=30)
 INLINE_ATTEMPTS = 3
 INLINE_BACKOFF_S = 5
 SAVE_ATTEMPTS = 5
+STALE_NO_PAYLOAD = "StaleMarker: missing payload"
 T = TypeVar("T")
 
 
@@ -119,6 +120,11 @@ class JourneyDriver:
                 return False, None
             doc = step.doc
             run = doc["run"]
+            if base is None and stored is not None:
+                # 실패한 신청 재시작(판정 R12): 세대를 올려 MessageId가 이전 실행과 겹치지 않게 하고,
+                # 아직 못 보낸 이전 outbox는 그대로 넘겨 보낸다. 시작 전이는 인라인 명령만 내므로 봉투 ID는 새 세대로 만들어진다.
+                run["generation"] = _generation(stored) + 1
+                run["outbox"] = list((stored.get("run") or {}).get("outbox") or [])
             envelopes = [c.envelope.to_dict() for c in step.commands if c.mode == "send" and c.envelope is not None]
             run["outbox"] = [*(run.get("outbox") or []), *envelopes]
             inline = next((c for c in step.commands if c.mode == "inline"), None)
@@ -253,8 +259,10 @@ class JourneyDriver:
         """낡은 실행 중 표시를 새 시각으로 고쳐 쓰고(ETag) 같은 명령을 다시 만든다."""
         payload = running.get("payload")
         if not isinstance(payload, dict):
-            log.warning("실행 중 표시에 단계 입력이 없어 다시 실행하지 못함: %s %s", application_id, token)
-            return None
+            # 다시 실행할 입력이 없다. 매 resume마다 아무것도 못 하고 남지 않게 단계 실패로 드러낸다.
+            log.warning("실행 중 표시에 단계 입력이 없어 단계 실패 처리: %s %s", application_id, token)
+            _, cmd = self._apply(application_id, Event("step_failed", token, STALE_NO_PAYLOAD))
+            return cmd
         now, owner = self.clock(), uuid.uuid4().hex
         claimed = False
 
@@ -281,6 +289,17 @@ def _restartable(stored: dict[str, Any]) -> bool:
     """기존 should_start의 Failed 재시작과 같다. 실패로 끝난(목적 종료까지 마친) 신청만 새로 시작한다."""
     run = stored.get("run")
     return stored.get("status") == "failed" and (not isinstance(run, dict) or run.get("phase") == "done")
+
+
+def _generation(doc: dict[str, Any]) -> int:
+    run = doc.get("run")
+    generation = run.get("generation") if isinstance(run, dict) else None
+    return generation if isinstance(generation, int) and generation > 1 else 1
+
+
+def run_message_id(doc: dict[str, Any], *parts: str) -> str:
+    """문서의 현재 세대로 여정 MessageId를 만든다(완료·타이머·resume 등, 판정 R12). 예: run_message_id(doc, "resume", at)."""
+    return message_id(doc["application_id"], _generation(doc), *parts)
 
 
 def _marker(cmd: Command, now: datetime, owner: str) -> dict[str, Any]:
@@ -329,7 +348,7 @@ def event_from_message(body: Mapping[str, Any], session_id: str | None = None) -
             raise InvalidMessage(f"{kind} 메시지에 token 없음")
         return application_id, Event(kind, token=token, payload=None if kind == "timer" else body.get("payload"))
     if kind == "resume":
-        return application_id, Event("resume")  # type: ignore[arg-type]
+        return application_id, Event("resume")
     if kind == "withdrawn":
         payload = body.get("payload")
         if payload is None:

@@ -9,7 +9,7 @@ import pytest
 
 from journey import driver as driver_module
 from journey.activities import Conflict, Deps
-from journey.driver import InvalidMessage, JourneyDriver, Deferred, event_from_message
+from journey.driver import InvalidMessage, JourneyDriver, Deferred, event_from_message, run_message_id
 from journey.graph import Event, transition
 from journey.orchestration import JOURNEY_VERSION
 from tests.orchestrator.graph_driver import (
@@ -269,6 +269,57 @@ def test_start_for_existing_application_is_ignored():
     e.driver.handle(APP, start())
     assert e.calls == ["request_consent", "request_consent"]
     assert statuses(e.doc()) == ["received", "consent_granted"]
+
+
+def fail_done(doc, **run):
+    """실패로 끝난(목적 종료까지 마친) 문서로 바꾼다."""
+    return {**doc, "status": "failed", "run": {**doc["run"], "phase": "done", **run}}
+
+
+def test_restart_uses_next_generation_message_ids():
+    e = Env()
+    e.driver.handle(APP, start())
+    assert "generation" not in e.doc()["run"]
+    assert run_message_id(e.doc(), "resume", "t") == "app-1:resume:t"
+    e.seed(fail_done(e.doc()))
+    e.driver.handle(APP, start())
+    assert e.doc()["run"]["generation"] == 2
+    assert [m.message_id for m in e.bus.sent] == ["app-1:assemble_data:1", "app-1~g2:assemble_data:1"]
+    assert e.doc()["run"]["token"] == "assemble_data:1"
+    assert run_message_id(e.doc(), "assemble_data:1", "done") == "app-1~g2:assemble_data:1:done"
+    e.seed(fail_done(e.doc()))
+    e.driver.handle(APP, start())
+    assert e.doc()["run"]["generation"] == 3
+    assert e.bus.sent[-1].message_id == "app-1~g3:assemble_data:1"
+
+
+def test_restart_carries_unsent_outbox():
+    e = Env()
+    e.driver.handle(APP, start())
+    left = {"queue": "agent-assess", "body": {"application_id": APP, "step": "assess_credit", "token": "assess_credit:2",
+                                              "payload": {}},
+            "message_id": "app-1:assess_credit:2", "session_id": None, "not_before": None}
+    e.seed(fail_done(e.doc(), outbox=[left]))
+    e.driver.handle(APP, start())
+    assert [m.message_id for m in e.bus.sent] == [
+        "app-1:assemble_data:1", "app-1:assess_credit:2", "app-1~g2:assemble_data:1"]
+    assert e.doc()["run"]["outbox"] == []
+
+
+def test_stale_marker_without_payload_fails_step():
+    e = Env()
+    doc = consent_running(NOW)
+    del doc["run"]["running"]["payload"]
+    e.seed(doc)
+    e.clock.now = NOW + timedelta(minutes=31)
+    e.driver.handle(APP, Event("resume"))
+    doc = e.doc()
+    assert e.calls == []
+    assert doc["status"] == "failed"
+    assert doc["error"] == {"stage": "request_consent", "message": "missing payload"}
+    assert doc["run"]["phase"] == "done"
+    e.driver.handle(APP, Event("resume"))
+    assert statuses(e.doc()) == ["received", "failed"]
 
 
 def test_fresh_running_marker_defers_resume_and_redelivery():
