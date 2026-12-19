@@ -1722,3 +1722,31 @@ python -m ops smoke
   - 네임스페이스 `sb-gaz7yh2zic7zc`는 Premium·Active입니다.
   - 함수 앱은 `Stopped`입니다.
   - App Gateway `agw-amalend`는 실행 중(`Running`)입니다.
+
+## 2026-12-19 Functions·Durable 제거 배포와 남은 리소스 정리(PR #136, `082640b`)
+
+시각은 KST입니다.
+
+- **배포:**
+  - 22:04 `ops window open --acr`(26초).
+  - 22:04 `ops deploy runtime --provision`(439초, provision 5분 25초, `runtime:20261219130447`).
+  - 22:12 `ops deploy console`(125초, `console:20261219131206`). 시스템 상태 화면의 Orchestrator 노드가 `wk-*`·`job-wake`를 봅니다.
+  - 22:14 `ops window close`(12초).
+  - 22:14 `ops smoke` 성공(`job-smoke-gvpeseh`, 298초).
+- **남은 리소스 정리(22:19\~22:29, [런북](deploy.md#functions-제거-뒤-남은-리소스-정리) 순서):**
+  - `func-gaz7yh2zic7zc`, `pe-func-gaz7yh2zic7zc-sites`, `plan-amalend`
+  - `pe-stfngaz7yh2zic7zc-queue`·`-table`
+  - `stfn` 큐 14개(옛 큐 9개, `lending-control-00`\~`03`, `lending-workitems`)
+  - 작업 허브 테이블 3개(`lendingHistory`·`lendingInstances`·`lendingPartitions`)
+  - 컨테이너 4개(`azure-webjobs-hosts`·`azure-webjobs-secrets`·`deploymentpackage`·`lending-applease`)
+  - `stfn` 계정 범위 역할 할당 6개: `id-orch` 3개, `id-smoke`·`id-console`·`id-ops` 각 1개
+  - Cosmos `leases`
+  - Private DNS `privatelink.queue`·`privatelink.table`·`privatelink.azurewebsites`와 각 `link-vnet`
+  - 경보 `alert-function-failures`
+- **경보 삭제 실패와 대체:** `az monitor scheduled-query delete --yes`가 확인 입력을 기다리다 `EOFError`로 실패했습니다. `az resource delete --resource-type Microsoft.Insights/scheduledQueryRules`로 지웠고, 런북 명령도 이것으로 바꿨습니다.
+- **남긴 것:** `pe-stfngaz7yh2zic7zc-blob`, `consent-authority` 컨테이너와 mockapi 컨테이너 범위 역할, 새 경보 `alert-runtime-exceptions`, `nsg-functions`·`snet-functions`. 서브넷 제거는 다음 Bicep 변경에서 합니다.
+- **정리 뒤 확인:** 22:30 `ops smoke` 성공(`job-smoke-2ufb2ei`, 348초).
+- **끝 상태:**
+  - 창 닫힘. `SERVICEBUS_ENABLED=true`.
+  - Functions 앱·플랜은 없습니다.
+  - App Gateway `agw-amalend`는 실행 중(`Running`)입니다.
