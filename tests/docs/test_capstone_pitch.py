@@ -147,7 +147,7 @@ def test_no_bracket_labels_in_main():
 def test_content_density():
     main, _ = split(load()["slides"])
     size = {s["id"]: len("".join("".join(surface(s)).split())) for s in main if s["kind"] == "content"}
-    assert {k: v for k, v in size.items() if not 250 <= v <= 700} == {}
+    assert {k: v for k, v in size.items() if not 200 <= v <= 500} == {}
 
 
 def test_synthetic_mentioned_only_on_poc():
@@ -292,7 +292,7 @@ TABLE_REFS = {  # (장 id, 첫 칸, 열 번호): 가리키는 장
     **{("ap-rubric", c, 1): m for c, (m, _) in RUBRIC.items()},
     **{("ap-rubric", c, 2): a for c, (_, a) in RUBRIC.items()},
 }
-INLINE_REFS = {"장면별 판정·사유 코드는 부록 ": "ap-scenes", "정책 서킷 브레이커는 프로세스 단위(한계 ": "ap-limits"}
+INLINE_REFS = {"장면별 판정은 부록 ": "ap-scenes", "정책 서킷 브레이커는 프로세스 단위(한계 ": "ap-limits"}
 REF = re.compile(r"(?:부록\s*)?(A?\d+(?:–A?\d+)?)(?![\d%.,])")
 
 
@@ -332,3 +332,8 @@ def test_appendix_inline_refs():
     assert f"대응표는 {pg['ap-rubric']}" in by_id["ap-divider"]["subtitle"]
     text = "\n".join(t for s in slides for t in surface(s))
     assert [p for p, sid in INLINE_REFS.items() if not re.search(re.escape(p + pg[sid]) + r"(?!\d)", text)] == []
+
+
+def test_deck_builds_at_12pt(tmp_path):
+    from pitchdeck import build
+    assert build(SPEC, out_dir=tmp_path).slides == 54
