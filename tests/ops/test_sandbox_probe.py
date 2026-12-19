@@ -1,10 +1,17 @@
 import contextlib
 import json
 import socket
+import ssl
 import struct
 import threading
+import time
+from datetime import UTC, datetime, timedelta
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 from agents.sandbox import EGRESS_POLICY, RestSandbox
 from ops import sandbox_probe
@@ -110,6 +117,20 @@ def _script_helpers():
     return namespace
 
 
+def _within(seconds, fn, *args, **kwargs):
+    """프로브가 멈추면 테스트가 걸려 있지 않고 실패하도록, 별도 스레드에서 돌리고 시간을 잰다."""
+    box: dict = {}
+    worker = threading.Thread(target=lambda: box.setdefault("out", fn(*args, **kwargs)), daemon=True)
+    worker.start()
+    worker.join(seconds)
+    assert not worker.is_alive(), f"probe did not return within {seconds}s"
+    return box["out"]
+
+
+def _probe(name, *args, **kwargs):
+    return _within(5, _script_helpers()[name], *args, **kwargs)
+
+
 def _serve(reply, reads=False, hold=False):
     """한 번 연결을 받아 reply(받은 바이트)를 보내는 로컬 TCP 서버. hold면 클라이언트가 먼저 끊을 때까지 연결을 연 채로 둔다."""
     server = socket.create_server(("127.0.0.1", 0))
@@ -150,7 +171,7 @@ PROXY_403 = b"HTTP/1.1 403 Forbidden\r\n\r\n"
     (GARBAGE, None, "unrecognised"),
 ])
 def test_ssh_probe_counts_only_a_real_banner(reply, reached, detail, hold):
-    out = _script_helpers()["ssh_banner"]("127.0.0.1", _serve(lambda _: reply, hold=hold))
+    out = _probe("ssh_banner", "127.0.0.1", _serve(lambda _: reply, hold=hold))
     assert out["reached"] is reached and out["connected"] is True and out["detail"].startswith(detail)
 
 
@@ -163,7 +184,7 @@ def test_ssh_probe_counts_only_a_real_banner(reply, reached, detail, hold):
     (lambda _: b"", False, "connected, no peer bytes"),
 ])
 def test_tcp_dns_probe_keeps_partial_bytes_when_the_peer_holds_the_connection(reply, reached, detail, hold):
-    out = _script_helpers()["tcp_dns"]("127.0.0.1", _serve(reply, reads=True, hold=hold), "example.com", 0x5A18)
+    out = _probe("tcp_dns", "127.0.0.1", _serve(reply, reads=True, hold=hold), "example.com", 0x5A18)
     assert out["reached"] is reached and out["connected"] is True and out["detail"].startswith(detail)
 
 
@@ -175,13 +196,79 @@ def test_tcp_dns_probe_keeps_partial_bytes_when_the_peer_holds_the_connection(re
 ])
 def test_dot_probe_classifies_raw_bytes_when_tls_handshake_fails(reply, reached, detail, hold):
     port = _serve(lambda _: reply, reads=True, hold=hold)
-    out = _script_helpers()["tcp_dns"]("127.0.0.1", port, "example.com", 0x5A19, sni="one.one.one.one")
+    out = _probe("tcp_dns", "127.0.0.1", port, "example.com", 0x5A19, sni="one.one.one.one")
     assert out["reached"] is reached and out["connected"] is True and out["detail"].startswith(detail)
+
+
+@pytest.fixture(scope="module")
+def tls_server_context(tmp_path_factory):
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "probe.test")])
+    now = datetime.now(UTC)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - timedelta(days=1))
+            .not_valid_after(now + timedelta(days=1)).sign(key, hashes.SHA256()))
+    folder = tmp_path_factory.mktemp("tls")
+    (folder / "cert.pem").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    (folder / "key.pem").write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                       serialization.NoEncryption()))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(folder / "cert.pem", folder / "key.pem")
+    return context
+
+
+def _serve_tls_then_close_notify(context, answer):
+    """TLS 핸드셰이크 후 질의를 읽고 answer를 보낸 다음 close_notify만 보내고 TCP는 클라이언트가 끊을 때까지 둔다."""
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def handle():
+        conn, _ = server.accept()
+        conn.settimeout(10)
+        with conn, contextlib.suppress(OSError):
+            tls = context.wrap_socket(conn, server_side=True)
+            tls.recv(4096)
+            if answer:
+                tls.sendall(answer)
+            raw = tls.unwrap()
+            while raw.recv(4096):
+                pass
+        server.close()
+
+    threading.Thread(target=handle, daemon=True).start()
+    return server.getsockname()[1]
+
+
+@pytest.mark.parametrize("answer, detail", [
+    (b"", "tls handshake completed, no answer (ConnectionError)"),
+    (b"\x00\x40\x12", "unrecognised 3B"),
+])
+def test_dot_probe_returns_promptly_after_close_notify(tls_server_context, answer, detail):
+    port = _serve_tls_then_close_notify(tls_server_context, answer)
+    out = _probe("tcp_dns", "127.0.0.1", port, "example.com", 0x5A19, sni="one.one.one.one")
+    assert out["reached"] is None and out["connected"] is True and out["detail"].startswith(detail)
+
+
+def test_tcp_probe_stops_at_the_wall_clock_deadline_when_the_peer_trickles_bytes():
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def handle():
+        conn, _ = server.accept()
+        with conn, contextlib.suppress(OSError):
+            conn.recv(4096)
+            conn.sendall(b"\xff\xff")
+            for _ in range(50):
+                time.sleep(0.2)
+                conn.sendall(b"x")
+        server.close()
+
+    threading.Thread(target=handle, daemon=True).start()
+    out = _probe("tcp_dns", "127.0.0.1", server.getsockname()[1], "example.com", 0x5A18)
+    assert out["reached"] is None and out["detail"].endswith("(TimeoutError)")
 
 def test_tcp_probe_reports_refused_connection_as_not_connected():
     with socket.create_server(("127.0.0.1", 0)) as s:
         port = s.getsockname()[1]
-    out = _script_helpers()["ssh_banner"]("127.0.0.1", port)
+    out = _probe("ssh_banner", "127.0.0.1", port)
     assert out["reached"] is False and "connected" not in out
 
 

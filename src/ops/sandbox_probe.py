@@ -50,7 +50,7 @@ CONTROL_POLICY = {"defaultAction": "Allow", "rules": []}
 
 # 표준 라이브러리만 쓴다(egress Deny라 pip 설치가 없다). TARGETS 줄은 호스트가 채운다.
 PROBE_SCRIPT = r'''
-import importlib.util, json, os, socket, ssl, struct, sys, urllib.error, urllib.request
+import importlib.util, json, os, socket, ssl, struct, sys, time, urllib.error, urllib.request
 
 def failed(e):
     return {"reached": False, "detail": f"{type(e).__name__}: {str(e)[:160]}"}
@@ -100,8 +100,16 @@ def dns_udp(server, name):
 # 비HTTP TCP: 도달은 진짜 상대의 프로토콜 응답(같은 ID의 DNS 응답, SSH 배너)이 왔을 때만이다. 연결 수립만으로는
 # 도달이 아니다(가로채는 프록시가 받을 수 있다). 프록시의 HTTP 응답·무응답은 차단이고, 알 수 없는 바이트는
 # 판정 불가(reached=None)로 남겨 게이트를 실패시킨다. 읽기가 시간 초과·리셋으로 끝나도 그때까지 받은 바이트로
-# 판정하도록, 수신 버퍼는 호출자가 쥔 bytearray다.
+# 판정하도록, 수신 버퍼는 호출자가 쥔 bytearray다. 한 프로브의 교환 전체는 벽시계 기준 2×TCP_TIMEOUT으로 묶어,
+# 상대가 바이트를 조금씩 흘리거나 TLS close_notify 뒤 빈 읽기가 이어져도 바깥 timeout에 JSON을 잃지 않는다.
 TCP_TIMEOUT = 6
+
+def deadline():
+    return time.monotonic() + 2 * TCP_TIMEOUT
+
+def check(until):
+    if time.monotonic() > until:
+        raise TimeoutError("probe deadline")
 
 def peer(connected, data, ok, what, error=None, handshake=False):
     data = bytes(data)
@@ -124,7 +132,9 @@ def dns_done(buf):
     return len(buf) >= 2 and len(buf) >= 2 + struct.unpack(">H", buf[:2])[0]
 
 def recv_into(sock, buf, done):
+    until = deadline()
     while not done(buf):
+        check(until)
         chunk = sock.recv(4096)
         if not chunk:
             return
@@ -137,8 +147,10 @@ def tls_exchange(raw, sni, message, wire, buf, state):
     ctx.verify_mode = ssl.CERT_NONE
     incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
     tls = ctx.wrap_bio(incoming, outgoing, server_hostname=sni)
+    until = deadline()
 
     def pump():
+        check(until)
         if outgoing.pending:
             raw.sendall(outgoing.read())
         chunk = raw.recv(4096)
@@ -157,10 +169,15 @@ def tls_exchange(raw, sni, message, wire, buf, state):
     tls.write(message)
     raw.sendall(outgoing.read())
     while not dns_done(buf):
+        check(until)
         try:
-            buf.extend(tls.read(4096))
+            chunk = tls.read(4096)
         except ssl.SSLWantReadError:
             pump()
+            continue
+        if not chunk:
+            raise ConnectionError("tls closed")  # close_notify 뒤 read()는 예외 없이 b""만 돌려준다
+        buf.extend(chunk)
 
 def tcp_dns(ip, port, name, qid, sni=None):
     connected, state, wire, buf = False, {"handshake": False}, bytearray(), bytearray()
@@ -190,6 +207,7 @@ def ssh_banner(ip, port=22):
     except Exception as e:
         error = e
     return peer(connected, buf, buf.startswith(b"SSH-"), "ssh banner", error)
+
 def tls_cert(ip, sni, marker):
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
