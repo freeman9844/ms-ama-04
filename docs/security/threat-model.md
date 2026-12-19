@@ -116,7 +116,7 @@ flowchart TB
 | 신청 판단 기록 | 파생·내부 | Cosmos `applications` | 장기 보존(설명 가능성) | `docs/runbook/deploy-history.md:92` |
 | 거래 분류 캐시(가명 토큰 든 적요·`TRANSFER_IN`/`TRANSFER_OUT` 제외) | 파생·내부 | Cosmos `classifications` | 장기 보존 | `docs/runbook/deploy-history.md:145`, `src/agents/txn_classify.py` |
 | 대출·모니터링·경보 | 파생·내부 | Cosmos `loans`·`alerts` | 장기 보존 | `docs/runbook/deploy-history.md:303-304` |
-| 영문 화면 사전 번역 | 파생·내부(가명 토큰 포함, 원문 없음. 원천이 없을 때의 패턴 마스킹뿐인 경우 영문에 로마자 이름이 남을 수 있다) | Cosmos `translations`(`/owner_id`), 변경 피드 리스 `leases` | 신청 판단 기록과 같은 기준으로 장기 보존 | `infra/resources.bicep`, `src/agents/pretranslate.py` |
+| 영문 화면 사전 번역 | 파생·내부(가명 토큰 포함, 원문 없음. 원천이 없을 때의 패턴 마스킹뿐인 경우 영문에 로마자 이름이 남을 수 있다) | Cosmos `translations`(`/owner_id`), 번역 요청 큐 `pretranslate`(문서 ID·ETag만, 문구 없음. 2026-12-19 전 변경 피드 리스 컨테이너 `leases`는 [정리 절차](../runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)로 지울 때까지 남는다) | 신청 판단 기록과 같은 기준으로 장기 보존 | `infra/resources.bicep`, `src/agents/pretranslate.py` |
 | 동의·삭제 증명·이의제기 | 증적 | Cosmos `consents`·`deletion_proofs`·`grievances` | 장기 보존 | `docs/runbook/deploy-history.md:388-390` |
 | 신청 진행 상태 | 휘발·내부 | Durable Task 저장소(2026-12-19 전까지. Functions 제거 뒤에도 `stfn` 계정의 작업 허브는 [정리 절차](../runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)로 지울 때까지 남음). 이후 Cosmos `applications` 문서의 `run`(단계·타이머·outbox, `run.result`의 동의 토큰은 지움 `src/orchestrator/journey/driver.py` `_redact`)·`consents` 문서의 `lifecycle`·동의 명령 inbox `consent_commands`와 Service Bus 메시지 | 삭제하지 않음(동의 ID·상태, Durable 시기 활동 입력의 동의 토큰 포함) | `docs/runbook/deploy-history.md:452`, `docs/limitations.md:49` |
 
@@ -134,7 +134,7 @@ flowchart TB
 |---|---|---|---|---|---|
 | 신용정보법 §32(개인신용정보 제공·이용 동의) | 목적·범위를 밝힌 동의 | 동의 토큰에 계좌·세무·PG·마켓플레이스 4개 범위, 범위 밖 요청은 Mock API가 403 `scope`로 거부, 데이터 수집은 거부를 `consent_rejected`로 기록 | `src/orchestrator/journey/models.py:25`, `src/mockapis/consent.py:71-72`, `src/mockapis/app.py:88-89`, `src/agents/data_assembly.py:90-91, 101, 135` | 4개 범위를 한 토큰으로 발급(범위별 opt-in 미구현) → 범위별 동의 UI | 부분 완화 |
 | 신용정보법 §33-2(전송요구권, 마이데이터) | 정보주체 요구에 따른 표준 API 수집 | Mock 오픈뱅킹·PG·마켓플레이스 API, 동의 ID별 Blob 컨테이너 | `src/mockapis/`, 위 "데이터 분류와 보존" 표 | 실제 마이데이터 표준 API·인증 미연동 → 사업자(본인신용정보관리업자) 제휴로 연동 | 데모 완화 |
-| 신용정보법 §20-2(보유기간)·§21(삭제) | 목적 달성·동의 종료 시 삭제 | 만료·철회 시 원천 Blob → 동의 레지스트리 → Foundry 대화 → 코드 실행 컨테이너 순 삭제, 삭제 증명 | `src/orchestrator/journey/consent.py:143-153`, [ADR-009](../adr/ADR-009-deletion-vs-explainability.md) | Durable 실행 기록의 동의 토큰, Foundry 트레이스 `genAIContent` 잔존(아래 "잔여 위험") → 보존 정책·트레이스 마스킹 | 부분 완화 |
+| 신용정보법 §20-2(보유기간)·§21(삭제) | 목적 달성·동의 종료 시 삭제 | 만료·철회 시 원천 Blob → 동의 레지스트리 → Foundry 대화 → 코드 실행 컨테이너 순 삭제, 삭제 증명 | `src/orchestrator/journey/consent.py:143-153`, [ADR-009](../adr/ADR-009-deletion-vs-explainability.md) | Durable 실행 기록의 동의 토큰(2026-12-19 전환 뒤 작업 허브 정리 전까지 남음), Foundry 트레이스 `genAIContent` 잔존(아래 "잔여 위험") → 보존 정책·트레이스 마스킹 | 부분 완화 |
 | 신용정보법 §36-2(자동화평가 설명·이의제기) | 평가 결과·주요 기준 설명, 이의제기 | 결정 사유 코드·반사실 설명, 이의제기 채널, 회신은 판단 기록만으로 작성 | `src/agents/notices.py:207`, Cosmos `grievances` | 이의제기 처리 기한(SLA)·재평가 담당 지정 없음 → 운영 절차서 | 부분 완화 |
 | 개인정보보호법 §28-2(가명처리) | 가명처리 후 이용, 재식별 금지 | 상호·대표자명·계좌·사업자번호 토큰화 후 모델 전송·응답 복원, payload PII 스캔 0/463 | `src/shared/pseudonymize.py:69`, `eval/reports/job-eval-vt80bia/report.md` 5장 | 가명정보 처리 기록·재식별 위험 평가 문서 없음 | 부분 완화 |
 | 개인정보보호법 §28-8(국외 이전) | 국외 이전 시 동의·고지 또는 인정 요건 | 저장은 Korea Central, 추론은 Global Standard(국외 처리 가능) — 가명화·최소 전송으로 완화 | [ADR-002](../adr/ADR-002-model-deployment.md), `infra/main.bicep`의 `chatModelSku`·`decisionModelSku` | **과제의 "processing stays in-country"와 충돌.** 아래 파일럿 관문 G1 | 데모 완화(파일럿 관문 G1) |
