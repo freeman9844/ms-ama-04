@@ -9,7 +9,7 @@ English: [thought-leadership.en.md](thought-leadership.en.md)
 > **상태:** 발행본(v1.3, 2026-12-09 부하 수치 갱신·업종 공정성 통제 측정 반영) · 웹 게시: <https://freeman9844.github.io/ms-ama-04/ko/white-paper/>
 > **형식:** 아키텍처 지침(백서)
 > **대상 독자:** 금융권 고객과 에이전트 시스템을 설계하는 클라우드·솔루션 아키텍트, 그 설계를 검토하는 리스크·엔지니어링 책임자
-> **v1.3 변경:** 지연·건당 비용·고정비를 2026-12-09 USD 부하(`ops/reports/load-20261209004615/report.md`)로 갱신하고 11/30 → 12/09 비용 변화(건당 AI는 `gpt-5.6-sol` 입력 증가, 고정비는 Service Bus Premium 재개)를 적었으며, 원칙 7에 업종 공정성 경보의 통제 측정(`ops/reports/fairness-mediation-20261209/report.md`)을 반영했다. 이전 v1.2 변경: 원칙 1과 결정 경로 다이어그램을 실제 fail-closed 구현(`src/agents/underwriting.py`, `src/orchestrator/journey/orchestration.py`)과 일치시켰고, 원칙 2에 사전 동의(`aa-v1`) 일정 자동 조정([ADR-013](adr/ADR-013-agent-autonomy-mapping.md))을 반영했으며, 원칙 5의 건당 AI 비용 상승 원인을 부하 원시 지표 기준 모델·재시도 분해로 채웠다. v1.1 변경: 2026-11-29 USD 단일 상품 전환 및 원화(KRW) 데이터 삭제([ADR-012](adr/ADR-012-usd-only-english-i18n.md)).
+> **v1.3 변경:** 지연·건당 비용·고정비를 2026-12-09 USD 부하(`ops/reports/load-20261209004615/report.md`)로 갱신하고 11/30 → 12/09 비용 변화(건당 AI는 `gpt-5.6-sol` 입력 증가, 고정비는 Service Bus Premium 재개)를 적었으며, 원칙 7에 업종 공정성 경보의 통제 측정(`ops/reports/fairness-mediation-20261209/report.md`)을 반영했다. 이전 v1.2 변경: 원칙 1과 결정 경로 다이어그램을 실제 fail-closed 구현(`src/agents/underwriting.py`, `src/orchestrator/journey/graph.py`)과 일치시켰고, 원칙 2에 사전 동의(`aa-v1`) 일정 자동 조정([ADR-013](adr/ADR-013-agent-autonomy-mapping.md))을 반영했으며, 원칙 5의 건당 AI 비용 상승 원인을 부하 원시 지표 기준 모델·재시도 분해로 채웠다. v1.1 변경: 2026-11-29 USD 단일 상품 전환 및 원화(KRW) 데이터 삭제([ADR-012](adr/ADR-012-usd-only-english-i18n.md)).
 
 ## 요약
 
@@ -96,7 +96,7 @@ USD 여정의 거래 분류는 규칙(`classify-v1`)을 먼저 쓰고, 규칙으
 
 **증거.** 처음 설계는 "에이전트 평가가 실패해도 심사역이 보면 된다"였다. 그러다 분석가를 단가가 낮은 `gpt-6.1-sol`로 바꿨다. API Management 게이트웨이(chat completions) 경로에서 이 모델은 함수 도구와 추론을 함께 쓰는 요청을 HTTP 400으로 거부했고, 그 사이 들어온 신청 2건이 평가 없이 심사역 대기열에 올라갔다([에이전트](agents.md)). 심사역은 평가를 근거로 결정한다. 근거 없는 건은 사람의 판단을 돕지 않고 실패를 사람에게 옮길 뿐이다.
 
-규칙을 바꿨다. **최대 3라운드의 수정·검토 뒤에도 근거 검사나 독립 검토를 통과하지 못하면** `src/agents/underwriting.py`는 미통과 평가서를 버리고 `None`과 사유 플래그(`assessment_unavailable`, `review_not_passed`)만 돌려준다. 오케스트레이터(`src/orchestrator/journey/orchestration.py`)는 한 번 더 재시도(`ASSESS_ATTEMPTS = 2`)하고(호출 장애 같은 일시 장애는 2026-12-09부터 60·120초를 기다려 3회까지), 그래도 통과한 평가서가 없으면 신청을 `failed`로 닫는다(fail-closed). 미통과 의견서는 심사역 대기열에 올리지 않는다. 분석가는 게이트웨이에서 함수 도구가 동작하는 `gpt-5.6-sol`로 옮겼다.
+규칙을 바꿨다. **최대 3라운드의 수정·검토 뒤에도 근거 검사나 독립 검토를 통과하지 못하면** `src/agents/underwriting.py`는 미통과 평가서를 버리고 `None`과 사유 플래그(`assessment_unavailable`, `review_not_passed`)만 돌려준다. 오케스트레이터(`src/orchestrator/journey/graph.py`)는 한 번 더 재시도(`ASSESS_ATTEMPTS = 2`)하고(호출 장애 같은 일시 장애는 2026-12-09부터 60·120초를 기다려 3회까지), 그래도 통과한 평가서가 없으면 신청을 `failed`로 닫는다(fail-closed). 미통과 의견서는 심사역 대기열에 올리지 않는다. 분석가는 게이트웨이에서 함수 도구가 동작하는 `gpt-5.6-sol`로 옮겼다.
 
 **트레이드오프·적용하지 말아야 할 때.** 실패로 닫으면 모델·게이트웨이 장애가 조용히 쌓이는 대기열 대신 눈에 보이는 실패 건이 된다. 사람의 결정이 에이전트 근거에 기대는 곳에서는 옳은 대가다. 사람이 원 자료만으로 판단할 수 있는 곳(짧은 서류 확인 등)에서는 "AI 평가 없음" 표시를 달아 넘겨도 된다. 판별법: *이 단계가 실패하면 다음 사람은 무엇을 보고 판단하는가?* 답이 "없음"이면 실패로 닫는다.
 

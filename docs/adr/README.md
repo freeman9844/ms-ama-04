@@ -4,7 +4,7 @@
 
 | 번호 | 제목 | 상태 | 한 줄 결정 | 관련 문서 |
 |---|---|---|---|---|
-| [ADR-001](ADR-001-orchestration.md) | 오케스트레이션 접근안 | 대체됨(ADR-014) | 흐름은 Durable Functions(Flex, Storage 백엔드)로 결정론적, 자율성은 Foundry 에이전트 단계 안으로. 2026-12-19 Service Bus + ACA로 전환([ADR-014](ADR-014-servicebus-aca-runtime.md)), Functions 앱·코드는 되돌리기용으로 유지 | [architecture](../architecture.md), [agents](../agents.md) |
+| [ADR-001](ADR-001-orchestration.md) | 오케스트레이션 접근안 | 대체됨(ADR-014) | 흐름은 Durable Functions(Flex, Storage 백엔드)로 결정론적, 자율성은 Foundry 에이전트 단계 안으로. 2026-12-19 Service Bus + ACA로 전환([ADR-014](ADR-014-servicebus-aca-runtime.md)), Functions 앱·코드는 T17에서 제거 | [architecture](../architecture.md), [agents](../agents.md) |
 | [ADR-002](ADR-002-model-deployment.md) | 모델 배포 유형 | 채택 · as-built | Global Standard + 전송 전 가명화, SKU는 Bicep 파라미터로 전환 가능 | [architecture](../architecture.md), [troubleshooting](../runbook/troubleshooting.md) |
 | [ADR-003](ADR-003-deterministic-policy.md) | 결정적 Policy Engine | 채택 · as-built | 신용 규칙은 버전드 YAML 순수 함수가 판정, LLM은 추천만, 실패 시 fail-closed | [architecture](../architecture.md) |
 | [ADR-004](ADR-004-private-network-deploy-window.md) | 완전 사설망 + 배포 창 | 채택 · as-built | 평상시 PE 전용, 운영자 작업만 배포 창으로 IP 하나를 잠시 허용 | [deploy](../runbook/deploy.md), [deploy-history](../runbook/deploy-history.md) |

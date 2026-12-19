@@ -1,4 +1,4 @@
-from journey.orchestration import _TRANSIENT
+from journey.graph import _TRANSIENT
 
 from opsmetrics.overload import TRANSIENT, overload_verdict
 

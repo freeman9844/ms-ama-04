@@ -25,7 +25,7 @@ class Scenario:
 
 SCENARIOS = {
     "source-flaky": Scenario("source-flaky", "source", ("seller-dailylook-01", "seller-mangwon-02"), 5),
-    # 첫 신청이 Durable 재시도(5초 간격 3회)로 서킷을 연 뒤 다음 신청이 Policy 단계에 닿도록 간격을 둔다.
+    # 첫 신청이 인라인 단계 재시도(5초 간격 3회)로 서킷을 연 뒤 다음 신청이 Policy 단계에 닿도록 간격을 둔다.
     "policy-down": Scenario("policy-down", "policy", ("seller-dailylook-01", "seller-glowlab-03", "seller-knitroom-04"), 90),
 }
 

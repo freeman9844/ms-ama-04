@@ -1,17 +1,15 @@
-"""P3 앱 런타임 인프라: 큐, Cosmos 컨테이너, 비밀, 정책·Mock Container Apps, Functions 설정."""
+"""P3 앱 런타임 인프라: Cosmos 컨테이너, 비밀, 정책·Mock Container Apps, 워커 공통 설정."""
 import json
 
 from tests.infra.test_console import INFRA, _compile, _resources
 
 APP = "Microsoft.App/containerApps"
-SITE = "Microsoft.Web/sites"
 PLACEHOLDER = "mcr.microsoft.com/azurelinux/base/python:3.12"
 ROLE_QUEUE_SENDER = "c6a89b2d-59bc-44d0-9896-0f6e12d7b80a"
 
 
 def _settings(exp) -> dict[str, str]:
-    site = exp.one(SITE, "func-")
-    return {s["name"]: s["value"] for s in site["properties"]["siteConfig"]["appSettings"]}
+    return {name: e.get("value") for name, e in _env(_container(exp, "wk-journey")).items()}
 
 
 def _container(exp, name: str) -> dict:
@@ -27,23 +25,10 @@ def _smoke_config(exp) -> dict:
     return json.loads(_env(container)["SMOKE_CONFIG"]["value"])
 
 
-def test_function_queues_on_host_storage(closed):
-    queues = closed.of_type("Microsoft.Storage/storageAccounts/queueServices/queues")
-    assert {q["name"].split("/")[-1] for q in queues} == {
-        "applications-start",
-        "officer-decisions",
-        "monitoring-replay",
-        "restructure-decisions",
-        "consent-lifecycle",
-        "consent-commands",
-        "grievances",
-        "grievance-decisions",
-    }
-    assert all(q["name"].startswith("stfn") for q in queues)
-
-
-def test_smoke_identity_can_enqueue(closed):
-    assert ROLE_QUEUE_SENDER in closed.roles_on("stfn")
+def test_no_storage_queues_or_queue_senders(closed):
+    # 신청·결정·동의 명령은 Service Bus로 보낸다. Functions용 스토리지 큐와 큐 보내기 역할은 없다.
+    assert closed.of_type("Microsoft.Storage/storageAccounts/queueServices/queues") == []
+    assert ROLE_QUEUE_SENDER not in closed.roles_on("stfn")
 
 
 def test_cosmos_app_containers(closed):
@@ -61,7 +46,6 @@ def test_cosmos_app_containers(closed):
         "grievances": ["/application_id"],
         "translations": ["/owner_id"],
         "consent_commands": ["/consent_id"],
-        "leases": ["/id"],
     }
 
 
@@ -163,7 +147,7 @@ def test_analyst_model_is_shared_with_eval_full_model():
     assert "{ name: 'EVAL_FULL_MODEL', value: analystModel }" in text
 
 
-def test_function_app_settings_point_to_runtime(closed, variant):
+def test_worker_settings_point_to_runtime(closed, variant):
     settings = _settings(closed)
     assert settings["POLICY_URL"].startswith("https://ca-policy.")
     assert settings["MOCKAPI_URL"].startswith("https://ca-mockapi.")
@@ -176,22 +160,11 @@ def test_function_app_settings_point_to_runtime(closed, variant):
     assert settings["CLASSIFIER_MODEL"] == "gpt-5.6-luna"
     assert (settings["EW_MODEL"], settings["COLLECTIONS_MODEL"]) == ("gpt-5.6-luna", "gpt-5.6-luna")
     assert settings["NOTICE_MODEL"] == "gpt-5.6-luna"
-    # 동의 수명주기 예약은 함수 호스트 스토리지의 큐로 보낸다(오케스트레이터 ID는 큐 기여자).
-    assert settings["QUEUE_ENDPOINT"].startswith("https://stfn") and ".queue." in settings["QUEUE_ENDPOINT"]
     assert settings["SERVICEBUS_FQDN"].endswith(".servicebus.windows.net")
     # 런타임 속성(엔드포인트)은 PSRule 펼침에서 빈 값이므로 키 존재만 확인합니다.
     assert {"COSMOS_ENDPOINT", "DATA_BLOB_ENDPOINT", "KEYVAULT_URI"} <= settings.keys()
     assert "PSEUDONYM_KEY" not in settings
     assert _settings(variant)["SERVICEBUS_FQDN"] == ""
-
-
-def test_function_servicebus_trigger_connection_uses_identity(closed, variant):
-    settings = _settings(closed)
-    assert settings["ServiceBusConnection__fullyQualifiedNamespace"] == settings["SERVICEBUS_FQDN"]
-    assert settings["ServiceBusConnection__credential"] == "managedidentity"
-    assert "ServiceBusConnection__clientId" in settings
-    # pause 상태에서는 트리거를 등록하지 않으므로 연결 설정도 두지 않는다.
-    assert not any(k.startswith("ServiceBusConnection__") for k in _settings(variant))
 
 
 def test_smoke_job_has_e2e_config(closed):

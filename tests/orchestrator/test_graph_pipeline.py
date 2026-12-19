@@ -7,16 +7,19 @@ from datetime import datetime, timedelta
 import pytest
 from pydantic import ValidationError
 
-from journey.graph import INLINE_STEPS, REMOTE_STEPS, Event, transition
 from journey.metering import METER_KEY
 from journey.models import UsdStartRequest
-from journey.orchestration import (
+from journey.graph import (
     ASSESS_ATTEMPTS,
     ASSESS_BACKOFF_S,
     ASSESS_MAX_ATTEMPTS,
     FLAG_ASSESSMENT_UNAVAILABLE,
     FLAG_DATA_INCOMPLETE,
     FLAG_POLICY_UNAVAILABLE,
+    INLINE_STEPS,
+    REMOTE_STEPS,
+    Event,
+    transition,
 )
 from tests.orchestrator.graph_driver import (
     ASSESSED,

@@ -1,4 +1,4 @@
-"""동의 수명주기 상태 기계와 드라이버(스펙 5.3, 5.5, 5.5b). Durable `consent_lifecycle`을 대신한다.
+"""동의 수명주기 상태 기계와 드라이버(스펙 5.3, 5.5, 5.5b).
 
 상태는 동의 문서의 `lifecycle`에 둔다. `consent_transition`은 순수 함수로, 동의 문서와 이벤트(타이머 만기, 명령)를
 받아 새 문서와 실행할 명령을 낸다. `ConsentDriver`가 문서를 ETag 조건부로 저장한 뒤 명령을 실행한다.
@@ -327,7 +327,7 @@ class ConsentDriver:
         update_doc(self.deps.store, CONSENTS, consent_id, consent_id, mark, SAVE_ATTEMPTS)
 
     def _with_retry(self, fn: Callable[[], T]) -> T:
-        # Durable RetryOptions(5초 간격 3회)와 같다.
+        # 5초 간격 3회 재시도.
         for attempt in range(1, INLINE_ATTEMPTS + 1):
             try:
                 return fn()

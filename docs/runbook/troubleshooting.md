@@ -2,7 +2,7 @@
 
 증상별로 찾아보는 문제 대응 모음입니다. 항목은 README의 단계별 `문제 대응` 절(P2~P6b)을 **원문 그대로** 주제별로 묶은 것이고, 항목 끝의 `(P5b)` 같은 표시는 원문이 있던 단계입니다. 당시 기준의 명령·수치이므로 단계별 맥락은 [deploy-history](deploy-history.md)를 함께 봅니다.
 
-2026-12-19부터 신청 여정·동의·사후 감시는 Durable Functions가 아니라 Service Bus 워커와 `job-wake`가 처리합니다([ADR-014](../adr/ADR-014-servicebus-aca-runtime.md)). Functions·Storage 큐를 전제로 한 항목은 "(Durable 시기)"로 표시했고 되돌린 뒤에만 씁니다. 지금 런타임의 증상은 [아래 절](#service-bus--aca-런타임)을 먼저 봅니다.
+2026-12-19부터 신청 여정·동의·사후 감시는 Durable Functions가 아니라 Service Bus 워커와 `job-wake`가 처리합니다([ADR-014](../adr/ADR-014-servicebus-aca-runtime.md)). Functions·Storage 큐를 전제로 한 Durable 시기 항목은 Functions를 지우며(T17) 뺐습니다. 지금 런타임의 증상은 [아래 절](#service-bus--aca-런타임)을 먼저 봅니다.
 
 ## 배포·네트워크
 
@@ -16,15 +16,11 @@
 - `ops deploy`가 "ACR 빌드 창" 오류: `python -m ops window open --acr` 후 다시 실행합니다. (P3)
 - `health:*`가 404: 앱이 아직 자리표시 이미지입니다. `azd env get-value SERVICE_POLICY_IMAGE_NAME`을 확인하고
   `python -m ops deploy policy`(또는 `mockapi`)를 다시 실행합니다. (P3)
-- (Durable 시기) 동의에 `lifecycle_error: queue_disabled`: 함수 설정 `QUEUE_ENDPOINT`가 없습니다. `ops window open`으로 설정을 다시 넣습니다. (P5b)
-- 운영자 PC 공인 IP가 연결마다 바뀌어 배포가 403: `ops window status`의 IP와 다른 IP를 Functions 접근 제한에
-  `operator-alt` 규칙으로 잠시 추가하고, 작업 뒤 지웁니다(`ops window close`는 Functions 규칙을 Bicep 상태로 되돌립니다). 콘솔이 403이면 App Gateway WAF가 막은 것이라 `window open --ip <현재 IP>`로 `CONSOLE_IP`를 갱신합니다([deploy](deploy.md#운영자-ip가-바뀔-때)). (P6b)
+- 운영자 PC 공인 IP가 연결마다 바뀌어 Foundry 접근이 403: `ops window status`의 IP를 확인하고 `window open --ip <현재 IP>`로 다시 엽니다. 콘솔이 403이면 App Gateway WAF가 막은 것이라 `window open --ip <현재 IP>`로 `CONSOLE_IP`를 갱신합니다([deploy](deploy.md#운영자-ip가-바뀔-때)). (P6b)
 
 ## 신청 여정·오케스트레이터
 
-- (Durable 시기) `journey`가 `awaiting_officer`에 도달하지 못함(마지막 상태 `None`): Function이 큐를 처리하지 않았습니다. 지금 런타임은 [아래 절](#service-bus--aca-런타임)의 `journey` 큐·`wk-journey` 확인을 봅니다.
-  `az functionapp function list -g rg-amalend -n (azd env get-value FUNCTION_APP_NAME) -o table`에 큐 트리거 2개,
-  오케스트레이터, 활동이 보이는지 확인합니다. 비어 있으면 zip 배포나 함수 인덱싱 실패입니다(App Insights `exceptions`). (P3)
+- `journey`가 `awaiting_officer`에 도달하지 못함: [아래 절](#service-bus--aca-런타임)의 `journey` 큐·`wk-journey` 확인을 봅니다.
 - `journey`가 `failed`: 결과의 `error.stage`(`request_consent`, `assemble_data`, `underwrite`)로 구간을 찾습니다.
   `assemble_data`는 Foundry 에이전트 호출, 나머지는 Mock API·정책 엔진 연결 문제입니다. (P3)
 - 대출 목록이 비어 있음: P5a 배포 전에 승인한 신청은 `loans` 문서가 없습니다. 새로 신청해 승인합니다. (P5a)
@@ -35,7 +31,7 @@
   - `고객 응답 대기`(`customer_response`): 높음 경보 2단계로 연 `상환 플랜 제안`입니다. 고객 콘솔 `상환 플랜` 메뉴에서 고객이 옵션을 고르거나(`지금 일정 유지`면 바로 끝남), 심사역이 대출 화면의 `고객 응답 없이 계속`으로 제안을 만료시킵니다.
   - `플랜 변경 승인 대기`(`plan_change`): 고객이 상환일 이동·분할을 골랐습니다. `플랜 변경 요청` 카드의 `플랜 변경 결정`(승인·반려, 반려는 사유 필수)을 보냅니다. 승인하면 아직 공개되지 않은 주차의 상환 일정이 바뀝니다.
   - `재조정 결정 대기`(`restructure`): 추심 제안을 승인·수정할 때 심사역이 `재조정 상담 요청도 만들기`를 체크해 만든 요청입니다. `재조정 상담 요청`의 `재조정 결정`(승인·거절)을 보냅니다.
-  - 항목이 모두 끝나면 `재개 확인 대기`가 되고 [이어서 재생]·[여기서 종료]를 고릅니다. 결정 폼은 재생 중에는 잠기고 멈춘 뒤에 열립니다. 결정을 보냈는데 항목이 그대로면 `restructure-decisions` 큐의 poison 큐와 App Insights `traces`(`journey.monitoring`)를 봅니다.
+  - 항목이 모두 끝나면 `재개 확인 대기`가 되고 [이어서 재생]·[여기서 종료]를 고릅니다. 결정 폼은 재생 중에는 잠기고 멈춘 뒤에 열립니다. 결정을 보냈는데 항목이 그대로면 `restructure-decisions` 큐의 DLQ와 App Insights `traces`(`journey.monitoring`)를 봅니다.
   - 주차는 앞 주차(미납이 있으면 추심 제안까지)가 끝나야 다음 주차가 발행됩니다. 추심은 미납 주차에만 돌며, 미납 주차에서 멈춰 있는데 추심 제안이 안 보이면 `repayment.updated/collections` 구독의 dead-letter도 봅니다.
 
 ## Service Bus + ACA 런타임
@@ -57,7 +53,6 @@
 - **"… OUTBOX_PENDING 결과가 없습니다":** `job-wake outbox-pending` 실행이 성공해도 로그에 `OUTBOX_PENDING n` 줄이 없으면 결과를 모르는 것으로 보고 거부합니다. job-wake 이미지(자리표시 이미지인지)·역할·Log Analytics 수집을 확인합니다.
 - **"pause 삭제 단계 실패 …":** 네임스페이스 삭제나 마지막 프로비저닝이 실패했거나 끊겼습니다. DRAINING·FENCED가 true로 남을 수 있습니다. `python -m ops pause`를 다시 하거나 `python -m ops resume`으로 버스를 되살립니다.
 - **pause 중 동의 철회가 처리되지 않음:** `job-wake`가 Cosmos `consent_commands`(동의 명령 inbox)의 `processed_at`이 빈 문서를 1분마다 읽습니다. `job-wake` 실행 기록과 로그(`job-wake 완료` 요약의 `inbox` 수)를 봅니다.
-- **`ops cutover`가 `CUTOVER_RESULT`를 못 찾음:** 10분 안에 결과 줄이 없으면 실패로 보고합니다. 멱등이니 창이 열린 채로 같은 명령을 다시 돌립니다. 성공 출력이어도 conflicts 수를 확인합니다.
 - **job-wake 로그가 많음:** `azure.*` 로거를 WARNING으로 낮춘 이미지(`d97edc3` 이후)인지 봅니다. 남는 opentelemetry "already instrumented" WARNING과 세션 큐 유휴 `OperationTimeoutError`(INFO)는 오류가 아닙니다.
 
 ## 에이전트·Foundry
@@ -101,7 +96,7 @@
 - 로컬에서 실제 모델로 돌릴 때(`AzureCliCredential`)는 `AI_PROJECT_ENDPOINT`·`AI_ACCOUNT_ENDPOINT`를 설정하고 운영자 IP 창을 엽니다.
   토큰은 만료 5분 전까지 재사용합니다(호출마다 `az`를 띄우면 느리고 간헐적으로 실패). (P6a)
 - `ops load`가 `측정 실패: … 상태 Failed`: 출력된 쿼리로 `[opsjob]` 줄을 봅니다. 이미지가 자리표시면 `ops deploy eval`부터. (P6b)
-- `summary.json`의 `unreached`가 많음: Functions 로그(`AppTraces`)에서 해당 `application_id`를 찾고, 큐 메시지가 쌓였는지 봅니다. (P6b) 2026-12-19 뒤로는 워커 로그(`ContainerAppConsoleLogs_CL`, `wk-*`)와 Service Bus 큐 길이·DLQ를 봅니다.
+- `summary.json`의 `unreached`가 많음: 워커 로그(`ContainerAppConsoleLogs_CL`, `wk-*`)에서 해당 `application_id`를 찾고, Service Bus 큐 길이·DLQ를 봅니다. (P6b 때는 Functions 로그였습니다)
 - `고정비 측정 불가(…)`: Cost Management 429·권한·지연(약 1일)입니다. 다시 실행하거나 `--fixed-monthly-usd`로 수동 입력합니다.
   청구 통화가 원화면 `--fx-krw-per-usd`를 줍니다. (P6b)
 - 장애 토글이 남음(`ops fault status`에 `flaky`·`unavailable`): `python -m ops fault source off` / `policy off`, 또는 `azd provision`. (P6b)

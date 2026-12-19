@@ -55,7 +55,7 @@
 
 - **결론:** 원천은 지우고, 설명에 필요한 파생값·사유 코드·규칙·모델 버전·심사역 결정만 남긴다.
 - **근거:** [ADR-009](../adr/ADR-009-deletion-vs-explainability.md). 삭제 전 파일 목록과 sha256 manifest를 기록하고 삭제 증명을 장기 보존한다.
-- **남은 공백:** Durable 실행 기록(되돌리기용으로 남음)·Service Bus 런타임 상태(Cosmos `applications.run`·`consents.lifecycle`·`consent_commands`)·Foundry 트레이스의 보존 정책(관문 G5).
+- **남은 공백:** Durable 실행 기록(작업 허브 정리 전까지 남음)·Service Bus 런타임 상태(Cosmos `applications.run`·`consents.lifecycle`·`consent_commands`)·Foundry 트레이스의 보존 정책(관문 G5).
 
 ## 사업 성과
 
@@ -96,7 +96,7 @@
 ### Q13. 왜 Durable Functions였고, 왜 Service Bus + ACA로 바꿨나? Foundry Workflows나 Agent Framework는?
 
 - **결론:** 흐름은 결정론적으로, 자율성은 에이전트 단계 안에만 두려고 골랐다. 2026-12-19에 같은 원칙을 지키면서 실행 기반만 Service Bus 큐 + Container Apps 워커로 바꿨다.
-- **근거:** [ADR-001](../adr/ADR-001-orchestration.md)(이전 결정). 며칠 단위 심사역 대기, 동의 만료 타이머, 체크포인트가 기본 기능이다. Foundry Workflows는 장기 대기·규칙 엔진 연동·테스트 제어가 약했고, Agent Framework는 체크포인트와 타이머를 직접 만들어야 했다. 전환 근거는 [ADR-014](../adr/ADR-014-servicebus-aca-runtime.md): 명시적 상태 그래프와 예약 메시지로 타이머를 대신하고, 역할별 워커를 큐 길이로 확장(최소 0)하며, pause 중에도 동의 철회·만료를 처리한다. Functions 코드는 되돌리기용으로 남겼다.
+- **근거:** [ADR-001](../adr/ADR-001-orchestration.md)(이전 결정). 며칠 단위 심사역 대기, 동의 만료 타이머, 체크포인트가 기본 기능이다. Foundry Workflows는 장기 대기·규칙 엔진 연동·테스트 제어가 약했고, Agent Framework는 체크포인트와 타이머를 직접 만들어야 했다. 전환 근거는 [ADR-014](../adr/ADR-014-servicebus-aca-runtime.md): 명시적 상태 그래프와 예약 메시지로 타이머를 대신하고, 역할별 워커를 큐 길이로 확장(최소 0)하며, pause 중에도 동의 철회·만료를 처리한다. Functions·Durable 코드는 T17에서 지웠다.
 - **재검토 조건:** Foundry Workflows가 사설망에서 GA가 되고 장기 대기를 지원하면 다시 본다.
 
 ### Q14. 10배(월 10,000건)로 늘면?

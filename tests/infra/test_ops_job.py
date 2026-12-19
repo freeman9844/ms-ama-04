@@ -47,7 +47,7 @@ def test_ops_identity_is_least_privilege():
         if found:
             grants[module["name"]] = {a or b for a, b in found}
     # 신청 제출(Service Bus·큐 보내기)·Cosmos 읽기·이미지 pull·텔레메트리 게시뿐이다. 모델·Key Vault·쓰기 권한 없음.
-    assert grants == {"storage-functions": {"queueSender"}, "servicebus": {"sbSender"}, "cosmos": {COSMOS_READER}, "acr": {"acrPull"},
+    assert grants == {"servicebus": {"sbSender"}, "cosmos": {COSMOS_READER}, "acr": {"acrPull"},
                       "monitoring": {"metricsPublisher"}}
 
 
@@ -74,12 +74,6 @@ def test_apps_and_jobs_export_otel(variant, kind, name, service, fastapi):
     env = {e["name"]: e.get("value") for e in variant.one(kind, name)["properties"]["template"]["containers"][0]["env"]}
     assert env["OTEL_SERVICE_NAME"] == service and "APPLICATIONINSIGHTS_CONNECTION_STRING" in env
     assert (env.get("OTEL_PYTHON_FASTAPI_EXCLUDED_URLS") == "healthz") is fastapi
-
-
-def test_functions_service_name(variant):
-    site = variant.one("Microsoft.Web/sites", "func-")
-    settings = {s["name"]: s["value"] for s in site["properties"]["siteConfig"]["appSettings"]}
-    assert settings["OTEL_SERVICE_NAME"] == "orchestrator"
 
 
 def _shared_rules(exp) -> list[dict]:

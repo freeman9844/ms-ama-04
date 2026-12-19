@@ -9,7 +9,7 @@
 
 로그에는 예외 종류만 남긴다(본문·입력값에 개인정보가 있을 수 있다). SIGTERM을 받으면 새 메시지를 받지 않고
 처리 중인 메시지를 최대 240초 기다린 뒤 끝낸다. `wake` 역할은 `run_wake`를 한 번 돌고 끝난다(1분 Container Apps Job).
-운영 작업(`TASKS`: outbox-pending, cutover)은 같은 job을 args만 바꿔 한 번 돌린다(`run_task`, 판정 R17).
+운영 작업(`TASKS`: outbox-pending)은 같은 job을 args만 바꿔 한 번 돌린다(`run_task`, 판정 R17).
 """
 
 import json
@@ -72,7 +72,7 @@ class Source:
 
 
 def utc_now() -> datetime:
-    """드라이버 시계. Durable의 current_utc_datetime처럼 UTC이고, not_before도 이 시계로 계산된다."""
+    """드라이버 시계. UTC이고, not_before도 이 시계로 계산된다."""
     return datetime.now(UTC)
 
 
@@ -105,7 +105,7 @@ def _text(body: dict[str, Any]) -> str:
     return json.dumps(body, ensure_ascii=False)
 
 
-# 아래 처리기는 함수 앱 트리거와 같다. 틀린 본문은 스스로 버리고(로그만) 돌아오므로 완료된다.
+# 아래 처리기는 틀린 본문을 스스로 버리고(로그만) 돌아오므로 완료된다.
 
 def _grievance(deps: Deps, bus: BusSender, body: dict[str, Any], msg: ReceivedMessage) -> None:
     handle_grievance(deps, _text(body))
@@ -157,10 +157,9 @@ ROLES: dict[str, list[Source]] = {
 
 # 한 번 돌고 끝나는 운영 작업(판정 R17). 운영 도구가 job-wake를 args만 바꿔 시작하고, 종료 코드·로그 줄로 결과를 읽는다.
 # 값은 받을 수 있는 선택 인자.
-TASKS: dict[str, tuple[str, ...]] = {"outbox-pending": (), "cutover": ("--dry-run",)}
+TASKS: dict[str, tuple[str, ...]] = {"outbox-pending": ()}
 OUTBOX_PENDING_EXIT = 3
 OUTBOX_PENDING_PREFIX = "OUTBOX_PENDING"
-CUTOVER_RESULT_PREFIX = "CUTOVER_RESULT"
 
 
 # ---- 메시지 하나 ----
@@ -312,22 +311,15 @@ def run_task(task: str, args: list[str], env: Mapping[str, str] = os.environ) ->
     """운영 작업을 한 번 돈다. 문서만 읽고 쓰므로 버스는 끄고 Deps를 만든다(보내기·번역 요청 없음).
 
     - outbox-pending: 남은 신청 outbox 수를 `OUTBOX_PENDING <n>`으로 찍고, 0이면 0, 남았으면 3으로 끝난다.
-    - cutover [--dry-run]: 이전 건수를 `CUTOVER_RESULT <JSON>` 한 줄로 찍는다.
     실패는 예외로 올라가 0이 아닌 코드로 끝난다(job 실행 Failed).
     """
     if task not in TASKS:
         raise ValueError(f"알 수 없는 작업: {task}")
     deps = build_deps({**env, "SERVICEBUS_ENABLED": "false"})
     now = utc_now()
-    if task == "outbox-pending":
-        pending = len(deps.store.pending_outboxes(now.isoformat()))
-        print(f"{OUTBOX_PENDING_PREFIX} {pending}", flush=True)
-        return 0 if pending == 0 else OUTBOX_PENDING_EXIT
-    from runtime.cutover import migrate
-
-    counts = migrate(deps.store, now, dry_run="--dry-run" in args)
-    print(f"{CUTOVER_RESULT_PREFIX} {json.dumps(counts, sort_keys=True)}", flush=True)
-    return 0
+    pending = len(deps.store.pending_outboxes(now.isoformat()))
+    print(f"{OUTBOX_PENDING_PREFIX} {pending}", flush=True)
+    return 0 if pending == 0 else OUTBOX_PENDING_EXIT
 
 
 def serve(role: str, env: Mapping[str, str] = os.environ, stop: threading.Event | None = None) -> None:

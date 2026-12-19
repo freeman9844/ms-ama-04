@@ -1,10 +1,11 @@
-"""신청 여정 상태 기계(Service Bus + Container Apps). Durable 생성기 `orchestration.journey`의 순수 전이 함수판.
+"""신청 여정 상태 기계(Service Bus + Container Apps). 순수 전이 함수로 여정을 진행한다.
 
 `transition(doc, event, now)`는 입출력도 시계 읽기도 하지 않는다. 문서와 이벤트를 받아 새 문서와 명령을 돌려준다.
 드라이버가 `run.running.started_at`을 채우고, 문서를 저장한 뒤 봉투를 보내고 인라인 명령을 실행한다.
 진행 정보는 문서의 `run`에 둔다. `token`("<단계>:<시도>")과 맞지 않는 늦은 이벤트는 문서를 바꾸지 않고 버린다.
 """
 
+import json
 import re
 from collections.abc import Callable
 from copy import deepcopy
@@ -13,28 +14,32 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, Literal
 
-from agents.underwriting import FLAG_ASSESSMENT_UNAVAILABLE
-from journey.metering import failed_record
-from journey.models import Status
-from journey.orchestration import (
-    _FINAL,
-    _TRANSIENT,
-    ASSESS_ATTEMPTS,
-    ASSESS_BACKOFF_S,
-    ASSESS_MAX_ATTEMPTS,
-    FLAG_DATA_INCOMPLETE,
-    FLAG_MONITORING_UNAVAILABLE,
-    FLAG_POLICY_UNAVAILABLE,
-    _json,
-    _metered,
-    _new_document,
-    _tagged,
-    _tags,
-)
+from agents.underwriting import FLAG_ASSESSMENT_UNAVAILABLE, ROUND_ERROR_CODES
+from journey.metering import METER_KEY, TAGS_KEY, failed_record, step_records
+from journey.models import KST, Status, UsdStartRequest
 from journey.validation import parse_start_request, validate_officer_decision
 from runtime.bus import Envelope
+from shared.auto_adjust import consent_record
 from shared.product_context import require_product
 from shared.segments import segment_of
+
+FLAG_DATA_INCOMPLETE = "data_incomplete"
+FLAG_POLICY_UNAVAILABLE = "policy_unavailable"
+FLAG_MONITORING_UNAVAILABLE = "monitoring_unavailable"
+ASSESS_ATTEMPTS = 2
+# journey_version 2부터: 일시 장애 뒤 ASSESS_BACKOFF_S·2^(k-1)초 기다리고 시도 상한을 ASSESS_MAX_ATTEMPTS로 늘린다.
+ASSESS_MAX_ATTEMPTS = 3
+ASSESS_BACKOFF_S = 60
+# 시작 입력에 찍는 여정 버전. 입력에 없으면 1로 보고 그 버전의 동작을 따른다.
+# journey_version 3부터: 예외 승인 금액을 신청 금액 이하로 제한한다(amount_exceeds_request).
+JOURNEY_VERSION = 3
+# 에이전트 호출 자체가 안 된 시도(분석·검토 불가, 활동 예외). 내용 실패와 달리 기다렸다 다시 하면 풀릴 수 있다.
+_TRANSIENT = frozenset({*ROUND_ERROR_CODES, "activity_failed"})
+_FINAL = {
+    "approve": Status.APPROVED,
+    "conditional": Status.CONDITIONALLY_APPROVED,
+    "decline": Status.DECLINED,
+}
 
 INLINE_STEPS = ("request_consent", "underwrite", "evaluate_policy", "register_monitoring", "end_consent_purpose")
 REMOTE_STEPS = {"assemble_data": "agent-assemble", "assess_credit": "agent-assess"}
@@ -67,6 +72,69 @@ class Command:
 class Step:
     doc: dict
     commands: list[Command] = field(default_factory=list)
+
+
+def _json(value: Any) -> Any:
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError:
+            return value
+    return value
+
+
+def _tags(req: UsdStartRequest) -> dict[str, str]:
+    return {k: v for k, v in (("source", req.source), ("run_id", req.run_id)) if v}
+
+
+def _tagged(payload: dict[str, Any], tags: dict[str, str]) -> dict[str, Any]:
+    return {**payload, TAGS_KEY: tags} if tags else payload
+
+
+def _metered(doc: dict[str, Any], step: str, result: Any, started: datetime, ended: datetime) -> Any:
+    """`_meter`를 떼어 steps[]에 옮긴다. 결과 객체는 고치지 않는다."""
+    meter = result.get(METER_KEY) if isinstance(result, dict) else None
+    clean = {k: v for k, v in result.items() if k != METER_KEY} if isinstance(result, dict) else result
+    doc["steps"].extend(step_records(step, meter, clean, started, ended))
+    return clean
+
+
+def _principal(req: UsdStartRequest) -> dict[str, Any]:
+    return {**require_product(req.model_dump()).model_dump(), "requested_amount_cents": req.requested_amount_cents}
+
+
+def _new_document(req: UsdStartRequest, received: datetime) -> dict[str, Any]:
+    return {
+        "id": req.application_id,
+        "application_id": req.application_id,
+        "applicant_id": req.applicant_id,
+        **_principal(req),
+        "requested_tenor_months": req.requested_tenor_months,
+        "received_at": received.isoformat(),
+        "submitted_at": req.submitted_at.isoformat() if req.submitted_at else None,
+        "source": req.source,
+        "run_id": req.run_id,
+        "segment": None,
+        "steps": [],
+        "as_of": received.astimezone(KST).date().isoformat(),
+        "status": None,
+        "updated_at": None,
+        "timeline": [],
+        "consent": None,
+        "assembly": None,
+        "underwriting": None,
+        "policy": None,
+        "assessment": None,
+        "assessment_run": None,
+        "flags": [],
+        "sla": None,
+        "decision_attempts": [],
+        "officer_decision": None,
+        "monitoring": None,
+        "withdrawal": None,
+        "auto_adjust": consent_record(received.isoformat()) if req.auto_adjust_consent else None,
+        "error": None,
+    }
 
 
 def transition(doc: dict | None, event: Event, now: datetime) -> Step:
@@ -213,7 +281,7 @@ def _await_officer(doc: dict[str, Any], now: datetime) -> Step:
     _advance(doc, Status.AWAITING_OFFICER, now)
     run.update(phase="officer", token="await_officer:1", attempt=1, running=None, result=None,
                wake_at=deadline.isoformat(), wake_kind="sla")
-    # Durable은 대기 전에 온 철회 이벤트를 쌓아 두었다가 대기에 들어가자마자 받았다.
+    # 대기 전에 온 철회 이벤트는 보관해 두었다가 대기에 들어가자마자 처리한다.
     pending = run.get("pending_withdrawal")
     run["pending_withdrawal"] = None
     if _is_application_consent(doc, pending):
@@ -511,7 +579,7 @@ def _on_officer_timer(doc: dict[str, Any], event: Event, now: datetime) -> Step:
     if doc["sla"]["escalated"]:
         _advance(doc, Status.CLOSED_NO_DECISION, now)
         return _end_purpose(doc, "closed_no_decision", now)
-    # orchestration._await_officer와 같이 미결 종료 시각은 대기 시작 시각 + close_hours다.
+    # 미결 종료 시각은 대기 시작 시각 + close_hours다.
     started = next(t["at"] for t in reversed(doc["timeline"]) if t["status"] == Status.AWAITING_OFFICER.value)
     close_at = (datetime.fromisoformat(started) + timedelta(hours=doc["sla"]["close_hours"])).isoformat()
     doc["sla"].update(escalated=True, deadline=close_at)

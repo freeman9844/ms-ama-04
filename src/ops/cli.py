@@ -14,7 +14,6 @@ from ops.costs import FX_FLAG
 from ops.azcli import OpsError, Runner, subprocess_runner
 from ops.azdenv import get_env
 from ops.console_gate import check_console_gate
-from ops.cutover import cutover
 from ops.eval_runner import run_eval, run_gateway_probe
 from ops.lifecycle import pause, resume, teardown
 from ops.smoke_runner import run_smoke
@@ -109,14 +108,10 @@ def build_parser() -> argparse.ArgumentParser:
         "scenario", choices=(*faults.SCENARIOS, overload.OVERLOAD.name))
     fault_actions.add_parser("tpm", help=f"{overload.ANALYST_PRODUCT} 토큰 한도(TPM) 조회·설정").add_argument(
         "value", nargs="?", type=int, help="설정할 TPM(없으면 현재 값 출력)")
-    deployer = commands.add_parser("deploy", help="정책·Mock·콘솔·평가·runtime 이미지(ACR Build)와 Function 코드 배포")
+    deployer = commands.add_parser("deploy", help="정책·Mock·콘솔·평가·runtime 이미지(ACR Build) 배포")
     deployer.add_argument("target", nargs="?", default="all", choices=deploy_module.TARGETS)
     deployer.add_argument("--provision", action="store_true",
                           help="이미지만 바꾸지 않고 전체 프로비저닝(Bicep 변경을 함께 반영할 때)")
-    switch = commands.add_parser("cutover", help="Durable → Service Bus 전환: 창 확인 → Durable 인스턴스 종료 → 함수 앱 "
-                                                "중지 → VNet 안 job-wake로 문서 상태 이전")
-    switch.add_argument("--dry-run", action="store_true",
-                        help="종료·중지·문서 변경 없이 옮길 문서·종료할 인스턴스 수만 출력")
     destroy = commands.add_parser("teardown", help="환경 전체 삭제")
     destroy.add_argument("--confirm", required=True, help="삭제할 리소스 그룹 이름")
     sre = commands.add_parser("sre", help="Azure SRE Agent(rg-<env>-sre) 만들기·점검·삭제. 있는 동안 상시 과금")
@@ -252,10 +247,6 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
         elif args.command == "fault":
             faults.set_fault(runner, args.action, args.mode in ("flaky", "on"))
             print(f"{args.action} 장애 모드: {args.mode}", file=out)
-        elif args.command == "cutover":
-            counts = cutover(runner, dry_run=args.dry_run)
-            label = "컷오버 미리보기(바꾸지 않음)" if args.dry_run else "컷오버를 마쳤습니다"
-            print(f"{label}: {json.dumps(counts, ensure_ascii=False)}", file=out)
         elif args.command == "teardown":
             teardown(runner, args.confirm)
             print(f"{args.confirm} 삭제를 마쳤습니다.", file=out)

@@ -70,7 +70,7 @@ def _dependabot_dirs() -> dict[str, set[str]]:
 def test_dependabot_covers_all_manifests():
     dirs = _dependabot_dirs()
     docker = {"/" + df.parent.relative_to(ROOT).as_posix() for df in dockerfiles()}
-    assert {"/", "/src/orchestrator"} <= dirs.get("pip", set())
+    assert {"/"} <= dirs.get("pip", set())
     assert docker <= dirs.get("docker", set()), docker - dirs.get("docker", set())
     assert {"/"} <= dirs.get("github-actions", set())
 

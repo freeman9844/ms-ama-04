@@ -145,8 +145,7 @@ def fake_adapters(monkeypatch):
         def __init__(self, *args, **kwargs):
             self.args = args
 
-    for name in ("CosmosStore", "BlobRawStore", "HttpMockApi", "HttpPolicyApi", "ServiceBusPublisher",
-                 "StorageQueueSender"):
+    for name in ("CosmosStore", "BlobRawStore", "HttpMockApi", "HttpPolicyApi", "ServiceBusPublisher"):
         monkeypatch.setattr(adapters, name, type(name, (Stub,), {}))
     class Sender(FakeBus):
         def __init__(self, *args):
@@ -177,26 +176,3 @@ def test_build_deps_without_bus(monkeypatch):
     deps = adapters.build_deps({**DEPS_ENV, "SERVICEBUS_FQDN": "ns.servicebus"})
     assert (deps.bus, deps.events, deps.queue) == (None, None, None)
     assert type(deps.store).__name__ == "CosmosStore"
-
-def test_function_deps_keep_fqdn_only_rule(monkeypatch):
-    # Functions 앱 설정에는 SERVICEBUS_ENABLED가 없다(infra/resources.bicep). FQDN만으로 이벤트 발행을 켠다.
-    adapters = fake_adapters(monkeypatch)
-    env = {**DEPS_ENV, "SERVICEBUS_FQDN": "ns.servicebus", "QUEUE_ENDPOINT": "https://q"}
-    deps = adapters.build_function_deps(env)
-
-    assert deps.events.args[0] == "ns.servicebus"
-    assert type(deps.queue).__name__ == "StorageQueueSender" and deps.queue.args[0] == "https://q"
-    assert deps.bus is None and type(deps.store).__name__ == "CosmosStore"
-    assert adapters.build_function_deps({**DEPS_ENV, "QUEUE_ENDPOINT": "https://q"}).events is None
-    with pytest.raises(KeyError):
-        adapters.build_function_deps({**DEPS_ENV, "SERVICEBUS_FQDN": "ns.servicebus"})
-
-
-def test_function_app_uses_function_deps(monkeypatch):
-    import function_app
-    from journey import adapters
-
-    monkeypatch.setattr(function_app, "_deps", None)
-    monkeypatch.setattr(adapters, "build_function_deps", lambda: "function-deps")
-    monkeypatch.setattr(adapters, "build_deps", lambda: pytest.fail("워커용 build_deps를 쓰면 안 된다"))
-    assert function_app.deps() == "function-deps"

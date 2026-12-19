@@ -10,12 +10,14 @@ from pydantic import ValidationError
 
 from journey.activities import Deps, end_consent_purpose, send_purpose_end
 from journey.consent import sweep_raw_repairs
-from journey.graph import Event, Step, transition
 from journey.models import PURPOSE_END_GRACE_DAYS, UsdConsentCommand
-from journey.orchestration import (
+from journey.graph import (
     FLAG_ASSESSMENT_UNAVAILABLE,
     FLAG_MONITORING_UNAVAILABLE,
     FLAG_POLICY_UNAVAILABLE,
+    Event,
+    Step,
+    transition,
 )
 from shared.consent_inbox import INBOX_CONTAINER
 from tests.orchestrator.graph_driver import (

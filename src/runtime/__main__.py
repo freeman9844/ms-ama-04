@@ -1,6 +1,6 @@
 """`python -m runtime <role>`. 역할은 Container Apps의 args로 넘긴다.
 
-운영 작업(`outbox-pending`, `cutover [--dry-run]`)은 job-wake를 args만 바꿔 한 번 돌리고 그 종료 코드를 돌려준다(판정 R17).
+운영 작업(`outbox-pending`)은 job-wake를 args만 바꿔 한 번 돌리고 그 종료 코드를 돌려준다(판정 R17).
 """
 
 import sys

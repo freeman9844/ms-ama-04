@@ -39,10 +39,17 @@ LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 REPO_PATH = re.compile(r"`((?:src|infra|ops/reports|eval/reports|tests|docs)/[^`\s]+)`")
 BACKSLASH_PATH = re.compile(r"`(?:src|infra|ops|eval|tests|docs)\\")
 PLACEHOLDER = re.compile(r"[<>*…{}]")
-# 지난 ADR은 고치지 않는다. ADR-003이 근거로 든 KRW v4 규칙셋과 그 판정 테스트는 KRW 상품을 지우며 없어졌으므로
-# 그 ADR에 한해 이 두 경로가 없어도 된다.
-FROZEN_ADR_MISSING_PATHS = {"docs/adr/ADR-003-deterministic-policy.md": {
-    "src/policy/rulesets/v4.yaml", "tests/mockapis/test_policy_v4_sellers.py"}}
+# 지난 ADR은 고치지 않는다. ADR-003이 근거로 든 KRW v4 규칙셋과 그 판정 테스트는 KRW 상품을 지우며 없어졌고,
+# ADR-001·003·004가 근거로 든 Functions·Durable 파일은 ADR-014 전환 뒤 Task 17에서 지웠으므로 그 ADR에 한해 없어도 된다.
+DURABLE = "src/orchestrator/journey/orchestration.py"
+FUNCTIONS_BICEP = "infra/modules/functions.bicep"
+FROZEN_ADR_MISSING_PATHS = {
+    "docs/adr/ADR-001-orchestration.md": {
+        DURABLE, FUNCTIONS_BICEP, "src/orchestrator/host.json", "src/orchestrator/function_app.py"},
+    "docs/adr/ADR-003-deterministic-policy.md": {
+        "src/policy/rulesets/v4.yaml", "tests/mockapis/test_policy_v4_sellers.py", DURABLE},
+    "docs/adr/ADR-004-private-network-deploy-window.md": {FUNCTIONS_BICEP},
+}
 
 
 def hub_docs() -> list[Path]:

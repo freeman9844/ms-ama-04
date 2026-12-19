@@ -16,22 +16,61 @@ from copy import deepcopy
 from datetime import datetime, timedelta
 from typing import Any, TypeVar
 
+from pydantic import ValidationError
+
 from journey.activities import ACTIVITIES, Conflict, Deps, update_doc
-from journey.entry import parse_decision, parse_start, start_payload
-from journey.graph import INLINE_STEPS, Command, Event, generation_of, message_id, transition
+from journey.graph import INLINE_STEPS, JOURNEY_VERSION, Command, Event, generation_of, message_id, transition
 from journey.metering import STEPS, run_metered
+from journey.models import OfficerMessage, UsdOfficerDecision, UsdStartRequest
 from runtime.bus import BusSender, Envelope
+from shared.contracts import MAX_TENOR_MONTHS, MIN_TENOR_MONTHS
 
 log = logging.getLogger("journey.driver")
 CONTAINER = "applications"
 # 잠금 자동 갱신 상한과 같다. 이보다 오래된 실행 중 표시는 주인이 없다고 본다.
 STALE_RUNNING = timedelta(minutes=30)
-# Durable RetryOptions(5초 간격 3회)와 같다.
+# 인라인 단계 재시도: 5초 간격 3회.
 INLINE_ATTEMPTS = 3
 INLINE_BACKOFF_S = 5
 SAVE_ATTEMPTS = 5
 STALE_NO_PAYLOAD = "StaleMarker: missing payload"
 T = TypeVar("T")
+
+
+def parse_start(body: str | dict[str, Any]) -> UsdStartRequest | None:
+    """신청 메시지를 검증한다. 형식이 틀리거나 상품 기간 밖이면 경고를 남기고 None."""
+    try:
+        if isinstance(body, dict):
+            req = UsdStartRequest.model_validate(body)
+        else:
+            req = UsdStartRequest.model_validate_json(body)
+    except ValidationError as e:
+        log.warning("잘못된 신청 메시지 폐기: %s", e.errors(include_input=False)[:3])
+        return None
+    # 스키마(1~12)는 재실행 호환용이라 넓다. 새 신청은 상품 기간만 받는다.
+    if not MIN_TENOR_MONTHS <= req.requested_tenor_months <= MAX_TENOR_MONTHS:
+        log.warning("상품 기간 밖 신청 폐기: %s (%d개월)", req.application_id, req.requested_tenor_months)
+        return None
+    return req
+
+
+def start_payload(req: UsdStartRequest) -> dict[str, Any]:
+    """새 신청은 현재 동작 버전으로 시작한다."""
+    return {**req.model_dump(mode="json", exclude_none=True), "journey_version": JOURNEY_VERSION}
+
+
+def parse_decision(body: str | dict[str, Any]) -> OfficerMessage | None:
+    """콘솔 결정 메시지를 검증한다. 틀리면 경고를 남기고 None."""
+    try:
+        if isinstance(body, dict):
+            msg = OfficerMessage.model_validate(body)
+        else:
+            msg = OfficerMessage.model_validate_json(body)
+        UsdOfficerDecision.model_validate(msg.decision)
+    except ValidationError as e:
+        log.warning("잘못된 결정 메시지 폐기: %s", e.errors(include_input=False)[:3])
+        return None
+    return msg
 
 
 class Deferred(Exception):
@@ -192,7 +231,7 @@ class JourneyDriver:
         return Event("step_done", cmd.token, value)
 
     def _call(self, step: str, fn: Callable[[Deps, dict], Any], payload: dict) -> Any:
-        # 계측 단계(STEPS)만 run_metered로 감싼다. 모니터링 등록·목적 종료는 Durable 때도 직접 불렀다.
+        # 계측 단계(STEPS)만 run_metered로 감싼다. 모니터링 등록·목적 종료는 직접 부른다.
         return run_metered(step, fn, self.deps, payload) if step in STEPS else fn(self.deps, payload)
 
     def _with_retry(self, fn: Callable[[], T]) -> T:
@@ -299,7 +338,7 @@ class JourneyDriver:
 
 
 def _restartable(stored: dict[str, Any]) -> bool:
-    """기존 should_start의 Failed 재시작과 같다. 실패로 끝난(목적 종료까지 마친) 신청만 새로 시작한다."""
+    """실패로 끝난(목적 종료까지 마친) 신청만 새로 시작한다."""
     run = stored.get("run")
     return stored.get("status") == "failed" and (not isinstance(run, dict) or run.get("phase") == "done")
 

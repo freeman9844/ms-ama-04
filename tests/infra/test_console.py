@@ -121,7 +121,6 @@ EXPECTED_CONSOLE_GRANTS = {
     "foundry-account": {"foundryUser", "openAiUser"},
     "keyvault": {"kvValueReader"},
     "storage-data": {"blobReader"},
-    "storage-functions": {"queueSender"},
     "servicebus": {"sbSender"},
     "acr": {"acrPull"},
     "cosmos": {COSMOS_READER, "00000000-0000-0000-0000-000000000002"},  # 쓰기는 container:consent_commands 범위

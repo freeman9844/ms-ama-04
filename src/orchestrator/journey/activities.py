@@ -1,6 +1,6 @@
 """신청 여정 활동. 외부 I/O는 Deps 포트로만 한다(Azure 어댑터는 adapters.py).
 
-활동은 (deps, payload) -> JSON 직렬화 가능한 값. function_app이 Deps를 주입한다.
+활동은 (deps, payload) -> JSON 직렬화 가능한 값. 워커(runtime)가 Deps를 주입한다.
 """
 
 import logging
@@ -106,7 +106,7 @@ class MockApi(Protocol):
         ...
     def fetch(self, source: str, token: str, params: Mapping[str, str | int] | None = None) -> Any: ...
     def revoke(self, consent_id: str) -> str:
-        """Only revoked acknowledges a durable tombstone. Absent/unacknowledged require retry."""
+        """Only revoked acknowledges a persistent tombstone. Absent/unacknowledged require retry."""
         ...
 
 

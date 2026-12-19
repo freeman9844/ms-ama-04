@@ -1,13 +1,11 @@
-import asyncio
 import json
-from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import ValidationError
 
-from journey.entry import handle_start
+from journey.driver import parse_start, start_payload
+from journey.graph import JOURNEY_VERSION
 from journey.models import UsdOfficerDecision, UsdStartRequest
-from journey.orchestration import JOURNEY_VERSION
 from journey.validation import parse_start_request, validate_officer_decision
 from shared.contracts import USD_V1
 
@@ -108,16 +106,12 @@ def test_krw_message_is_rejected():
            "requested_tenor_months": 6}
     with pytest.raises(ValidationError):
         parse_start_request(krw)
-    client = AsyncMock()
-    assert asyncio.run(handle_start(client, json.dumps(krw))) is None
-    client.start_new.assert_not_called()
+    assert parse_start(json.dumps(krw)) is None
 
 
-def test_handle_start_stamps_journey_version():
-    client = AsyncMock()
-    client.get_status.return_value = None
-    asyncio.run(handle_start(client, json.dumps(START | {"journey_version": 1})))
-    assert client.start_new.await_args.args[2]["journey_version"] == JOURNEY_VERSION == 3
+def test_start_payload_stamps_journey_version():
+    req = parse_start(json.dumps(START | {"journey_version": 1}))
+    assert start_payload(req)["journey_version"] == JOURNEY_VERSION == 3
 
 
 def test_override_amount_cannot_exceed_requested_amount():

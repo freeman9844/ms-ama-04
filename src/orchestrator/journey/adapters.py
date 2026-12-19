@@ -362,18 +362,6 @@ class BlobRawStore:
         return True
 
 
-class StorageQueueSender:
-    """함수 앱 호스트 저장소 큐. host.json이 messageEncoding=none이라 JSON 원문을 보낸다."""
-
-    def __init__(self, account_url: str, credential: Any) -> None:
-        from azure.storage.queue import QueueServiceClient
-
-        self._svc = QueueServiceClient(account_url, credential=credential)
-
-    def send(self, queue: str, message: dict[str, Any]) -> None:
-        self._svc.get_queue_client(queue).send_message(json.dumps(message, ensure_ascii=False))
-
-
 class BusQueueSender:
     """QueueSender를 Service Bus 큐로 보낸다. MessageId는 본문의 message_id, 없으면 새 UUID다."""
 
@@ -474,20 +462,3 @@ def build_deps(env: Mapping[str, str] = os.environ) -> Deps:
     return _assemble(env, credential, cosmos, PublishingStore(cosmos, bus),
                      events=ServiceBusPublisher(env["SERVICEBUS_FQDN"], credential),
                      queue=BusQueueSender(bus), bus=bus)
-
-
-def build_function_deps(env: Mapping[str, str] = os.environ) -> Deps:
-    """퇴역 전 Functions 앱용 Deps. 이전 규칙 그대로다.
-
-    Functions 앱에는 SERVICEBUS_ENABLED가 없고 SERVICEBUS_FQDN만 있으므로, 이벤트 발행은 FQDN만 보고 켠다.
-    예약 큐는 Storage Queue를 쓴다.
-    """
-    from azure.identity import ManagedIdentityCredential
-
-    credential = ManagedIdentityCredential(client_id=env["AZURE_CLIENT_ID"])
-    cosmos = CosmosStore(env["COSMOS_ENDPOINT"], env["COSMOS_DATABASE"], credential)
-    fqdn = env.get("SERVICEBUS_FQDN")
-    return _assemble(env, credential, cosmos, cosmos,
-                     events=ServiceBusPublisher(fqdn, credential) if fqdn else None,
-                     # 동의 수명주기 예약에 꼭 필요하다(없으면 시작하지 않는다).
-                     queue=StorageQueueSender(env["QUEUE_ENDPOINT"], credential), bus=None)

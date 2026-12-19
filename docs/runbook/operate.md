@@ -9,10 +9,9 @@
 | `python -m ops window open [--ip <IP>] [--acr]` | 배포 창 열기: 운영자 공인 IP만 허용(`--acr`은 ACR 빌드 창). 실측 11.0분(P2, Cosmos 갱신이 약 8분; 최근 실측은 [deploy](deploy.md#배포-창)) |
 | `python -m ops window status` | 창 상태 확인. 공인 IP가 바뀌었거나 이전 `window close`가 실패해 `닫는 중`이면 경고(종료 코드 2) |
 | `python -m ops window close` | 배포 창 닫기(작업 후 반드시 실행). 실측 10.8분(P2) |
-| `python -m ops deploy [policy\|mockapi\|console\|eval\|runtime\|orchestrator\|all]` | 앱 배포(P3·P4b): 정책·Mock·콘솔·평가(`eval`)·Service Bus 워커(`runtime`) 이미지 ACR Build → 이미지 교체, Function zip(2026-12-19부터 정지한 되돌리기용 앱). `window open --acr` 필요 |
+| `python -m ops deploy [policy\|mockapi\|console\|eval\|runtime\|all]` | 앱 배포(P3·P4b): 정책·Mock·콘솔·평가(`eval`)·Service Bus 워커(`runtime`) 이미지 ACR Build → 이미지 교체. `window open --acr` 필요 |
 | `python -m ops smoke` | VNet 안 smoke Job 실행 + 운영자 PC에서 콘솔 로그인 관문 확인(P4b) |
 | `python -m ops pause` / `resume` | Service Bus Premium 삭제/복구(비용 절감). 실측 pause 907초·resume 466초(2026-12-19, 드레인 포함). 전환 전 pause 5.8분, resume 4.7분(P2) |
-| `python -m ops cutover [--dry-run]` | Durable → Service Bus 전환(한 번만, 2026-12-19 완료). [deploy](deploy.md#전환cutover--한-번만-2026-12-19-완료) |
 | `python -m ops sandbox probe` | 분석가 Sandbox 격리 확인(결과 `ops/reports/sandbox-probe-<UTC>/`). [deploy](deploy.md#sandbox-격리-확인) |
 | `python -m ops teardown --confirm rg-amalend` | SRE Agent(`rg-<env>-sre`가 있으면 `sre down`) → capability host → Foundry 계정 purge → 리소스 그룹 삭제 → Key Vault purge |
 | `python -m ops sre up` / `check` / `down --confirm rg-amalend-sre` | Azure SRE Agent 구성·점검·삭제(선택, 별도 리소스 그룹). [아래](#azure-sre-agent선택) 참고 |
@@ -151,7 +150,7 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 - 노드와 에이전트는 실패율만으로는 이상이 되지 않습니다. 노드가 이상이 되는 길은 Resource Health `Unavailable`과 충족된 경보 조건입니다.
 - **무엇을 실패로 세는지는 원천마다 다릅니다.** 요청 기반 노드(Console·Orchestrator·Policy·Mock API·APIM의 `AppRequests`)와 Work queues → Orchestrator 화살표는 4xx 클라이언트 오류를 429만 빼고 실패로 세지 않습니다. 앱 쪽 4xx(검증 실패·없는 리소스)는 시스템 불안정이 아니기 때문입니다. 이 쪽에서 429는 실패입니다. 에이전트 행과 Foundry → APIM·Orchestrator → APIM(Decision) 화살표(게이트웨이 로그)는 응답 코드 5xx만 실패로 세고, 429와 차단(401·403)은 실패와 따로 셉니다(429는 429 비율, 401·403은 "차단"으로 에이전트 행에만 보입니다. 화살표는 호출·실패 두 값만 가집니다). APIM → 모델 화살표는 모델 백엔드 응답 코드(`BackendResponseCode >= 500`)를 실패로 셉니다. 의존성 화살표(Cosmos·Policy·Mock API·Blob·Key Vault 등)도 요청 기반 노드와 같은 규칙으로 4xx를 429만 빼고 실패로 세지 않습니다. Cosmos SDK의 교차 파티션 쿼리 계획 협상(400)이나 Foundry의 "없음" 확인(404) 같은 정상 응답 때문에 화살표가 이상이 되지 않게 하려는 것입니다. 단, 의존성 화살표에서 같은 작업(`OperationId`)이 같은 이름으로 35초 안에 다시 호출한 429는 재시도로 회복된 것으로 보고 실패에서 빼 "재시도"로 따로 셉니다(에이전트 런타임 백오프 상한 30초 + 여유). APIM의 429 비율에는 이 건도 들어 있습니다. Application Gateway 화살표는 HTTP 5xx입니다. 그 밖의 노드(Cosmos·Blob 등 요청 역할이 없는 것)는 들어오는 화살표의 호출·실패를 합쳐 판정합니다.
 - 화살표의 점선은 호출이 0이라는 뜻이 아니라, 처음부터 선택적인 연결(Orchestrator → APIM Decision, Foundry → AI Search, Orchestrator → Service Bus)을 나타내는 고정 모양입니다. 호출이 없는 화살표는 점선 여부와 상관없이 회색입니다.
-- 경보 4개는 에이전트 단계 실패율(1시간), Policy 서킷 open(15분), APIM 429 비율(1시간), 함수 실패(1시간)입니다. 충족 여부는 각 경보의 창(`window`)으로 따로 계산합니다. 충족된 경보는 대응 노드(`func-*` → Orchestrator, `apim-*` → APIM, Policy 서킷 → Policy)를 이상으로 올립니다. 노드 표본 기준(≥ 20)이 경보 기준(예: 함수 실패 ≥ 3건)과 달라 경보가 울리는데 노드가 초록인 일을 막으려는 것입니다. 2026-12-19 Service Bus 전환 뒤에도 이 화면은 Orchestrator 노드를 `func-*`(정지한 Functions) 신호로 그리므로 함수 실패 경보는 울리지 않고 Orchestrator 노드는 표본 부족(회색)이 됩니다. 워커 상태는 Container Apps 로그와 Service Bus DLQ 경보 `alert-sb-deadletter`(`infra/modules/servicebus.bicep`)로 봅니다([문제 해결](troubleshooting.md#service-bus--aca-런타임)). 화면 재설계는 후속 과제입니다.
+- 경보 4개는 에이전트 단계 실패율(1시간), Policy 서킷 open(15분), APIM 429 비율(1시간), 함수 실패(1시간)입니다. 충족 여부는 각 경보의 창(`window`)으로 따로 계산합니다. 충족된 경보는 대응 노드(`func-*` → Orchestrator, `apim-*` → APIM, Policy 서킷 → Policy)를 이상으로 올립니다. 노드 표본 기준(≥ 20)이 경보 기준(예: 함수 실패 ≥ 3건)과 달라 경보가 울리는데 노드가 초록인 일을 막으려는 것입니다. 2026-12-19 Service Bus 전환과 Functions 제거(T17) 뒤에도 이 화면은 Orchestrator 노드를 `func-*`(옛 Functions) 신호로 그리므로 함수 실패 경보는 울리지 않고 Orchestrator 노드는 표본 부족(회색)이 됩니다. 워커 상태는 Container Apps 로그와 Service Bus DLQ 경보 `alert-sb-deadletter`(`infra/modules/servicebus.bicep`)로 봅니다([문제 해결](troubleshooting.md#service-bus--aca-런타임)). 화면 재설계는 후속 과제입니다.
 - 에이전트 표의 TPM 사용률은 선택 기간의 토큰 합 ÷ (기간 분 × 에이전트 TPM 한도)입니다. 에이전트별 호출·429·차단·p95는 APIM 구독 이름(`gw-*`)으로 나눕니다. 표는 `src/console/system_rules.py`의 `AGENTS` 전체를 보이므로 USD 경로가 부르지 않는 `data-assembly`(`gw-data-assembly`) 행도 있고, 호출이 없으면 회색으로 남습니다(품질 신호는 없음). `txn-classifier`는 Decision-1.1 호출을 센 행이 하나 더 붙습니다.
 - 최근 예외는 선택한 기간(1시간·24시간·7일)을 따르는 상위 10개(역할·예외 종류별 건수)입니다.
 - 화살표 라벨은 두 줄입니다. 윗줄은 기간 내 호출 수(1만 건부터 `65.1k건`처럼 줄임), 아랫줄은 실패율입니다. 재시도로 회복된 429가 있으면 아랫줄이 `0.4% · 재시도 77`처럼 바뀌고, 툴팁에 "재시도로 회복된 429 N건"이 붙습니다. 정확한 호출 수는 라벨에 마우스를 올리면 보입니다. 호출이 많아도 실패가 없으면 `0.0%`입니다.
@@ -223,7 +222,7 @@ python -m ops sre down --confirm rg-amalend-sre   # 본 그룹의 역할 할당 
 | AI Search Basic | 약 $74 | Foundry 벡터 저장소 |
 | ACR Premium | 약 $50 | Private Endpoint 필요 |
 | Private Endpoint 약 17개 | 약 $125 | 개당 약 $7.3 |
-| 모델, Container Apps(Service Bus 워커 5개 최소 0·`job-wake`), Cosmos serverless | 사용량 기반 | 유휴 시 거의 0. Functions 앱은 2026-12-19부터 정지(되돌리기용) |
+| 모델, Container Apps(Service Bus 워커 5개 최소 0·`job-wake`), Cosmos serverless | 사용량 기반 | 유휴 시 거의 0. Functions 앱은 2026-12-19 정지 뒤 제거(T17) |
 | Application Gateway WAF v2 | 약 $370 | 콘솔 진입점, 상시([ADR-011](../adr/ADR-011-appgw-waf-entry.md)) |
 
 월 고정비의 실측 추정은 최신 `ops/reports/load-20261219022222/report.md`(Cost Management 2026-12-11\~12-17 일평균 × 30, 월 $1,253.15, 전환 전 창이라 Service Bus 워커 비용은 들어 있지 않음)를 봅니다. 그 전 값은 `ops/reports/load-20261209004615/report.md`(12-01\~12-07, 월 $1,195.40, 2026-12-03 재개 뒤 켜 둔 Service Bus Premium 포함), 직전 값은 `ops/reports/load-20261130104720/report.md`(11-22\~11-28, 월 $822.74)입니다. 위 표와 집계 방식이 달라 직접 비교하지 않습니다([비용 모델](../cost-model.md#월-고정비)).
