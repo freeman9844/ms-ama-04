@@ -51,7 +51,7 @@ CONSOLE = {  # 계획서 "콘솔 화면 배치" 표와 같다
 }
 DECK_SETTINGS = {
     "title": "AMALend — 마켓 셀러 대출을 여는 에이전틱 심사 플랫폼",
-    "footer": "AMALend · AMA Capstone", "output": "capstone-pitch.pptx", "duration_min": 45, "chars_per_min": 337,
+    "footer": "AMALend · AMA Capstone", "output": "capstone-pitch.pptx", "duration_min": 48, "chars_per_min": 337,
 }
 NON_SURFACE = {"notes", "id", "kind", "act", "optional", "h", "style", "role", "widths", "type", "duration"}
 QA_PREFIX = "질의응답 참고:"

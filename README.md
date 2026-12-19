@@ -72,7 +72,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [증거 색인](docs/evidence.md) | 평가 루브릭 기준별 주장과 증거, 실측 보고서 목록 |
 | [사고 리더십](docs/thought-leadership.md) · [English](docs/thought-leadership.en.md) | 구축·측정에서 얻은 7가지 설계 원칙과 체크리스트(발행본 v1.3, USD 전환·비용 분해·ADR-013·업종 공정성 통제 측정 반영, 영역 D). 웹: [국문](https://freeman9844.github.io/ms-ama-04/ko/white-paper/) · [English](https://freeman9844.github.io/ms-ama-04/en/white-paper/) |
 | [발표 장표](docs/deck/capstone.pptx) · [English](docs/deck/capstone.en.pptx) · [대본](docs/deck/capstone.script.md) | 캡스톤 발표 40장과 장별 발표 대본(약 64분). 영문 장표는 같은 레이아웃에 화면·발표자 노트를 영어로 옮긴 판 |
-| [피치 장표](docs/deck/capstone-pitch.pptx) · [대본](docs/deck/capstone-pitch.script.md) | 1219 청록 스타일로 다시 만든 AMALend 피치 장표(본편 35장 · 부록 19장, 총 54장, 내용 글씨 12pt 이상)와 약 47분 발표 대본(말 약 39분 + 영상 4편 약 8분, 영상은 PowerPoint에서 영상 자리에 직접 삽입). 다시 만들기: `python -m pitchdeck docs/deck/capstone-pitch.yaml`(`PYTHONPATH=docs/deck/tools`) |
+| [피치 장표](docs/deck/capstone-pitch.pptx) · [대본](docs/deck/capstone-pitch.script.md) | 1219 청록 스타일로 다시 만든 AMALend 피치 장표(본편 35장 · 부록 19장, 총 54장, 내용 글씨 12pt 이상)와 약 48분 목표 발표 대본(예상 47분)(말 약 39분 + 영상 4편 약 8분, 영상은 PowerPoint에서 영상 자리에 직접 삽입). 다시 만들기: `python -m pitchdeck docs/deck/capstone-pitch.yaml`(`PYTHONPATH=docs/deck/tools`) |
 | [데모 대본](docs/demo/demo-script.md) · [폴백](docs/demo/fallback.md) · [리허설 체크리스트](docs/demo/rehearsal-checklist.md) · [예상 질문](docs/demo/qa-bank.md) · [영상 녹화 플레이북](docs/demo/postloan-video-spec.md) | USD·영문 콘솔 기준 2분 라이브 데모 장면, 장애 시 대체 경로, 리허설 시간·판정 기준, 심사 질의응답 대비, 사후 26주 에이전트 자동 녹화·편집 명세 |
 | [다국어(i18n)](src/console/locales/README.md) | 영어 원문·한국어 카탈로그 구조, 번역 규칙, 새 언어 추가 방법 |
 | [환경 준비](docs/runbook/setup.md) | 로컬 개발, Azure 준비, 최초 배포, 데모 모드 |
