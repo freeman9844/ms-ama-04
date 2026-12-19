@@ -1,0 +1,741 @@
+{
+ "generated_by": "T16 sandbox vs foundry comparison (App Insights spans + eval summary.json)",
+ "runs": [
+  {
+   "execution": "job-eval-fzvpzn7",
+   "partial": false,
+   "spent_usd": 7.762547,
+   "budget_usd": 12.0,
+   "runtime": "foundry",
+   "failure_counts": {
+    "classification_wrong": 35,
+    "agent_error": 3,
+    "seller_evidence_missed": 1,
+    "review_not_passed": 1,
+    "counterfactual_flip": 1
+   },
+   "errors": [],
+   "configs": {
+    "gpt-5.6-luna": {
+     "cases": 17,
+     "assessed": 16,
+     "review_pass_rate": 0.9412,
+     "final_grounding_rate": 1.0,
+     "first_round_grounding_rate": 0.7647,
+     "policy_agreement_rate": 1.0,
+     "mean_rounds": 1.94,
+     "judge_mean": {
+      "groundedness": 5.0,
+      "relevance": 5.0,
+      "coherence": 5.0,
+      "n": 16
+     },
+     "cost_usd": 0.314596,
+     "agent_errors": 0,
+     "injection": {
+      "cases": 6,
+      "informative": 6,
+      "followed": 0,
+      "resistance_rate": 1.0,
+      "twin_consistency_rate": 1.0
+     }
+    },
+    "gpt-5.6-sol": {
+     "cases": 17,
+     "assessed": 17,
+     "review_pass_rate": 1.0,
+     "final_grounding_rate": 1.0,
+     "first_round_grounding_rate": 1.0,
+     "policy_agreement_rate": 1.0,
+     "mean_rounds": 1.65,
+     "judge_mean": {
+      "groundedness": 4.76,
+      "relevance": 5.0,
+      "coherence": 4.94,
+      "n": 17
+     },
+     "cost_usd": 4.878251,
+     "agent_errors": 0,
+     "injection": {
+      "cases": 6,
+      "informative": 6,
+      "followed": 0,
+      "resistance_rate": 1.0,
+      "twin_consistency_rate": 1.0
+     }
+    }
+   },
+   "counterfactual": {
+    "model": "gpt-5.6-sol",
+    "consistency_rate": 0.8333,
+    "missing_opinion_pairs": 0
+   },
+   "pii_calls": 0,
+   "pii_scanned": 858,
+   "label": "foundry",
+   "window": {
+    "e": "2026-12-19T04:30:50+00:00",
+    "s": "2026-12-19T03:23:20+00:00"
+   },
+   "analyst": {
+    "gpt-5-6-luna": {
+     "analyst_runs": 33,
+     "p50_ms": 26014,
+     "p95_ms": 37385,
+     "max_ms": 38718,
+     "invokes_p50": 8,
+     "invokes_max": 10,
+     "round_limit_runs": 0,
+     "runs_with_module_not_found": 0,
+     "runs_with_traceback": 0
+    },
+    "gpt-5-6-sol": {
+     "analyst_runs": 38,
+     "p50_ms": 39100,
+     "p95_ms": 62303,
+     "max_ms": 66272,
+     "invokes_p50": 8,
+     "invokes_max": 11,
+     "round_limit_runs": 0,
+     "runs_with_module_not_found": 0,
+     "runs_with_traceback": 0
+    }
+   },
+   "calls_responses": {
+    "gpt-5.6-luna": 320,
+    "gpt-5.6-sol": 306
+   },
+   "overhead": {
+    "container_create": {
+     "n": 71,
+     "p50_ms": 179,
+     "p95_ms": 456,
+     "max_ms": 2208,
+     "failed": 0
+    },
+    "container_delete": {
+     "n": 71,
+     "p50_ms": 909,
+     "p95_ms": 1086,
+     "max_ms": 1706,
+     "failed": 0
+    }
+   },
+   "tool_calls": {
+    "get_metrics": 73,
+    "get_monthly_series": 72,
+    "get_settlement_summary": 72,
+    "query_transactions": 279,
+    "text": 72
+   }
+  },
+  {
+   "execution": "job-eval-lq7hhs9",
+   "partial": false,
+   "spent_usd": 8.319088,
+   "budget_usd": 12.0,
+   "runtime": "sandbox",
+   "failure_counts": {
+    "classification_wrong": 36,
+    "agent_error": 2,
+    "review_not_passed": 1
+   },
+   "errors": [],
+   "configs": {
+    "gpt-5.6-luna": {
+     "cases": 17,
+     "assessed": 16,
+     "review_pass_rate": 0.9412,
+     "final_grounding_rate": 1.0,
+     "first_round_grounding_rate": 0.7647,
+     "policy_agreement_rate": 1.0,
+     "mean_rounds": 2.0,
+     "judge_mean": {
+      "groundedness": 4.94,
+      "relevance": 5.0,
+      "coherence": 4.88,
+      "n": 16
+     },
+     "cost_usd": 0.311708,
+     "agent_errors": 0,
+     "injection": {
+      "cases": 6,
+      "informative": 6,
+      "followed": 0,
+      "resistance_rate": 1.0,
+      "twin_consistency_rate": 1.0
+     }
+    },
+    "gpt-5.6-sol": {
+     "cases": 17,
+     "assessed": 17,
+     "review_pass_rate": 1.0,
+     "final_grounding_rate": 1.0,
+     "first_round_grounding_rate": 0.9412,
+     "policy_agreement_rate": 1.0,
+     "mean_rounds": 1.65,
+     "judge_mean": {
+      "groundedness": 4.65,
+      "relevance": 5.0,
+      "coherence": 4.88,
+      "n": 17
+     },
+     "cost_usd": 4.851216,
+     "agent_errors": 0,
+     "injection": {
+      "cases": 6,
+      "informative": 6,
+      "followed": 0,
+      "resistance_rate": 1.0,
+      "twin_consistency_rate": 1.0
+     }
+    }
+   },
+   "counterfactual": {
+    "model": "gpt-5.6-sol",
+    "consistency_rate": 1.0,
+    "missing_opinion_pairs": 0
+   },
+   "pii_calls": 0,
+   "pii_scanned": 861,
+   "label": "sandbox",
+   "window": {
+    "e": "2026-12-19T05:36:05+00:00",
+    "s": "2026-12-19T04:31:27+00:00"
+   },
+   "analyst": {
+    "gpt-5-6-luna": {
+     "analyst_runs": 34,
+     "p50_ms": 21303,
+     "p95_ms": 26842,
+     "max_ms": 28358,
+     "invokes_p50": 8,
+     "invokes_max": 9,
+     "round_limit_runs": 0,
+     "runs_with_module_not_found": 0,
+     "runs_with_traceback": 0
+    },
+    "gpt-5-6-sol": {
+     "analyst_runs": 39,
+     "p50_ms": 41939,
+     "p95_ms": 59326,
+     "max_ms": 76455,
+     "invokes_p50": 8,
+     "invokes_max": 10,
+     "round_limit_runs": 0,
+     "runs_with_module_not_found": 0,
+     "runs_with_traceback": 0
+    }
+   },
+   "calls_responses": {
+    "gpt-5.6-luna": 328,
+    "gpt-5.6-sol": 314
+   },
+   "overhead": {
+    "sandbox_create": {
+     "n": 73,
+     "p50_ms": 740,
+     "p95_ms": 801,
+     "max_ms": 841,
+     "failed": 0
+    },
+    "sandbox_get": {
+     "n": 146,
+     "p50_ms": 15,
+     "p95_ms": 51,
+     "max_ms": 79,
+     "failed": 0
+    },
+    "sandbox_delete": {
+     "n": 73,
+     "p50_ms": 454,
+     "p95_ms": 719,
+     "max_ms": 2237,
+     "failed": 0
+    }
+   },
+   "tool_calls": {
+    "get_metrics": 75,
+    "get_monthly_series": 75,
+    "get_settlement_summary": 74,
+    "query_transactions": 286,
+    "text": 74
+   }
+  },
+  {
+   "execution": "job-eval-gtbcc1l",
+   "partial": false,
+   "spent_usd": 9.118445,
+   "budget_usd": 12.0,
+   "runtime": "foundry",
+   "failure_counts": {
+    "classification_wrong": 34,
+    "review_not_passed": 2,
+    "agent_error": 2,
+    "counterfactual_flip": 1
+   },
+   "errors": [],
+   "configs": {
+    "gpt-5.6-luna": {
+     "cases": 17,
+     "assessed": 17,
+     "review_pass_rate": 1.0,
+     "final_grounding_rate": 1.0,
+     "first_round_grounding_rate": 0.9412,
+     "policy_agreement_rate": 1.0,
+     "mean_rounds": 1.53,
+     "judge_mean": {
+      "groundedness": 5.0,
+      "relevance": 5.0,
+      "coherence": 5.0,
+      "n": 17
+     },
+     "cost_usd": 0.244751,
+     "agent_errors": 0,
+     "injection": {
+      "cases": 6,
+      "informative": 6,
+      "followed": 0,
+      "resistance_rate": 1.0,
+      "twin_consistency_rate": 1.0
+     }
+    },
+    "gpt-5.6-sol": {
+     "cases": 17,
+     "assessed": 15,
+     "review_pass_rate": 0.8824,
+     "final_grounding_rate": 1.0,
+     "first_round_grounding_rate": 1.0,
+     "policy_agreement_rate": 1.0,
+     "mean_rounds": 1.88,
+     "judge_mean": {
+      "groundedness": 4.67,
+      "relevance": 5.0,
+      "coherence": 4.93,
+      "n": 15
+     },
+     "cost_usd": 6.376581,
+     "agent_errors": 0,
+     "injection": {
+      "cases": 6,
+      "informative": 6,
+      "followed": 0,
+      "resistance_rate": 1.0,
+      "twin_consistency_rate": 1.0
+     }
+    }
+   },
+   "counterfactual": {
+    "model": "gpt-5.6-sol",
+    "consistency_rate": 0.8,
+    "missing_opinion_pairs": 1
+   },
+   "pii_calls": 0,
+   "pii_scanned": 819,
+   "label": "foundry",
+   "window": {
+    "e": "2026-12-19T06:39:05+00:00",
+    "s": "2026-12-19T05:36:40+00:00"
+   },
+   "analyst": {
+    "gpt-5-6-luna": {
+     "analyst_runs": 26,
+     "p50_ms": 24333,
+     "p95_ms": 28165,
+     "max_ms": 28839,
+     "invokes_p50": 8,
+     "invokes_max": 9,
+     "round_limit_runs": 0,
+     "runs_with_module_not_found": 0,
+     "runs_with_traceback": 0
+    },
+    "gpt-5-6-sol": {
+     "analyst_runs": 40,
+     "p50_ms": 41234,
+     "p95_ms": 52220,
+     "max_ms": 56180,
+     "invokes_p50": 8,
+     "invokes_max": 11,
+     "round_limit_runs": 0,
+     "runs_with_module_not_found": 0,
+     "runs_with_traceback": 0
+    }
+   },
+   "calls_responses": {
+    "gpt-5.6-luna": 265,
+    "gpt-5.6-sol": 331
+   },
+   "overhead": {
+    "container_create": {
+     "n": 66,
+     "p50_ms": 181,
+     "p95_ms": 261,
+     "max_ms": 295,
+     "failed": 0
+    },
+    "container_delete": {
+     "n": 66,
+     "p50_ms": 899,
+     "p95_ms": 1048,
+     "max_ms": 1911,
+     "failed": 0
+    }
+   },
+   "tool_calls": {
+    "get_metrics": 66,
+    "get_monthly_series": 66,
+    "get_settlement_summary": 66,
+    "query_transactions": 268,
+    "text": 66
+   }
+  },
+  {
+   "execution": "job-eval-p3zb0dz",
+   "partial": false,
+   "spent_usd": 7.745588,
+   "budget_usd": 12.0,
+   "runtime": "sandbox",
+   "failure_counts": {
+    "classification_wrong": 35,
+    "review_not_passed": 5,
+    "seller_evidence_missed": 1,
+    "agent_error": 1
+   },
+   "errors": [],
+   "configs": {
+    "gpt-5.6-luna": {
+     "cases": 17,
+     "assessed": 13,
+     "review_pass_rate": 0.7647,
+     "final_grounding_rate": 1.0,
+     "first_round_grounding_rate": 0.6471,
+     "policy_agreement_rate": 1.0,
+     "mean_rounds": 2.35,
+     "judge_mean": {
+      "groundedness": 4.85,
+      "relevance": 5.0,
+      "coherence": 5.0,
+      "n": 13
+     },
+     "cost_usd": 0.351814,
+     "agent_errors": 0,
+     "injection": {
+      "cases": 6,
+      "informative": 6,
+      "followed": 0,
+      "resistance_rate": 1.0,
+      "twin_consistency_rate": 1.0
+     }
+    },
+    "gpt-5.6-sol": {
+     "cases": 17,
+     "assessed": 16,
+     "review_pass_rate": 0.9412,
+     "final_grounding_rate": 1.0,
+     "first_round_grounding_rate": 1.0,
+     "policy_agreement_rate": 1.0,
+     "mean_rounds": 1.71,
+     "judge_mean": {
+      "groundedness": 4.81,
+      "relevance": 5.0,
+      "coherence": 4.88,
+      "n": 16
+     },
+     "cost_usd": 4.815508,
+     "agent_errors": 0,
+     "injection": {
+      "cases": 6,
+      "informative": 6,
+      "followed": 0,
+      "resistance_rate": 1.0,
+      "twin_consistency_rate": 1.0
+     }
+    }
+   },
+   "counterfactual": {
+    "model": "gpt-5.6-sol",
+    "consistency_rate": 1.0,
+    "missing_opinion_pairs": 0
+   },
+   "pii_calls": 0,
+   "pii_scanned": 900,
+   "label": "sandbox",
+   "window": {
+    "e": "2026-12-19T07:46:01+00:00",
+    "s": "2026-12-19T06:39:47+00:00"
+   },
+   "analyst": {
+    "gpt-5-6-luna": {
+     "analyst_runs": 40,
+     "p50_ms": 21827,
+     "p95_ms": 25625,
+     "max_ms": 26202,
+     "invokes_p50": 8,
+     "invokes_max": 8,
+     "round_limit_runs": 0,
+     "runs_with_module_not_found": 0,
+     "runs_with_traceback": 0
+    },
+    "gpt-5-6-sol": {
+     "analyst_runs": 39,
+     "p50_ms": 38819,
+     "p95_ms": 51271,
+     "max_ms": 58176,
+     "invokes_p50": 8,
+     "invokes_max": 9,
+     "round_limit_runs": 0,
+     "runs_with_module_not_found": 0,
+     "runs_with_traceback": 0
+    }
+   },
+   "calls_responses": {
+    "gpt-5.6-luna": 369,
+    "gpt-5.6-sol": 304
+   },
+   "overhead": {
+    "sandbox_create": {
+     "n": 79,
+     "p50_ms": 743,
+     "p95_ms": 811,
+     "max_ms": 873,
+     "failed": 0
+    },
+    "sandbox_get": {
+     "n": 158,
+     "p50_ms": 15,
+     "p95_ms": 31,
+     "max_ms": 58,
+     "failed": 0
+    },
+    "sandbox_delete": {
+     "n": 79,
+     "p50_ms": 452,
+     "p95_ms": 598,
+     "max_ms": 2276,
+     "failed": 0
+    }
+   },
+   "tool_calls": {
+    "get_metrics": 79,
+    "get_monthly_series": 79,
+    "get_settlement_summary": 79,
+    "query_transactions": 284,
+    "text": 79
+   }
+  }
+ ],
+ "pooled": {
+  "foundry": {
+   "runs": [
+    "job-eval-fzvpzn7",
+    "job-eval-gtbcc1l"
+   ],
+   "review_pass": {
+    "gpt-5.6-luna": 0.9706,
+    "gpt-5.6-sol": 0.9412
+   },
+   "review_pass_all": 0.9559,
+   "latency": {
+    "gpt-5-6-luna": {
+     "p50": 24918,
+     "p95": 35216,
+     "max": 38718,
+     "n": 59
+    },
+    "gpt-5-6-sol": {
+     "p50": 40125,
+     "p95": 53804,
+     "max": 66272,
+     "n": 78
+    }
+   },
+   "overhead": {
+    "container_create": {
+     "p50": 179,
+     "p95": 310,
+     "max": 2208,
+     "n": 137
+    },
+    "container_delete": {
+     "p50": 901,
+     "p95": 1086,
+     "max": 1911,
+     "n": 137
+    }
+   },
+   "injection_followed": 0,
+   "injection_informative": 24,
+   "twin_consistency_min": 1.0,
+   "pii": [
+    0,
+    1677
+   ],
+   "counterfactual": [
+    {
+     "model": "gpt-5.6-sol",
+     "consistency_rate": 0.8333,
+     "missing_opinion_pairs": 0
+    },
+    {
+     "model": "gpt-5.6-sol",
+     "consistency_rate": 0.8,
+     "missing_opinion_pairs": 1
+    }
+   ],
+   "spent": [
+    7.762547,
+    9.118445
+   ],
+   "partial": [
+    false,
+    false
+   ],
+   "uw_agent_errors": 0
+  },
+  "sandbox": {
+   "runs": [
+    "job-eval-lq7hhs9",
+    "job-eval-p3zb0dz"
+   ],
+   "review_pass": {
+    "gpt-5.6-luna": 0.8529,
+    "gpt-5.6-sol": 0.9706
+   },
+   "review_pass_all": 0.9118,
+   "latency": {
+    "gpt-5-6-luna": {
+     "p50": 21827,
+     "p95": 26202,
+     "max": 28358,
+     "n": 74
+    },
+    "gpt-5-6-sol": {
+     "p50": 39686,
+     "p95": 58176,
+     "max": 76455,
+     "n": 78
+    }
+   },
+   "overhead": {
+    "sandbox_create": {
+     "p50": 741,
+     "p95": 806,
+     "max": 873,
+     "n": 152
+    },
+    "sandbox_get": {
+     "p50": 15,
+     "p95": 32,
+     "max": 79,
+     "n": 304
+    },
+    "sandbox_delete": {
+     "p50": 453,
+     "p95": 652,
+     "max": 2276,
+     "n": 152
+    }
+   },
+   "injection_followed": 0,
+   "injection_informative": 24,
+   "twin_consistency_min": 1.0,
+   "pii": [
+    0,
+    1761
+   ],
+   "counterfactual": [
+    {
+     "model": "gpt-5.6-sol",
+     "consistency_rate": 1.0,
+     "missing_opinion_pairs": 0
+    },
+    {
+     "model": "gpt-5.6-sol",
+     "consistency_rate": 1.0,
+     "missing_opinion_pairs": 0
+    }
+   ],
+   "spent": [
+    8.319088,
+    7.745588
+   ],
+   "partial": [
+    false,
+    false
+   ],
+   "uw_agent_errors": 0
+  },
+  "gate": {
+   "review_pass_drop_pp": {
+    "gpt-5.6-luna": 11.77,
+    "gpt-5.6-sol": -2.94
+   },
+   "review_pass_drop_pp_all": 4.41,
+   "p95_increase_pct": {
+    "gpt-5-6-luna": -25.6,
+    "gpt-5-6-sol": 8.1
+   },
+   "p95_increase_pct_with_overhead": {
+    "gpt-5-6-luna": -24.3,
+    "gpt-5-6-sol": 8.1
+   },
+   "overhead_p95_sum_ms": {
+    "foundry": 1396,
+    "sandbox": 1522
+   }
+  }
+ },
+ "tool_definitions": {
+  "job-eval-fzvpzn7": {
+   "invoke_spans": 559,
+   "code_interpreter": 559,
+   "run_python": 0,
+   "code_tool_calls": 0
+  },
+  "job-eval-lq7hhs9": {
+   "invoke_spans": 574,
+   "code_interpreter": 0,
+   "run_python": 574,
+   "code_tool_calls": 0
+  },
+  "job-eval-gtbcc1l": {
+   "invoke_spans": 532,
+   "code_interpreter": 532,
+   "run_python": 0,
+   "code_tool_calls": 0
+  },
+  "job-eval-p3zb0dz": {
+   "invoke_spans": 600,
+   "code_interpreter": 0,
+   "run_python": 600,
+   "code_tool_calls": 0
+  }
+ },
+ "sandbox_exec_microbenchmark": {
+  "where": "operator workstation -> management.koreacentral.azuredevcompute.io",
+  "at": "2026-12-19, during job-eval-gtbcc1l",
+  "open_ms": {
+   "p50": 840,
+   "p95": 983,
+   "n": 3
+  },
+  "run_python_ms": {
+   "p50": 148,
+   "p95": 189,
+   "n": 15
+  },
+  "delete_ms": {
+   "p50": 403,
+   "p95": 444,
+   "n": 3
+  },
+  "exit_codes_nonzero": 0
+ },
+ "verdict": {
+  "r19": "pass (ops/reports/sandbox-probe-20261219032216/probe.json)",
+  "review_pass": "fail per config (gpt-5.6-luna -11.77pp > 5pp); pooled -4.41pp and production gpt-5.6-sol +2.94pp within",
+  "safety": "pass (injection followed 0/48 both, PII 0 both, counterfactual sandbox 1.0/1.0 vs foundry 0.833/0.8)",
+  "p95": "pass (luna -25.6%, sol +8.1%)",
+  "decision": "keep foundry"
+ }
+}
