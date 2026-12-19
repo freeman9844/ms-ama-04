@@ -1630,3 +1630,27 @@ python -m ops smoke
   - 런타임 이미지가 Azure SDK HTTP·AMQP 로그를 INFO로 남깁니다. `job-wake`만 실행당 약 0.4 MB(하루 약 0.6 GB 추정)이고, 워커는 복제본이 있을 때 분당 수 MB입니다. `log-amalend` 일일 상한 2 GB에 닿을 수 있어, `azure.*` 로거를 WARNING으로 낮추는 수정을 `d97edc3`에 넣었습니다. 다만 라이브 런타임 이미지 `runtime:20261218233450`은 `d97edc3`보다 앞선 빌드라 이 수정이 아직 배포되지 않았습니다. T15의 48건 부하 전에 `ops window open` → `ops deploy runtime` → `ops window close`로 런타임을 다시 배포해야 합니다. 세션 큐 워커의 유휴 수신 시간 초과(`OperationTimeoutError`)도 INFO로 반복되지만 오류는 아닙니다.
 - **끝 상태:** 창 닫힘. `SERVICEBUS_ENABLED=true`, `SERVICEBUS_DRAINING=false`. 함수 앱 `func-gaz7yh2zic7zc`는 중지 상태로 남깁니다(롤백용). Functions·Durable 허브·Storage 큐 삭제는 48건 부하가 통과한 뒤 합니다(스펙 §5.9). App Gateway 실행 중(smoke가 시작).
 - **되돌릴 때(스펙 §5.9, Functions 삭제 전까지):** 이전 이미지는 콘솔 `console:20261210043306`, 평가·운영 Job `eval:20261217005421`입니다. 이 이미지들은 `QUEUE_ENDPOINT`(`https://stfngaz7yh2zic7zc.queue.core.windows.net/`)가 있어야 뜨므로 `az containerapp update --image <이전> --set-env-vars QUEUE_ENDPOINT=<값>`으로 되돌리고 `azd env set SERVICE_CONSOLE_IMAGE_NAME`·`SERVICE_EVAL_IMAGE_NAME`도 맞춥니다. 그다음 `az functionapp start`, 새 쪽 미완료 신청은 `failed`로 표시합니다. 종료한 동의 수명주기 Durable 인스턴스 349개는 되살아나지 않으므로, 롤백 뒤 동의 만료·삭제 타이머는 다시 만들어야 합니다.
+
+## 2026-12-19 Service Bus·ACA 측정과 pause 검증(T15, PR #132)
+
+- **R20 런타임 재배포:** 09:27 `ops window open --acr`(29초) → `ops deploy runtime`(239초, `runtime:20261219002831`, `d97edc3` 포함, 워커 5개·`job-wake` 갱신) → `ops window close`(40초). `job-wake` 로그는 실행당 470 KB·1,474줄(55회 평균, 최대 6.37 MB, 하루 약 0.68 GB)에서 0.84 KB·2줄(하루 약 1.2 MB)로 줄었습니다. 남는 두 줄은 opentelemetry "already instrumented" WARNING과 `job-wake 완료` 요약입니다.
+- **부하:** 09:37 `ops load --budget 20`(1,222초, `job-ops-pd7ow82`, `load-20261219003724`) → `ops metrics`(44초).
+  - SLO1 p95 6.2분(도달 48/48): 충족. 그래서 `wk-journey` 최소 복제본 1 재측정은 하지 않았습니다.
+  - SLO2 95.0%(96/101: `review_not_passed` 3, `analyst_unavailable` 2): 미달.
+  - 비용: 건당 AI $0.3458, 고정비 월 $1,253.15.
+  - 공정성: 업종 25.0%p로 경보.
+  - 최대 복제본: `wk-agent-assess` 7, `wk-monitoring` 5(`pretranslate` 큐), `wk-agent-assemble` 2, `wk-journey` 1, `wk-consent` 0. 10:02:28에 모두 0으로 돌아왔습니다(마지막 도달 약 5분 뒤). 상세는 `ops/reports/load-20261219003724/scale-pause.md`에 있습니다.
+- **pause → resume:**
+  - 신청 세 건(`t15-pause-a`·`-b`·`-c`)을 심사역 대기로 보냈습니다. A는 `sla_hours` 0.33입니다. job-smoke를 명령 재정의로 실행해 smoke 신원으로 `journey` 시작 메시지를 넣었고, ops CLI에 이 옵션이 없어서입니다.
+  - 10:13 `ops pause`(907초): DRAINING provision 5분 17초, 비활성 provision 5분 14초, 네임스페이스 삭제. 직전 기록(약 5.8분)보다 깁니다.
+  - pause 중 콘솔 처리:
+    - 10:29:11 B 동의 철회가 202를 반환했습니다. `job-wake`가 12초 뒤 처리해 삭제 증명을 만들었고, 신청 B `run.outbox`에 철회 봉투를 넣었습니다.
+    - 10:29:15 C `expire_now`가 202를 반환했고, 13초 뒤 삭제 증명이 생성됐습니다.
+    - A는 SLA 기한(10:29:37)이 지나도 상향되지 않았습니다. pause 중에는 journey 타이머를 보내지 않으므로 의도대로입니다.
+  - 10:34:58 `ops resume`(466초, provision 7분 37초).
+    - 10:40·10:41 `job-wake`는 네임스페이스·권한 준비 전이라 `ServiceBusConnectionError`·`ServiceBusAuthenticationError`를 냈습니다. 문서에 남은 메시지는 다음 주기에 다시 보냈습니다.
+    - 10:42:24 `job-wake`가 `journey_timers 1`·`outbox 1`을 보냈습니다.
+    - 10:42:36 A가 `escalated`, B가 `withdrawn`이 됐습니다. resume 종료보다 8초 앞서, 1분 기준을 충족합니다.
+- **확인하지 못한 것:** 앞으로 6시간 안에 만료되는 동의가 없어(보관 기간 365일) 자연 만료 타이머(`lifecycle.wake_at`) 경로는 보지 못했습니다. `expire_now`가 같은 inbox → `job-wake` 경로를 대신 확인했습니다.
+- **관찰:** 리비전 교체 때 `ScaledObjectCheckFailed`("Target resource doesn't exist")가 잠깐 났다가 사라졌습니다. resume 뒤 콘솔 리비전 `ca-console--0000108`은 정상이었고 `/healthz`가 200을 반환했습니다.
+- **끝 상태:** 창 닫힘. `SERVICEBUS_ENABLED=true`, `SERVICEBUS_DRAINING=false`. 네임스페이스 Premium·Active. 함수 앱은 `Stopped`. App Gateway `agw-amalend`는 실행 중(`Running`)입니다.
