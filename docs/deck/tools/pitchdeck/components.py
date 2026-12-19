@@ -236,6 +236,9 @@ def _table(slide, part, rect, where, assets):
             raise DeckBuildError(f"{where}: 표가 넘칩니다")
         size = max(S.MIN_PT, round(size - S.STEP_PT, 2))
     heights = _row_heights(rows, widths, size)
+    if len(rows) > 1:
+        extra = (h - sum(heights)) / (len(rows) - 1)
+        heights = [heights[0]] + [rh + extra for rh in heights[1:]]
     shape = slide.shapes.add_table(len(rows), len(widths), px(x), px(y), px(w), px(sum(heights)))
     table = shape.table
     table.first_row = True
@@ -252,6 +255,7 @@ def _table(slide, part, rect, where, assets):
                 _c("dark") if i == 0 else (_c("white") if i % 2 else _c("pale")))
             tf = cell.text_frame
             tf.word_wrap = True
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
             run = tf.paragraphs[0].add_run()
             run.text = str(value)
             set_font(run, size, _c("white") if i == 0 else _c("ink"), bold=i == 0)

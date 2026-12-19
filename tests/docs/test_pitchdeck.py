@@ -78,6 +78,15 @@ def test_table_overflow_names_slide(tmp_path):
         spec(tmp_path, [CONTENT, bad])
 
 
+def test_table_fills_assigned_height(tmp_path):
+    rows = [["항목", "값"], ["원가", "$3,500"], ["목표", "$1,400"]]
+    s = spec(tmp_path, [{**CONTENT, "body": [{"type": "table", "rows": rows, "h": 300}, {"type": "heading", "text": "끝"}]}])
+    table = next(sh for sh in s.slides[0].shapes if sh.has_table)
+    heights = [r.height for r in table.table.rows]
+    assert abs(sum(heights) - 300 * 9525) <= 3
+    assert heights[1] == heights[2] > heights[0]
+
+
 def test_parts_render_editable(tmp_path):
     body = {"left": [{"type": "steps", "items": [{"text": "분류", "role": "ai"}, {"text": "판정", "role": "code"},
                                                  {"text": "결정", "role": "human"}], "h": 96},
