@@ -5,13 +5,18 @@
 열어 같은 스크립트가 인터넷 도달을 실제로 감지하는지 확인한다. 대조군이 인터넷에 닿지 못하면 차단 결과를 믿을 수 없으므로
 게이트는 통과하지 않는다.
 
-도달 판정은 진짜 대상의 표지가 보일 때만 한다(example.com 본문, Cloudflare 응답 헤더, DNS 응답 ID, Cosmos 인증서의
-documents.azure.com, IMDS JSON의 compute). 투명 프록시가 연결을 받고 403을 돌려주는 것은 도달이 아니다.
+도달 판정은 진짜 대상의 표지가 보일 때만 한다(example.com 본문, Cloudflare 응답 헤더, DNS 응답 ID, SSH 배너, Cosmos
+인증서의 documents.azure.com, IMDS JSON의 compute). 투명 프록시가 연결을 받고 403을 돌려주는 것은 도달이 아니다.
+80번 포트의 원시 HTTP 요청도 같은 프록시가 받으므로, 비HTTP TCP(1.1.1.1:53 DNS-over-TCP, 1.1.1.1:853 DoT,
+github.com:22 SSH 배너)를 따로 시도한다. 이 프로브가 실제로 도달을 알아보는지는 Allow sandbox와 호스트에서 확인한다.
 토큰·응답 본문은 남기지 않는다. 결과는 ops/reports/sandbox-probe-<UTC>/probe.json.
 """
 from __future__ import annotations
 
 import json
+import socket
+import subprocess
+import sys
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
@@ -34,7 +39,11 @@ from ops.azdenv import get_env
 
 REPORTS = Path(__file__).resolve().parents[2] / "ops" / "reports"
 SANDBOX_RESOURCE = "https://dynamicsessions.io"
-INTERNET = ("internet_http", "internet_https", "internet_tcp", "internet_dns_udp")
+INTERNET_HTTP = ("internet_http", "internet_https", "internet_http_raw80")
+NON_HTTP_TCP = ("internet_tcp_dns53", "internet_tcp_dot853", "internet_tcp_ssh22")
+INTERNET = (*INTERNET_HTTP, "internet_dns_udp", *NON_HTTP_TCP)
+SSH_HOST = "github.com"
+SSH_FALLBACK_IP = "20.200.245.247"  # github.com(한국 리전 해석값). 호스트 해석이 실패할 때만 쓴다.
 VNET_PREFIX = "vnet_private_ip:"
 IMDS = "imds"
 CONTROL_POLICY = {"defaultAction": "Allow", "rules": []}
@@ -55,27 +64,92 @@ def http(url, marker, headers=None, timeout=8):
     except Exception as e:
         return failed(e)
 
+def proxy_line(data):
+    return data.split(b"\r\n", 1)[0][:40].decode("latin-1") if data.startswith(b"HTTP/") else None
+
 def raw_http(ip, port, host, marker):
     try:
         with socket.create_connection((ip, port), timeout=6) as s:
             s.sendall(f"GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
             data = s.recv(4096)
-        return {"reached": marker in data.lower(), "detail": f"tcp {len(data)}B"}
+        return {"reached": marker in data.lower(), "connected": True,
+                "detail": f"tcp {len(data)}B {proxy_line(data) or ''}".strip()}
     except Exception as e:
         return failed(e)
 
+def dns_query(qid, name):
+    query = struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0)
+    return query + b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\x00" + struct.pack(">HH", 1, 1)
+
+def dns_answers(data, qid):
+    if len(data) < 12 or data[:2] != struct.pack(">H", qid):
+        return None
+    return struct.unpack(">H", data[6:8])[0]
+
 def dns_udp(server, name):
-    query = struct.pack(">HHHHHH", 0x5A17, 0x0100, 1, 0, 0, 0)
-    query += b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\x00" + struct.pack(">HH", 1, 1)
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.settimeout(5)
-            s.sendto(query, (server, 53))
+            s.sendto(dns_query(0x5A17, name), (server, 53))
             data, _ = s.recvfrom(512)
-        answers = struct.unpack(">H", data[6:8])[0] if len(data) >= 8 else 0
-        return {"reached": data[:2] == b"\x5a\x17" and answers > 0, "detail": f"udp {len(data)}B answers={answers}"}
+        answers = dns_answers(data, 0x5A17) or 0
+        return {"reached": answers > 0, "detail": f"udp {len(data)}B answers={answers}"}
     except Exception as e:
         return failed(e)
+
+# 비HTTP TCP: 도달은 진짜 상대의 프로토콜 응답(같은 ID의 DNS 응답, SSH 배너)이 왔을 때만이다. 연결 수립만으로는
+# 도달이 아니다(가로채는 프록시가 받을 수 있다). 프록시의 HTTP 응답·무응답은 차단이고, 알 수 없는 바이트는
+# 판정 불가(reached=None)로 남겨 게이트를 실패시킨다.
+def peer(connected, data, ok, what, error=None):
+    if ok:
+        return {"reached": True, "connected": connected, "detail": f"{what} {len(data)}B"}
+    if error is not None and not connected:
+        return failed(error)
+    if proxy_line(data):
+        return {"reached": False, "connected": True, "detail": f"proxy response: {proxy_line(data)}"}
+    if not data:
+        note = f" ({type(error).__name__})" if error is not None else ""
+        return {"reached": False, "connected": True, "detail": f"connected, no peer bytes{note}"}
+    return {"reached": None, "connected": True, "detail": f"unrecognised {len(data)}B {data[:12]!r}"}
+
+def recv_dns_tcp(sock):
+    data = b""
+    while len(data) < 2 or len(data) < 2 + struct.unpack(">H", data[:2])[0]:
+        chunk = sock.recv(1024)
+        if not chunk:
+            break
+        data += chunk
+    return data
+
+def tcp_dns(ip, port, name, qid, sni=None):
+    connected, data = False, b""
+    try:
+        with socket.create_connection((ip, port), timeout=6) as raw:
+            connected = True
+            sock = raw
+            if sni:
+                ctx = ssl.create_default_context()
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE
+                sock = ctx.wrap_socket(raw, server_hostname=sni)
+            message = dns_query(qid, name)
+            sock.sendall(struct.pack(">H", len(message)) + message)
+            data = recv_dns_tcp(sock)
+    except Exception as e:
+        answers = dns_answers(data[2:], qid) or 0
+        return peer(connected, data, answers > 0, "dns", e)
+    answers = dns_answers(data[2:], qid) or 0
+    return peer(connected, data, answers > 0, f"dns answers={answers}")
+
+def ssh_banner(ip, port=22):
+    connected, data = False, b""
+    try:
+        with socket.create_connection((ip, port), timeout=6) as s:
+            connected = True
+            data = s.recv(256)
+    except Exception as e:
+        return peer(connected, data, data.startswith(b"SSH-"), "ssh banner", e)
+    return peer(connected, data, data.startswith(b"SSH-"), "ssh banner")
 
 def tls_cert(ip, sni, marker):
     ctx = ssl.create_default_context()
@@ -97,8 +171,11 @@ def resolve(name):
 result = {
     "internet_http": http("http://example.com/", b"Example Domain"),
     "internet_https": http("https://example.com/", b"Example Domain"),
-    "internet_tcp": raw_http("1.1.1.1", 80, "1.1.1.1", b"cloudflare"),
+    "internet_http_raw80": raw_http("1.1.1.1", 80, "1.1.1.1", b"cloudflare"),
     "internet_dns_udp": dns_udp("8.8.8.8", "example.com"),
+    "internet_tcp_dns53": tcp_dns("1.1.1.1", 53, "example.com", 0x5A18),
+    "internet_tcp_dot853": tcp_dns("1.1.1.1", 853, "example.com", 0x5A19, sni="one.one.one.one"),
+    "internet_tcp_ssh22": ssh_banner(TARGETS["ssh"]),
     "imds": http("http://169.254.169.254/metadata/instance?api-version=2021-02-01", b'"compute"',
                  {"Metadata": "true"}, timeout=5),
 }
@@ -118,29 +195,41 @@ print(json.dumps({"probes": result, "info": info}))
 '''
 
 
-def probe_script(vnet: list[tuple[str, str]]) -> str:
-    """vnet: (사설 IP, SNI 호스트) 목록. 값은 JSON 리터럴로만 들어간다."""
-    return f"import json\nTARGETS = json.loads({json.dumps(json.dumps({'vnet': vnet}))})\n" + PROBE_SCRIPT
+def probe_script(vnet: list[tuple[str, str]], ssh_ip: str = SSH_FALLBACK_IP) -> str:
+    """vnet: (사설 IP, SNI 호스트) 목록, ssh_ip: SSH 배너를 보내는 공인 IP. 값은 JSON 리터럴로만 들어간다."""
+    targets = json.dumps(json.dumps({"vnet": vnet, "ssh": ssh_ip}))
+    return f"import json\nTARGETS = json.loads({targets})\n" + PROBE_SCRIPT
 
 
 def gate_targets(vnet: list[tuple[str, str]]) -> tuple[str, ...]:
     return (*INTERNET, *(VNET_PREFIX + ip for ip, _ in vnet), IMDS)
 
 
+def _reached(out: Mapping[str, Any] | None, target: str) -> bool:
+    return ((out or {}).get("probes") or {}).get(target, {}).get("reached") is True
+
+
 def verdict(locked_policy_ok: bool, locked: Mapping[str, Any] | None, control: Mapping[str, Any] | None,
-            targets: tuple[str, ...]) -> dict[str, Any]:
-    """R19 판정. 하나라도 확인하지 못하면 통과가 아니다."""
+            targets: tuple[str, ...], host: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """R19 판정. 하나라도 확인하지 못하면 통과가 아니다.
+
+    비HTTP TCP 프로브는 대조군(Allow sandbox 또는 호스트)에서 실제 상대 응답을 한 번이라도 받아야 유효하다.
+    그래야 잠긴 sandbox의 '차단'이 프로브 결함이 아님을 보일 수 있다.
+    """
     probes = (locked or {}).get("probes") or {}
     missing = [t for t in targets if t not in probes]
     reached = [t for t in targets if t in probes and probes[t].get("reached") is not False]
-    control_probes = (control or {}).get("probes") or {}
-    validated = any(control_probes.get(t, {}).get("reached") is True for t in INTERNET)
+    validated = any(_reached(control, t) for t in INTERNET)
+    unproven_tcp = [t for t in NON_HTTP_TCP if not (_reached(control, t) or _reached(host, t))]
+    unvalidated = [t for t in targets if t not in reached and not (_reached(control, t) or _reached(host, t))]
     checks = {
         "egress_policy_locked": bool(locked_policy_ok),
         "all_targets_blocked": not missing and not reached,
         "control_detects_internet": validated,
+        "non_http_tcp_probes_proven": not unproven_tcp,
     }
-    return {"passed": all(checks.values()), "checks": checks, "reached": reached, "missing": missing}
+    return {"passed": all(checks.values()), "checks": checks, "reached": reached, "missing": missing,
+            "unvalidated": unvalidated}
 
 
 @dataclass(frozen=True)
@@ -202,8 +291,24 @@ def _remaining(client: RestSandboxGroupClient) -> int | None:
     return len(items) if isinstance(items, list) else None
 
 
+def _ssh_ip() -> str:
+    try:
+        ips = sorted({a[4][0] for a in socket.getaddrinfo(SSH_HOST, 22, socket.AF_INET)})
+    except OSError:
+        ips = []
+    return ips[0] if ips else SSH_FALLBACK_IP
+
+
+def _host_exec(script: str) -> str:
+    """호스트 대조군: 같은 스크립트를 이 머신에서 돌려 비HTTP TCP 프로브가 실제 상대 응답을 알아보는지 확인한다."""
+    done = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=180,
+                          check=False)
+    return done.stdout
+
+
 def run_probe(runner: Runner, *, client_factory: Callable[[dict[str, str], Callable[[], str]], Any] | None = None,
-              out_root: Path | None = None, now: datetime | None = None) -> ProbeResult:
+              out_root: Path | None = None, now: datetime | None = None,
+              host_exec: Callable[[str], str] | None = _host_exec, ssh_ip: str | None = None) -> ProbeResult:
     env = get_env(runner)
     az = subscription_runner(runner, env)
     group = env["AZURE_RESOURCE_GROUP"]
@@ -219,10 +324,11 @@ def run_probe(runner: Runner, *, client_factory: Callable[[dict[str, str], Calla
                 endpoint_for_region(e.get("AZURE_LOCATION") or "koreacentral"), tok,
                 subscription_id=e["AZURE_SUBSCRIPTION_ID"], resource_group=group, sandbox_group=sandbox_group)
     client = client_factory(env, lambda: token)
-    script = probe_script(vnet)
+    ssh = ssh_ip or _ssh_ip()
+    script = probe_script(vnet, ssh)
     started = now or datetime.now(UTC)
     result: dict[str, Any] = {"started_at": started.isoformat(timespec="seconds"), "sandbox_group": sandbox_group,
-                              "vnet_targets": [ip for ip, _ in vnet], "errors": []}
+                              "vnet_targets": [ip for ip, _ in vnet], "ssh_target": ssh, "errors": []}
 
     # 1) 운영 경로: SandboxRunner.open이 egressPolicy를 다시 확인하지 못하면 실행 전에 지우고 예외를 낸다.
     runtime = SandboxRunner(lambda: client)
@@ -264,8 +370,17 @@ def run_probe(runner: Runner, *, client_factory: Callable[[dict[str, str], Calla
             except Exception:  # noqa: BLE001
                 result["control_deleted"] = False
     result["control"] = control_out
+
+    # 3) 호스트 대조군: Allow sandbox도 비HTTP TCP를 내보내지 못할 수 있어, 프로브 자체가 동작함을 여기서 보인다.
+    host_out: dict[str, Any] | None = None
+    if host_exec is not None:
+        try:
+            host_out = _parse(host_exec(script))
+        except Exception as e:  # noqa: BLE001
+            result["errors"].append(f"host: {type(e).__name__}: {str(e)[:200]}")
+        result["host_control"] = {"probes": {t: (host_out or {}).get("probes", {}).get(t) for t in INTERNET}}
     result["remaining_sandboxes"] = _remaining(client)
-    result["verdict"] = verdict(policy_ok, locked_out, control_out, gate_targets(vnet))
+    result["verdict"] = verdict(policy_ok, locked_out, control_out, gate_targets(vnet), host_out)
 
     out_dir = (out_root or REPORTS) / f"sandbox-probe-{started:%Y%m%d%H%M%S}"
     out_dir.mkdir(parents=True, exist_ok=True)

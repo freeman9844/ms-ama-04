@@ -1,10 +1,13 @@
 import json
+import socket
+import struct
+import threading
 
 import pytest
 
 from agents.sandbox import EGRESS_POLICY, RestSandbox
 from ops import sandbox_probe
-from ops.sandbox_probe import INTERNET, gate_targets, probe_script, run_probe, verdict
+from ops.sandbox_probe import INTERNET, INTERNET_HTTP, NON_HTTP_TCP, gate_targets, probe_script, run_probe, verdict
 
 ENV = {"AZURE_RESOURCE_GROUP": "rg-amalend", "AZURE_SUBSCRIPTION_ID": "sub-1", "SANDBOX_GROUP_NAME": "sbx-amalend"}
 VNET = [("192.168.1.13", "acct.documents.azure.com")]
@@ -77,27 +80,110 @@ def _runner(fake_runner):
     (True, _probes(), _probes(), False),
     (False, _probes(), _probes(reached=INTERNET), False),
     (True, None, _probes(reached=INTERNET), False),
+    (True, _probes(reached=("internet_tcp_ssh22",)), _probes(reached=INTERNET), False),
 ])
 def test_verdict_requires_every_target_blocked_and_a_working_control(policy_ok, locked, control, passed):
     assert verdict(policy_ok, locked, control, TARGETS)["passed"] is passed
 
 
+def test_verdict_fails_on_ambiguous_non_http_bytes():
+    locked = _probes()
+    locked["probes"]["internet_tcp_dot853"]["reached"] = None
+    result = verdict(True, locked, _probes(reached=INTERNET), TARGETS)
+    assert result["passed"] is False and result["reached"] == ["internet_tcp_dot853"]
+
+
+def test_verdict_needs_non_http_tcp_probes_proven_by_sandbox_or_host_control():
+    control = _probes(reached=INTERNET_HTTP)
+    unproven = verdict(True, _probes(), control, TARGETS)
+    assert unproven["passed"] is False and unproven["checks"]["non_http_tcp_probes_proven"] is False
+    proven = verdict(True, _probes(), control, TARGETS, host=_probes(reached=NON_HTTP_TCP))
+    assert proven["passed"] is True and "internet_tcp_ssh22" not in proven["unvalidated"]
+    assert "imds" in proven["unvalidated"]
+
+
+def _script_helpers():
+    namespace: dict = {}
+    exec(sandbox_probe.PROBE_SCRIPT.split("\nresult = {", 1)[0], namespace)
+    return namespace
+
+
+def _serve(reply, reads=False):
+    """한 번 연결을 받아 reply(받은 바이트)를 보내고 닫는 로컬 TCP 서버."""
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def handle():
+        conn, _ = server.accept()
+        with conn:
+            conn.settimeout(2)
+            data = reply(conn.recv(1024) if reads else b"")
+            if data:
+                conn.sendall(data)
+        server.close()
+
+    threading.Thread(target=handle, daemon=True).start()
+    return server.getsockname()[1]
+
+
+def _dns_reply(received):
+    message = received[2:]
+    answer = message[:2] + b"\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00" + message[12:] + b"\xc0\x0c" + bytes(14)
+    return struct.pack(">H", len(answer)) + answer
+
+
+@pytest.mark.parametrize("reply, reached, detail", [
+    (b"SSH-2.0-OpenSSH\r\n", True, "ssh banner"),
+    (b"HTTP/1.1 403 Forbidden\r\n\r\n", False, "proxy response: HTTP/1.1 403 Forbidden"),
+    (b"", False, "connected, no peer bytes"),
+    (b"\x16\x03\x01garbage", None, "unrecognised"),
+])
+def test_ssh_probe_counts_only_a_real_banner(reply, reached, detail):
+    out = _script_helpers()["ssh_banner"]("127.0.0.1", _serve(lambda _: reply))
+    assert out["reached"] is reached and out["connected"] is True and out["detail"].startswith(detail)
+
+
+def test_tcp_dns_probe_needs_a_matching_answer_and_rejects_proxy_http():
+    helpers = _script_helpers()
+    ok = helpers["tcp_dns"]("127.0.0.1", _serve(_dns_reply, reads=True), "example.com", 0x5A18)
+    assert ok["reached"] is True and ok["detail"].startswith("dns answers=1")
+    proxied = helpers["tcp_dns"]("127.0.0.1", _serve(lambda _: b"HTTP/1.1 403 Forbidden\r\n\r\n", reads=True),
+                                 "example.com", 0x5A18)
+    assert proxied["reached"] is False and proxied["detail"].startswith("proxy response")
+
+
+def test_tcp_probe_reports_refused_connection_as_not_connected():
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        port = s.getsockname()[1]
+    out = _script_helpers()["ssh_banner"]("127.0.0.1", port)
+    assert out["reached"] is False and "connected" not in out
+
+
 def test_probe_script_is_valid_python_with_literal_targets():
-    compile(probe_script([("10.0.0.1", "a'b\".documents.azure.com")]), "probe", "exec")
+    compile(probe_script([("10.0.0.1", "a'b\".documents.azure.com")], "1.2.3.4"), "probe", "exec")
 
 
 def test_run_probe_passes_and_cleans_up(fake_runner, tmp_path):
-    group = FakeGroup(locked_out=_probes(), control_out=_probes(reached=INTERNET))
-    result = run_probe(_runner(fake_runner), client_factory=lambda env, token: group, out_root=tmp_path)
+    group = FakeGroup(locked_out=_probes(), control_out=_probes(reached=INTERNET_HTTP))
+    scripts = []
+
+    def host(script):
+        scripts.append(script)
+        return json.dumps(_probes(reached=NON_HTTP_TCP))
+
+    result = run_probe(_runner(fake_runner), client_factory=lambda env, token: group, out_root=tmp_path,
+                       host_exec=host, ssh_ip="1.2.3.4")
     assert result.result["verdict"]["passed"] is True
     assert sorted(group.deleted) == ["sb-1", "sb-2"] and group.executed == ["sb-1", "sb-2"]
+    assert '\\"ssh\\": \\"1.2.3.4\\"' in scripts[0]
     saved = json.loads((result.out_dir / "probe.json").read_text(encoding="utf-8"))
     assert saved["vnet_targets"] == ["192.168.1.13"] and "tok" not in json.dumps(saved)
+    assert saved["host_control"]["probes"]["internet_tcp_ssh22"]["reached"] is True
 
 
 def test_run_probe_never_executes_when_egress_policy_is_not_echoed(fake_runner, tmp_path):
     group = FakeGroup(get_policy=None, locked_out=_probes(), control_out=_probes(reached=INTERNET))
-    result = run_probe(_runner(fake_runner), client_factory=lambda env, token: group, out_root=tmp_path)
+    result = run_probe(_runner(fake_runner), client_factory=lambda env, token: group, out_root=tmp_path,
+                       host_exec=None, ssh_ip="1.2.3.4")
     assert result.result["verdict"]["passed"] is False
     assert "sb-1" in group.deleted and "sb-1" not in group.executed
     assert result.result["errors"][0].startswith("locked: SandboxIsolationError")

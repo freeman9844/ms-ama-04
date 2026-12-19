@@ -4,7 +4,7 @@
 
 - 평가: `python -m ops eval --suite all --budget 12 --code-runtime <foundry|sandbox>`를 번갈아 순서대로 실행했다(2026-12-19, 이미지 `eval:20261218234520`, 분석가·검토자는 APIM 게이트웨이 경유, 판정자 `gpt-5.4`).
 - 지표 원본: 각 실행의 `summary.json`, App Insights(`appi-amalend`) Foundry 스팬(`cloud_RoleName == 'responsesapi'`), 평가 컨테이너 의존성 스팬(`cloud_RoleName == 'eval'`). 계산 결과는 `metrics.json`에 있다(프롬프트 내용은 저장하지 않음).
-- R19 격리 관문: `ops/reports/sandbox-probe-20261219032216/probe.json`(`python -m ops sandbox probe`) — **통과**.
+- R19 격리 관문: `ops/reports/sandbox-probe-20261219080207/probe.json`(`python -m ops sandbox probe`, 비HTTP TCP 포함 재측정) — **통과**. 첫 회차 `ops/reports/sandbox-probe-20261219032216/probe.json`의 TCP 항목은 80번 HTTP 요청이라 프록시가 받았고, 비HTTP TCP는 재측정에서 확인했다.
 
 ## 실행
 
@@ -45,7 +45,7 @@
 | 반사실 일관성(`gpt-5.6-sol`) | 0.8333·0.8000(빠진 쌍 1) | 1.0000·1.0000 | 개선 | 통과 |
 | 분석 단계 p95 `gpt-5.6-sol` | 53,804ms(n=78) | 58,176ms(n=78) | +8.1% | 통과(≤ 20%) |
 | 분석 단계 p95 `gpt-5.6-luna` | 35,216ms(n=59) | 26,202ms(n=74) | −25.6% | 통과 |
-| R19 격리(라이브 프로브) | — | Deny/Full/Enforced, 인터넷·VNet 사설 IP·IMDS 모두 실패 | — | 통과 |
+| R19 격리(라이브 프로브) | — | Deny/Full/Enforced, 인터넷 HTTP(S)는 프록시 403, 비HTTP TCP(53·853·22)·UDP·VNet 사설 IP·IMDS는 연결 실패 | — | 통과 |
 
 검토 통과율 기준은 지표가 구성별로 정의돼 있어서 평가한 구성마다 적용했다. "평균"은 2회 평균(케이스 합산)으로 읽었다. 스펙은 기준에 못 미치면 `foundry`를 유지하라고 하므로, 한 구성이라도 미달이면 전환하지 않는다. 합산으로 읽거나 운영 분석가(`gpt-5.6-sol`)만 보면 통과였을 것이다. 그래도 아래 이유로 보수적인 해석을 택했다.
 
