@@ -66,6 +66,13 @@ def test_layout_two_columns_split_free_height():
     assert rects[2] == (538, 150, 339, 450) and rects[3] == (893, 150, 339, 450)
 
 
+def test_layout_middle_centers_fixed_parts():
+    body = [{"type": "heading", "text": "a", "h": 24}, {"type": "box", "title": "b", "text": "c", "h": 110}]
+    assert [r for _, r in layout_body(body, where="t")][0][1] == 150
+    rects = [r for _, r in layout_body(body, where="t", middle=True)]
+    assert rects[0][1] == 150 + 152 and rects[1][1] == 150 + 152 + 24 + 12
+
+
 def test_fit_image_keeps_aspect():
     assert fit_image(2000, 500, (0, 0, 400, 400)) == (0, 150, 400, 100)
     assert fit_image(500, 2000, (0, 0, 400, 400)) == (150, 0, 100, 400)
@@ -93,6 +100,13 @@ def test_body_extends_when_no_value_band(tmp_path):
     s = spec(tmp_path, [slide]).slides[0]
     table = next(sh for sh in s.shapes if sh.has_table)
     assert abs(table.top + sum(r.height for r in table.table.rows) - 672 * 9525) <= 3
+
+
+def test_valign_middle_slide_centers_body(tmp_path):
+    body = [{"type": "table", "rows": [["a", "b"], ["1", "2"]], "h": 134}]
+    s = spec(tmp_path, [{**CONTENT, "valign": "middle", "body": body}]).slides[0]
+    table = next(sh for sh in s.shapes if sh.has_table)
+    assert abs(table.top - 308 * 9525) <= 3
 
 
 def test_parts_render_editable(tmp_path):

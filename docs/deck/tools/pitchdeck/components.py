@@ -134,7 +134,7 @@ DEFAULT_H = {"heading": 24, "tiles": 60, "steps": 96}
 MIN_PART_H = 24
 
 
-def _stack(parts: list, x: float, w: float, where: str, bottom: float) -> list:
+def _stack(parts: list, x: float, w: float, where: str, bottom: float, middle: bool = False) -> list:
     fixed = [p.get("h", DEFAULT_H.get(p.get("type"))) for p in parts]
     room = bottom - S.BODY_TOP - S.GAP * (len(parts) - 1)
     free = [i for i, h in enumerate(fixed) if h is None]
@@ -142,7 +142,7 @@ def _stack(parts: list, x: float, w: float, where: str, bottom: float) -> list:
     share = left / len(free) if free else 0
     if left < 0 or (free and share < MIN_PART_H):
         raise DeckBuildError(f"{where}: 몸통 높이가 모자랍니다")
-    out, y = [], S.BODY_TOP
+    out, y = [], S.BODY_TOP + (left / 2 if middle and not free else 0)
     for part, h in zip(parts, fixed):
         h = share if h is None else h
         if part.get("type") == "row":
@@ -155,12 +155,12 @@ def _stack(parts: list, x: float, w: float, where: str, bottom: float) -> list:
     return out
 
 
-def layout_body(body, *, where: str, bottom: float = S.BODY_BOTTOM) -> list:
+def layout_body(body, *, where: str, bottom: float = S.BODY_BOTTOM, middle: bool = False) -> list:
     if isinstance(body, dict):
         right_x = S.LEFT + S.COL_LEFT_W + S.COL_GAP
-        return (_stack(body.get("left", []), S.LEFT, S.COL_LEFT_W, where, bottom)
-                + _stack(body.get("right", []), right_x, S.COL_RIGHT_W, where, bottom))
-    return _stack(body or [], S.LEFT, S.WIDTH, where, bottom)
+        return (_stack(body.get("left", []), S.LEFT, S.COL_LEFT_W, where, bottom, middle)
+                + _stack(body.get("right", []), right_x, S.COL_RIGHT_W, where, bottom, middle))
+    return _stack(body or [], S.LEFT, S.WIDTH, where, bottom, middle)
 
 
 def fit_image(img_w: int, img_h: int, box: tuple) -> tuple:
