@@ -25,7 +25,7 @@ dev = [
   # Service Bus 런타임(src/runtime/bus.py) 테스트는 운영 이미지(requirements-runtime.txt)와 같은 배포판을 쓴다.
   "azure-servicebus==7.15.0",
   # 계측 테스트는 운영 이미지(requirements-api.txt)와 같은 배포판을 쓴다.
-  "azure-monitor-opentelemetry==1.8.12",
+  "azure-monitor-opentelemetry==1.8.13",
   "cryptography>=42",
 ]
 
