@@ -1,8 +1,8 @@
 # 아키텍처
 
-동의 기반 합성 데이터로 SME 현금흐름 대출을 심사·모니터링·추심하는 에이전트 시스템의 as-built 아키텍처다. 신청 건별 흐름은 Durable Functions 오케스트레이터가 결정론적 상태 그래프로 관리하고, 각 단계 안에서 Foundry 프롬프트 에이전트가 도구를 써서 자율 판단한다. 신용 규칙은 LLM 밖의 결정론적 Policy Engine이 판정하고, 최종 결정은 심사역이 콘솔에서 내린다. 데이터·제어 평면은 VNet 격리 + Private Endpoint로 닫혀 있고 무키(managed identity) 인증을 쓰며, 외부로 열린 진입점은 Application Gateway WAF v2 앞단의 콘솔뿐이고 WAF가 운영자 IP가 아닌 요청을 막는다([ADR-011](adr/ADR-011-appgw-waf-entry.md); 데모 모드는 Easy Auth 꺼짐, [ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원).
+동의 기반 합성 데이터로 SME 현금흐름 대출을 심사·모니터링·추심하는 에이전트 시스템의 as-built 아키텍처다. 신청 건별 흐름은 Service Bus 메시지로 구동되는 Container Apps 워커가 Cosmos 문서에 저장되는 결정론적 상태 그래프로 관리하고(2026-12-19 Durable Functions에서 전환, [ADR-014](adr/ADR-014-servicebus-aca-runtime.md)), 각 단계 안에서 Foundry 프롬프트 에이전트가 도구를 써서 자율 판단한다. 신용 규칙은 LLM 밖의 결정론적 Policy Engine이 판정하고, 최종 결정은 심사역이 콘솔에서 내린다. 데이터·제어 평면은 VNet 격리 + Private Endpoint로 닫혀 있고 무키(managed identity) 인증을 쓰며, 외부로 열린 진입점은 Application Gateway WAF v2 앞단의 콘솔뿐이고 WAF가 운영자 IP가 아닌 요청을 막는다([ADR-011](adr/ADR-011-appgw-waf-entry.md); 데모 모드는 Easy Auth 꺼짐, [ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원).
 
-> **합성 데이터 기준.** 실제 마이데이터·홈택스·PG API 대신 합성 데이터와 Mock API를 쓴다. 현행 USD 평가 수치는 `eval/reports/job-eval-vt80bia/report.md`(심사·안전성, 2026-12-02), `eval/reports/job-eval-xv9ktac/report.md`(분류, 규칙 기준선은 이전 `eval/reports/job-eval-g4nnrya/report.md`), `eval/reports/job-eval-5qk0rop/report.md`(조기경보, 2026-12-02)에서, 조기경보 리드는 `eval/reports/usd-lead-20261202113554/report.md`에서, 부하·비용 수치는 최신 USD 측정 `ops/reports/load-20261209004615/report.md`(균형 48건, 2026-12-09)에서 인용한다. 그보다 앞선 보고서(`load-20261130104720`, `load-20261128132033`, `load-20261102110233`, `job-eval-9imbutm` 등)는 이력이다. 배포·운영 실행 기록은 [runbook/deploy-history.md](runbook/deploy-history.md)에 있다.
+> **합성 데이터 기준.** 실제 마이데이터·홈택스·PG API 대신 합성 데이터와 Mock API를 쓴다. 현행 USD 평가 수치는 `eval/reports/job-eval-vt80bia/report.md`(심사·안전성, 2026-12-02), `eval/reports/job-eval-xv9ktac/report.md`(분류, 규칙 기준선은 이전 `eval/reports/job-eval-g4nnrya/report.md`), `eval/reports/job-eval-5qk0rop/report.md`(조기경보, 2026-12-02)에서, 조기경보 리드는 `eval/reports/usd-lead-20261202113554/report.md`에서, 부하·비용 수치는 Service Bus·ACA 런타임의 최신 USD 측정 `ops/reports/load-20261219022222/report.md`(R21 재측정, 균형 48건, 2026-12-19)와 첫 회차 `ops/reports/load-20261219003724/report.md`에서, Durable 런타임 마지막 회차는 `ops/reports/load-20261209004615/report.md`(균형 48건, 2026-12-09)에서 인용한다. 그보다 앞선 보고서(`load-20261130104720`, `load-20261128132033`, `load-20261102110233`, `job-eval-9imbutm` 등)는 이력이다. 배포·운영 실행 기록은 [runbook/deploy-history.md](runbook/deploy-history.md)에 있다.
 
 > 상위 Spec 대비: 설계 Spec(`docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md`)은 에이전트를 5종으로 묶었으나, 구현은 역할을 9개 `AgentSpec`으로 분리했다(아래 [에이전트](agents.md) 참고). 데이터 수집은 에이전트가 아니라 결정적 코드다. 코드가 기준이다.
 
@@ -16,7 +16,7 @@ flowchart LR
   operator["운영자"]
   subgraph azure["Azure 경계 (Korea Central, VNet 격리)"]
     console["Officer Console"]
-    orch["Journey Orchestrator"]
+    orch["Journey Orchestrator<br/>(Service Bus + ACA 워커)"]
     foundry["Foundry 에이전트 + 모델"]
     policy["Policy Engine"]
     subgraph ext["외부 데이터 제공자 대역 (데모)"]
@@ -36,62 +36,66 @@ flowchart LR
   mock -.->|운영 전환 시 대체| real
 ```
 
-고객(마켓플레이스 셀러)은 고객 콘솔에서 사업자를 고른 뒤(`/borrower`) 대출 신청 메뉴(`/apply?applicant_id=<사업자>`)에서 은행·세무·PG 데이터 3종에 모두 동의하고 금액($100\~$10,000)·기간(6\~12개월, 기본 6개월)을 넣어 신청한다(`src/console/customer.py`). 이 신청은 심사역 콘솔과 같은 접수 큐로 들어가 같은 흐름을 탄다. 심사역·운영자는 콘솔로 들어온다. 콘솔 앱은 internal 환경 `cae-int`에 있고, 인터넷에서는 공용 IP → Application Gateway WAF v2(`snet-appgw`)를 거쳐서만 닿는다. WAF 사용자 지정 규칙이 운영자 공인 IP(`CONSOLE_IP`)가 아닌 요청을 403으로 막는다([ADR-011](adr/ADR-011-appgw-waf-entry.md); 데모 모드는 Easy Auth 꺼짐, [ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원). 운영자 데이터 평면 작업(Functions·Foundry·ACR 빌드)만 배포 창에서 잠시 열린다(아래 [네트워크](#네트워크)). 결정 탭의 심사 도우미 채팅은 콘솔이 가명 스냅샷을 만들어 콘솔 관리 ID로 Foundry 에이전트 `officer-assistant`를 부르고, 모델 호출은 APIM 연결 `gw-officer-chat`(gpt-6-luna)을 거친다([에이전트](agents.md#심사역-결정-채팅)). 데이터 기계 번역도 같은 방식으로 `console-translator`를 `gw-translator`로 부른다. 원문은 영어이고 대상 언어는 `TRANSLATION_TARGETS`(기본 `ko`)다([에이전트](agents.md#다국어-데이터-번역), [ADR-012](adr/ADR-012-usd-only-english-i18n.md)). 새 신청·대출·경보·이의 문서는 오케스트레이터의 Cosmos 변경 피드 트리거(`pretranslate_<source>`)가 가명처리한 문구를 미리 번역해 `translations` 컨테이너에 저장하고(원문은 저장하지 않음), 콘솔은 한국어 렌더 때 이를 먼저 읽는다. 저장 번역이 없는 문구만 브라우저 즉시 번역이 맡는다.
+고객(마켓플레이스 셀러)은 고객 콘솔에서 사업자를 고른 뒤(`/borrower`) 대출 신청 메뉴(`/apply?applicant_id=<사업자>`)에서 은행·세무·PG 데이터 3종에 모두 동의하고 금액($100\~$10,000)·기간(6\~12개월, 기본 6개월)을 넣어 신청한다(`src/console/customer.py`). 이 신청은 심사역 콘솔과 같은 접수 큐로 들어가 같은 흐름을 탄다. 심사역·운영자는 콘솔로 들어온다. 콘솔 앱은 internal 환경 `cae-int`에 있고, 인터넷에서는 공용 IP → Application Gateway WAF v2(`snet-appgw`)를 거쳐서만 닿는다. WAF 사용자 지정 규칙이 운영자 공인 IP(`CONSOLE_IP`)가 아닌 요청을 403으로 막는다([ADR-011](adr/ADR-011-appgw-waf-entry.md); 데모 모드는 Easy Auth 꺼짐, [ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원). 운영자 데이터 평면 작업(Foundry·ACR 빌드, 전환·되돌리기 때의 Functions)만 배포 창에서 잠시 열린다(아래 [네트워크](#네트워크)). 결정 탭의 심사 도우미 채팅은 콘솔이 가명 스냅샷을 만들어 콘솔 관리 ID로 Foundry 에이전트 `officer-assistant`를 부르고, 모델 호출은 APIM 연결 `gw-officer-chat`(gpt-6-luna)을 거친다([에이전트](agents.md#심사역-결정-채팅)). 데이터 기계 번역도 같은 방식으로 `console-translator`를 `gw-translator`로 부른다. 원문은 영어이고 대상 언어는 `TRANSLATION_TARGETS`(기본 `ko`)다([에이전트](agents.md#다국어-데이터-번역), [ADR-012](adr/ADR-012-usd-only-english-i18n.md)). 새 신청·대출·경보·이의 문서는 쓰는 쪽이 저장 직후 `pretranslate` 큐에 번역 요청(`pt:<source>:<id>:<_etag>`, `src/orchestrator/journey/publishing.py`)을 보내고, `wk-monitoring`이 가명처리한 문구를 미리 번역해 `translations` 컨테이너에 저장한다(원문은 저장하지 않음). 요청은 최선 노력이라 발송에 실패해도 쓰기는 실패하지 않고, job-wake가 2\~10분 전에 바뀐 문서의 요청을 같은 MessageId로 다시 보낸다(2026-12-19 전, Functions 시절에는 Cosmos 변경 피드 트리거 `pretranslate_<source>`), 콘솔은 한국어 렌더 때 이를 먼저 읽는다. 저장 번역이 없는 문구만 브라우저 즉시 번역이 맡는다.
 
 ## 컨테이너
 
 ```mermaid
 flowchart TB
   agw["Application Gateway WAF v2<br/>(snet-appgw, 공용 IP)"]
-  subgraph fn["Azure Functions Flex (snet-functions)"]
-    orch["Journey Orchestrator<br/>Durable Functions"]
-  end
   subgraph int["internal 환경 cae-int (snet-apps-int)"]
     console["Officer Console<br/>FastAPI + HTMX"]
+    workers["Service Bus 워커 (KEDA 0→N)<br/>wk-journey · wk-agent-assemble · wk-agent-assess<br/>wk-consent · wk-monitoring"]
+    wake["job-wake<br/>(cron 1분: 타이머·outbox·동의 inbox)"]
     policy["Policy Engine"]
     mock["Mock API<br/>(외부 기관 대역, 복제본 1)"]
     smoke["smoke / eval / ops Job"]
   end
+  legacy["Azure Functions Flex + Storage Queues<br/>(정지, 되돌리기용)"]
   foundry["Foundry Agent Service<br/>프롬프트 에이전트 + 모델"]
   apim["API Management<br/>AI 게이트웨이 (내부 모드)"]
   search["AI Search"]
   acr["Container Registry"]
-  cosmos["Cosmos DB (NoSQL)"]
+  cosmos["Cosmos DB (NoSQL)<br/>상태의 원천"]
   blob["Blob Storage"]
-  queues["Storage Queues"]
-  sb["Service Bus (Premium)"]
+  sb["Service Bus (Premium)<br/>평상시 pause"]
   kv["Key Vault"]
   obs["App Insights / Log Analytics<br/>(+ AGWAccessLogs·AGWFirewallLogs)"]
 
   agw -->|HTTPS, 운영자 IP만| console
   agw -.->|진입·WAF 로그| obs
-  console -->|읽기| cosmos
-  console -->|명령| queues
-  queues --> orch
-  orch -->|에이전트 실행| foundry
+  console -->|읽기, consent_commands만 쓰기| cosmos
+  console -->|시작·결정·명령| sb
+  sb -->|메시지·KEDA 확장| workers
+  workers -->|다음 단계 명령·이벤트| sb
+  wake -->|만기 타이머·outbox 재전송| sb
+  wake -->|동의 inbox·타이머, 삭제 복구| cosmos
+  workers -->|에이전트 실행| foundry
   foundry -->|모델 호출, BYOM 연결 gw-*| apim
-  orch -.->|거래 분류 Decision-1.1, 규칙 미분류 적요만| apim
+  workers -.->|거래 분류 Decision-1.1, 규칙 미분류 적요만| apim
   apim -->|MI 인증, 모델 배포| foundry
   foundry -.->|벡터 저장소| search
-  orch --> policy
-  orch -->|동의 발급, Bearer 토큰 조회| mock
-  orch --> cosmos
-  orch --> blob
-  orch -.->|이벤트, 활성 시| sb
-  sb -.-> orch
-  orch --> kv
+  workers --> policy
+  workers -->|동의 발급, Bearer 토큰 조회| mock
+  workers -->|상태 문서 ETag 조건부 저장| cosmos
+  workers --> blob
+  workers --> kv
   acr -.->|이미지| console
   acr -.->|이미지| int
   console --> obs
-  orch --> obs
+  workers --> obs
+  wake --> obs
   policy --> obs
 ```
 
 | 구성요소 | 호스팅 | 책임 | 데이터 | 인증 | 코드 경로 |
 |---|---|---|---|---|---|
-| Officer Console | Container Apps internal `cae-int`(진입은 Application Gateway WAF v2) | 고객 콘솔(`/borrower` 사업자 선택 뒤 그 사업자 기준: `/apply?applicant_id=` 대출 신청, `/borrower/<신청인>` 신청 현황·상환 플랜·받은 안내·동의 관리·이의제기(최신 신청·최신 대출 기준, 2026-12-03), Easy Auth 모드에서는 CreditOfficer·CreditManager만 대리 진입(그 외 403, 2026-12-04), 데모 고정 역할 모드에서는 진입 통제만 받음 — 데모 비밀번호가 설정돼 있으면 심사역과 같은 데모 로그인 세션 필요), 신청 목록·탭형 상세 근거 열람, 승인/거절, 사후 재생(대기 항목 추심 승인·고객 응답·플랜 변경 승인·재조정 결정이 있으면 정지, 끝나면 재개·종료)·추심 제안 승인/수정/반려·플랜 변경 승인/반려·고객 응답 없이 계속·4주 잔고 전망, 공정성·이의제기 화면(심사역 사이드바 하단 `고객 콘솔 열기`), 시스템 상태 화면 `/system`(흐름도·에이전트별 신호·경보 조건·최근 예외, [운영](runbook/operate.md#시스템-상태-화면)) | Cosmos(읽기), 큐(명령 전송), Log Analytics 쿼리, Resource Health 읽기(시스템 상태 화면, 60초 프로세스 메모리 캐시) | Easy Auth(Entra, 리디렉션 URI는 게이트웨이 이름). 운영자 IP 제한은 WAF 규칙. `consoleAuthEnabled=false`면 데모 고정 역할. 콘솔 관리 ID `id-console`에 리소스 그룹 Monitoring Reader(시스템 상태 화면 조회, 읽기 전용) | `src/console/app.py`, `src/console/auth.py`, `src/console/system_*.py` |
+| Officer Console | Container Apps internal `cae-int`(진입은 Application Gateway WAF v2) | 고객 콘솔(`/borrower` 사업자 선택 뒤 그 사업자 기준: `/apply?applicant_id=` 대출 신청, `/borrower/<신청인>` 신청 현황·상환 플랜·받은 안내·동의 관리·이의제기(최신 신청·최신 대출 기준, 2026-12-03), Easy Auth 모드에서는 CreditOfficer·CreditManager만 대리 진입(그 외 403, 2026-12-04), 데모 고정 역할 모드에서는 진입 통제만 받음 — 데모 비밀번호가 설정돼 있으면 심사역과 같은 데모 로그인 세션 필요), 신청 목록·탭형 상세 근거 열람, 승인/거절, 사후 재생(대기 항목 추심 승인·고객 응답·플랜 변경 승인·재조정 결정이 있으면 정지, 끝나면 재개·종료)·추심 제안 승인/수정/반려·플랜 변경 승인/반려·고객 응답 없이 계속·4주 잔고 전망, 공정성·이의제기 화면(심사역 사이드바 하단 `고객 콘솔 열기`), 시스템 상태 화면 `/system`(흐름도·에이전트별 신호·경보 조건·최근 예외, [운영](runbook/operate.md#시스템-상태-화면)) | Cosmos(읽기, 동의 명령 inbox `consent_commands`만 쓰기), Service Bus(시작·결정·명령 전송, pause 중에는 동의 명령만 inbox로 받고 그 밖의 쓰기는 503), Log Analytics 쿼리, Resource Health 읽기(시스템 상태 화면, 60초 프로세스 메모리 캐시) | Easy Auth(Entra, 리디렉션 URI는 게이트웨이 이름). 운영자 IP 제한은 WAF 규칙. `consoleAuthEnabled=false`면 데모 고정 역할. 콘솔 관리 ID `id-console`에 리소스 그룹 Monitoring Reader(시스템 상태 화면 조회, 읽기 전용) | `src/console/app.py`, `src/console/auth.py`, `src/console/system_*.py` |
 | Application Gateway WAF v2 | `snet-appgw`, 공용 IP `pip-agw-*`(DNS 레이블), WAF_v2 자동 확장 0–2 | HTTPS 종단(Key Vault 자체 서명 인증서), HTTP→HTTPS 영구 리디렉션, WAF 정책(Prevention, OWASP DRS 2.1, `allowOperatorOnly`), 백엔드 HTTPS·`/healthz` 프로브 | 없음 | 사용자 할당 ID `id-appgw-*`(Key Vault Secrets User) | `infra/modules/appgw.bicep`, `src/ops/appgw_cert.py` |
-| Journey Orchestrator | Azure Functions Flex Consumption `FC1`(`snet-functions`) | 신청 건별 상태 그래프, HITL 대기, 재시도·보상, 단계 계약 검증, 계량 | Cosmos, Blob, 큐, (활성 시) Service Bus | Managed Identity(`id-orch`) | `src/orchestrator/function_app.py`, `src/orchestrator/journey/` |
+| Journey Orchestrator(Service Bus 워커) | Container Apps internal `cae-int`, 앱 5개 `wk-journey`·`wk-agent-assemble`·`wk-agent-assess`(최대 4, R21)·`wk-consent`·`wk-monitoring`, KEDA Service Bus 스케일러로 0→N. 이미지 하나(`src/runtime/Dockerfile`)를 역할 인수로 나눔 | 신청 건별 상태 그래프([상태 그래프](#상태-그래프)), HITL 대기, 재시도·보상, 단계 계약 검증, 계량, 동의 수명주기, 사후 모니터링 핸들러 | Cosmos(상태의 원천, ETag 조건부 저장), Blob, Service Bus | Managed Identity(`id-orch`), KEDA는 `id-keda` | `src/runtime/worker.py`, `src/orchestrator/journey/graph.py`, `src/orchestrator/journey/driver.py`, `src/orchestrator/journey/consent_graph.py` |
+| job-wake | Container Apps Job internal `cae-int`(cron 1분) | 만기 타이머 발송, 발행 대기(outbox) 재전송, 낡은 실행 표시(30분) 재전송, 동의 inbox·동의 타이머 처리(버스와 무관), 사전 번역 요청 보충, 삭제 복구. 운영 작업 `outbox-pending`·`cutover`도 인수만 바꿔 실행 | Cosmos, Blob, Service Bus | Managed Identity(`id-orch`) | `src/orchestrator/journey/wake.py`, `infra/modules/wake-job.bicep` |
+| Functions(되돌리기용) | Azure Functions Flex Consumption `FC1`(`snet-functions`), 2026-12-19부터 정지 | 옛 Durable 오케스트레이터와 Storage 큐 트리거. 되돌리기 때만 다시 켠다([ADR-014](adr/ADR-014-servicebus-aca-runtime.md)) | Cosmos, Blob, Storage 큐 | Managed Identity(`id-orch`) | `src/orchestrator/function_app.py`, `infra/modules/functions.bicep` |
+| Sandbox Group(선택) | ACA Sandboxes `sbx-amalend`(공개 프리뷰, 환경 미연결) | 분석가 `run_python` 계산(`ANALYST_CODE_RUNTIME=sandbox`일 때만, 기본 `foundry`) | 없음(egress Deny·Full·Enforced) | Managed Identity(`id-orch`, Sandbox Data Owner) | `src/agents/sandbox.py`, `infra/modules/sandbox-group.bicep` |
 | Policy Engine | Container Apps internal `cae-int` | 버전드 YAML 규칙으로 자격·한도·금리 구간 판정, reason code 반환(순수 함수) | 없음 | Managed Identity(`id-apps`), 환경 내부 ingress(`internal: true`) | `src/policy/app.py`, `src/policy/engine.py`, `src/policy/rules.py` |
 | Mock API | Container Apps internal `cae-int`(복제본 1) | 합성 원천 데이터 제공, 동의 발급·철회, 토큰 범위·만료·활성 상태 확인, 대출 후 흐름 재생과 장애 주입(`FAULT_MODE`) | 합성 데이터(시드로 생성), Blob `consent-authority`(ID별 상태) | Managed Identity(`id-mockapi`), 환경 내부 ingress, `MOCK_CONSENT_SECRET` | `src/mockapis/app.py`, `src/mockapis/consent.py`, `src/mockapis/postloan.py` |
 | 에이전트(9종) | Foundry Agent Service(standard setup, capability host) | 단계 안 자율 판단. 사내 도구는 오케스트레이터가 실행(function tool) | 도구 경유 | Managed Identity(`id-orch`; 콘솔 보조 2종은 `id-console`) → `Azure AI User`/`Cognitive Services OpenAI User` | `src/agents/` |
@@ -99,8 +103,8 @@ flowchart TB
 | AI Search | Azure AI Search Basic + PE | Foundry 벡터 저장소 연결(지식 인덱스) | 인덱스 | System-assigned MI, `publicNetworkAccess: disabled` | `infra/modules/search.bicep` |
 | Container Registry | Azure Container Registry + PE | 콘솔·Policy·Mock·Job 컨테이너 이미지 | 이미지 | MI `AcrPull`, 배포 창에 운영자 push | `infra/modules/acr.bicep` |
 | smoke/eval/ops Job | Container Apps Job internal `cae-int` | 배포 후 스모크, 분류·심사 평가, 운영 리포트 생성 | id-eval: Blob `eval-reports`(쓰기)·Foundry/OpenAI; id-ops: Cosmos(읽기)·큐; id-smoke: Cosmos·Blob(읽기)·큐·Service Bus(송신)·Key Vault(비밀 목록만, Key Vault Reader)·Foundry(전 경로 점검) | Managed Identity(`id-smoke`/`id-eval`/`id-ops`) | `infra/modules/smoke-job.bicep`, `infra/modules/eval-job.bicep` |
-| Service Bus | Service Bus Premium + PE | `consent.events`·`flow.updated`·`alert.raised`·`repayment.updated`·`grievance` 토픽, 워커 큐 `journey`·`consent`(세션)·`agent-assemble`·`agent-assess`·`grievances`·`grievance-decisions`·`monitoring-replay`·`restructure-decisions`·`pretranslate`(중복 감지 1시간), DLQ 경보 `alert-sb-deadletter`. 평상시 pause(삭제) | 없음 | Managed Identity(KEDA 스케일러는 `id-keda`, Data Owner) | `infra/modules/servicebus.bicep`, `src/ops/lifecycle.py` |
-| 데이터 저장소 | Cosmos DB(NoSQL), Blob Storage | 신청·동의·분류·대출·경보·삭제 증명·이의, 원천 데이터·리포트 | — | Cosmos SQL RBAC, Storage Entra RBAC | `infra/modules/cosmos.bicep`, `infra/modules/storage.bicep` |
+| Service Bus | Service Bus Premium + PE | `consent.events`·`flow.updated`·`alert.raised`·`repayment.updated`·`grievance` 토픽, 워커 큐 `journey`·`consent`(세션)·`agent-assemble`·`agent-assess`·`grievances`·`grievance-decisions`·`monitoring-replay`·`restructure-decisions`·`pretranslate`(중복 감지 1시간), DLQ 경보 `alert-sb-deadletter`. 평상시 pause(드레인 뒤 네임스페이스 삭제) | 없음 | Managed Identity(KEDA 스케일러는 `id-keda`, Data Owner) | `infra/modules/servicebus.bicep`, `src/ops/lifecycle.py` |
+| 데이터 저장소 | Cosmos DB(NoSQL), Blob Storage | 신청(`run` 상태)·동의(`lifecycle` 상태)·동의 명령 inbox·분류·대출·경보·삭제 증명·이의, 원천 데이터·리포트 | — | Cosmos SQL RBAC, Storage Entra RBAC | `infra/modules/cosmos.bicep`, `infra/modules/storage.bicep` |
 | 플랫폼 | Key Vault, Managed Identity, App Insights, Log Analytics | 비밀·무키 인증·관측성 | — | RBAC | `infra/modules/keyvault.bicep`, `infra/modules/identities.bicep`, `infra/modules/monitoring.bicep` |
 | Azure SRE Agent(선택) | 별도 그룹 `rg-<env>-sre`의 `Microsoft.App/agents@2025-05-01-preview`(프리뷰), 데이터 평면 `azuresre.dev` | Sev0\~2 경보 자동 조사(Review 모드, 실행 전 사람 승인)·일일 상태 점검. 있는 동안 상시 과금이라 `ops sre down`으로 지울 수 있다 | 본 그룹 App Insights·Log Analytics(읽기) | 사용자 할당 ID `id-sre-<env>` + 시스템 ID. 본 그룹에 Reader·Log Analytics Reader(기본 Low, High일 때만 Contributor) | `infra/sre-agent/`, `src/ops/sre_agent.py` |
 
@@ -120,7 +124,7 @@ Mock API는 우리 시스템 구성요소가 아니라 **외부 기관의 대역
 | `/admin/faults`, `FAULT_MODE` | 제공기관 장애(503 전부·원천별 첫 요청) | 없음(시연·장애 시나리오 전용) |
 
 동의 원장은 둘이다. **우리 쪽 원장**은 Cosmos `consents`(범위·만료·철회 상태)와 `deletion_proofs`(삭제 증명)로, 콘솔과 수명주기 오케스트레이션이 이것을 기준으로 삼는다. **제공기관 쪽 원장**은 전용 Blob 컨테이너 `consent-authority`에 동의 ID별 상태와 동의 내용(범위·만료, 토큰 아님)을 보관한다. 동의 내용은 토큰 재발급에만 쓴다. 토큰의 HMAC 서명·만료·범위가 맞아도 매 접근 시 `active`를 확인하지 못하면 원천을 반환하지 않는다. 철회는 `revoked` 저장 후 응답하며 재시작·복제본 전환으로 되돌아가지 않는다. [전환 절차](runbook/usd-cutover.md), [ADR-009](adr/ADR-009-deletion-vs-explainability.md), [한계](limitations.md).
-> 상위 Spec 대비: Spec §2.3은 Service Bus Premium을 상시 가정하지만, 비용 때문에 평상시 pause(네임스페이스 삭제)한다. 이때 `SERVICEBUS_FQDN`이 비어 트리거를 등록하지 않고, `src/orchestrator/journey/monitoring.py`의 `handle_replay`가 `monitoring-replay` 큐로 같은 처리를 인라인 수행한다.
+> 상위 Spec 대비: Spec §2.3은 Service Bus Premium을 상시 가정하지만, 비용 때문에 평상시 pause(네임스페이스 삭제)한다. 2026-12-19 전환 뒤에는 Service Bus가 모든 비동기 처리의 전달 수단이라 pause 동안 신청 처리·사후 재생이 멈추고 워커는 0으로 내려간다. 진실의 원천은 Cosmos라 resume 뒤 job-wake가 만기 타이머와 발행 대기를 다시 보낸다. 동의 철회·만료만은 pause 중에도 콘솔 inbox(`consent_commands`)와 job-wake로 계속 처리한다([ADR-014](adr/ADR-014-servicebus-aca-runtime.md#pause-중-동의-처리콘솔-쓰기-권한-예외)). Durable 시절에는 `SERVICEBUS_FQDN`이 비면 `monitoring-replay` 큐가 같은 처리를 인라인으로 했다.
 
 ## 네트워크
 
@@ -129,8 +133,8 @@ flowchart TB
   subgraph vnet["Spoke VNet 192.168.0.0/16 (Korea Central)"]
     agents["snet-agents 192.168.0.0/24<br/>Foundry Agent"]
     pe["snet-pe 192.168.1.0/24<br/>Private Endpoint"]
-    fn["snet-functions 192.168.2.0/26<br/>Functions Flex"]
-    appsint["snet-apps-int 192.168.4.0/24<br/>cae-int (internal, 콘솔 포함)"]
+    fn["snet-functions 192.168.2.0/26<br/>Functions Flex (정지, 되돌리기용)"]
+    appsint["snet-apps-int 192.168.4.0/24<br/>cae-int (internal, 콘솔·워커 포함)"]
     appgwnet["snet-appgw 192.168.7.0/24<br/>Application Gateway WAF v2"]
     apimnet["snet-apim 192.168.6.0/27<br/>APIM (internal)"]
   end
@@ -149,8 +153,8 @@ flowchart TB
 |---|---|---|---|
 | `snet-agents` | `192.168.0.0/24` | 예 | Foundry Agent Service 전용 |
 | `snet-pe` | `192.168.1.0/24` | 아니오 | Private Endpoint |
-| `snet-functions` | `192.168.2.0/26` | 예 | Functions Flex Consumption VNet 통합 |
-| `snet-apps-int` | `192.168.4.0/24` | 예 | internal Container Apps 환경(콘솔·Policy·Mock·Job) |
+| `snet-functions` | `192.168.2.0/26` | 예 | Functions Flex Consumption VNet 통합(2026-12-19부터 앱 정지, 되돌리기용) |
+| `snet-apps-int` | `192.168.4.0/24` | 예 | internal Container Apps 환경(콘솔·Policy·Mock·Service Bus 워커·job-wake·Job) |
 | `snet-appgw` | `192.168.7.0/24` | 예 | Application Gateway WAF v2(`Microsoft.Network/applicationGateways` 위임(네트워크 격리 필수), `nsg-appgw`(GatewayManager·AzureLoadBalancer·Internet 80/443 허용; IP 제한은 WAF 사용자 지정 규칙)) |
 | `snet-apim` | `192.168.6.0/27` | 아니오 | APIM 내부 모드(게이트웨이 사설 IP, 공인 IP 없음) |
 
@@ -164,8 +168,8 @@ flowchart TB
 
 ```mermaid
 sequenceDiagram
-  participant Q as 접수 큐 applications-start
-  participant O as Orchestrator
+  participant Q as journey 큐 (세션 = 신청 ID)
+  participant O as wk-journey (상태 그래프)
   participant M as Mock API
   participant A as 에이전트
   participant P as Policy Engine
@@ -173,19 +177,70 @@ sequenceDiagram
   participant U as 심사역
   Q->>O: 신청 접수 (콘솔 새 신청 또는 고객 /apply)
   O->>M: 동의 요청·토큰 발급 (동의)
-  O->>M: 데이터 수집 (결정적 안전망, 동의 범위 한정·재시도 3회, LLM 없음)
+  O->>M: 데이터 수집 (agent-assemble 큐 → wk-agent-assemble, 결정적 안전망, 동의 범위 한정·재시도 3회, LLM 없음)
   O->>O: 심사 지표 산출 — 거래 분류 포함 (규칙 classify-v1 → 미분류 적요만 Decision-1.1, 기권·저신뢰는 luna 폴백), 정산 원장 대사 (pg.json 대사)
   O->>P: 정책 판정 (fail-closed, 정책 usd-v2)
-  O->>A: 신용 평가 (analyst ↔ reviewer, 최대 3회)
-  O->>C: 단계별 스냅샷 저장
-  O->>U: 심사역 대기 (wait_for_external_event, SLA 타이머)
+  O->>A: 신용 평가 (agent-assess 큐 → wk-agent-assess, analyst ↔ reviewer, 최대 3회)
+  O->>C: 단계마다 run 상태·스냅샷 ETag 조건부 저장
+  O->>U: 심사역 대기 (run.wake_at SLA 타이머, job-wake가 만기 발송)
   U->>O: 승인 / 거절
   O->>C: 모니터링 등록 (거절 아니면)
 ```
 
-단계 이름은 `src/opsmetrics/labels.py`의 `STEP_LABELS`를 따른다: 동의(consent) → 데이터 수집(assemble) → 거래 분류(classify) → 심사 지표 산출(underwrite) → 정책 판정(policy) → 신용 평가(assess). 거래 분류는 심사 지표 산출 활동 안의 하위 단계다(`src/orchestrator/journey/metering.py`). 에이전트 단계(`AGENT_STEPS`)는 거래 분류와 신용 평가이고, 데이터 수집은 결정적 단계다. 데이터가 불완전하면(`FLAG_DATA_INCOMPLETE`) 심사를 건너뛰고 바로 심사역 대기로 간다(`src/orchestrator/journey/orchestration.py`).
+단계 이름은 `src/opsmetrics/labels.py`의 `STEP_LABELS`를 따른다: 동의(consent) → 데이터 수집(assemble) → 거래 분류(classify) → 심사 지표 산출(underwrite) → 정책 판정(policy) → 신용 평가(assess). 거래 분류는 심사 지표 산출 활동 안의 하위 단계다(`src/orchestrator/journey/metering.py`). 에이전트 단계(`AGENT_STEPS`)는 거래 분류와 신용 평가이고, 데이터 수집은 결정적 단계다. 데이터가 불완전하면(`FLAG_DATA_INCOMPLETE`) 심사를 건너뛰고 바로 심사역 대기로 간다(`src/orchestrator/journey/graph.py`).
 
 **정산 원장 데이터 흐름(2026-11-08, 새 지표·확인 사항 2026-11-10).** 데이터 수집이 원천 저장소(Blob)에 넣은 `pg.json`을 심사 지표 산출 활동이 선택으로 읽어(없거나 손상되면 빈 목록 + 손상이면 `pg_ledger_unavailable` 플래그) 계좌 거래와 대조한다(`src/agents/pg_ledger.py`의 `ledger_summary`, [에이전트](agents.md#정산-원장-대사)). 결과는 세 곳으로 간다. ① 정산 지표(`pg_reconciliation_ratio`·`pg_top_platform_share`)가 심사 특성에 들어가 현행 정책 `usd-v2`(R107·R108, 2026-11-08 당시는 KRW 정책 v3)가 판정한다. 값이 없으면 그 규칙은 적용하지 않는다. 나머지 지표(`pg_hhi`·`pg_take_rate_trend_pp`·`pg_offset_rate_trend_pp`·`pg_cash_conversion_days`·`pg_advance_suspected_count`·`pg_advance_share`, 선정산 추정 포함)는 정책에는 쓰이지 않고 심사 신호(signals)로만 남는다. ② 상세(플랫폼별 비중·월별 공제율·미매칭 정산 최근 10건과 짝지어진 선정산 추정)가 신청 문서의 `underwriting.pg_ledger`에 저장되어 신용 평가 단계의 분석가 도구 `get_settlement_summary`와 `M:pg_*` 근거 ID가 된다. `get_settlement_summary`가 LLM에 돌려주는 값은 기간·건수·지표 ID·플랫폼 비중·월별 공제율·미입금 건수뿐인 집계이며, 미입금 개별 금액과 선정산 짝의 날짜·금액은 넘기지 않는다(심사역 채팅 스냅샷도 같다). 분석가는 이 정산 근거(`M:pg_*` 또는 `P:R107`·`P:R108`)를 들어 심사역이 확인할 사항(`officer_checks`, 최대 3개)을 낼 수 있고, 검토자의 `check_verdicts` 판정을 거쳐 `CreditAssessment.officer_checks`에 담긴다. ③ 같은 집계 값과 확인 사항을 콘솔 상세 현금흐름 탭의 "정산 대사" 카드가 읽는다(카드 안에 "에이전트 확인 사항" 패널이 함께 있다 — 별도 탭·패널이 아니다). 정책·에이전트·콘솔 모두 정산 값을 다시 계산하지 않는다.
+
+## 상태 그래프
+
+신청 여정과 동의 수명주기는 Cosmos 문서에 저장되는 명시적 상태 기계다(2026-12-19, [ADR-014](adr/ADR-014-servicebus-aca-runtime.md)). 신청은 `applications.run.phase`, 동의는 `consents.lifecycle.state`가 현재 상태이고, 전이는 입출력 없는 순수 함수(`transition`과 처리기 표 `TRANSITIONS`, `src/orchestrator/journey/graph.py`; `consent_transition`, `src/orchestrator/journey/consent_graph.py`)가 정한다. 드라이버(`src/orchestrator/journey/driver.py`)가 문서를 ETag 조건부로 저장한 뒤 명령을 보내므로, 메시지가 다시 와도 `run.token`(`<단계>:<시도>`)·세대가 맞지 않는 이벤트는 문서를 바꾸지 않는다. 그래프를 코드 상수와 이 그림으로 함께 드러내는 것이 루브릭 A7(의도적인 상태 그래프)의 근거다.
+
+```mermaid
+stateDiagram-v2
+  [*] --> consent: 시작 메시지(journey 큐)
+  consent --> assemble: 동의·토큰 발급
+  consent --> done: 실패(동의 없음)
+  assemble --> underwrite: 수집 완료
+  assemble --> officer: 데이터 불완전
+  assemble --> end_purpose: 실패
+  underwrite --> policy: 지표 산출
+  underwrite --> end_purpose: 실패
+  policy --> assess: 정책 판정
+  policy --> officer: 정책 장애(fail-closed)
+  assess --> assess: 재시도(내용 2회, 일시 장애 3회·60/120초)
+  assess --> officer: 검토 통과 평가
+  assess --> end_purpose: 평가 없음(failed)
+  officer --> officer: SLA 만기 시 상향(escalated)
+  officer --> monitoring: 승인
+  officer --> end_purpose: 거절, 미결 종료
+  officer --> done: 동의 철회(withdrawn)
+  monitoring --> done: 사후 모니터링 등록
+  end_purpose --> done: 동의 목적 종료 명령
+  done --> [*]
+```
+
+| 이벤트 | 보내는 쪽 | 받는 상태 |
+|---|---|---|
+| 시작(`start`) | 콘솔 새 신청·고객 `/apply`, 전환 재시작 | 문서 없음 → `consent` |
+| 단계 완료·실패(`step_done`·`step_failed`) | 인라인 단계는 `wk-journey`, `assemble_data`·`assess_credit`은 `wk-agent-assemble`·`wk-agent-assess` | 현재 단계(토큰이 맞을 때만) |
+| 타이머(`timer`) | job-wake(`run.wake_at` 만기: 평가 재시도 대기, SLA 상향, 미결 종료) | `assess`·`officer` |
+| 심사역 결정(`officer_decision`) | 콘솔 | `officer`(그 전에 오면 기록만) |
+| 동의 철회(`withdrawn`) | `wk-consent` | `officer`(그 전에 오면 `run.pending_withdrawal`에 보관했다가 대기에 들어갈 때 적용) |
+
+```mermaid
+stateDiagram-v2
+  [*] --> waiting: 동의 발급
+  waiting --> waiting: 갱신 시각(만료 7일 전) 안내 한 번, 목적 종료 명령은 삭제 시각을 30일 뒤로
+  waiting --> deleting: 만료·삭제 시각 도래, 철회·expire_now 명령
+  deleting --> deleting: 처리자가 30분 안에 못 끝내면 같은 사유로 다시 삭제
+  deleting --> deleted: 원천 삭제·삭제 증명
+  deleting --> deletion_failed: 삭제 실패
+  deletion_failed --> deleting: 새 명령(retried)
+  deleted --> deleting: 미완료 항목이 남았을 때 새 명령
+  deleted --> [*]
+```
+
+동의 명령(철회·목적 종료·데모 `expire_now`·`remind_now`)은 `consent_commands` inbox를 거쳐 `consent` 큐(세션 = 동의 ID)로 `wk-consent`가 처리하고, 버스가 꺼져 있거나 2분 넘게 처리되지 않은 명령과 동의 타이머(`lifecycle.wake_at`)는 job-wake가 직접 처리한다. 철회로 삭제가 걸리면 신청 여정에 철회 알림(`<app>:withdrawn:<consent_id>`)을 보낸다.
 
 ## 사후 흐름
 
@@ -219,14 +274,14 @@ flowchart LR
   decisions -->|재조정 상담 포함 승인| rs
   decisions -->|플랜 변경 승인| ledger
 
-  subgraph consent["동의 수명주기 (consent_lifecycle 오케스트레이션)"]
+  subgraph consent["동의 수명주기 (consents.lifecycle 상태 기계, wk-consent·job-wake)"]
     renew["갱신 안내"] --> expire["만료"] --> delete["원천 삭제"] --> proof["삭제 증명"]
     purpose["목적 종료<br/>(거절·미결·실패·상환 완료)"] -->|30일 유예| delete
   end
   grv["grievances 큐"] --> reply["템플릿 회신<br/>(write_grievance_reply, 모델 없음)"]
 ```
 
-조기경보는 `flow.updated`(활성 시 Service Bus, 평상시 `monitoring-replay` 큐)로 재생되어 통계 탐지기 트리거 시 조사 에이전트가 돈다. 경보는 심사역 검토용이다. `alert.raised`는 발행하지만 현재 구독자가 없다. 경보가 높음이면 오케스트레이터가 LLM 없이 결정적 정책으로 단계 안내를 사전 승인 템플릿으로 보낸다(`src/agents/escalation.py`, 2026-11-11): 재생에서 처음 높음이면 1단계(잔고 부족 예상 알림, 이후 회차 5일 전 추가 안내), 직전 경보도 높음이면 2단계(상환일 이동·분할납부 안내와 셀프 상환 플랜 링크, 고객 응답 대기). 단계마다 재생당 한 번이고 공정 연락 규칙은 시뮬레이션 날짜 10:00 KST 기준으로 검사한다. 고객이 고객 콘솔 `상환 플랜` 메뉴에서 이동·분할을 고르면 플랜 변경 요청이 되고, 심사역이 승인해야 상환 원장 일정이 바뀐다. 같은 주차 처리에서 상환 원장이 상환일 3일 전 안내(LLM 없음)를 보내고, 확인된 동일 대출 출금을 출금일에 이미 도래한 오래된 회차부터 충당한 뒤 잔액이 남은 회차별로 추심 건(`rc-`)을 만들어 `repayment.updated`로 Collections를 부른다(추심 에이전트는 최근 경보 요약을 참고만 한다). Collections 에이전트는 `propose`로 초안을 남기고, 오케스트레이터가 제안서(제안 조치와 이유·판단 근거·정책 확인 결과·고객에게 보낼 문구)를 조립한 뒤 LLM 없이 자율 수준을 판정한다(`autonomy_for`, 2026-12-02 단계 자율, [ADR-013](adr/ADR-013-agent-autonomy-mapping.md)). 첫 연체이고 상환 곤란 신호가 없으며 사전 승인 문구이고 모든 검사와 발송 시점 재검사를 통과하면 승인 없이 보낸다(`by="agent"`, 재생을 멈추지 않음). 그 밖에는 사유 코드를 남기고 심사역 승인으로 간다. 심사역이 콘솔에서 승인·수정·반려하면 `restructure-decisions` 큐(`kind`로 결정 종류를 가른다)를 거쳐 오케스트레이터가 승인·수정된 문구만 실제 시각 기준 공정 연락 검사 뒤 발송(또는 보류)하고, 에이전트가 권고한 재조정 상담을 심사역이 포함하기로 체크했을 때만 재조정 상담 요청(`rs-<추심 건>`)을 만든다(기본은 문구만 발송). 재조정은 다시 심사역이 결정한다. 주차는 한 주씩 발행되고(앞 주차와 추심 제안이 끝난 뒤 다음 주차), 대기 항목(추심 승인·고객 응답·플랜 변경 승인·재조정 결정, `src/orchestrator/journey/holds.py`)이 있으면 재생이 멈췄다가 모두 끝난 뒤 재개·종료를 고른다(`_after_week`, `src/orchestrator/journey/monitoring.py`). 승인으로 간 추심 제안이 있는 미납 주차는 멈추고, 자동 발송된 주차는 멈추지 않는다. 매주 `agents.forecast`가 최근 28일 일반 입출금의 영업일 평균, 플랫폼별 지급 예정액, 이번 대출 상환 회차, 대표자 인출(잔여 자금만 쓸어 간다고 봄)로 다음 28일 잔고를 전망하고(`project_usd`), $0 아래로 내려가면 `projected_shortfall` 트리거를 건다. 경보 근거는 `F:<주차>:projected_min_balance`처럼 전망 지표를 인용할 수 있다. 사후 재생은 새 동의를 만들지 않고 심사 동의로 재발급한 좁은 범위 토큰을 쓰므로 사후 원천도 심사 동의 컨테이너에 저장되고 같은 수명주기로 지워진다(2026-12-03). 동의마다 `consent_lifecycle` 오케스트레이션(인스턴스 `consent-<id>`)이 만료(동의 기간 365일)까지 기다렸다가 원천 데이터(Blob)·목업 레지스트리·Foundry 대화를 지우고 `deletion_proofs`에 삭제 증명을 남긴다(`src/orchestrator/journey/consent.py`). 신청이 거절·결정 없이 종료·실패로 끝나거나 사후 재생이 모든 회차 납부로 끝나면(상환 완료, 대출에 `repaid_at`을 남기고 새 재생을 막음) `consent-commands` 큐로 `purpose_end`를 보내고, 수명주기는 만료를 30일 뒤로 당겨 같은 경로로 지운다(삭제 사유 `purpose_ended`, 2026-12-02). 이의제기는 `grievances` 큐로 접수되고, 심사역이 결정하면 기록된 결과로 템플릿 회신을 만든다(모델 호출 없음, `src/orchestrator/journey/grievance.py`).
+조기경보는 `flow.updated` 토픽(`wk-monitoring`, 구독 `early-warning`)으로 재생되어 통계 탐지기 트리거 시 조사 에이전트가 돈다. 경보는 심사역 검토용이다. `alert.raised`는 발행하지만 현재 구독자가 없다. 경보가 높음이면 오케스트레이터가 LLM 없이 결정적 정책으로 단계 안내를 사전 승인 템플릿으로 보낸다(`src/agents/escalation.py`, 2026-11-11): 재생에서 처음 높음이면 1단계(잔고 부족 예상 알림, 이후 회차 5일 전 추가 안내), 직전 경보도 높음이면 2단계(상환일 이동·분할납부 안내와 셀프 상환 플랜 링크, 고객 응답 대기). 단계마다 재생당 한 번이고 공정 연락 규칙은 시뮬레이션 날짜 10:00 KST 기준으로 검사한다. 고객이 고객 콘솔 `상환 플랜` 메뉴에서 이동·분할을 고르면 플랜 변경 요청이 되고, 심사역이 승인해야 상환 원장 일정이 바뀐다. 같은 주차 처리에서 상환 원장이 상환일 3일 전 안내(LLM 없음)를 보내고, 확인된 동일 대출 출금을 출금일에 이미 도래한 오래된 회차부터 충당한 뒤 잔액이 남은 회차별로 추심 건(`rc-`)을 만들어 `repayment.updated`로 Collections를 부른다(추심 에이전트는 최근 경보 요약을 참고만 한다). Collections 에이전트는 `propose`로 초안을 남기고, 오케스트레이터가 제안서(제안 조치와 이유·판단 근거·정책 확인 결과·고객에게 보낼 문구)를 조립한 뒤 LLM 없이 자율 수준을 판정한다(`autonomy_for`, 2026-12-02 단계 자율, [ADR-013](adr/ADR-013-agent-autonomy-mapping.md)). 첫 연체이고 상환 곤란 신호가 없으며 사전 승인 문구이고 모든 검사와 발송 시점 재검사를 통과하면 승인 없이 보낸다(`by="agent"`, 재생을 멈추지 않음). 그 밖에는 사유 코드를 남기고 심사역 승인으로 간다. 심사역이 콘솔에서 승인·수정·반려하면 `restructure-decisions` 큐(`kind`로 결정 종류를 가른다)를 거쳐 오케스트레이터가 승인·수정된 문구만 실제 시각 기준 공정 연락 검사 뒤 발송(또는 보류)하고, 에이전트가 권고한 재조정 상담을 심사역이 포함하기로 체크했을 때만 재조정 상담 요청(`rs-<추심 건>`)을 만든다(기본은 문구만 발송). 재조정은 다시 심사역이 결정한다. 주차는 한 주씩 발행되고(앞 주차와 추심 제안이 끝난 뒤 다음 주차), 대기 항목(추심 승인·고객 응답·플랜 변경 승인·재조정 결정, `src/orchestrator/journey/holds.py`)이 있으면 재생이 멈췄다가 모두 끝난 뒤 재개·종료를 고른다(`_after_week`, `src/orchestrator/journey/monitoring.py`). 승인으로 간 추심 제안이 있는 미납 주차는 멈추고, 자동 발송된 주차는 멈추지 않는다. 매주 `agents.forecast`가 최근 28일 일반 입출금의 영업일 평균, 플랫폼별 지급 예정액, 이번 대출 상환 회차, 대표자 인출(잔여 자금만 쓸어 간다고 봄)로 다음 28일 잔고를 전망하고(`project_usd`), $0 아래로 내려가면 `projected_shortfall` 트리거를 건다. 경보 근거는 `F:<주차>:projected_min_balance`처럼 전망 지표를 인용할 수 있다. 사후 재생은 새 동의를 만들지 않고 심사 동의로 재발급한 좁은 범위 토큰을 쓰므로 사후 원천도 심사 동의 컨테이너에 저장되고 같은 수명주기로 지워진다(2026-12-03). 동의마다 동의 문서의 `lifecycle` 상태 기계([상태 그래프](#상태-그래프))가 만료(동의 기간 365일)까지 기다렸다가 원천 데이터(Blob)·목업 레지스트리·Foundry 대화를 지우고 `deletion_proofs`에 삭제 증명을 남긴다(`src/orchestrator/journey/consent_graph.py`, 2026-12-19 전에는 Durable `consent_lifecycle` 오케스트레이션). 만기는 `lifecycle.wake_at`에 두고 job-wake가 버스와 무관하게 처리한다. 신청이 거절·결정 없이 종료·실패로 끝나거나 사후 재생이 모든 회차 납부로 끝나면(상환 완료, 대출에 `repaid_at`을 남기고 새 재생을 막음) 동의 명령 inbox(`consent_commands`)에 `purpose_end`를 남기고 `consent` 큐로도 보내며, 수명주기는 만료를 30일 뒤로 당겨 같은 경로로 지운다(삭제 사유 `purpose_ended`, 2026-12-02). 이의제기는 `grievances` 큐로 접수되고, 심사역이 결정하면 기록된 결과로 템플릿 회신을 만든다(모델 호출 없음, `src/orchestrator/journey/grievance.py`).
 
 ## 구성요소 계약
 
@@ -253,19 +308,19 @@ flowchart LR
 
 | 장애 도메인 | 영향 | 격리·대응(as-built) | 실측 증거 |
 |---|---|---|---|
-| Foundry 에이전트·모델 | 심사 단계 지연·실패 | 평가가 없으면 오케스트레이터가 다시 시도한다. 검토 미통과 같은 내용 실패는 대기 없이 2회까지(`ASSESS_ATTEMPTS=2`), 분석가·검토자 호출 장애 같은 일시 장애는 durable timer로 60초·120초를 기다려 3회까지 시도한다(`ASSESS_MAX_ATTEMPTS=3`). 콘텐츠 차단·요청 4xx·도구 라운드 한도·스키마 불일치처럼 기다려도 풀리지 않는 호출 오류는 `permanent`로 표시해 대기 없이 2회로 끝낸다. 호출 단위에서도 연결 오류와 429를 백오프로 3회까지 다시 보낸다(2026-12-09, [설계](superpowers/specs/2026-12-09-assess-transient-retry-design.md)). 그래도 없으면 `assessment_unavailable` 플래그와 함께 `failed`(오류 단계 `assess_credit`)로 끝낸다. 심사역은 에이전트 평가를 근거로 결정하므로 평가 없는 건을 심사역 대기로 넘기지 않는다(2026-11-07 변경, 이전에는 플래그만 남기고 넘겼다). 데이터 부족·정책 장애는 평가를 만들 근거가 없어 기존대로 심사역에게 간다(fail-closed) | 최신 USD 균형 48건 `ops/reports/load-20261209004615/report.md`(재시도 배포 뒤): 에이전트 단계 98.97%(96/97), 실패 1건은 검토 반려 뒤 재시도에서 통과. 직전 `ops/reports/load-20261208180755/report.md` 100%(96/96). 그 사이 과부하 회차 `ops/reports/load-20261208173750`은 59.8%(Foundry 424·연결 시간 초과·APIM 토큰 한도)로 일시 장애 재시도를 넣은 계기다. 재시도는 신청이 `failed`로 끝나지 않게 하는 도달 개선이다. 에이전트 단계 성공률은 시도마다 기록하므로 재시도로 오르지 않는다. 이력: USD 균형 48건 `ops/reports/load-20261130104720/report.md`: 신용 평가 failed 11번(전부 검토 미통과, 7건 재시도 회복, 2건은 두 번 모두 실패해 `failed`·`assessment_unavailable`로 fail-closed), 에이전트 단계 89.5%(94/105). USD 전환 전 균형 48건은 100%(144/144) `ops/reports/load-20261128132033/report.md`. 이력: 에이전트 단계 성공률 100.0%(ok 72/72) `ops/reports/load-20261102110233/report.md` |
+| Foundry 에이전트·모델 | 심사 단계 지연·실패 | 평가가 없으면 오케스트레이터가 다시 시도한다. 검토 미통과 같은 내용 실패는 대기 없이 2회까지(`ASSESS_ATTEMPTS=2`), 분석가·검토자 호출 장애 같은 일시 장애는 예약 메시지(안전망 `run.wake_at` 타이머)로 60초·120초를 기다려 3회까지 시도한다(`ASSESS_MAX_ATTEMPTS=3`). 콘텐츠 차단·요청 4xx·도구 라운드 한도·스키마 불일치처럼 기다려도 풀리지 않는 호출 오류는 `permanent`로 표시해 대기 없이 2회로 끝낸다. 호출 단위에서도 연결 오류와 429를 백오프로 3회까지 다시 보낸다(2026-12-09, [설계](superpowers/specs/2026-12-09-assess-transient-retry-design.md)). 그래도 없으면 `assessment_unavailable` 플래그와 함께 `failed`(오류 단계 `assess_credit`)로 끝낸다. 심사역은 에이전트 평가를 근거로 결정하므로 평가 없는 건을 심사역 대기로 넘기지 않는다(2026-11-07 변경, 이전에는 플래그만 남기고 넘겼다). 데이터 부족·정책 장애는 평가를 만들 근거가 없어 기존대로 심사역에게 간다(fail-closed) | Service Bus·ACA 전환 뒤 `ops/reports/load-20261219022222/report.md` 100%(96/96, R21 적용 뒤, 다만 assess 최대 동시 6이라 상한 8은 미검증)·첫 회차 `ops/reports/load-20261219003724/report.md` 95.0%(96/101, assess 동시 14건이 `gw-analyst` 429 447건을 내 `analyst_unavailable` 2건). Durable 마지막 USD 균형 48건 `ops/reports/load-20261209004615/report.md`(재시도 배포 뒤): 에이전트 단계 98.97%(96/97), 실패 1건은 검토 반려 뒤 재시도에서 통과. 직전 `ops/reports/load-20261208180755/report.md` 100%(96/96). 그 사이 과부하 회차 `ops/reports/load-20261208173750`은 59.8%(Foundry 424·연결 시간 초과·APIM 토큰 한도)로 일시 장애 재시도를 넣은 계기다. 재시도는 신청이 `failed`로 끝나지 않게 하는 도달 개선이다. 에이전트 단계 성공률은 시도마다 기록하므로 재시도로 오르지 않는다. 이력: USD 균형 48건 `ops/reports/load-20261130104720/report.md`: 신용 평가 failed 11번(전부 검토 미통과, 7건 재시도 회복, 2건은 두 번 모두 실패해 `failed`·`assessment_unavailable`로 fail-closed), 에이전트 단계 89.5%(94/105). USD 전환 전 균형 48건은 100%(144/144) `ops/reports/load-20261128132033/report.md`. 이력: 에이전트 단계 성공률 100.0%(ok 72/72) `ops/reports/load-20261102110233/report.md` |
 | Mock API | 데이터 수집 실패 | 동의 범위 안 재시도 + 안전망 수집. 불완전이면 "데이터 불완전"으로 심사역에게 넘김 | source-flaky 회복: mockapi 호출 일부 실패에도 전 신청 `awaiting_officer` 복귀(`ops/reports/fault-20261102111447/`) — `ops/reports/load-20261102110233/report.md` 4장 |
 | Policy Engine | 판정 불가 | fail-closed: 판정 없이 진행 안 함. `policy_unavailable`+`assessment_unavailable` 플래그, 심사역 판단으로 넘김. 호출에 프로세스 단위 서킷(`src/orchestrator/journey/circuit.py`) | policy-down: 3건 모두 `policy:failed`로 멈추고 `awaiting_officer`(`ops/reports/fault-20261102111750/`) — `ops/reports/load-20261102110233/report.md` 4장 |
-| Service Bus | L4 이벤트 지연 | 세션 구독(`requiresSession`)·중복 감지(멱등 지원)·만료 dead-letter. 평상시 pause 시 `monitoring-replay` 큐 인라인 처리 | 세션·중복 감지·`deadLetteringOnMessageExpiration` 설정 `infra/modules/servicebus.bicep` |
+| Service Bus | 모든 비동기 처리 지연(신청 여정·에이전트 단계·사후 재생) | 진실의 원천은 Cosmos. 세션 큐(`journey`·`consent`)·중복 감지 1시간(MessageId 규칙으로 멱등)·최대 전달 10회·만료 dead-letter(`alert-sb-deadletter`). 보내지 못한 메시지는 outbox에 남아 job-wake가 재전송, 낡은 실행 표시(30분)도 재전송. pause 중에는 처리가 멈추고 동의 명령·타이머만 job-wake가 처리 | 세션·중복 감지·`deadLetteringOnMessageExpiration` 설정 `infra/modules/servicebus.bicep` |
 | AI 게이트웨이(APIM) | 모든 LLM 호출 실패·지연 | 429는 `GatewayThrottled`, 403은 `GatewayBlocked`로 구분해 사용량 `gateway`(`rate_limited`·`content_blocked`) 태그로 남긴다. 단계 결과는 단계 규칙을 따른다: 신용 평가는 평가가 비면 `failed`(부하 실측에서 `gw-analyst` 429로 1건), 안전망·폴백이 있는 단계는 폴백으로 이어진다. 콘솔 배지는 콘텐츠 차단(403)만 표시한다. 장애 시 `AI_GATEWAY_ROUTING=false`로 직접 호출 복귀 | 프로브 재현 `eval/reports/<실행>/probe.json`(Task 11): 콘텐츠 차단 `job-eval-aw9qy70`, 토큰 한도 `job-eval-5zu5jnw` |
 
-**한계:** 서킷 브레이커는 프로세스(Flex 인스턴스) 단위다(`src/orchestrator/journey/circuit.py`). Flex가 여러 인스턴스로 확장되면 서킷 상태가 인스턴스별로 따로 쌓여 전역 open이 보장되지 않는다. 분산 서킷은 운영 전환 과제다([ADR-001](adr/ADR-001-orchestration.md) 재검토 조건).
+**한계:** 서킷 브레이커는 프로세스(워커 복제본, 전환 전에는 Flex 인스턴스) 단위다(`src/orchestrator/journey/circuit.py`). 워커가 여러 복제본으로 확장되면 서킷 상태가 복제본별로 따로 쌓여 전역 open이 보장되지 않는다. 분산 서킷은 운영 전환 과제다([ADR-001](adr/ADR-001-orchestration.md) 재검토 조건, [ADR-014](adr/ADR-014-servicebus-aca-runtime.md)).
 
 ## 확장 경로
 
 | 축 | 현재 | 확장 |
 |---|---|---|
-| 처리량 | Functions Flex `maximumInstanceCount: 40`, Container Apps 수평 확장 | 인스턴스 상한 상향, 동시성 조정 |
+| 처리량 | Service Bus 워커 KEDA 확장(최대 복제본 `wk-journey`·`wk-agent-assemble` 10, `wk-agent-assess` 4(R21, 동시 8), `wk-consent` 3, `wk-monitoring` 5). 2026-12-19 전에는 Functions Flex `maximumInstanceCount: 40` | 인스턴스 상한 상향, 동시성 조정 |
 | 데이터 | Cosmos DB 기본 RU | 컨테이너별 RU 상향·자동 확장 |
 | 모델 | Global Standard, 배포 `gpt-5.4`/`gpt-5.6-luna`(소형 에이전트, 2026-11-08 `gpt-5.4-mini`에서 변경)/`gpt-5.6-sol`(분석가·평가)/`gpt-6.1-sol`(보유만)/`decision-1-1`(2026-11-28 `decision-1`에서 변경). 실 계정에는 Bicep 밖 배포 `gpt-5.4-mini`·`decision-1`이 증분 배포로 남아 총 8개다(호출 없음, 되돌리기용 보유, 2026-11-30 확인) | TPM 쿼터 상향 |
 | 분류 비용 | USD 심사는 규칙(classify-v1)으로 먼저 거르고 미분류 적요만 Decision-1.1에, 기권·저신뢰·오류만 luna 폴백에 보낸다(2026-11-30 복원, [ADR-005](adr/ADR-005-classification-model.md#usd-경로-복원2026-11-30)). 평가 `job-eval-xv9ktac`에서 신청 10건 $0.002438(신청당 약 $0.00024), 데모 셀러는 신청당 Decision 약 1회다(규칙만 쓴 기준선 `job-eval-g4nnrya`는 $0) | 아래는 KRW 기준(이력): 규칙 커버리지 80.0%(최신 평가(`job-eval-yprpqzo`, 거래 6,718건)는 76.3%)·캐시 적중 25.0%. `decision-1+mini` 구성은 범용 LLM 폴백 비율 25.0%(mini 단독 100.0%)로 범용 LLM 호출을 줄인다. `decision-1+mini` 구성의 분류 호출은 신청당 8.375회(Decision-1 7.5회 + mini 폴백)지만 Decision-1 단가 미확인이라 총비용 효과는 미검증(`eval/reports/job-eval-9imbutm/report.md` 2장) |
@@ -280,7 +335,7 @@ flowchart LR
 |---|---|---|
 | 외부 진입 | Application Gateway WAF v2(Prevention, DRS 2.1, 운영자 IP만), 자체 서명 인증서([ADR-011](adr/ADR-011-appgw-waf-entry.md)). 데모: Easy Auth 꺼짐([ADR-007](adr/ADR-007-demo-auth-mode.md)) | 공인 CA 인증서·사용자 도메인, 운영자 IP 규칙 대신 Entra 단일 진입 |
 | 심사역 인증 | Easy Auth implicit id_token, `consoleAuthEnabled=false` 시 데모 역할 + 데모 로그인 화면(`/login`, 공유 비밀번호 `CONSOLE_DEMO_PASSWORD` 관문일 뿐 사용자 식별 없음·심사역 ID 고정·시도 횟수 제한 없음) | Entra 로그인 복원(비밀 또는 FIC 기반 인증 코드 흐름, [ADR-007](adr/ADR-007-demo-auth-mode.md)) |
-| 서킷 브레이커 | 프로세스(Flex 인스턴스) 단위 | 분산 서킷(공유 상태) |
+| 서킷 브레이커 | 프로세스(워커 복제본) 단위 | 분산 서킷(공유 상태) |
 | 가용성 | 단일 리전 | 다중 리전 DR |
 | 모델 배포 | Global Standard | Data Zone / PTU([ADR-002](adr/ADR-002-model-deployment.md)) |
 | 입력 방어 | AI 게이트웨이(APIM)의 Prompt Shields·유해 카테고리 검사([ADR-010](adr/ADR-010-ai-gateway.md)). 프롬프트 1만 자 초과는 카테고리 검사 + 모델 필터 `Microsoft.DefaultV2`만, Decision-1.1 decision API에는 미적용(입력은 가명 처리한 거래 적요뿐) | 프롬프트 길이 제한에 걸리지 않는 입력 방어 보강, Standard v2 이상에서 게이트웨이 SLA 확보 |

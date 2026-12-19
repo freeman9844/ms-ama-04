@@ -26,7 +26,7 @@ python -m ops smoke
 ```
 
 - IP가 바뀌어 403이 나면 [deploy](../runbook/deploy.md#운영자-ip가-바뀔-때)의 `operator-alt` 절차를 따릅니다.
-- Service Bus를 지워 둔 상태라면 먼저 `python -m ops resume`을 실행합니다(필수는 아니며, 없으면 인라인 모드로 동작합니다).
+- Service Bus를 지워 둔 상태라면 먼저 `python -m ops resume`을 실행합니다(당시에는 필수가 아니었고 없으면 인라인 모드로 동작했습니다. 2026-12-19 Service Bus 전환 뒤에는 필수입니다. pause 중에는 신청·결정·재생이 503(Paused)이고 동의 철회·만료만 처리됩니다).
 
 ### 2. Policy 계측 수정이 반영됐는지 확인
 
@@ -74,7 +74,7 @@ print(subprocess.run(
 python -m ops window close
 # close 뒤 Service Bus 구독 규칙이 subject-label인지 확인(선택, deploy 문서의 "Service Bus 구독 규칙 확인")
 python -m ops fault status                  # source: off, policy: off
-python -m ops pause
+python -m ops pause                         # 2026-12-19 전환 뒤에는 큐·outbox를 비운 뒤 지움(실측 907초)
 ```
 
 ### 6. 기록 반영

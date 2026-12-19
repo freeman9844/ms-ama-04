@@ -9,9 +9,11 @@
 | `python -m ops window open [--ip <IP>] [--acr]` | 배포 창 열기: 운영자 공인 IP만 허용(`--acr`은 ACR 빌드 창). 실측 11.0분(P2, Cosmos 갱신이 약 8분; 최근 실측은 [deploy](deploy.md#배포-창)) |
 | `python -m ops window status` | 창 상태 확인. 공인 IP가 바뀌었거나 이전 `window close`가 실패해 `닫는 중`이면 경고(종료 코드 2) |
 | `python -m ops window close` | 배포 창 닫기(작업 후 반드시 실행). 실측 10.8분(P2) |
-| `python -m ops deploy [policy\|mockapi\|console\|eval\|orchestrator\|all]` | 앱 배포(P3·P4b): 정책·Mock·콘솔·평가(`eval`) 이미지 ACR Build → 프로비저닝, Function zip. `window open --acr` 필요 |
+| `python -m ops deploy [policy\|mockapi\|console\|eval\|runtime\|orchestrator\|all]` | 앱 배포(P3·P4b): 정책·Mock·콘솔·평가(`eval`)·Service Bus 워커(`runtime`) 이미지 ACR Build → 이미지 교체, Function zip(2026-12-19부터 정지한 되돌리기용 앱). `window open --acr` 필요 |
 | `python -m ops smoke` | VNet 안 smoke Job 실행 + 운영자 PC에서 콘솔 로그인 관문 확인(P4b) |
-| `python -m ops pause` / `resume` | Service Bus Premium 삭제/복구(비용 절감). 실측 pause 5.8분, resume 4.7분(P2) |
+| `python -m ops pause` / `resume` | Service Bus Premium 삭제/복구(비용 절감). 실측 pause 907초·resume 466초(2026-12-19, 드레인 포함). 전환 전 pause 5.8분, resume 4.7분(P2) |
+| `python -m ops cutover [--dry-run]` | Durable → Service Bus 전환(한 번만, 2026-12-19 완료). [deploy](deploy.md#전환cutover--한-번만-2026-12-19-완료) |
+| `python -m ops sandbox probe` | 분석가 Sandbox 격리 확인(결과 `ops/reports/sandbox-probe-<UTC>/`). [deploy](deploy.md#sandbox-격리-확인) |
 | `python -m ops teardown --confirm rg-amalend` | SRE Agent(`rg-<env>-sre`가 있으면 `sre down`) → capability host → Foundry 계정 purge → 리소스 그룹 삭제 → Key Vault purge |
 | `python -m ops sre up` / `check` / `down --confirm rg-amalend-sre` | Azure SRE Agent 구성·점검·삭제(선택, 별도 리소스 그룹). [아래](#azure-sre-agent선택) 참고 |
 
@@ -19,10 +21,15 @@ teardown 뒤 같은 azd 환경으로 다시 만들 때는 **다른 `ops` 명령�
 azd 환경에 이전 `AI_ACCOUNT_NAME`이 남아 있어, `ops window/pause/resume`을 먼저 실행하면 `DEPLOY_CAPHOST`가
 `false`로 바뀌고 새 환경에 capability host가 만들어지지 않습니다.
 
-- `python -m ops pause`: azd 환경의 `SERVICEBUS_ENABLED`를 `false`로 바꾸고 Service Bus 사설 엔드포인트와 네임스페이스를 지운 뒤 프로비저닝으로 출력값을 갱신합니다(`src/ops/lifecycle.py`). 이미 없으면 "이미 없습니다"라고만 알립니다.
-- `python -m ops resume`: `SERVICEBUS_ENABLED`를 `true`로 바꾸고 프로비저닝해 Service Bus를 다시 만듭니다. 재개 뒤에는 구독 규칙이 `subject-label`인지 확인합니다([deploy](deploy.md#service-bus-구독-규칙-확인)).
-- Service Bus가 없는 동안 오케스트레이터는 인라인 모드로 동작합니다(이벤트 발행 생략, `servicebus_disabled` 기록).
-- 실측: pause 5.8분·resume 4.7분(P2), pause 6.0분·resume 4.5분(P4b) — `docs/runbook/deploy-history.md`의 "운영 명령" 표와 "실제 배포 기록(P4b…)" 표.
+- `python -m ops pause`(`src/ops/lifecycle.py`): 2026-12-19 Service Bus 전환 뒤에는 바로 지우지 않고 먼저 비웁니다.
+  1. `SERVICEBUS_DRAINING=true`로 프로비저닝해 콘솔·운영·smoke 쪽 쓰기를 멈춥니다(콘솔 쓰기 503).
+  2. 큐·구독이 0, outbox 대기가 0(VNet 안 `job-wake outbox-pending`), 다시 큐가 0이 될 때까지 기다립니다.
+  3. Service Bus 사설 엔드포인트와 네임스페이스를 지우고 `SERVICEBUS_ENABLED=false`·`SERVICEBUS_DRAINING=false`로 프로비저닝합니다.
+  - 15분 안에 비지 않으면 "pause 거부: 남은 메시지 …"로 멈추고 `SERVICEBUS_DRAINING=false`로 되돌립니다. 중간에 Ctrl+C로 끊으면 DRAINING이 남으니 `python -m ops resume`으로 풉니다. 이미 없으면 "이미 없습니다"라고만 알립니다.
+- **pause 중 동작:** 신청·결정·재생 같은 콘솔 쓰기는 503(Paused)입니다. 동의 철회·만료·목적 종료만 콘솔이 `consent_inbox`에 쓰고 1분 주기 `job-wake`가 처리합니다(실측 12\~13초 뒤 삭제 증명). 심사역 SLA 상향 같은 신청 타이머는 resume 뒤 처리됩니다. 전환 전 Durable 시기의 "인라인 모드"(이벤트 발행 생략, `servicebus_disabled`)는 더 이상 쓰지 않습니다.
+- `python -m ops resume`: `SERVICEBUS_ENABLED=true`·`SERVICEBUS_DRAINING=false`로 프로비저닝해 Service Bus를 다시 만듭니다. 직후 1\~2분 `job-wake`에 연결·인증 오류가 날 수 있고 다음 주기에 다시 보냅니다. 재개 뒤에는 구독 규칙이 `subject-label`인지 확인하고([deploy](deploy.md#service-bus-구독-규칙-확인)) 콘솔이 응답하지 않으면 `ops deploy console`을 다시 합니다([deploy](deploy.md#pauseresume)).
+- 맨 `azd provision`이 아니라 `ops` 명령으로 프로비저닝합니다. `ops`는 `ops.azdenv.provision`을 거쳐 옛 `consent` 토픽을 지웁니다.
+- 실측: pause 907초·resume 466초(2026-12-19, `ops/reports/load-20261219003724/scale-pause.md`). 전환 전: pause 5.8분·resume 4.7분(P2), pause 6.0분·resume 4.5분(P4b) — `docs/runbook/deploy-history.md`의 "운영 명령" 표와 "실제 배포 기록(P4b…)" 표.
 
 ## 구버전 합성 상환 흐름 복구
 
@@ -51,7 +58,8 @@ azd 환경에 이전 `AI_ACCOUNT_NAME`이 남아 있어, `ops window/pause/resum
 | `journey` | `check_journey` | 신청 → 심사역 대기 → 승인 → 모니터링 등록까지 신청 여정 |
 | `consent` | `check_consent_deletion` | 동의 만료 → 삭제 증명 완료, 신청 문서 보존 |
 
-- 점검 개수는 모델·호스트·Service Bus 상태에 따라 달라집니다. 실측: 24/24 통과(P5b, `docs/runbook/deploy-history.md`의 "실제 배포 기록(P5b…)" 표).
+- 점검 개수는 모델·호스트·Service Bus 상태에 따라 달라집니다. 실측: 24/24 통과(P5b, `docs/runbook/deploy-history.md`의 "실제 배포 기록(P5b…)" 표), 전환 직후 34/34(2026-12-19, `job-smoke-on31acj`).
+- 2026-12-19부터 `journey`·`consent` 점검은 Service Bus `journey`·`consent` 큐에 메시지를 넣습니다. pause 중(Service Bus 없음)에는 이 두 점검이 실패하므로 `ops resume` 뒤에 돌립니다.
 - `journey`는 실행마다 `smoke-<UTC 날짜>-<시각>` 신청을 만들고 Cosmos에 남깁니다.
 - 콘솔 관문은 `src/ops/console_gate.py`가 확인합니다(운영자 IP가 `CONSOLE_IP`와 다르면 403).
 - 실패 원인별 대응은 [troubleshooting](troubleshooting.md)을 봅니다.
@@ -91,7 +99,7 @@ python -m ops fault status                                      # 장애 토글 
 python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>   # report.md·metrics.json
 ```
 
-- `ops load`의 `--count`는 1\~48(기본값은 균형 격자 크기 `len(LOAD_GRID)`), `--interval`은 제출 간격(초, 기본 15)입니다. 결과는 `ops/reports/load-<시각>/`에 저장되며, 최신 측정 실행은 `ops/reports/load-20261209004615/report.md`(USD 균형 48건, `--budget 20`)이고, `load-20261130104720`(USD 첫 균형 48건)·`load-20261128132033`(USD 전환 전)·`load-20261102110233`(24건)은 이력입니다. 처음 3건(표본)으로 비용 가드가 예상 비용을 계산하고, 한도를 넘거나 대기 시간 안에 끝난 표본이 없어 추정할 수 없으면 나머지 제출을 멈춥니다. 한도는 기본 $8(`BUDGET_GUARD_USD`)이고 `--budget`(Job 환경 변수 `OPS_BUDGET_USD`)으로 $30까지 올립니다. USD 48건은 약 $13.5(2026-12-09 $13.46)가 들어 기본 한도로는 중간에 멈춥니다.
+- `ops load`의 `--count`는 1\~48(기본값은 균형 격자 크기 `len(LOAD_GRID)`), `--interval`은 제출 간격(초, 기본 15)입니다. 결과는 `ops/reports/load-<시각>/`에 저장되며, 최신 측정 실행은 `ops/reports/load-20261219022222/report.md`(Service Bus·ACA 런타임, R21 재측정, USD 균형 48건, `--budget 20`)이고, 같은 런타임 첫 회차 `load-20261219003724`, Durable 마지막 회차 `load-20261209004615`, `load-20261130104720`(USD 첫 균형 48건)·`load-20261128132033`(USD 전환 전)·`load-20261102110233`(24건)은 이력입니다. 처음 3건(표본)으로 비용 가드가 예상 비용을 계산하고, 한도를 넘거나 대기 시간 안에 끝난 표본이 없어 추정할 수 없으면 나머지 제출을 멈춥니다. 한도는 기본 $8(`BUDGET_GUARD_USD`)이고 `--budget`(Job 환경 변수 `OPS_BUDGET_USD`)으로 $30까지 올립니다. USD 48건은 약 $13.5(2026-12-09 $13.46)가 들어 기본 한도로는 중간에 멈춥니다.
 - 단계 성공률(SLO2)은 에이전트 단계(`classify`, `assess`)만 셉니다. 데이터 수집은 결정적 코드라 2026-11-30부터 에이전트 단계에서 뺐습니다(`src/orchestrator/journey/metering.py`). 그 전에 저장된 신청은 수집 단계가 degraded로 남아 있어 `ops metrics`가 그대로 셉니다.
 - `ops fault run <시나리오>`는 장애를 켜고 신청을 제출한 뒤 `finally`에서 원복합니다. 시나리오는 `source-flaky`, `policy-down`입니다.
 - 장애를 수동으로 켜고 끄는 명령(`src/ops/cli.py`): `python -m ops fault source flaky|off`, `python -m ops fault policy on|off`.
@@ -141,7 +149,7 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 - 노드와 에이전트는 실패율만으로는 이상이 되지 않습니다. 노드가 이상이 되는 길은 Resource Health `Unavailable`과 충족된 경보 조건입니다.
 - **무엇을 실패로 세는지는 원천마다 다릅니다.** 요청 기반 노드(Console·Orchestrator·Policy·Mock API·APIM의 `AppRequests`)와 Work queues → Orchestrator 화살표는 4xx 클라이언트 오류를 429만 빼고 실패로 세지 않습니다. 앱 쪽 4xx(검증 실패·없는 리소스)는 시스템 불안정이 아니기 때문입니다. 이 쪽에서 429는 실패입니다. 에이전트 행과 Foundry → APIM·Orchestrator → APIM(Decision) 화살표(게이트웨이 로그)는 응답 코드 5xx만 실패로 세고, 429와 차단(401·403)은 실패와 따로 셉니다(429는 429 비율, 401·403은 "차단"으로 에이전트 행에만 보입니다. 화살표는 호출·실패 두 값만 가집니다). APIM → 모델 화살표는 모델 백엔드 응답 코드(`BackendResponseCode >= 500`)를 실패로 셉니다. 의존성 화살표(Cosmos·Policy·Mock API·Blob·Key Vault 등)도 요청 기반 노드와 같은 규칙으로 4xx를 429만 빼고 실패로 세지 않습니다. Cosmos SDK의 교차 파티션 쿼리 계획 협상(400)이나 Foundry의 "없음" 확인(404) 같은 정상 응답 때문에 화살표가 이상이 되지 않게 하려는 것입니다. 단, 의존성 화살표에서 같은 작업(`OperationId`)이 같은 이름으로 35초 안에 다시 호출한 429는 재시도로 회복된 것으로 보고 실패에서 빼 "재시도"로 따로 셉니다(에이전트 런타임 백오프 상한 30초 + 여유). APIM의 429 비율에는 이 건도 들어 있습니다. Application Gateway 화살표는 HTTP 5xx입니다. 그 밖의 노드(Cosmos·Blob 등 요청 역할이 없는 것)는 들어오는 화살표의 호출·실패를 합쳐 판정합니다.
 - 화살표의 점선은 호출이 0이라는 뜻이 아니라, 처음부터 선택적인 연결(Orchestrator → APIM Decision, Foundry → AI Search, Orchestrator → Service Bus)을 나타내는 고정 모양입니다. 호출이 없는 화살표는 점선 여부와 상관없이 회색입니다.
-- 경보 4개는 에이전트 단계 실패율(1시간), Policy 서킷 open(15분), APIM 429 비율(1시간), 함수 실패(1시간)입니다. 충족 여부는 각 경보의 창(`window`)으로 따로 계산합니다. 충족된 경보는 대응 노드(`func-*` → Orchestrator, `apim-*` → APIM, Policy 서킷 → Policy)를 이상으로 올립니다. 노드 표본 기준(≥ 20)이 경보 기준(예: 함수 실패 ≥ 3건)과 달라 경보가 울리는데 노드가 초록인 일을 막으려는 것입니다.
+- 경보 4개는 에이전트 단계 실패율(1시간), Policy 서킷 open(15분), APIM 429 비율(1시간), 함수 실패(1시간)입니다. 충족 여부는 각 경보의 창(`window`)으로 따로 계산합니다. 충족된 경보는 대응 노드(`func-*` → Orchestrator, `apim-*` → APIM, Policy 서킷 → Policy)를 이상으로 올립니다. 노드 표본 기준(≥ 20)이 경보 기준(예: 함수 실패 ≥ 3건)과 달라 경보가 울리는데 노드가 초록인 일을 막으려는 것입니다. 2026-12-19 Service Bus 전환 뒤에도 이 화면은 Orchestrator 노드를 `func-*`(정지한 Functions) 신호로 그리므로 함수 실패 경보는 울리지 않고 Orchestrator 노드는 표본 부족(회색)이 됩니다. 워커 상태는 Container Apps 로그와 Service Bus DLQ 경보 `alert-sb-deadletter`(`infra/modules/servicebus.bicep`)로 봅니다([문제 해결](troubleshooting.md#service-bus--aca-런타임)). 화면 재설계는 후속 과제입니다.
 - 에이전트 표의 TPM 사용률은 선택 기간의 토큰 합 ÷ (기간 분 × 에이전트 TPM 한도)입니다. 에이전트별 호출·429·차단·p95는 APIM 구독 이름(`gw-*`)으로 나눕니다. 표는 `src/console/system_rules.py`의 `AGENTS` 전체를 보이므로 USD 경로가 부르지 않는 `data-assembly`(`gw-data-assembly`) 행도 있고, 호출이 없으면 회색으로 남습니다(품질 신호는 없음). `txn-classifier`는 Decision-1.1 호출을 센 행이 하나 더 붙습니다.
 - 최근 예외는 선택한 기간(1시간·24시간·7일)을 따르는 상위 10개(역할·예외 종류별 건수)입니다.
 - 화살표 라벨은 두 줄입니다. 윗줄은 기간 내 호출 수(1만 건부터 `65.1k건`처럼 줄임), 아랫줄은 실패율입니다. 재시도로 회복된 429가 있으면 아랫줄이 `0.4% · 재시도 77`처럼 바뀌고, 툴팁에 "재시도로 회복된 429 N건"이 붙습니다. 정확한 호출 수는 라벨에 마우스를 올리면 보입니다. 호출이 많아도 실패가 없으면 `0.0%`입니다.
@@ -213,10 +221,10 @@ python -m ops sre down --confirm rg-amalend-sre   # 본 그룹의 역할 할당 
 | AI Search Basic | 약 $74 | Foundry 벡터 저장소 |
 | ACR Premium | 약 $50 | Private Endpoint 필요 |
 | Private Endpoint 약 17개 | 약 $125 | 개당 약 $7.3 |
-| 모델, Functions, Container Apps, Cosmos serverless | 사용량 기반 | 유휴 시 거의 0 |
+| 모델, Container Apps(Service Bus 워커 5개 최소 0·`job-wake`), Cosmos serverless | 사용량 기반 | 유휴 시 거의 0. Functions 앱은 2026-12-19부터 정지(되돌리기용) |
 | Application Gateway WAF v2 | 약 $370 | 콘솔 진입점, 상시([ADR-011](../adr/ADR-011-appgw-waf-entry.md)) |
 
-월 고정비의 실측 추정은 최신 `ops/reports/load-20261209004615/report.md`(Cost Management 2026-12-01\~12-07 일평균 × 30, 월 $1,195.40, 2026-12-03 재개 뒤 켜 둔 Service Bus Premium 포함)를 봅니다. 직전 값은 `ops/reports/load-20261130104720/report.md`(11-22\~11-28, 월 $822.74)입니다. 위 표와 집계 방식이 달라 직접 비교하지 않습니다([비용 모델](../cost-model.md#월-고정비)).
+월 고정비의 실측 추정은 최신 `ops/reports/load-20261219022222/report.md`(Cost Management 2026-12-11\~12-17 일평균 × 30, 월 $1,253.15, 전환 전 창이라 Service Bus 워커 비용은 들어 있지 않음)를 봅니다. 그 전 값은 `ops/reports/load-20261209004615/report.md`(12-01\~12-07, 월 $1,195.40, 2026-12-03 재개 뒤 켜 둔 Service Bus Premium 포함), 직전 값은 `ops/reports/load-20261130104720/report.md`(11-22\~11-28, 월 $822.74)입니다. 위 표와 집계 방식이 달라 직접 비교하지 않습니다([비용 모델](../cost-model.md#월-고정비)).
 
 ### 심사 뒤 절감 순서
 
