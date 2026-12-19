@@ -155,8 +155,15 @@ def _stack(parts: list, x: float, w: float, where: str, bottom: float, middle: b
         h = share if h is None else h
         if part.get("type") == "row":
             kids = part["parts"]
-            kw = (w - S.ROW_GAP * (len(kids) - 1)) / len(kids)
-            out += [(kid, (x + i * (kw + S.ROW_GAP), y, kw, h)) for i, kid in enumerate(kids)]
+            ratio = part.get("widths") or [1] * len(kids)
+            if len(ratio) != len(kids):
+                raise DeckBuildError(f"{where}: row widths 개수가 칸 수와 다릅니다")
+            free_w = w - S.ROW_GAP * (len(kids) - 1)
+            kx = x
+            for kid, r in zip(kids, ratio):
+                kw = free_w * r / sum(ratio)
+                out.append((kid, (kx, y, kw, h)))
+                kx += kw + S.ROW_GAP
         else:
             out.append((part, (x, y, w, h)))
         y += h + S.GAP

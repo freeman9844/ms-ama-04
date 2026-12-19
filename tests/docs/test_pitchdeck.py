@@ -99,6 +99,20 @@ def test_layout_two_columns_split_free_height():
     assert rects[2] == (538, 150, 339, 450) and rects[3] == (893, 150, 339, 450)
 
 
+def test_layout_row_widths_follow_ratio():
+    row = {"type": "row", "h": 100, "widths": [2, 1],
+           "parts": [{"type": "box", "text": "a"}, {"type": "box", "text": "b"}]}
+    (_, (x1, _, w1, _)), (_, (x2, _, w2, _)) = layout_body([row], where="t")
+    assert (x1, round(w1, 2), round(x2, 2), round(w2, 2)) == (48, 778.67, 842.67, 389.33)
+
+
+def test_layout_row_widths_count_mismatch_fails():
+    row = {"type": "row", "h": 100, "widths": [1, 1, 1],
+           "parts": [{"type": "box", "text": "a"}, {"type": "box", "text": "b"}]}
+    with pytest.raises(DeckBuildError, match="row widths 개수"):
+        layout_body([row], where="t")
+
+
 def test_layout_middle_centers_fixed_parts():
     body = [{"type": "heading", "text": "a", "h": 24}, {"type": "box", "title": "b", "text": "c", "h": 110}]
     assert [r for _, r in layout_body(body, where="t")][0][1] == 150
