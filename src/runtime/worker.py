@@ -174,8 +174,82 @@ def _body(msg: ReceivedMessage) -> dict[str, Any]:
     return body
 
 
+def _tracer() -> Any:
+    from opentelemetry import trace
+
+    return trace.get_tracer("runtime.worker")
+
+
+def _text_value(value: Any) -> str:
+    return value.decode("utf-8", "replace") if isinstance(value, bytes) else str(value)
+
+
+def _trace_carrier(msg: ReceivedMessage) -> dict[str, str]:
+    """보낸 쪽 SDK가 application_properties에 넣은 W3C 추적 문맥. 받은 메시지는 키·값이 bytes다."""
+    props = getattr(msg, "application_properties", None) or {}
+    carrier = {_text_value(k): _text_value(v) for k, v in props.items()
+               if _text_value(k) in ("traceparent", "tracestate", "Diagnostic-Id")}
+    if "traceparent" not in carrier and "Diagnostic-Id" in carrier:
+        carrier["traceparent"] = carrier["Diagnostic-Id"]
+    return carrier
+
+
+def _start_message_span(source: Source, msg: ReceivedMessage) -> tuple[Any, Any]:
+    """보낸 쪽 추적을 잇는 CONSUMER 스팬을 연다. 실패하면 (None, None): 텔레메트리가 처리를 막지 않는다."""
+    try:
+        from opentelemetry import propagate
+        from opentelemetry.trace import SpanKind
+
+        attrs = {"messaging.system": "servicebus", "messaging.destination.name": source.entity,
+                 "messaging.operation": "process"}
+        if source.subscription:
+            attrs["messaging.destination.subscription.name"] = source.subscription
+        for key, attr in (("message_id", "messaging.message.id"),
+                          ("delivery_count", "messaging.servicebus.message.delivery_count")):
+            value = getattr(msg, key, None)
+            if isinstance(value, (str, int)):
+                attrs[attr] = value
+        cm = _tracer().start_as_current_span(
+            f"ServiceBus.process {source.entity}", context=propagate.extract(_trace_carrier(msg)),
+            kind=SpanKind.CONSUMER, attributes=attrs, record_exception=False, set_status_on_exception=False)
+        return cm, cm.__enter__()
+    except Exception as e:  # noqa: BLE001
+        log.debug("메시지 스팬 시작 실패 reason=%s", type(e).__name__)
+        return None, None
+
+
+def _end_message_span(cm: Any, span: Any, outcome: str) -> None:
+    if cm is None:
+        return
+    try:
+        span.set_attribute("outcome", outcome)
+        if outcome != "completed":
+            from opentelemetry.trace import Status, StatusCode
+
+            span.set_status(Status(StatusCode.ERROR, outcome))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        cm.__exit__(None, None, None)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def process(source: Source, deps: Deps, bus: BusSender, receiver: Any, msg: ReceivedMessage) -> str:
-    """메시지 하나를 처리하고 결과대로 정산한다. completed | dead_lettered | abandoned | settle_failed."""
+    """메시지 하나를 처리하고 결과대로 정산한다. completed | dead_lettered | abandoned | settle_failed.
+
+    처리는 보낸 쪽 추적(traceparent)을 부모로 하는 스팬 안에서 돈다. 처리기의 스팬·호출·후속 발행이 같은 추적에 붙는다.
+    """
+    cm, span = _start_message_span(source, msg)
+    outcome = "abandoned"
+    try:
+        outcome = _process(source, deps, bus, receiver, msg)
+        return outcome
+    finally:
+        _end_message_span(cm, span, outcome)
+
+
+def _process(source: Source, deps: Deps, bus: BusSender, receiver: Any, msg: ReceivedMessage) -> str:
     try:
         source.handler(deps, bus, _body(msg), msg)
     except Deferred:
