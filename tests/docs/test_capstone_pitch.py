@@ -153,3 +153,12 @@ def test_main_figures_come_from_sources():
     main, _ = split(load()["slides"])
     unknown = sorted({f for s in main for t in surface(s) for f in FIGURE.findall(t) if _norm(f) not in corpus})
     assert unknown == []
+
+
+def test_approval_expansion_counts_only_changed_opportunity_scenes():
+    slides = {s["id"]: s for s in load()["slides"]}
+    rows = slides["ap-scenes"]["blocks"][0]["rows"]
+    changed = [r for r in rows if r[0].startswith("O") and "유지" not in r[3]]
+    stats = slides["lender-value"]["blocks"][0]["items"]
+    value = next(i["value"] for i in stats if i["label"] == "승인 확대")
+    assert value.startswith(f"{len(changed)}개"), (value, [r[0] for r in changed])
