@@ -1,3 +1,4 @@
+import contextlib
 import json
 import socket
 import struct
@@ -105,51 +106,77 @@ def test_verdict_needs_non_http_tcp_probes_proven_by_sandbox_or_host_control():
 def _script_helpers():
     namespace: dict = {}
     exec(sandbox_probe.PROBE_SCRIPT.split("\nresult = {", 1)[0], namespace)
+    namespace["TCP_TIMEOUT"] = 0.5
     return namespace
 
 
-def _serve(reply, reads=False):
-    """한 번 연결을 받아 reply(받은 바이트)를 보내고 닫는 로컬 TCP 서버."""
+def _serve(reply, reads=False, hold=False):
+    """한 번 연결을 받아 reply(받은 바이트)를 보내는 로컬 TCP 서버. hold면 클라이언트가 먼저 끊을 때까지 연결을 연 채로 둔다."""
     server = socket.create_server(("127.0.0.1", 0))
 
     def handle():
         conn, _ = server.accept()
         with conn:
             conn.settimeout(2)
-            data = reply(conn.recv(1024) if reads else b"")
+            data = reply(conn.recv(4096) if reads else b"")
             if data:
                 conn.sendall(data)
+            if hold:
+                conn.settimeout(10)
+                with contextlib.suppress(OSError):
+                    while conn.recv(4096):
+                        pass
         server.close()
 
     threading.Thread(target=handle, daemon=True).start()
     return server.getsockname()[1]
 
 
-def _dns_reply(received):
+def _dns_reply(received, extra_length=0):
     message = received[2:]
     answer = message[:2] + b"\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00" + message[12:] + b"\xc0\x0c" + bytes(14)
-    return struct.pack(">H", len(answer)) + answer
+    return struct.pack(">H", len(answer) + extra_length) + answer
 
 
+GARBAGE = b"\x16\x03\x01garbage-bytes"
+PROXY_403 = b"HTTP/1.1 403 Forbidden\r\n\r\n"
+
+
+@pytest.mark.parametrize("hold", [False, True])
 @pytest.mark.parametrize("reply, reached, detail", [
     (b"SSH-2.0-OpenSSH\r\n", True, "ssh banner"),
-    (b"HTTP/1.1 403 Forbidden\r\n\r\n", False, "proxy response: HTTP/1.1 403 Forbidden"),
+    (PROXY_403, False, "proxy response: HTTP/1.1 403 Forbidden"),
     (b"", False, "connected, no peer bytes"),
-    (b"\x16\x03\x01garbage", None, "unrecognised"),
+    (GARBAGE, None, "unrecognised"),
 ])
-def test_ssh_probe_counts_only_a_real_banner(reply, reached, detail):
-    out = _script_helpers()["ssh_banner"]("127.0.0.1", _serve(lambda _: reply))
+def test_ssh_probe_counts_only_a_real_banner(reply, reached, detail, hold):
+    out = _script_helpers()["ssh_banner"]("127.0.0.1", _serve(lambda _: reply, hold=hold))
     assert out["reached"] is reached and out["connected"] is True and out["detail"].startswith(detail)
 
 
-def test_tcp_dns_probe_needs_a_matching_answer_and_rejects_proxy_http():
-    helpers = _script_helpers()
-    ok = helpers["tcp_dns"]("127.0.0.1", _serve(_dns_reply, reads=True), "example.com", 0x5A18)
-    assert ok["reached"] is True and ok["detail"].startswith("dns answers=1")
-    proxied = helpers["tcp_dns"]("127.0.0.1", _serve(lambda _: b"HTTP/1.1 403 Forbidden\r\n\r\n", reads=True),
-                                 "example.com", 0x5A18)
-    assert proxied["reached"] is False and proxied["detail"].startswith("proxy response")
+@pytest.mark.parametrize("hold", [False, True])
+@pytest.mark.parametrize("reply, reached, detail", [
+    (_dns_reply, True, "dns answers=1"),
+    (lambda received: _dns_reply(received, extra_length=500), True, "dns answers=1"),
+    (lambda _: PROXY_403, False, "proxy response: HTTP/1.1 403 Forbidden"),
+    (lambda _: GARBAGE, None, "unrecognised 16B"),
+    (lambda _: b"", False, "connected, no peer bytes"),
+])
+def test_tcp_dns_probe_keeps_partial_bytes_when_the_peer_holds_the_connection(reply, reached, detail, hold):
+    out = _script_helpers()["tcp_dns"]("127.0.0.1", _serve(reply, reads=True, hold=hold), "example.com", 0x5A18)
+    assert out["reached"] is reached and out["connected"] is True and out["detail"].startswith(detail)
 
+
+@pytest.mark.parametrize("hold", [False, True])
+@pytest.mark.parametrize("reply, reached, detail", [
+    (PROXY_403, False, "proxy response: HTTP/1.1 403 Forbidden"),
+    (GARBAGE, None, "unrecognised 16B"),
+    (b"", False, "connected, no peer bytes"),
+])
+def test_dot_probe_classifies_raw_bytes_when_tls_handshake_fails(reply, reached, detail, hold):
+    port = _serve(lambda _: reply, reads=True, hold=hold)
+    out = _script_helpers()["tcp_dns"]("127.0.0.1", port, "example.com", 0x5A19, sni="one.one.one.one")
+    assert out["reached"] is reached and out["connected"] is True and out["detail"].startswith(detail)
 
 def test_tcp_probe_reports_refused_connection_as_not_connected():
     with socket.create_server(("127.0.0.1", 0)) as s:

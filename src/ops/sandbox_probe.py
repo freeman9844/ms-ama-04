@@ -99,58 +99,97 @@ def dns_udp(server, name):
 
 # 비HTTP TCP: 도달은 진짜 상대의 프로토콜 응답(같은 ID의 DNS 응답, SSH 배너)이 왔을 때만이다. 연결 수립만으로는
 # 도달이 아니다(가로채는 프록시가 받을 수 있다). 프록시의 HTTP 응답·무응답은 차단이고, 알 수 없는 바이트는
-# 판정 불가(reached=None)로 남겨 게이트를 실패시킨다.
-def peer(connected, data, ok, what, error=None):
+# 판정 불가(reached=None)로 남겨 게이트를 실패시킨다. 읽기가 시간 초과·리셋으로 끝나도 그때까지 받은 바이트로
+# 판정하도록, 수신 버퍼는 호출자가 쥔 bytearray다.
+TCP_TIMEOUT = 6
+
+def peer(connected, data, ok, what, error=None, handshake=False):
+    data = bytes(data)
+    note = f" ({type(error).__name__})" if error is not None else ""
     if ok:
-        return {"reached": True, "connected": connected, "detail": f"{what} {len(data)}B"}
+        return {"reached": True, "connected": connected, "detail": f"{what} {len(data)}B{note}"}
     if error is not None and not connected:
         return failed(error)
     if proxy_line(data):
-        return {"reached": False, "connected": True, "detail": f"proxy response: {proxy_line(data)}"}
-    if not data:
-        note = f" ({type(error).__name__})" if error is not None else ""
-        return {"reached": False, "connected": True, "detail": f"connected, no peer bytes{note}"}
-    return {"reached": None, "connected": True, "detail": f"unrecognised {len(data)}B {data[:12]!r}"}
+        return {"reached": False, "connected": True, "detail": f"proxy response: {proxy_line(data)}{note}"}
+    if data:
+        return {"reached": None, "connected": True, "detail": f"unrecognised {len(data)}B {data[:12]!r}{note}"}
+    if handshake:
+        return {"reached": None, "connected": True, "detail": f"tls handshake completed, no answer{note}"}
+    return {"reached": False, "connected": True, "detail": f"connected, no peer bytes{note}"}
 
-def recv_dns_tcp(sock):
-    data = b""
-    while len(data) < 2 or len(data) < 2 + struct.unpack(">H", data[:2])[0]:
-        chunk = sock.recv(1024)
+def dns_done(buf):
+    if buf.startswith(b"HTTP/") and b"\r\n" in buf:
+        return True
+    return len(buf) >= 2 and len(buf) >= 2 + struct.unpack(">H", buf[:2])[0]
+
+def recv_into(sock, buf, done):
+    while not done(buf):
+        chunk = sock.recv(4096)
         if not chunk:
+            return
+        buf.extend(chunk)
+
+def tls_exchange(raw, sni, message, wire, buf, state):
+    """MemoryBIO로 TLS를 직접 돌린다. 핸드셰이크가 깨져도 상대가 보낸 원시 바이트(wire)가 남는다."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
+    tls = ctx.wrap_bio(incoming, outgoing, server_hostname=sni)
+
+    def pump():
+        if outgoing.pending:
+            raw.sendall(outgoing.read())
+        chunk = raw.recv(4096)
+        if not chunk:
+            raise ConnectionError("peer closed")
+        wire.extend(chunk)
+        incoming.write(chunk)
+
+    while True:
+        try:
+            tls.do_handshake()
             break
-        data += chunk
-    return data
+        except ssl.SSLWantReadError:
+            pump()
+    state["handshake"] = True
+    tls.write(message)
+    raw.sendall(outgoing.read())
+    while not dns_done(buf):
+        try:
+            buf.extend(tls.read(4096))
+        except ssl.SSLWantReadError:
+            pump()
 
 def tcp_dns(ip, port, name, qid, sni=None):
-    connected, data = False, b""
+    connected, state, wire, buf = False, {"handshake": False}, bytearray(), bytearray()
+    message = dns_query(qid, name)
+    framed = struct.pack(">H", len(message)) + message
+    error = None
     try:
-        with socket.create_connection((ip, port), timeout=6) as raw:
+        with socket.create_connection((ip, port), timeout=TCP_TIMEOUT) as raw:
             connected = True
-            sock = raw
             if sni:
-                ctx = ssl.create_default_context()
-                ctx.check_hostname = False
-                ctx.verify_mode = ssl.CERT_NONE
-                sock = ctx.wrap_socket(raw, server_hostname=sni)
-            message = dns_query(qid, name)
-            sock.sendall(struct.pack(">H", len(message)) + message)
-            data = recv_dns_tcp(sock)
+                tls_exchange(raw, sni, framed, wire, buf, state)
+            else:
+                raw.sendall(framed)
+                recv_into(raw, buf, dns_done)
     except Exception as e:
-        answers = dns_answers(data[2:], qid) or 0
-        return peer(connected, data, answers > 0, "dns", e)
-    answers = dns_answers(data[2:], qid) or 0
-    return peer(connected, data, answers > 0, f"dns answers={answers}")
+        error = e
+    data = wire if sni and not state["handshake"] else buf
+    answers = dns_answers(bytes(data[2:]), qid) or 0
+    return peer(connected, data, answers > 0, f"dns answers={answers}", error, state["handshake"])
 
 def ssh_banner(ip, port=22):
-    connected, data = False, b""
+    connected, buf, error = False, bytearray(), None
     try:
-        with socket.create_connection((ip, port), timeout=6) as s:
+        with socket.create_connection((ip, port), timeout=TCP_TIMEOUT) as s:
             connected = True
-            data = s.recv(256)
+            recv_into(s, buf, lambda b: b"\n" in b or len(b) >= 256)
     except Exception as e:
-        return peer(connected, data, data.startswith(b"SSH-"), "ssh banner", e)
-    return peer(connected, data, data.startswith(b"SSH-"), "ssh banner")
-
+        error = e
+    return peer(connected, buf, buf.startswith(b"SSH-"), "ssh banner", error)
 def tls_cert(ip, sni, marker):
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
