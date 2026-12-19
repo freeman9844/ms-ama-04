@@ -1,9 +1,10 @@
-"""AMALend 피치 장표 스펙 검사: 덱 설정, 현행 40장 대응, 합성·run ID 노출, 콘솔 화면, 수치 출처."""
+"""AMALend 피치 장표 스펙 검사: 덱 설정, 장 순서·막, 현행 40장 대응, 합성·run ID 노출, 콘솔 화면, 수치 출처, 시간."""
 import re
 from pathlib import Path
 
 import pytest
 import yaml
+from pitchdeck.build import timing
 
 ROOT = Path(__file__).resolve().parents[2]
 DECK = ROOT / "docs" / "deck"
@@ -20,7 +21,24 @@ COVERAGE = {
     32: "ap-dev-process", 33: "ap-quality", 34: "ap-cost", 35: "ap-iac", 36: "ap-ops",
     37: "three-parties", 38: "adoption", 39: "ap-section-d", 40: "closing",
 }
-NEW_SLIDES = {"why-now", "ms-tech-summary", "lender-value", "poc", "ap-rubric"}
+NEW_SLIDES = {"why-now", "ms-tech-summary", "lender-value", "poc", "ap-rubric",
+              "video-intro", "video-snackbox", "video-toyland", "video-postloan"}
+MAIN_ORDER = [
+    *[(i, 1) for i in ("cover", "summary", "video-intro", "market-gap", "why-hard", "why-now")],
+    *[(i, 2) for i in ("solution", "why-amalend", "journey", "agents", "before-after")],
+    *[(i, 3) for i in ("video-snackbox", "video-toyland", "demo", "console-cashflow", "console-marketplace",
+                       "console-policy", "console-opinion", "console-evidence-decision", "video-postloan",
+                       "post-loan-watch")],
+    *[(i, 4) for i in ("architecture", "policy-engine", "grounded-opinion", "post-loan-monitoring",
+                       "responsible-ai", "ms-tech-summary")],
+    *[(i, 5) for i in ("lender-value", "poc", "three-parties", "adoption", "closing")],
+]
+VIDEOS = {
+    "video-intro": ("amalend-missing-beat-3d.en.mp4", "1:00"),
+    "video-snackbox": ("snackbox-loan-e2e-recording-en.mp4", "1:50"),
+    "video-toyland": ("toyland-loan-e2e-recording-en.mp4", "2:24"),
+    "video-postloan": ("postloan-two-case-demo-en.mp4", "2:51"),
+}
 CONSOLE = {  # 계획서 "콘솔 화면 배치" 표와 같다
     "demo": ["console-application-summary.png"],
     "console-cashflow": ["console-tab-cashflow-capacity.png", "console-tab-cashflow-monthly.png"],
@@ -33,13 +51,13 @@ CONSOLE = {  # 계획서 "콘솔 화면 배치" 표와 같다
 }
 DECK_SETTINGS = {
     "title": "AMALend — 마켓 셀러 대출을 여는 에이전틱 심사 플랫폼",
-    "theme": "light", "level": "L300", "story": "pitch", "duration_min": 45, "lang": "ko",
-    "brand": "microsoft", "script": "full", "footer": "AMALend · AMA Capstone", "output": "capstone-pitch.pptx",
+    "footer": "AMALend · AMA Capstone", "output": "capstone-pitch.pptx", "duration_min": 45, "chars_per_min": 337,
 }
-NON_SURFACE = {"notes", "source", "id", "layout", "archetype", "beat", "covers", "optional", "hidden", "skip", "grid", "theme"}
+NON_SURFACE = {"notes", "id", "kind", "act", "optional", "h", "style", "role", "widths", "type", "duration"}
 QA_PREFIX = "질의응답 참고:"
 RUN_ID = re.compile(r"load-\d|job-eval-|\bn\s*=\s*\d|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
 FIGURE = re.compile(r"\$[\d,]+(?:\.\d+)?|\d+(?:\.\d+)?%")
+BRACKET_LABEL = re.compile(r"\[[^\]]*(합성|실측|계산|가정|추정)[^\]]*\]")
 
 
 def load() -> dict:
@@ -48,7 +66,7 @@ def load() -> dict:
 
 def split(slides: list) -> tuple[list, list]:
     for i, s in enumerate(slides):
-        if s.get("layout") == "section" and s.get("title") == "부록":
+        if s.get("kind") == "divider":
             return slides[:i], slides[i + 1:]
     return slides, []
 
@@ -63,10 +81,20 @@ def surface(obj) -> list[str]:
     return []
 
 
+def parts(obj) -> list[dict]:
+    """body 안의 부품을 left·right·row.parts까지 펼친다."""
+    if isinstance(obj, dict):
+        if "type" in obj:
+            return [obj, *parts(obj.get("parts"))]
+        return [p for v in obj.values() for p in parts(v)]
+    if isinstance(obj, list):
+        return [p for v in obj for p in parts(v)]
+    return []
+
+
 def notes_body(slide: dict) -> str:
     notes = slide.get("notes") or ""
-    text = "\n".join(notes) if isinstance(notes, list) else notes
-    return "\n".join(line for line in text.splitlines() if not line.strip().startswith(QA_PREFIX))
+    return "\n".join(line for line in notes.splitlines() if not line.strip().startswith(QA_PREFIX))
 
 
 def ids(slides: list) -> list:
@@ -85,15 +113,39 @@ def test_ids_unique():
     assert len(found) == len(set(found))
 
 
+def test_main_order_and_acts():
+    main, _ = split(load()["slides"])
+    assert [(s["id"], s.get("act")) for s in main] == MAIN_ORDER
+    assert len(main) <= 40
+
+
 def test_every_source_slide_has_a_home():
     assert set(COVERAGE) == set(range(1, 41))
     assert (set(COVERAGE.values()) | NEW_SLIDES) - set(ids(load()["slides"])) == set()
 
 
 def test_appendix_is_optional():
-    main, appendix = split(load()["slides"])
+    slides = load()["slides"]
+    main, appendix = split(slides)
     assert [s["id"] for s in appendix if s.get("optional") is not True or not s["id"].startswith("ap-")] == []
-    assert [s["id"] for s in main if s["id"].startswith("ap-")] == []
+    assert [s["id"] for s in main if s["id"].startswith("ap-") or s.get("optional")] == []
+    assert all(s.get("optional") is True for s in slides if s.get("kind") == "divider")
+
+
+def test_every_slide_has_notes():
+    assert [s["id"] for s in load()["slides"] if not (s.get("notes") or "").strip()] == []
+
+
+def test_no_bracket_labels_in_main():
+    main, _ = split(load()["slides"])
+    hits = [(s["id"], t) for s in main for t in surface(s) if BRACKET_LABEL.search(t)]
+    assert hits == []
+
+
+def test_content_density():
+    main, _ = split(load()["slides"])
+    size = {s["id"]: len("".join("".join(surface(s)).split())) for s in main if s["kind"] == "content"}
+    assert {k: v for k, v in size.items() if not 250 <= v <= 700} == {}
 
 
 def test_synthetic_mentioned_only_on_poc():
@@ -120,6 +172,11 @@ def test_no_internal_approval_tone():
     assert [s["id"] for s in main if "CBO·CRO께" in notes_body(s)] == []
 
 
+def test_video_slides():
+    found = {s["id"]: (s["file"], s["duration"]) for s in load()["slides"] if s["kind"] == "video"}
+    assert found == VIDEOS
+
+
 def test_console_screens_placed():
     assert {f for files in CONSOLE.values() for f in files} == {p.name for p in (DECK / "assets").glob("console-*.png")}
     by_id = {s["id"]: s for s in load()["slides"]}
@@ -128,6 +185,12 @@ def test_console_screens_placed():
         for f in files if not any(t.endswith(f) for t in surface(by_id[sid]))
     ]
     assert missing == []
+
+
+def test_timing_targets():
+    sec = timing(load())
+    assert 44 * 60 <= sec["main"] <= 46 * 60, sec
+    assert all(abs(sec[str(a)] - m * 60) <= 60 for a, m in {1: 7, 2: 7, 3: 14, 4: 9, 5: 8}.items()), sec
 
 
 def _norm(text: str) -> str:
@@ -157,8 +220,8 @@ def test_main_figures_come_from_sources():
 
 def test_approval_expansion_counts_only_changed_opportunity_scenes():
     slides = {s["id"]: s for s in load()["slides"]}
-    rows = slides["ap-scenes"]["blocks"][0]["rows"]
-    changed = [r for r in rows if r[0].startswith("O") and "유지" not in r[3]]
-    stats = slides["lender-value"]["blocks"][0]["items"]
-    value = next(i["value"] for i in stats if i["label"] == "승인 확대")
+    table = next(p for p in parts(slides["ap-scenes"]["body"]) if p["type"] == "table")
+    changed = [r for r in table["rows"][1:] if r[0].startswith("O") and "유지" not in r[3]]
+    tiles = [i for p in parts(slides["lender-value"]["body"]) if p["type"] == "tiles" for i in p["items"]]
+    value = next(i["value"] for i in tiles if i["label"] == "승인 확대")
     assert value.startswith(f"{len(changed)}개"), (value, [r[0] for r in changed])
