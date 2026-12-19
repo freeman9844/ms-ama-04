@@ -24,7 +24,7 @@ Durable을 걷어내고(접근 B), **Service Bus 메시지 + Cosmos 문서에 �
 | `wk-monitoring` | 큐 `grievances`·`grievance-decisions`·`monitoring-replay`·`restructure-decisions`·`pretranslate`, 토픽 구독 `flow.updated/early-warning`·`repayment.updated/collections` | 기존 일반 핸들러 이전(상태 기계 없이 이식) | 5개당 1, 최대 5, 1 vCPU·2 GiB |
 | `job-wake` | ACA cron Job(1분) | 만기 타이머 발송, 발행 대기(outbox) 재전송, 낡은 실행 표시 재전송, 동의 inbox·동의 타이머 처리, 사전 번역 요청 보충, 삭제 복구(`sweep_raw_repairs`) | cron |
 
-모든 워커는 최소 0이고, KEDA Service Bus 스케일러는 관리 ID `id-keda`로 붙는다. 워커와 job-wake는 오케스트레이터 ID `id-orch`로 Cosmos·Blob·Service Bus에 접근한다.
+모든 워커는 최소 0이고, KEDA Service Bus 스케일러는 관리 ID `id-keda`(네임스페이스 Data Owner, 컨테이너에는 토큰을 주지 않음)로 붙는다. 워커 앱 5개와 job-wake는 역할별 관리 ID `id-wk-journey`·`id-wk-assemble`·`id-wk-assess`·`id-wk-consent`·`id-wk-monitoring`·`id-wake`를 쓴다(2026-12-20, 그 전에는 공유 ID `id-orch`). Cosmos·Blob·Key Vault 가명 키·Foundry·APIM·Sandbox·ACR 권한은 여섯 ID가 같고, **Service Bus 권한만 네임스페이스가 아니라 역할이 받는 큐·구독(Data Receiver)과 보내는 큐·토픽(Data Sender) 범위로 준다**(`infra/resources.bicep`의 `workerBusGrants`, 받는 쪽은 `src/runtime/worker.py` `ROLES`와 테스트로 맞춘다). 예를 들어 `wk-agent-assess`는 `agent-assess`를 받고 `journey`·`pretranslate`에만 보낼 수 있다.
 
 ### 메시지·멱등 규칙
 상태는 Cosmos 문서에 있다. 신청은 `applications.run`, 동의는 `consents.lifecycle`이다. 드라이버(`src/orchestrator/journey/driver.py`, `src/orchestrator/journey/consent_graph.py`)는 문서를 ETag 조건부로 저장한 뒤 봉투를 보내고, 보내지 못한 봉투는 문서의 발행 대기(outbox)에 남아 job-wake가 1분 뒤 같은 MessageId로 다시 보낸다. 큐는 중복 감지 1시간, 최대 전달 10회, 잠금 5분, 만료 시 dead-letter이며 DLQ 경보는 `alert-sb-deadletter`다(`infra/modules/servicebus.bicep`).

@@ -4,7 +4,8 @@ import re
 
 import pytest
 
-from tests.infra.test_console import INFRA, _compile, _resources
+from runtime.worker import ROLES
+from tests.infra.test_console import INFRA, _compile, _fold_workers, _resources
 
 CA = "Microsoft.App/containerApps"
 JOB = "Microsoft.App/jobs"
@@ -30,6 +31,10 @@ WORKERS = [
         ("flow.updated", "early-warning"), ("repayment.updated", "collections"),
     ]),
 ]
+# 앱 → 실행 ID(판정: 워커 역할마다 ID를 나눠 Service Bus 권한을 역할이 쓰는 엔터티로 좁힌다)
+WORKER_IDENTITY = {"wk-journey": "id-wk-journey-amatest", "wk-agent-assemble": "id-wk-assemble-amatest",
+                   "wk-agent-assess": "id-wk-assess-amatest", "wk-consent": "id-wk-consent-amatest",
+                   "wk-monitoring": "id-wk-monitoring-amatest"}
 QUEUES = {"journey": True, "agent-assemble": False, "agent-assess": False, "consent": True, "grievances": False,
           "grievance-decisions": False, "monitoring-replay": False, "restructure-decisions": False,
           "pretranslate": False}
@@ -72,12 +77,12 @@ def test_worker_apps_scale_from_zero_with_identity_rule(draining, name, role, co
     assert props["environmentId"].endswith("/managedEnvironments/cae-int-amatest")
     assert props["workloadProfileName"] == "Consumption"
     assert not props["configuration"].get("ingress")  # 큐 소비자라 인그레스가 없다.
-    orchestrator, keda = _identity_id(draining, "id-orch-amatest"), _identity_id(draining, "id-keda-amatest")
-    assert set(app["identity"]["userAssignedIdentities"]) == {orchestrator, keda}
+    worker, keda = _identity_id(draining, WORKER_IDENTITY[name]), _identity_id(draining, "id-keda-amatest")
+    assert set(app["identity"]["userAssignedIdentities"]) == {worker, keda}
     # KEDA 전용 ID(Data Owner)는 스케일 규칙만 쓰고 컨테이너에는 토큰을 주지 않는다.
     assert props["configuration"]["identitySettings"] == [{"identity": keda, "lifecycle": "None"}]
     [registry] = props["configuration"]["registries"]
-    assert re.fullmatch(r"acr[0-9a-z]{13}\.azurecr\.io", registry["server"]) and registry["identity"] == orchestrator
+    assert re.fullmatch(r"acr[0-9a-z]{13}\.azurecr\.io", registry["server"]) and registry["identity"] == worker
     template = props["template"]
     assert template["terminationGracePeriodSeconds"] == 300
     container = _container(app)
@@ -156,7 +161,7 @@ def test_wake_job_runs_every_minute(draining, variant):
     assert config["scheduleTriggerConfig"] == {"cronExpression": "* * * * *", "parallelism": 1,
                                                "replicaCompletionCount": 1}
     assert (config["replicaTimeout"], config["replicaRetryLimit"]) == (300, 0)
-    assert list(job["identity"]["userAssignedIdentities"]) == [_identity_id(draining, "id-orch-amatest")]
+    assert list(job["identity"]["userAssignedIdentities"]) == [_identity_id(draining, "id-wake-amatest")]
     container = _container(job)
     # ops는 ARM jobs/<job>/start로 args만 바꿔(outbox-pending) 1회 실행한다.
     assert (container["name"], container["image"]) == ("wake", RUNTIME_IMAGE)
@@ -232,10 +237,67 @@ def test_sandbox_group_unlinked_with_data_owner_role(closed):
 def test_sandbox_grants_are_limited_to_workers_and_eval():
     grants: dict[str, set[str]] = {}
     for module in _resources(_compile(INFRA / "resources.bicep")):
-        text = json.dumps(module.get("properties", {}).get("parameters", {}))
+        text = _fold_workers(json.dumps(module.get("properties", {}).get("parameters", {})))
         for who in re.findall(r"(\w+)PrincipalId\.value.{0,80}?role'\)\.sandboxDataOwner", text):
             grants.setdefault(module["name"], set()).add(who)
-    assert grants == {"sandbox-group": {"orchestrator", "eval"}}
+    assert grants == {"sandbox-group": {"workers", "eval"}}
+
+
+def _bus_grants() -> list[dict]:
+    return _compile(INFRA / "resources.bicep")["variables"]["workerBusGrants"]
+
+
+def test_worker_bus_receive_grants_match_runtime_sources():
+    grants = _bus_grants()
+    assert {g["role"] for g in grants} == set(ROLES)
+    for role, sources in ROLES.items():
+        received = [(g.get("queue") or g["topic"], g.get("subscription")) for g in grants
+                    if g["role"] == role and g["right"] == "receive"]
+        assert received == [(s.entity, s.subscription) for s in sources], role
+    # 받기는 큐·구독만, 보내기는 큐·토픽만 대상으로 합니다.
+    for g in grants:
+        assert g["right"] in {"receive", "send"} and ("queue" in g) != ("topic" in g), g
+        assert ("subscription" in g) == (g["right"] == "receive" and "topic" in g), g
+    assert len({json.dumps(g, sort_keys=True) for g in grants}) == len(grants)
+
+
+def test_worker_bus_send_grants_follow_code_paths():
+    sends = {}
+    for g in _bus_grants():
+        if g["right"] == "send":
+            sends.setdefault(g["role"], set()).add(g.get("queue") or g["topic"])
+    # pretranslate는 번역 대상 문서를 쓰는 모든 역할(PublishingStore)이 보냅니다.
+    assert all("pretranslate" in s for s in sends.values())
+    assert sends["agent-assemble"] == sends["agent-assess"] == {"journey", "pretranslate"}
+    assert sends["monitoring"] == {"consent", "pretranslate", "grievance", "alert.raised", "flow.updated",
+                                   "repayment.updated"}
+    # 신청 outbox를 비우는 역할(여정·철회·job-wake)은 outbox의 모든 대상 큐에 보냅니다.
+    assert sends["journey"] == sends["consent"] == sends["wake"] == {"journey", "agent-assemble", "agent-assess", "consent",
+                                                 "pretranslate", "consent.events"}
+
+
+def test_worker_identities_have_no_namespace_bus_role():
+    [sb] = [m for m in _resources(_compile(INFRA / "resources.bicep")) if m.get("name") == "servicebus"]
+    params = sb["properties"]["parameters"]
+    namespace = json.dumps(params["roleAssignments"])
+    assert "outputs.apps" in namespace and not [w for w in ("wk", "wake") if f"outputs.{w}" in namespace]
+    entity = json.dumps(params["entityRoleAssignments"])
+    assert "variables('workerBusGrants')" in entity and "role').sbReceiver" in entity and "role').sbSender" in entity
+
+
+def test_entity_scoped_bus_role_assignments(closed, variant):
+    scoped = {(r["scope"].split("/namespaces/", 1)[1].split("/", 1)[1],
+               r["properties"]["roleDefinitionId"].rsplit("/", 1)[-1])
+              for r in closed.of_type("Microsoft.Authorization/roleAssignments")
+              if "/namespaces/" in r.get("scope", "") and r["scope"].count("/") > 8}
+    receiver, sender = "4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0", "69a216fc-b8fb-44d8-bc22-1f3c2cd27a39"
+    assert ("queues/agent-assess", receiver) in scoped and ("queues/agent-assess", sender) in scoped
+    assert ("topics/flow.updated/subscriptions/early-warning", receiver) in scoped
+    assert ("topics/consent.events", sender) in scoped
+    assert not [s for s in scoped if s[0].startswith("topics/") and s[1] == receiver and "/subscriptions/" not in s[0]]
+    # 버스를 끄면 엔터티도 권한도 없습니다.
+    assert not [r for r in variant.of_type("Microsoft.Authorization/roleAssignments")
+                if "/queues/" in r.get("scope", "") or "/topics/" in r.get("scope", "")]
 
 
 def test_sandbox_disk_id_reaches_workers_only_when_set(expand_azd, closed):
