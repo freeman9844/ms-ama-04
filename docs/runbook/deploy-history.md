@@ -1654,3 +1654,26 @@ python -m ops smoke
 - **확인하지 못한 것:** 앞으로 6시간 안에 만료되는 동의가 없어(보관 기간 365일) 자연 만료 타이머(`lifecycle.wake_at`) 경로는 보지 못했습니다. `expire_now`가 같은 inbox → `job-wake` 경로를 대신 확인했습니다.
 - **관찰:** 리비전 교체 때 `ScaledObjectCheckFailed`("Target resource doesn't exist")가 잠깐 났다가 사라졌습니다. resume 뒤 콘솔 리비전 `ca-console--0000108`은 정상이었고 `/healthz`가 200을 반환했습니다.
 - **끝 상태:** 창 닫힘. `SERVICEBUS_ENABLED=true`, `SERVICEBUS_DRAINING=false`. 네임스페이스 Premium·Active. 함수 앱은 `Stopped`. App Gateway `agw-amalend`는 실행 중(`Running`)입니다.
+
+## 2026-12-19 신용 평가 동시성 상한(R21) 적용과 재측정(PR #132)
+
+- **원인 진단(읽기 전용):** T15 회차 `load-20261219003724`의 SLO2는 95.0%였습니다.
+  - `analyst_unavailable` 2건은 런타임 탓이었습니다. `wk-agent-assess`가 7복제본까지 늘었고 복제본마다 리시버가 2개라, 신용 평가가 동시에 14건 돌았습니다(Durable 시절 8\~9건). 이 때문에 APIM `gw-analyst`의 `llm-token-limit`(250,000 TPM)에서 429가 447건(분당 최대 87) 났고, 분석가 호출이 재시도 3회를 다 쓰고 실패했습니다.
+  - `review_not_passed` 3건은 LLM 변동으로 봤습니다.
+  - 재배달이나 stale 재전송으로 인한 중복 실행은 없었습니다.
+- **적용:** 11:15 `azdenv.provision`(5분 11초)으로 R21(`01be951`, `wk-agent-assess` `maxReplicas` 20 → 4)을 반영했습니다.
+  - what-if의 실질 변경은 이것 하나였습니다.
+  - 새 리비전은 `wk-agent-assess--0000005`(min 0·max 4)입니다. 다른 워커·콘솔(`ca-console--0000108`) 리비전은 그대로입니다.
+  - 콘솔 `/healthz`는 200을 반환했고 App Gateway 백엔드는 Healthy입니다. 함수 앱은 `Stopped` 그대로입니다.
+- **재측정:** 11:22 `ops load --budget 20`(1,120초, `job-ops-3kj8s5f`, `load-20261219022222`) → `ops metrics`(33초).
+  - SLO1 p95 2.7분(도달 48/48): 충족.
+  - SLO2 100.0%(96/96, 첫 시도 통과 48/48): 충족.
+  - 비용: 건당 AI $0.2430(합계 $11.6632).
+  - `gw-analyst` 429: 7건(11:36 한 분). 모두 클라이언트 재시도 안에서 해소됐습니다.
+  - assess: 최대 동시 6, 소요 p50 64.7초·p95 138.4초.
+  - 최대 복제본: `wk-agent-assess` 3, `wk-monitoring` 5, `wk-agent-assemble` 2, `wk-journey` 1, `wk-consent` 0. 11:45:20에 모두 0으로 돌아왔습니다(마지막 도달 약 5분 뒤).
+  - 공정성: 업종 25.0%p로 경보.
+  - 중복 실행: 0건.
+  - 상세는 `ops/reports/load-20261219022222/scale.md`에 있습니다.
+- **주의:** 검토 문제 라운드가 17개(직전 41, Durable 27)로 줄었습니다. 비용 감소에는 LLM 변동도 섞여 있습니다.
+- **끝 상태:** 창 닫힘. `SERVICEBUS_ENABLED=true`, `SERVICEBUS_DRAINING=false`. pause는 하지 않았습니다. App Gateway `agw-amalend`는 실행 중(`Running`)으로, 손대지 않았습니다.
