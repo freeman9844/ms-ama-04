@@ -22,6 +22,12 @@ param operatorPrincipalId string = ''
 @description('false면 Service Bus를 배포하지 않습니다(pause 상태).')
 param serviceBusEnabled bool = true
 
+@description('pause 1단계(azd env SERVICEBUS_DRAINING=true): 생산자(콘솔·운영·smoke Job)만 버스를 끄고 워커·job-wake가 남은 메시지를 처리합니다. 네임스페이스는 남습니다.')
+param serviceBusDraining bool = false
+
+@description('pause 펜스(azd env SERVICEBUS_FENCED=true, 판정 R22): job-wake도 버스를 끕니다. 철회·동의 타이머는 신청 outbox(Cosmos)에만 남고 resume 뒤 첫 job-wake가 보냅니다. 워커는 버스를 유지합니다.')
+param serviceBusFenced bool = false
+
 @description('false면 Foundry 프로젝트 capability host 배포를 건너뜁니다(최초 배포 이후).')
 param deployCapabilityHost bool = true
 
@@ -52,6 +58,12 @@ param consoleImage string = ''
 
 @description('평가 Job 이미지. 비면 자리표시 이미지(ops deploy eval 전).')
 param evalImage string = ''
+
+@description('Service Bus 워커·job-wake 런타임 이미지. 비면 자리표시 이미지(ops deploy runtime 전).')
+param runtimeImage string = ''
+
+@description('분석 코드 실행 Sandbox 디스크 리소스 ID(azd env SANDBOX_DISK_ID). python3가 있는 이미지여야 합니다. 비면 sandbox 기본 디스크를 씁니다.')
+param sandboxDiskId string = ''
 
 @description('심사역 콘솔 접속 허용 IPv4(App Gateway WAF 규칙, ops window open이 설정, close 후에도 유지). 비면 콘솔 진입을 막습니다.')
 param consoleIp string = ''
@@ -141,6 +153,8 @@ module resources 'resources.bicep' = {
     acrPublic: acrPublic
     operatorPrincipalId: operatorPrincipalId
     serviceBusEnabled: serviceBusEnabled
+    serviceBusDraining: serviceBusDraining
+    serviceBusFenced: serviceBusFenced
     deployCapabilityHost: deployCapabilityHost
     modelDeployments: modelDeployments
     mockConsentSecret: mockConsentSecret
@@ -149,6 +163,8 @@ module resources 'resources.bicep' = {
     mockapiImage: mockapiImage
     consoleImage: consoleImage
     evalImage: evalImage
+    runtimeImage: runtimeImage
+    sandboxDiskId: sandboxDiskId
     consoleIp: consoleIp
     consoleIpFilter: consoleIpFilter
     consoleDemoPassword: consoleDemoPassword
@@ -202,6 +218,13 @@ output FUNCTION_APP_NAME string = resources.outputs.FUNCTION_APP_NAME
 output SMOKE_JOB_NAME string = resources.outputs.SMOKE_JOB_NAME
 output EVAL_JOB_NAME string = resources.outputs.EVAL_JOB_NAME
 output OPS_JOB_NAME string = resources.outputs.OPS_JOB_NAME
+output WK_JOURNEY_APP_NAME string = resources.outputs.WK_JOURNEY_APP_NAME
+output WK_ASSEMBLE_APP_NAME string = resources.outputs.WK_ASSEMBLE_APP_NAME
+output WK_ASSESS_APP_NAME string = resources.outputs.WK_ASSESS_APP_NAME
+output WK_CONSENT_APP_NAME string = resources.outputs.WK_CONSENT_APP_NAME
+output WK_MONITORING_APP_NAME string = resources.outputs.WK_MONITORING_APP_NAME
+output WAKE_JOB_NAME string = resources.outputs.WAKE_JOB_NAME
+output SANDBOX_GROUP_NAME string = resources.outputs.SANDBOX_GROUP_NAME
 output APPLICATIONINSIGHTS_RESOURCE_ID string = resources.outputs.APPLICATIONINSIGHTS_RESOURCE_ID
 output EVAL_REPORTS_CONTAINER string = resources.outputs.EVAL_REPORTS_CONTAINER
 

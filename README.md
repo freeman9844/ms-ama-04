@@ -13,15 +13,15 @@ Case Study 18 캡스톤 데모다. **은행·카드 기록만으로는 대출이
 | 1. 평가 데이터(핵심) | 은행·카드·재무제표 중심이라 서류 없고 이력 짧은 셀러는 대출 자체가 어렵고, 매출의 질·정산 시차·선정산 양도는 보이지 않는다 | 마켓 정산 원장·판매 성과를 동의 범위 안에서 심사 근거로 통합한다 |
 | 2. 통제·동의 공백 | AI 도입 시 설명·이의·결정권과 마켓 데이터 동의·보존 통제가 필요하다 | 규칙은 코드(결정론 정책 엔진), 결정은 심사역, 동의·근거 증적은 남긴다 |
 | 3. 소액 심사 속도 | 수작업 2주라 운영 자금이 급한 셀러가 이탈한다(목표 48시간) | 4종 데이터 수집·대사·의견 작성을 분 단위로 자동화한다 |
-| 4. 소액 원가(실현 제약) | $6,000 대출마다 수작업 정밀 심사($3,500 가정)를 넣으면 성립하지 않는다 | 에이전트 자동화로 건당 기술 비용을 낮춘다(월 1,000건 계산 약 $1.48/건, 인건비 제외, 2026-12-09) |
+| 4. 소액 원가(실현 제약) | $6,000 대출마다 수작업 정밀 심사($3,500 가정)를 넣으면 성립하지 않는다 | 에이전트 자동화로 건당 기술 비용을 낮춘다(월 1,000건 계산 약 $1.50/건, 인건비 제외, 2026-12-19) |
 
 마켓 협업·데이터 제공은 사업 모델 가정이고 데모는 합성 Mock API다. 자세히: [문제와 이해관계자](docs/business-case.md#문제와-이해관계자) · [세 주체의 가치](docs/business-case.md#세-주체의-가치제언) · [사업 대안 비교](docs/business-case.md#사업-대안-비교)
 
 ## 아키텍처 한눈에
 
-[![AMALend Azure 아키텍처 v5(USD 심사, 식별자 익명화): 심사역 콘솔, 대출 단계를 조율하는 Durable Functions, APIM AI 게이트웨이(에이전트별 연결·Decision-1.1 분류 API), 9개 Foundry 에이전트와 결정적 데이터 수집의 연결 관계](docs/diagrams/architecture-v5-en-agents/01-amalend-agents-en.png)](docs/diagrams/architecture-v5-en-agents/01-amalend-agents-en.png)
+[![AMALend Azure 아키텍처 v5(USD 심사, 식별자 익명화, 2026-12-19 Service Bus 전환 전 그림): 심사역 콘솔, 대출 단계를 조율하는 Durable Functions, APIM AI 게이트웨이(에이전트별 연결·Decision-1.1 분류 API), 9개 Foundry 에이전트와 결정적 데이터 수집의 연결 관계](docs/diagrams/architecture-v5-en-agents/01-amalend-agents-en.png)](docs/diagrams/architecture-v5-en-agents/01-amalend-agents-en.png)
 
-편집형 소스: [YAML](docs/diagrams/architecture-v5-en-agents/amalend-architecture-agents-en.yaml) · [PPTX](docs/diagrams/architecture-v5-en-agents/amalend-architecture-agents-en.pptx). 현행 AI 에이전트는 9개이고 USD 데이터 수집(`data-collect`)은 LLM 없는 결정적 코드다([에이전트](docs/agents.md#데이터-수집결정적-l3)). 추심은 저위험 첫 연체 자동 발송·고위험 심사역 승인(단계 자율), 사전 동의(`aa-v1`) 고객은 2·3단계 상환 자동 조정(콘솔 철회 가능)을 적용한다([ADR-013](docs/adr/ADR-013-agent-autonomy-mapping.md)).
+편집형 소스: [YAML](docs/diagrams/architecture-v5-en-agents/amalend-architecture-agents-en.yaml) · [PPTX](docs/diagrams/architecture-v5-en-agents/amalend-architecture-agents-en.pptx). 이 그림은 Durable Functions 시기다. 2026-12-19부터 대출 단계는 Service Bus 큐·토픽과 Container Apps 워커 5개(최소 0, KEDA)·1분 주기 `job-wake`가 조율하고, Functions 앱은 정지한 채 되돌리기용으로 남겨 두었다([ADR-014](docs/adr/ADR-014-servicebus-aca-runtime.md), [아키텍처](docs/architecture.md#상태-그래프)). 현행 AI 에이전트는 9개이고 USD 데이터 수집(`data-collect`)은 LLM 없는 결정적 코드다([에이전트](docs/agents.md#데이터-수집결정적-l3)). 추심은 저위험 첫 연체 자동 발송·고위험 심사역 승인(단계 자율), 사전 동의(`aa-v1`) 고객은 2·3단계 상환 자동 조정(콘솔 철회 가능)을 적용한다([ADR-013](docs/adr/ADR-013-agent-autonomy-mapping.md)).
 
 인프라 관점(이력): [as-built 구성도](docs/diagrams/architecture-v4-en/01-amalend-asbuilt-en.png) · [이전 v4 에이전트 구성도](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)(당시 에이전트 10개, 현재 Foundry 에이전트 9개 + 결정적 수집). 사실의 기준은 `spec.md`·`facts.json` 및 `docs/architecture.md`다.
 
@@ -44,7 +44,7 @@ azd env new amalend --location koreacentral --subscription <구독 ID>
 azd provision --no-prompt                 # 최초 프로비저닝
 python -m ops window open --acr           # 배포 창: 운영자 IP만 잠시 허용 + 최초에는 인증서·게이트웨이 생성
 python -m ops smoke                       # Private Endpoint 경로 + 콘솔 관문 검증(게이트웨이가 있어야 함)
-python -m ops deploy all                  # 이미지 4종 + Functions 코드
+python -m ops deploy all                  # 이미지 5종(Service Bus 워커 runtime 포함) + Functions 코드(되돌리기용)
 python -m ops window close                # 작업 뒤 반드시 닫기
 azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/ (자체 서명 인증서 경고는 넘긴다)
 ```
@@ -65,7 +65,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [비즈니스 케이스](docs/business-case.md) | 마켓 셀러 데이터 논지·네 가지 한계와 요구사항, 이해관계자·사업 목표와 데모 측정값 대조, 단위 경제, 미추진 비용, 사업 대안, 세 주체 가치, 파일럿 지표 |
 | [아키텍처](docs/architecture.md) | 컨테이너·네트워크·신청 흐름·사후 흐름·계약·장애 도메인·확장 경로 |
 | [에이전트](docs/agents.md) | 에이전트별 역할·도구·가드레일과 공통 런타임 |
-| [ADR 색인](docs/adr/README.md) | 아키텍처 결정 기록 ADR-001\~013(오케스트레이션·모델 배포·결정론 정책·네트워크·인증·AI 게이트웨이·App Gateway WAF 진입·USD 단일 상품과 i18n·에이전트 자율 수준 등) |
+| [ADR 색인](docs/adr/README.md) | 아키텍처 결정 기록 ADR-001\~014(오케스트레이션·모델 배포·결정론 정책·네트워크·인증·AI 게이트웨이·App Gateway WAF 진입·USD 단일 상품과 i18n·에이전트 자율 수준·Service Bus + ACA 런타임 등) |
 | [위협 모델](docs/security/threat-model.md) | STRIDE + AI 위험, 통제와 잔여 위험 |
 | [비용 모델](docs/cost-model.md) | 건당 AI 비용·월 고정비·월 물량별 건당 총비용 |
 | [한계와 운영 전환](docs/limitations.md) | as-built 한계, 상위 Spec 위험 현황, 운영 전환 체크리스트 |
@@ -100,7 +100,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 |---|---|---|
 | P1 | 도메인 코어(계약·정책 엔진·Mock API) | [Plan](docs/superpowers/plans/2026-10-31-p1-domain-core.md) |
 | P2 | Azure 인프라(VNet·Private Endpoint·Foundry) | [Plan](docs/superpowers/plans/2026-10-31-p2-azure-infra.md) |
-| P3 | 신청 여정(Durable 오케스트레이터) | [Plan](docs/superpowers/plans/2026-10-31-p3-application-journey.md) |
+| P3 | 신청 여정(Durable 오케스트레이터, 2026-12-19 Service Bus 워커로 전환) | [Plan](docs/superpowers/plans/2026-10-31-p3-application-journey.md) |
 | P4a | 심사 에이전트 | [Plan](docs/superpowers/plans/2026-10-31-p4a-underwriting-agents.md) |
 | P4b | 심사역 콘솔 | [Plan](docs/superpowers/plans/2026-11-01-p4b-officer-console.md) |
 | P5a | 조기경보·추심 | [Plan](docs/superpowers/plans/2026-11-01-p5a-early-warning-collections.md) |
@@ -144,3 +144,4 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | 발표 덱·데모 녹화 | 덱 35장 → 40장(본편 27·부록 13, 영문 콘솔 실제 화면·시스템 상태 장)(PR #81), 사후 모니터링 데모 영상 녹화 플레이북(PR #82), 개별 데모 녹화 가이드·Mapo Snack Box E2E 한글 자막 대본(PR #83) | [발표 스크립트](docs/deck/capstone.script.md) · [영상 녹화 플레이북](docs/demo/postloan-video-spec.md) · [녹화 가이드](docs/demo/recording/README.md) · [녹화 가이드 Spec](docs/superpowers/specs/2026-12-04-modular-demo-recording-guides-design.md) · [자막 Spec](docs/superpowers/specs/2026-12-06-snackbox-ko-subtitles-design.md) |
 | 전체 리뷰 반영 | Container Apps `/healthz` 프로브 3종, CI ruff·`az bicep lint`·야간 `tests/infra`(PR #85), 주차 저장 etag 동시성(PR #86), 콘솔 언어 전환 405·KST 표시·데모 로그인 시도 제한(PR #87), 문서 정합성·배포 기록·ruff 수정(PR #84, #88\~89) | [기록](docs/runbook/deploy-history.md#2026-12-07-전체-리뷰-수정-배포pr-8487-프로비저닝-포함) |
 | 영문 덱·비즈니스 케이스 | 발표 장표 영문판(PR #90), README·비즈니스 케이스를 "마켓 셀러 데이터로 심사한다" 논지와 네 가지 한계로 정렬(PR #91) | [영문 장표](docs/deck/capstone.en.pptx) · [비즈니스 케이스](docs/business-case.md) · [Spec](docs/superpowers/specs/2026-12-08-business-case-thesis-design.md) |
+| Service Bus + ACA 런타임 | Durable Functions → Service Bus 큐·토픽 + Container Apps 워커 5개·`job-wake` 전환(2026-12-19 컷오버, Durable 349건 이전·smoke 34/34), pause 드레인·pause 중 동의 처리, 분석가 동시성 상한(R21), ACA Sandboxes 비교(기본 `foundry` 유지). Functions 코드는 되돌리기용으로 유지(PR #132) | [ADR-014](docs/adr/ADR-014-servicebus-aca-runtime.md) · [Spec](docs/superpowers/specs/2026-12-18-durable-to-servicebus-aca-design.md) · [기록](docs/runbook/deploy-history.md#2026-12-19-durable--service-busaca-런타임-컷오버pr-132-308ebde) |

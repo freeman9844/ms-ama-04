@@ -7,6 +7,7 @@ probe(2026-10-31)로 확인한 REST 형태만 쓴다.
 도구는 이 프로세스 안에서 실행하고, 도구 예외 내용은 모델에 보내지 않는다.
 """
 
+import hashlib
 import json
 import logging
 import math
@@ -19,6 +20,8 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from agents.sandbox import is_sandbox_target
+
 AGENTS_API_VERSION = "v1"
 ToolHandler = Callable[[dict[str, Any]], dict[str, Any]]
 Register = Callable[[str, list[str]], None]
@@ -26,6 +29,8 @@ Register = Callable[[str, list[str]], None]
 CONTAINER_INPUT = "container_id"
 CONTAINER_TEMPLATE = "{{container_id}}"
 CONTAINER_EXPIRES_AFTER = {"anchor": "last_active_at", "minutes": 20}
+# ANALYST_CODE_RUNTIME=sandbox의 함수 도구 이름. 이 도구가 있으면 컨테이너 대신 Sandbox를 연다.
+RUN_PYTHON = "run_python"
 
 log = logging.getLogger(__name__)
 
@@ -118,6 +123,10 @@ class AgentSpec:
     def uses_container_template(self) -> bool:
         return any(t.get("type") == "code_interpreter" and t.get("container") == CONTAINER_TEMPLATE for t in self.tools)
 
+    @property
+    def uses_sandbox(self) -> bool:
+        return any(t.get("type") == "function" and t.get("name") == RUN_PYTHON for t in self.tools)
+
     def definition(self) -> dict[str, Any]:
         definition: dict[str, Any] = {
             "kind": "prompt",
@@ -178,6 +187,14 @@ class AgentRun:
                 {"name": c.name, "arguments": c.arguments, "error": c.output.get("error")} for c in self.tool_calls
             ],
         }
+
+
+def _code_digest(args: dict[str, Any]) -> dict[str, Any]:
+    """run_python 코드 본문은 기록하지 않는다(가명 값이 들어갈 수 있다). 길이와 해시만 남긴다."""
+    code = args.get("code")
+    if not isinstance(code, str):
+        return {}
+    return {"code_chars": len(code), "code_sha256": hashlib.sha256(code.encode("utf-8")).hexdigest()}
 
 
 def _tokens(response: dict[str, Any]) -> int:
@@ -291,6 +308,7 @@ class FoundryAgents:
         timeout: float = 120.0,
         sleep: Callable[[float], None] = time.sleep,
         retry_throttle: bool = True,
+        sandbox: Any | None = None,
     ) -> None:
         self._base = project_endpoint.rstrip("/")
         self._token = token
@@ -299,6 +317,8 @@ class FoundryAgents:
         # False면 429·연결 오류를 다시 보내지 않고 바로 올린다(게이트웨이 프로브).
         self._retry_throttle = retry_throttle
         self._versions: dict[tuple[str, str], str] = {}
+        # run_python 도구를 실행할 SandboxRunner. 없으면 run_python을 쓰는 에이전트는 실행 전에 실패한다.
+        self._sandbox = sandbox
 
     def _request(self, method: str, path: str, body: Any) -> httpx.Response:
         return self._client.request(
@@ -373,10 +393,13 @@ class FoundryAgents:
         max_rounds: int = 6,
         register: Register | None = None,
     ) -> AgentRun:
+        if spec.uses_sandbox and self._sandbox is None:
+            raise AgentError("sandbox_disabled")
         version = self.ensure_agent(spec)
         conversation_id = self._call("POST", "/openai/v1/conversations", {}, throttle_retries=spec.throttle_retries)["id"]
         containers: list[str] = []
         container_id: str | None = None
+        sandbox_target: str | None = None
         with self._tagged(conversation_id, containers):
             if spec.uses_container_template:
                 created = self._call(
@@ -390,6 +413,13 @@ class FoundryAgents:
                 if not isinstance(container_id, str) or not container_id:
                     raise AgentError("Incomplete container creation")
                 containers.append(container_id)
+            elif spec.uses_sandbox:
+                # 컨테이너 생성 자리. 대상은 containers에 같이 넣어 register·정리·삭제 증명이 똑같이 다룬다.
+                try:
+                    sandbox_target = self._sandbox.open()
+                except Exception as e:  # noqa: BLE001 - 원인 문구(ID 포함 가능)는 메시지에 넣지 않는다
+                    raise AgentError(f"sandbox_open_failed: {type(e).__name__}") from e
+                containers.append(sandbox_target)
         if register is not None:
             try:
                 register(conversation_id, list(containers))
@@ -401,7 +431,18 @@ class FoundryAgents:
                 self.delete_conversation(conversation_id)
                 raise
         with self._tagged(conversation_id, containers):
+            if sandbox_target is not None:
+                handlers = {**handlers, RUN_PYTHON: self._run_python_handler(sandbox_target)}
             return self._loop(spec, version, conversation_id, input_text, handlers, max_rounds, containers, container_id)
+
+    def _run_python_handler(self, target: str) -> ToolHandler:
+        def run_python(args: dict[str, Any]) -> dict[str, Any]:
+            code = args.get("code")
+            if not isinstance(code, str) or not code.strip():
+                return {"error": "invalid_arguments"}
+            return self._sandbox.run_python(target, code)
+
+        return run_python
 
     @staticmethod
     @contextmanager
@@ -414,7 +455,12 @@ class FoundryAgents:
             raise AgentError(f"예상치 못한 오류: {type(e).__name__}", conversation_id, tuple(containers)) from e
 
     def delete_container(self, container_id: str) -> bool:
-        """Code Interpreter 컨테이너(가명 집계 데이터가 올라간 곳)를 즉시 삭제한다. 실패해도 예외 없음."""
+        """Code Interpreter 컨테이너(가명 집계 데이터가 올라간 곳)를 즉시 삭제한다. 실패해도 예외 없음.
+
+        "sandbox:<id>" 대상은 SandboxRunner로 지운다.
+        """
+        if is_sandbox_target(container_id):
+            return bool(self._sandbox.delete(container_id)) if self._sandbox is not None else False
         try:
             return bool(self._call("DELETE", f"/openai/v1/containers/{container_id}").get("deleted"))
         except AgentError:
@@ -443,6 +489,8 @@ class FoundryAgents:
 
     def container_exists(self, container_id: str) -> bool | None:
         """Only a 404 from this container's endpoint confirms absence."""
+        if is_sandbox_target(container_id):
+            return self._sandbox.exists(container_id) if self._sandbox is not None else None
         status = self._status("GET", f"/openai/v1/containers/{container_id}")
         if status == 404:
             return False
@@ -460,7 +508,8 @@ class FoundryAgents:
         container_id: str | None = None,
     ) -> AgentRun:
         ref = {"type": "agent_reference", "name": spec.name}
-        itemized = any(tool.get("type") == "code_interpreter" for tool in spec.tools)
+        # Sandbox 경로도 같은 응답 항목 검사·컨테이너 수집을 거친다(스펙 5.8).
+        itemized = spec.uses_sandbox or any(tool.get("type") == "code_interpreter" for tool in spec.tools)
         if version:
             # 이 프로세스가 만든 버전에 고정한다. 이름만 쓰면 최신 버전이라 배포 중 옛 인스턴스가 새 지시문으로 돈다.
             ref["version"] = version
@@ -493,6 +542,8 @@ class FoundryAgents:
             outputs = []
             for call in pending:
                 args, result = self._invoke(call, handlers)
+                if call.get("name") == RUN_PYTHON and spec.uses_sandbox:
+                    args = _code_digest(args)
                 tool_calls.append(ToolCall(call.get("name", ""), args, result))
                 outputs.append(
                     {

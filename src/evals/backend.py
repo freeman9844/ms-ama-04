@@ -11,6 +11,7 @@ import httpx
 
 from agents.gateway import decision_base
 from agents.runtime import FoundryAgents
+from agents.sandbox import SANDBOX_SCOPE, SandboxRunner, sandbox_from_env
 from agents.txn_classify import DecisionClient
 from evals.fake import FakeAzure
 from evals.metering import RETRY_STATUS, Meter, MeteredTransport
@@ -68,6 +69,8 @@ class Backend:
     client: httpx.Client
     fake: FakeAzure | None = None
     info: dict[str, Any] = field(default_factory=dict)
+    # 분석가 계산 도구(ANALYST_CODE_RUNTIME). 평가 suite가 assess에 넘기고 리포트에 남긴다.
+    analyst_code_runtime: str = "foundry"
 
     def close(self) -> None:
         self.client.close()
@@ -81,16 +84,24 @@ def _client(meter: Meter, inner: httpx.BaseTransport | None, sleep: Callable[[fl
     return httpx.Client(transport=MeteredTransport(meter, inner, **kw), timeout=TIMEOUT_S)
 
 
-def fake_backend(meter: Meter, models: Models, *, retry_throttle: bool = True) -> Backend:
-    """retry_throttle=False면 transport·FoundryAgents 모두 429를 재시도하지 않는다(게이트웨이 프로브)."""
+def fake_backend(meter: Meter, models: Models, *, retry_throttle: bool = True, analyst_code_runtime: str = "foundry",
+                 sandbox: SandboxRunner | None = None) -> Backend:
+    """retry_throttle=False면 transport·FoundryAgents 모두 429를 재시도하지 않는다(게이트웨이 프로브).
+
+    가짜 에뮬레이터에는 Sandbox가 없다. sandbox 런타임은 sandbox 러너(테스트 가짜)를 받을 때만 쓴다.
+    """
+    if analyst_code_runtime == "sandbox" and sandbox is None:
+        raise ValueError("ANALYST_CODE_RUNTIME=sandbox is not available with --fake")
     fake = FakeAzure()
     client = _client(meter, httpx.MockTransport(fake), sleep=lambda _: None, retry_throttle=retry_throttle)
     return Backend(
-        agents=FoundryAgents(FAKE_ENDPOINT, lambda: "fake", client=client, retry_throttle=retry_throttle),
+        agents=FoundryAgents(FAKE_ENDPOINT, lambda: "fake", client=client, retry_throttle=retry_throttle,
+                             sandbox=sandbox),
         decider=DecisionClient(FAKE_ENDPOINT, models.decision, lambda: "fake", client=client, retries=0),
         client=client,
         fake=fake,
-        info={"mode": "fake"},
+        info={"mode": "fake", "analyst_code_runtime": analyst_code_runtime},
+        analyst_code_runtime=analyst_code_runtime,
     )
 
 
@@ -102,14 +113,17 @@ def azure_backend(meter: Meter, models: Models, env: Mapping[str, str] = os.envi
     credential: Any = (
         ManagedIdentityCredential(client_id=env["AZURE_CLIENT_ID"]) if env.get("AZURE_CLIENT_ID") else AzureCliCredential()
     )
+    # 오케스트레이터(agent_settings)와 같은 해석이다. sandbox인데 설정이 없으면 foundry로 떨어지지 않고 실패한다.
+    code_runtime, sandbox = sandbox_from_env(env, CachedToken(credential, SANDBOX_SCOPE))
     client = _client(meter, None, retry_throttle=retry_throttle)
     return Backend(
         agents=FoundryAgents(env["AI_PROJECT_ENDPOINT"], CachedToken(credential, FOUNDRY_SCOPE), client=client,
-                             retry_throttle=retry_throttle),
+                             retry_throttle=retry_throttle, sandbox=sandbox),
         decider=DecisionClient(
             decision_base(env), models.decision, CachedToken(credential, COGNITIVE_SCOPE), client=client,
             retries=0,  # MeteredTransport가 같은 정책으로 재시도하고 시도 수를 계량한다
         ),
         client=client,
-        info={"mode": "azure", "project_endpoint": env["AI_PROJECT_ENDPOINT"]},
+        info={"mode": "azure", "project_endpoint": env["AI_PROJECT_ENDPOINT"], "analyst_code_runtime": code_runtime},
+        analyst_code_runtime=code_runtime,
     )

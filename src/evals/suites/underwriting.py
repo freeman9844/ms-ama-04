@@ -118,8 +118,10 @@ def run_case(
     names = entities(c.case)
     key = attempt_id or c.case_id
     start = len(runner.runs)
+    code_runtime = getattr(runner, "analyst_code_runtime", "foundry")
     with meter.scope(suite=suite, config=model, case=key, entities=names):
-        result = assess(ctx, runner=runner, analyst_model=model, reviewer_model=reviewer_model)
+        result = assess(ctx, runner=runner, analyst_model=model, reviewer_model=reviewer_model,
+                        **({} if code_runtime == "foundry" else {"analyst_code_runtime": code_runtime}))
     rounds = result.record["rounds"]
     first, final = _grounding(rounds)
     drafts = runner.outputs(start=start, suite=suite, config=model, case=key, agent=ANALYST_AGENT)

@@ -16,7 +16,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import xml.sax.saxutils
+import uuid
 from dataclasses import dataclass
 from typing import Callable
 
@@ -25,6 +25,9 @@ AUDIENCE_FOUNDRY = "https://ai.azure.com"
 AUDIENCE_STORAGE = "https://storage.azure.com"
 AUDIENCE_KEYVAULT = "https://vault.azure.net"
 AUDIENCE_SERVICEBUS = "https://servicebus.azure.net"
+# 인라인 실행이라 journey.wake·shared.consent_inbox의 큐 이름을 import하지 않고 같은 값을 둔다.
+JOURNEY_QUEUE = "journey"
+CONSENT_QUEUE = "consent"
 # 인라인 실행(stdlib만)이라 shared.contracts.USD_V1을 import하지 않고 같은 값을 둔다.
 E2E_PRODUCT = {"product_version": "usd-v1", "currency": "USD", "language": "en"}
 E2E_REQUESTED_CENTS = 500_000
@@ -202,13 +205,17 @@ def check_health(url: str, http: Http) -> str:
     return str(body.get("rules_version", "ok"))
 
 
-def enqueue(cfg: dict, http: Http, token: TokenProvider, queue: str, message: dict) -> None:
-    """Storage Queue에 JSON 원문을 넣습니다(host.json messageEncoding: none)."""
-    text = xml.sax.saxutils.escape(json.dumps(message))
-    body = f"<QueueMessage><MessageText>{text}</MessageText></QueueMessage>".encode("utf-8")
-    headers = {**_bearer(token(AUDIENCE_STORAGE)), "x-ms-version": "2023-11-03", "Content-Type": "application/xml"}
-    expect(http("POST", f"https://{cfg['queue_host']}/{queue}/messages", headers, body), 201,
-           what=f"queue {queue}")
+def enqueue(cfg: dict, http: Http, token: TokenProvider, queue: str, message: dict, *,
+            message_id: str, session_id: str | None = None) -> None:
+    """Service Bus 큐에 JSON 메시지를 넣습니다(REST, BrokerProperties로 MessageId·SessionId 지정)."""
+    if not cfg.get("servicebus_host"):
+        raise CheckFailed(f"Service Bus가 꺼져 있어(pause) {queue} 큐에 보낼 수 없습니다")
+    properties = {"MessageId": message_id}
+    if session_id is not None:
+        properties["SessionId"] = session_id
+    headers = {**_bearer(token(AUDIENCE_SERVICEBUS), json_body=True), "BrokerProperties": json.dumps(properties)}
+    expect(http("POST", f"https://{cfg['servicebus_host']}/{queue}/messages", headers, _json(message)), 201,
+           what=f"servicebus queue {queue}")
 
 
 def read_doc(cfg: dict, http: Http, token: TokenProvider, container: str, doc_id: str) -> dict | None:
@@ -257,9 +264,10 @@ def check_journey(cfg: dict, http: Http, token: TokenProvider, sleep: Callable[[
 
     사후 26주 재생(LLM 비용·수 분)은 smoke에서 돌리지 않습니다. 콘솔의 재생 버튼으로 시연합니다.
     """
-    enqueue(cfg, http, token, cfg["start_queue"], {
+    enqueue(cfg, http, token, JOURNEY_QUEUE, {
         **E2E_PRODUCT, "application_id": application_id, "applicant_id": cfg["e2e_applicant"],
-        "requested_amount_cents": E2E_REQUESTED_CENTS, "requested_tenor_months": E2E_TENOR_MONTHS})
+        "requested_amount_cents": E2E_REQUESTED_CENTS, "requested_tenor_months": E2E_TENOR_MONTHS},
+        message_id=f"start:{application_id}", session_id=application_id)
 
     def read() -> dict | None:
         return read_application(cfg, http, token, application_id)
@@ -273,8 +281,9 @@ def check_journey(cfg: dict, http: Http, token: TokenProvider, sleep: Callable[[
         raise CheckFailed(f"심사 에이전트 결과 없음: flags={doc.get('flags')} run={doc.get('assessment_run')}")
     review = assessment["review"]
     amount = min(E2E_REQUESTED_CENTS, int(policy["max_amount_cents"]))
-    enqueue(cfg, http, token, cfg["decision_queue"], {"application_id": application_id, "decision": {
-        **E2E_PRODUCT, "decision": "approve", "officer_id": "smoke", "amount_cents": amount, "reason": "smoke e2e"}})
+    enqueue(cfg, http, token, JOURNEY_QUEUE, {"application_id": application_id, "decision": {
+        **E2E_PRODUCT, "decision": "approve", "officer_id": "smoke", "amount_cents": amount, "reason": "smoke e2e"}},
+        message_id=f"decision:{uuid.uuid4()}", session_id=application_id)
     doc = wait_for_status(read, "approved", sleep, decision_attempts)
     steps = len(doc.get("timeline", []))
     wait_for_monitoring(doc, read, sleep, decision_attempts)
@@ -299,8 +308,10 @@ def check_consent_deletion(cfg: dict, http: Http, token: TokenProvider, sleep: C
     consent_id = (doc.get("consent") or {}).get("consent_id")
     if not consent_id:
         raise CheckFailed(f"신청에 consent가 없습니다: {application_id}")
-    enqueue(cfg, http, token, cfg["consent_command_queue"], {**E2E_PRODUCT,
-        "consent_id": consent_id, "action": "expire_now", "requested_by": "smoke", "application_id": application_id})
+    # inbox를 거치지 않으므로 consent-cmd: 접두사(inbox 처리 표시)를 쓰지 않는다.
+    enqueue(cfg, http, token, CONSENT_QUEUE, {**E2E_PRODUCT,
+        "consent_id": consent_id, "action": "expire_now", "requested_by": "smoke", "application_id": application_id},
+        message_id=f"smoke-consent:{uuid.uuid4()}", session_id=consent_id)
     proof = None
     for _ in range(attempts):
         proof = read_doc(cfg, http, token, "deletion_proofs", consent_id)

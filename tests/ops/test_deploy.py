@@ -128,7 +128,7 @@ def test_all_builds_every_image_provisions_once_then_deploys_function(fake_runne
     runner = fake_runner(ENV)
     deploy(runner, "all", root=repo, tag="t2")
     tags = [c[c.index("-t") + 1] for c in runner.commands("az", "acr", "build")]
-    assert tags == ["policy:t2", "mockapi:t2", "console:t2", "eval:t2"]
+    assert tags == ["policy:t2", "mockapi:t2", "console:t2", "eval:t2", "runtime:t2"]
     assert runner.env["SERVICE_MOCKAPI_IMAGE_NAME"] == "acrx.azurecr.io/mockapi:t2"
     assert runner.env["SERVICE_CONSOLE_IMAGE_NAME"] == "acrx.azurecr.io/console:t2"
     assert len(runner.commands("azd", "provision")) == 1
@@ -183,6 +183,26 @@ def test_eval_image_swaps_both_jobs(fake_runner, repo):
     assert names == ["job-eval", "job-ops"]
     assert runner.commands("azd", "provision") == []
 
+
+def test_deploy_runtime_swaps_all_worker_images(fake_runner, repo):
+    workers = {"WK_JOURNEY_APP_NAME": "wk-journey", "WK_ASSEMBLE_APP_NAME": "wk-assemble",
+               "WK_ASSESS_APP_NAME": "wk-assess", "WK_CONSENT_APP_NAME": "wk-consent",
+               "WK_MONITORING_APP_NAME": "wk-monitoring", "WAKE_JOB_NAME": "job-wake"}
+    runner = (fake_runner({**ENV, **workers})
+              .on("az", "containerapp", "job", "show", results=[running_image("acrx.azurecr.io/runtime:old")])
+              .on("az", "containerapp", "show", results=[running_image("acrx.azurecr.io/runtime:old")]))
+    assert deploy(runner, "runtime", root=repo, tag="t8") == ["acrx.azurecr.io/runtime:t8"]
+    [build] = runner.commands("az", "acr", "build")
+    assert build[build.index("-f") + 1] == "src/runtime/Dockerfile"
+    assert runner.env["SERVICE_RUNTIME_IMAGE_NAME"] == "acrx.azurecr.io/runtime:t8"
+    apps = [c[c.index("-n") + 1] for c in runner.commands("az", "containerapp", "update")]
+    jobs = [c[c.index("-n") + 1] for c in runner.commands("az", "containerapp", "job", "update")]
+    assert apps == ["wk-journey", "wk-assemble", "wk-assess", "wk-consent", "wk-monitoring"]
+    assert jobs == ["job-wake"]
+    assert all(c[c.index("--image") + 1] == "acrx.azurecr.io/runtime:t8"
+               for c in runner.commands("az", "containerapp") if "update" in c)
+    assert runner.commands("azd", "provision") == []
+    assert runner.commands(*ZIP_DEPLOY) == []
 
 @pytest.mark.parametrize("env, image", [
     ({**ENV, **APPS}, "mcr.microsoft.com/azurelinux/base/python:3.12"),  # 자리표시: 레지스트리 설정이 없습니다.

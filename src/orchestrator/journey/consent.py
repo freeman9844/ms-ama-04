@@ -1,9 +1,12 @@
 """동의 수명주기: 만료 타이머, 갱신 안내, 삭제와 삭제 증명.
 
-동의마다 consent_lifecycle 오케스트레이션(인스턴스 consent-{id})이 만료까지 기다린다.
-철회·지금 만료·갱신 안내는 consent-commands 큐 명령이 외부 이벤트로 전달한다.
-끝나면 원천 데이터(Blob), 목업 동의 레지스트리, Foundry 대화·컨테이너를 지우고
+수명주기 상태는 동의 문서의 `lifecycle`에 두고 `journey.consent_graph`의 상태 기계가 진행한다.
+명령은 inbox(`consent_commands`)와 `consent` 큐로 들어온다(스펙 5.5b).
+끝나면 원천 데이터(Blob), 목업 동의 레지스트리, Foundry 대화·컨테이너(와 분석가 Sandbox)를 지우고
 삭제 증명(deletion_proofs, id = consent_id)을 남긴다. 신청 문서(판단 기록)는 남긴다.
+
+`consent_lifecycle`·`handle_lifecycle_start`·`handle_consent_command`는 Function App(Durable) 진입점용으로만
+남아 있다. Durable 진입점을 지우는 작업(T17)에서 함께 지운다.
 """
 
 import hashlib
@@ -17,6 +20,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from agents.notices import RETAINED, consent_facts, write_notice
+from agents.sandbox import is_sandbox_target
 from journey.activities import ENDED_CONSENT, TOPIC_CONSENT, Deps, raw_container, retry_purpose_end, update_doc
 from journey.entry import _status, should_start
 from journey.models import (
@@ -194,8 +198,10 @@ def _fence_released(deps: Deps, consent: dict, proof: dict) -> bool:
     return not _release_stale_fences(deps, consent).get("assessment_runs")
 
 
-def sweep_raw_repairs(deps: Deps) -> None:
-    for cid in deps.store.pending_raw_repairs():
+def sweep_raw_repairs(deps: Deps) -> int:
+    """삭제 복구 대상을 하나씩 다시 처리한다. 살펴본 동의 수를 돌려준다."""
+    ids = list(deps.store.pending_raw_repairs())
+    for cid in ids:
         ref = hashlib.sha256(cid.encode()).hexdigest()[:12]
         try:
             consent = deps.store.read("consents", cid, cid)
@@ -222,6 +228,7 @@ def sweep_raw_repairs(deps: Deps) -> None:
                 send_consent_notice(deps, {"consent_id": cid, "kind": "deletion"})
         except Exception:  # Per-item retry: never log raw SDK errors or block the rest of the scan.
             log.warning("raw_repair_deferred ref=%s reason=checkpoint", ref)
+    return len(ids)
 
 
 def _delete_conversation(deps: Deps, conversation_id: str) -> dict[str, Any]:
@@ -240,22 +247,30 @@ def _delete_conversation(deps: Deps, conversation_id: str) -> dict[str, Any]:
     return _item("conversation", conversation_id, outcome, outcome in ("deleted", "absent") and exists is False, detail)
 
 
+def _container_kind(target: str) -> str:
+    return "sandbox" if is_sandbox_target(target) else "container"
+
+
 def _delete_container(deps: Deps, container: dict[str, Any]) -> dict[str, Any]:
-    if container.get("deleted"):
-        return _item("container", container["id"], "deleted", True, "deleted_after_run")
-    if deps.agents is None:
-        return _item("container", container["id"], "failed", False, "agents_disabled")
     target = container["id"]
+    kind = _container_kind(target)
+    if container.get("deleted"):
+        return _item(kind, target, "deleted", True, "deleted_after_run")
+    # Sandbox 대상은 SandboxRunner가, 그 밖은 Foundry 컨테이너 API가 지운다. 항목 모양은 같고 kind만 다르다.
+    runner: Any = deps.sandbox if kind == "sandbox" else deps.agents
+    if runner is None:
+        return _item(kind, target, "failed", False, "sandbox_disabled" if kind == "sandbox" else "agents_disabled")
+    delete, probe = ((runner.delete, runner.exists) if kind == "sandbox"
+                     else (runner.delete_container, getattr(runner, "container_exists", None)))
     try:
-        if deps.agents.delete_container(target):
-            return _item("container", target, "deleted", True)
+        if delete(target):
+            return _item(kind, target, "deleted", True)
         # A prior DELETE may have succeeded before its proof lost an ETag race.
-        probe = getattr(deps.agents, "container_exists", None)
         if probe is not None and probe(target) is False:
-            return _item("container", target, "absent", True)
+            return _item(kind, target, "absent", True)
     except Exception:  # noqa: BLE001
         pass
-    return _item("container", target, "failed", False)
+    return _item(kind, target, "failed", False)
 
 
 def _proof_summary(proof: dict[str, Any]) -> dict[str, Any]:
@@ -367,7 +382,8 @@ def delete_consent_data(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
         ("consent_registry", consent_id, lambda: _revoke_registry(deps, consent_id))
     ]
     steps += [("conversation", c, partial(_delete_conversation, deps, c)) for c in consent.get("foundry_conversations", [])]
-    steps += [("container", c["id"], partial(_delete_container, deps, c)) for c in consent.get("foundry_containers", [])]
+    steps += [(_container_kind(c["id"]), c["id"], partial(_delete_container, deps, c))
+              for c in consent.get("foundry_containers", [])]
     if existing is None:
         # Both the lifecycle and the sweep can start here. Only the first manifest survives.
         manifest = deps.raw.manifest(container) or []

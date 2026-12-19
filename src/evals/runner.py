@@ -29,8 +29,11 @@ def eval_agent_name(name: str, model: str) -> str:
 
 
 class EvalRunner:
-    def __init__(self, agents: Agents, meter: Meter, gateway: bool = False) -> None:
+    def __init__(self, agents: Agents, meter: Meter, gateway: bool = False, *,
+                 analyst_code_runtime: str = "foundry") -> None:
         self._agents, self._meter, self._gateway = agents, meter, gateway
+        # 심사 suite가 assess에 넘기는 분석가 계산 도구(백엔드가 ANALYST_CODE_RUNTIME에서 정한다).
+        self.analyst_code_runtime = analyst_code_runtime
         self.runs: list[dict[str, Any]] = []
         self.conversations: list[str] = []
         self._deletions: dict[str, str] = {}

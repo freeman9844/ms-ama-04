@@ -237,3 +237,23 @@ def test_collect_mode_projects_stored_docs(tmp_path):
     runs = json.loads((tmp_path / "docs.json").read_text(encoding="utf-8"))["runs"]
     assert [d["application_id"] for d in runs["load-1"]] == ["load-1-01", "load-1-02"] and runs["load-2"] == []
     assert "business_name" not in runs["load-1"][0]
+
+
+def test_opsjob_sends_start_to_journey():
+    from journey.driver import event_from_message
+    from opsjob.azure import QueueSender
+
+    class Bus:
+        def __init__(self):
+            self.sent = []
+
+        def send(self, envelope):
+            self.sent.append(envelope)
+
+    bus = Bus()
+    m = message("load-1", 3, "load-healthy-01", T0, "load")
+    QueueSender(bus).send(json.dumps(m))
+    [env] = bus.sent
+    assert (env.queue, env.message_id, env.session_id, env.body) == ("journey", "start:load-1-03", "load-1-03", m)
+    application_id, event = event_from_message(env.body, env.session_id)
+    assert (application_id, event.kind) == ("load-1-03", "start")

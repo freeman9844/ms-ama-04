@@ -1603,3 +1603,87 @@ python -m ops smoke
 - **재평가:** `job-eval-mwr34cq`($6.35)·`compare-20261217T034807Z`에서 선택은 기준선 `gpt-5.6-sol`입니다. 운영 분석가 설정(`ANALYST_MODEL`)과 TPM은 바꾸지 않았고, 과부하 회차(TPM 임시 하향)는 하지 않았습니다.
 - **비용:** 스파이크 약 $0.01, `job-eval-vfcxclp` 약 $3.0(보고서 없음, 추정), `job-eval-mwr34cq` $6.35. chat 경로 3회차는 400으로 $0입니다.
 - **되돌릴 때:** `gw-analyst-v1`과 `responses` 작업은 gpt-6 계열 모델만 쓰므로 운영 경로에 영향이 없습니다. 지우려면 `infra/resources.bicep`의 `responsesGateways`를 비우고 `apim.bicep`의 `responsesOperation`을 뺀 뒤 provision 합니다(Bicep은 연결을 지우지 않으니 연결은 따로 삭제).
+
+## 2026-12-19 Durable → Service Bus·ACA 런타임 컷오버(PR #132, `308ebde`)
+
+시각은 KST입니다.
+
+- **범위:** 신청 여정·동의 수명주기를 Durable Functions에서 Service Bus 큐 + Container Apps 워커(`wk-journey`·`wk-agent-assemble`·`wk-agent-assess`·`wk-consent`·`wk-monitoring`, 모두 min 0)와 1분 주기 `job-wake`로 옮겼습니다. 설계: [spec](../superpowers/specs/2026-12-18-durable-to-servicebus-aca-design.md) §5.9. 배포 커밋은 브랜치 `feat/servicebus-aca-runtime`의 `bbf46be`에 아래 Sandbox 수정 `308ebde`를 더한 것입니다.
+- **배포 순서(KST):**
+  - 08:17 `ops resume` 실패(5.9분): Sandbox Group이 `AdcEnvironmentNotExpress`로 거부됐습니다. 나머지 리소스는 이때 이미 갱신됐습니다.
+  - `308ebde`로 Sandbox Group의 환경 연결을 빼고 08:28 `ops resume` 다시 실행(5.4분, provision 5분 12초). azd 환경에 `WAKE_JOB_NAME`·`LOG_ANALYTICS_CUSTOMER_ID`·`WK_*_APP_NAME`·`SANDBOX_GROUP_NAME`이 생겼고, 옛 토픽 `consent`는 지워지고 큐 `consent`와 토픽 `consent.events`가 생겼습니다.
+  - 08:34 `window open --acr`(27초) → `ops deploy runtime`(6.4분, `runtime:20261218233450`, 프로비저닝 경로) → `ops deploy console`(1.7분, `console:20261218234327`, 이미지 교체) → `ops deploy eval`(2.0분, `eval:20261218234520`, `job-eval`·`job-ops`).
+  - 확인: 워커 5개 활성 리비전 복제본 0(`ScaledToZero`), `job-wake` 1분 실행 모두 `Succeeded`.
+  - 08:50 `ops cutover --dry-run`(74초, `job-wake-m4fw055`) → 08:51 `ops cutover`(155초, `job-wake-0urjcf7`). `cutover`가 창 확인 → Durable 종료 → `az functionapp stop`을 직접 하므로 따로 중지하지 않았습니다. 함수 앱 상태 `Stopped`.
+  - 08:54 `ops smoke` `job-smoke-on31acj` 성공(11.6분, 멈춘 App Gateway 시작 포함) → 09:07 `window close`(20초).
+- **컷오버 수치:**
+
+  | 실행 | durable | terminated | consents | officer | restarted | unrestartable | conflicts |
+  |------|---------|------------|----------|---------|-----------|---------------|-----------|
+  | `--dry-run` | 349 | 0 | 349 | 0 | 0 | 0 | 0 |
+  | 실제 | 349 | 349 | 349 | 0 | 0 | 0 | 0 |
+
+  Running·Pending Durable 인스턴스 수와 이전한 살아 있는 동의 수가 349로 같았고, 심사역 대기·처리 중간 신청은 0건이었습니다.
+- **smoke:** 34/34 통과. `journey`는 새 경로(`journey` 큐 → 조립·평가 워커)로 `awaiting_officer`에 도달한 뒤 심사역 승인까지 193초(`smoke-20261218-235500`, 7단계, 모니터링 등록). `consent`는 `consent` 큐의 `expire_now` 명령을 처리해 42초 만에 삭제 증명을 마쳤습니다. 끝난 뒤 큐 9개 모두 활성·DLQ 0.
+- **KEDA(Private Endpoint):** `cae-int`의 KEDA가 PE 뒤 Service Bus를 읽습니다. smoke 동안 5개 워커가 모두 `KEDAScaleTargetActivated`(0→1, 예: `s0-azure-servicebus-journey`, `s4-azure-servicebus-pretranslate`)였고, 큐가 비자 5분 안에 `KEDAScaleTargetDeactivated`(1→0)로 돌아갔습니다. `KEDAScalerFailed`는 없었습니다.
+- **문제와 대응:**
+  - Sandbox Group(`Microsoft.App/sandboxGroups@2026-07-01`)의 `environmentId`는 Express 환경만 받습니다. `cae-int`는 Consumption 프로필이라 연결하지 않았습니다(연결은 한 번 하면 바꾸거나 풀 수 없음). 운영 경로는 `ANALYST_CODE_RUNTIME=foundry` 그대로라 영향이 없습니다. Sandbox 경로 평가(T16)에서 VNet 밖 실행과 egress 차단을 다시 확인해야 합니다.
+  - 첫 `ops resume`부터 `ops deploy console`까지(08:22\~08:45 KST) 새 콘솔 리비전이 이전 이미지 + 새 환경 변수로 떠서 `KeyError: 'QUEUE_ENDPOINT'`로 시작하지 못했습니다(`Deployment Progress Deadline Exceeded`). `ops deploy console` 뒤 정상입니다. 다음 전환에서는 resume 직후 콘솔을 바로 배포합니다.
+  - 런타임 이미지가 Azure SDK HTTP·AMQP 로그를 INFO로 남깁니다. `job-wake`만 실행당 약 0.4 MB(하루 약 0.6 GB 추정)이고, 워커는 복제본이 있을 때 분당 수 MB입니다. `log-amalend` 일일 상한 2 GB에 닿을 수 있어, `azure.*` 로거를 WARNING으로 낮추는 수정을 `d97edc3`에 넣었습니다. 다만 라이브 런타임 이미지 `runtime:20261218233450`은 `d97edc3`보다 앞선 빌드라 이 수정이 아직 배포되지 않았습니다. T15의 48건 부하 전에 `ops window open` → `ops deploy runtime` → `ops window close`로 런타임을 다시 배포해야 합니다. 세션 큐 워커의 유휴 수신 시간 초과(`OperationTimeoutError`)도 INFO로 반복되지만 오류는 아닙니다.
+- **끝 상태:** 창 닫힘. `SERVICEBUS_ENABLED=true`, `SERVICEBUS_DRAINING=false`. 함수 앱 `func-gaz7yh2zic7zc`는 중지 상태로 남깁니다(롤백용). Functions·Durable 허브·Storage 큐 삭제는 48건 부하가 통과한 뒤 하기로 했으나(스펙 §5.9) 그 작업(T17)은 승인되지 않아 하지 않았고, 코드와 리소스는 되돌리기용으로 남아 있습니다. App Gateway 실행 중(smoke가 시작).
+- **되돌릴 때(스펙 §5.9, Functions 삭제 전까지):** 이전 이미지는 콘솔 `console:20261210043306`, 평가·운영 Job `eval:20261217005421`입니다. 이 이미지들은 `QUEUE_ENDPOINT`(`https://stfngaz7yh2zic7zc.queue.core.windows.net/`)가 있어야 뜨므로 콘솔은 `az containerapp update --image <이전> --set-env-vars QUEUE_ENDPOINT=<값>`, `job-eval`·`job-ops`는 `az containerapp job update --image <이전> --set-env-vars QUEUE_ENDPOINT=<값>`으로 되돌리고 `azd env set SERVICE_CONSOLE_IMAGE_NAME`·`SERVICE_EVAL_IMAGE_NAME`도 맞춥니다. 그다음 `az functionapp start`, 새 쪽 미완료 신청은 `failed`로 표시합니다. 종료한 동의 수명주기 Durable 인스턴스 349개는 되살아나지 않으므로, 롤백 뒤 동의 만료·삭제 타이머는 다시 만들어야 합니다. 옛 이미지·리비전이 실제로 뜨는지는 확인하지 않았고 절차도 리허설하지 않았습니다. 절차 전체는 [배포](deploy.md#되돌리기rollback)에 있습니다.
+
+## 2026-12-19 Service Bus·ACA 측정과 pause 검증(T15, PR #132)
+
+시각은 KST입니다(`scale-pause.md`는 UTC).
+
+- **R20 런타임 재배포:** 09:27 `ops window open --acr`(29초) → `ops deploy runtime`(239초, `runtime:20261219002831`, `d97edc3` 포함, 워커 5개·`job-wake` 갱신) → `ops window close`(40초). `job-wake` 로그는 실행당 470 KB·1,474줄(55회 평균, 최대 6.37 MB, 하루 약 0.68 GB)에서 0.84 KB·2줄(하루 약 1.2 MB)로 줄었습니다. 남는 두 줄은 opentelemetry "already instrumented" WARNING과 `job-wake 완료` 요약입니다.
+- **부하:** 09:37 `ops load --budget 20`(1,222초, `job-ops-pd7ow82`, `load-20261219003724`) → `ops metrics`(44초).
+  - SLO1 p95 6.2분(도달 48/48): 충족. 그래서 `wk-journey` 최소 복제본 1 재측정은 하지 않았습니다.
+  - SLO2 95.0%(96/101: `review_not_passed` 3, `analyst_unavailable` 2): 미달.
+  - 비용: 건당 AI $0.3458, 고정비 월 $1,253.15.
+  - 공정성: 업종 25.0%p로 경보.
+  - 최대 복제본: `wk-agent-assess` 7, `wk-monitoring` 5(`pretranslate` 큐), `wk-agent-assemble` 2, `wk-journey` 1, `wk-consent` 0. 10:02:28에 모두 0으로 돌아왔습니다(마지막 도달 약 5분 뒤). 상세는 `ops/reports/load-20261219003724/scale-pause.md`에 있습니다.
+- **pause → resume:**
+  - 신청 세 건(`t15-pause-a`·`-b`·`-c`)을 심사역 대기로 보냈습니다. A는 `sla_hours` 0.33입니다. job-smoke를 명령 재정의로 실행해 smoke 신원으로 `journey` 시작 메시지를 넣었고, ops CLI에 이 옵션이 없어서입니다.
+  - 10:13 `ops pause`(907초): DRAINING provision 5분 17초, 드레인, 비활성 provision 5분 14초, 네임스페이스 삭제. 직전 기록(약 5.8분)보다 깁니다. 드레인 단계와 provision 2번이 늘었기 때문입니다.
+  - pause 중 콘솔 처리:
+    - 10:29:11 B 동의 철회가 202를 반환했습니다. `job-wake`가 12초 뒤 처리해 삭제 증명을 만들었고, 신청 B `run.outbox`에 철회 봉투를 넣었습니다.
+    - 10:29:15 C `expire_now`가 202를 반환했고, 13초 뒤 삭제 증명이 생성됐습니다.
+    - A는 SLA 기한(10:29:37)이 지나도 상향되지 않았습니다. pause 중에는 journey 타이머를 보내지 않으므로 의도대로입니다.
+  - 10:34:58 `ops resume`(466초, provision 7분 37초).
+    - 10:40·10:41 `job-wake`는 네임스페이스·권한 준비 전이라 `ServiceBusConnectionError`·`ServiceBusAuthenticationError`를 냈습니다. 문서에 남은 메시지는 다음 주기에 다시 보냈습니다.
+    - 10:42:24 `job-wake`가 `journey_timers 1`·`outbox 1`을 보냈습니다.
+    - 10:42:36 A가 `escalated`, B가 `withdrawn`이 됐습니다. resume 종료보다 8초 앞서, 1분 기준을 충족합니다.
+- **확인하지 못한 것:** 앞으로 6시간 안에 만료되는 동의가 없어(보관 기간 365일) 자연 만료 타이머(`lifecycle.wake_at`) 경로는 보지 못했습니다. `expire_now`가 같은 inbox → `job-wake` 경로를 대신 확인했습니다.
+- **관찰:** 리비전 교체 때 `ScaledObjectCheckFailed`("Target resource doesn't exist")가 잠깐 났다가 사라졌습니다. resume 뒤 콘솔 리비전 `ca-console--0000108`은 정상이었고 `/healthz`가 200을 반환했습니다.
+- **끝 상태:** 창 닫힘. `SERVICEBUS_ENABLED=true`, `SERVICEBUS_DRAINING=false`. 네임스페이스 Premium·Active. 함수 앱은 `Stopped`. App Gateway `agw-amalend`는 실행 중(`Running`)입니다.
+
+## 2026-12-19 신용 평가 동시성 상한(R21) 적용과 재측정(PR #132)
+
+시각은 KST입니다.
+
+- **원인 진단(읽기 전용):** T15 회차 `load-20261219003724`의 SLO2는 95.0%였습니다.
+  - `analyst_unavailable` 2건은 런타임 탓이었습니다. `wk-agent-assess`가 7복제본까지 늘었고 복제본마다 리시버가 2개라, 신용 평가가 동시에 14건 돌았습니다(Durable 시절 8\~9건). 이 때문에 APIM `gw-analyst`의 `llm-token-limit`(250,000 TPM)에서 429가 447건(분당 최대 87) 났고, 분석가 호출이 재시도 3회를 다 쓰고 실패했습니다.
+  - `review_not_passed` 3건은 LLM 변동으로 봤습니다.
+  - 재배달이나 stale 재전송으로 인한 중복 실행은 없었습니다.
+- **적용:** 11:15 `azdenv.provision`(5분 11초)으로 R21(`01be951`, `wk-agent-assess` `maxReplicas` 20 → 4)을 반영했습니다.
+  - what-if의 실질 변경은 이것 하나였습니다.
+  - 새 리비전은 `wk-agent-assess--0000005`(min 0·max 4)입니다. 다른 워커·콘솔(`ca-console--0000108`) 리비전은 그대로입니다.
+  - 콘솔 `/healthz`는 200을 반환했고 App Gateway 백엔드는 Healthy입니다. 함수 앱은 `Stopped` 그대로입니다.
+- **재측정:** 11:22 `ops load --budget 20`(1,120초, `job-ops-3kj8s5f`, `load-20261219022222`) → `ops metrics`(33초).
+  - SLO1 p95 2.7분(도달 48/48): 충족.
+  - SLO2 100.0%(96/96, 첫 시도 통과 48/48): 충족.
+  - 비용: 건당 AI $0.2430(합계 $11.6632).
+  - `gw-analyst` 429: 7건(11:36 한 분). 모두 클라이언트 재시도 안에서 해소됐습니다.
+  - assess: 최대 동시 6, 소요 p50 64.7초·p95 138.4초.
+  - 최대 복제본: `wk-agent-assess` 3, `wk-monitoring` 5, `wk-agent-assemble` 2, `wk-journey` 1, `wk-consent` 0. 11:45:20에 모두 0으로 돌아왔습니다(마지막 도달 약 5분 뒤).
+  - 공정성: 업종 25.0%p로 경보.
+  - 중복 실행: 0건.
+  - 상세는 `ops/reports/load-20261219022222/scale.md`에 있습니다.
+- **해석:**
+  - `wk-agent-assess`는 최대 3복제본으로 상한 4에 닿지 않았습니다. KEDA의 복제본 목표(큐 길이 ÷ `messageCount` 2)가 3을 넘지 않았으므로, `maxReplicas` 20이었어도 같은 수로 늘었을 것입니다. 따라서 이번 회차는 R21을 검증하지 않았습니다.
+  - 429가 447건에서 7건으로 줄고 SLO2가 100%가 된 것은 대기 큐가 짧았기 때문입니다. 검토 문제 라운드가 17개(직전 41, Durable 27)로 줄었고 assess p50이 100.2초에서 64.7초로 줄었습니다. 그래서 직전 회차의 고리(429 → 백오프 → 대기 큐 증가 → 확장)가 시작되지 않았습니다. 비용 감소도 같은 이유로 LLM 변동이 섞여 있습니다.
+  - R21의 효과는 직전 회차 수준으로 대기 큐가 쌓여도 동시 실행을 8건 이하로 묶는 최악 상한입니다. 근거는 Durable 12-09 회차(`load-20261209004615`)입니다. 동시 8건에서 429는 60건이었고 `analyst_unavailable`은 0건이었습니다.
+  - 상한에서 직접 검증하려면 복제본 목표가 4를 넘는 부하가 필요합니다. 아직 하지 않았습니다.
+- **끝 상태:** 창 닫힘. `SERVICEBUS_ENABLED=true`, `SERVICEBUS_DRAINING=false`. pause는 하지 않았습니다. App Gateway `agw-amalend`는 실행 중(`Running`)으로, 손대지 않았습니다.

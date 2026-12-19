@@ -5,11 +5,15 @@ param tags object
 param peSubnetId string
 param zoneId string
 param topics array
+@description('[{ name, sessions, maxKb? }] 워커 큐. sessions는 세션 큐(같은 키 순서 처리), maxKb는 최대 메시지 크기(KB).')
+param queues array = []
 @description('[{ topic, name }] 세션 구독. subject(label)가 토픽 이름과 같은 메시지만 받습니다.')
 param subscriptions array = []
 @description('[{ principalId, roleId, principalType }]')
 param roleAssignments array = []
 param lawId string
+@description('DLQ 경보를 보낼 Action Group ID. 비면 포털 경보만 남깁니다.')
+param actionGroupId string = ''
 
 resource sb 'Microsoft.ServiceBus/namespaces@2024-01-01' = {
   name: name
@@ -44,6 +48,23 @@ resource topicResources 'Microsoft.ServiceBus/namespaces/topics@2024-01-01' = [f
     requiresDuplicateDetection: true
     duplicateDetectionHistoryTimeWindow: 'PT10M'
   }
+}]
+
+// 워커 큐. 중복 감지 1시간: outbox 재발행·재시도로 같은 MessageId가 다시 와도 한 번만 처리합니다.
+// 잠금 5분은 워커 처리 시간을 덮고, 10번 실패하면 DLQ로 갑니다(아래 경보).
+// Premium 기본 최대 메시지는 1MB입니다. 분석 결과(step_done)·자료 묶음이 실리는 큐는 maxKb로 늘립니다.
+resource queueResources 'Microsoft.ServiceBus/namespaces/queues@2024-01-01' = [for q in queues: {
+  parent: sb
+  name: q.name
+  properties: union({
+    requiresSession: q.sessions
+    lockDuration: 'PT5M'
+    maxDeliveryCount: 10
+    defaultMessageTimeToLive: 'P14D'
+    requiresDuplicateDetection: true
+    duplicateDetectionHistoryTimeWindow: 'PT1H'
+    deadLetteringOnMessageExpiration: true
+  }, contains(q, 'maxKb') ? { maxMessageSizeInKilobytes: q.maxKb } : {})
 }]
 
 resource subscriptionResources 'Microsoft.ServiceBus/namespaces/topics/subscriptions@2024-01-01' = [for s in subscriptions: {
@@ -111,3 +132,34 @@ resource ra 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for a in rol
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', a.roleId)
   }
 }]
+
+// DLQ에 메시지가 하나라도 쌓이면 경보합니다(네임스페이스 전체 최대값). pause가 네임스페이스와 함께 지웁니다.
+resource deadLetterAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
+  name: 'alert-sb-deadletter'
+  location: 'global'
+  tags: tags
+  properties: {
+    description: 'Service Bus 배달 못 한 메시지(DLQ)가 생겼습니다. 큐별 DLQ를 확인하세요.'
+    severity: 2
+    enabled: true
+    scopes: [ sb.id ]
+    evaluationFrequency: 'PT1M'
+    windowSize: 'PT5M'
+    criteria: {
+      'odata.type': 'Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria'
+      allOf: [
+        {
+          criterionType: 'StaticThresholdCriterion'
+          name: 'deadlettered'
+          metricNamespace: 'Microsoft.ServiceBus/namespaces'
+          metricName: 'DeadletteredMessages'
+          operator: 'GreaterThan'
+          threshold: 0
+          timeAggregation: 'Maximum'
+        }
+      ]
+    }
+    autoMitigate: true
+    actions: empty(actionGroupId) ? [] : [ { actionGroupId: actionGroupId } ]
+  }
+}

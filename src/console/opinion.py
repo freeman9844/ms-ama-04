@@ -44,7 +44,8 @@ SOURCES = (("M", "Cash-flow metrics", "blue"), ("S", "Monthly flows", "teal"), (
            ("txn", "Evidence transactions", "orange"), ("missing", "Not verified", "red"))
 TOOL_LABELS = {"get_metrics": "Metric lookup", "get_monthly_series": "Monthly flow lookup",
                "get_settlement_summary": "Settlement ledger reconciliation lookup",
-               "query_transactions": "Transaction lookup", "code_interpreter": "Code calculation"}
+               "query_transactions": "Transaction lookup", "code_interpreter": "Code calculation",
+               "run_python": "Code calculation"}
 ISSUES_CHART = {"width": 480, "height": 200}
 
 

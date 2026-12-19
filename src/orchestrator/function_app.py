@@ -38,9 +38,9 @@ _deps: Deps | None = None
 def deps() -> Deps:
     global _deps
     if _deps is None:
-        from journey.adapters import build_deps
+        from journey.adapters import build_function_deps
 
-        _deps = build_deps()
+        _deps = build_function_deps()
     return _deps
 
 

@@ -1,5 +1,5 @@
-import json
 import secrets
+from datetime import UTC, datetime
 
 import pytest
 
@@ -12,12 +12,15 @@ from console.adapters import (
     GRIEVANCES_QUERY,
     LOANS_QUERY,
     STATUS_QUERY,
+    ConsoleBusSender,
     CosmosApplications,
     CosmosMonitoring,
     CosmosPrivacy,
-    StorageQueueSender,
     build_deps,
 )
+from console.route_context import Paused
+from journey.driver import event_from_message
+from shared.contracts import USD_V1
 
 DEMO_PW = secrets.token_hex(8)  # 코드에 비밀번호 문자열을 남기지 않습니다(비밀 탐지 오탐 방지).
 
@@ -121,22 +124,118 @@ def test_privacy_store_reads_consents_proofs_and_grievances():
     assert "c.text" not in GRIEVANCES_QUERY
 
 
-def test_queue_sender_sends_plain_utf8_json():
-    sent = {}
-
-    class FakeQueueClient:
-        def __init__(self, name):
-            self.name = name
-
-        def send_message(self, content):
-            sent[self.name] = content
-
-    StorageQueueSender(FakeQueueClient).send("officer-decisions", {"reason": "상환 여력 <부족>"})
-    assert json.loads(sent["officer-decisions"]) == {"reason": "상환 여력 <부족>"}
-    assert "상환" in sent["officer-decisions"]
+USD = USD_V1.model_dump()
+SENT_AT = datetime(2026, 12, 18, 1, 0, tzinfo=UTC)
 
 
-def test_build_deps_wires_env(monkeypatch):
+class FakeBus:
+    def __init__(self, fail=False):
+        self.sent, self.fail = [], fail
+
+    def send(self, envelope):
+        if self.fail:
+            raise ConnectionError("bus down")
+        self.sent.append(envelope)
+
+
+class FakeInbox:
+    def __init__(self):
+        self.docs = []
+
+    def create_item(self, body):
+        self.docs.append(body)
+
+
+def bus_sender(bus):
+    inbox = FakeInbox()
+    return ConsoleBusSender(bus, inbox, clock=lambda: SENT_AT), inbox
+
+
+def test_start_goes_to_journey_with_session():
+    bus = FakeBus()
+    sender, inbox = bus_sender(bus)
+    start = {**USD, "application_id": "app-1", "applicant_id": "seller-dailylook-01",
+             "requested_amount_cents": 500_000, "requested_tenor_months": 6}
+    sender.send("applications-start", start)
+    [env] = bus.sent
+    assert (env.queue, env.message_id, env.session_id, env.body) == ("journey", "start:app-1", "app-1", start)
+    # 워커 진입점이 그대로 읽는 본문이어야 한다.
+    application_id, event = event_from_message(env.body, env.session_id)
+    assert (application_id, event.kind) == ("app-1", "start")
+    assert inbox.docs == []
+
+
+def test_decision_ids_are_unique_per_submission():
+    bus = FakeBus()
+    sender, _ = bus_sender(bus)
+    decision = {"application_id": "app-1", "decision": {
+        **USD, "decision": "approve", "officer_id": "o-1", "amount_cents": 250_000, "reason": "충분"}}
+    sender.send("officer-decisions", decision)
+    sender.send("officer-decisions", decision)
+    first, second = bus.sent
+    assert first.queue == second.queue == "journey" and first.session_id == second.session_id == "app-1"
+    assert first.message_id.startswith("decision:") and second.message_id.startswith("decision:")
+    assert first.message_id != second.message_id
+    application_id, event = event_from_message(first.body, first.session_id)
+    assert (application_id, event.kind, event.payload) == ("app-1", "officer_decision", decision["decision"])
+
+
+def test_servicing_queues_keep_their_name_with_unique_ids():
+    bus = FakeBus()
+    sender, _ = bus_sender(bus)
+    queues = ["monitoring-replay", "monitoring-replay", "restructure-decisions", "grievances", "grievance-decisions"]
+    for queue in queues:
+        sender.send(queue, {"loan_id": "app-1"})
+    assert [e.queue for e in bus.sent] == queues
+    # 재생 워커는 MessageId를 명령 ID로 쓴다. 제출마다 달라야 두 번째 재생이 중복으로 버려지지 않는다.
+    assert len({e.message_id for e in bus.sent}) == len(queues)
+    assert all(e.session_id is None for e in bus.sent)
+
+
+def test_consent_command_writes_inbox_then_sends():
+    bus = FakeBus()
+    sender, inbox = bus_sender(bus)
+    command = {**USD, "consent_id": "c-1", "action": "revoke", "requested_by": "borrower:s-1"}
+    sender.send("consent-commands", command)
+    [doc] = inbox.docs
+    assert doc["consent_id"] == "c-1" and doc["command"] == command and doc["processed_at"] is None
+    # job-wake는 UTC ISO 문자열로 비교한다.
+    assert doc["received_at"] == SENT_AT.isoformat()
+    [env] = bus.sent
+    assert (env.queue, env.message_id, env.session_id, env.body) == ("consent", f"consent-cmd:{doc['id']}", "c-1", command)
+
+
+def test_consent_command_when_paused_writes_inbox_only():
+    sender, inbox = bus_sender(None)
+    assert sender.paused
+    sender.send("consent-commands", {**USD, "consent_id": "c-1", "action": "revoke", "requested_by": "x"})
+    assert [d["consent_id"] for d in inbox.docs] == ["c-1"]
+
+
+def test_consent_command_survives_bus_failure_after_inbox_write():
+    # inbox가 원본이다. 버스 송신이 실패해도 job-wake가 2분 뒤 inbox에서 집는다.
+    sender, inbox = bus_sender(FakeBus(fail=True))
+    sender.send("consent-commands", {**USD, "consent_id": "c-1", "action": "revoke", "requested_by": "x"})
+    assert len(inbox.docs) == 1
+
+
+@pytest.mark.parametrize("queue", ["applications-start", "officer-decisions", "monitoring-replay",
+                                   "restructure-decisions", "grievances", "grievance-decisions"])
+def test_non_consent_sends_when_paused_raise_503(queue):
+    sender, inbox = bus_sender(None)
+    with pytest.raises(Paused) as caught:
+        sender.send(queue, {"application_id": "app-1"})
+    assert caught.value.status_code == 503
+    assert caught.value.detail == "The system is paused. Please try again later."
+    assert inbox.docs == []
+
+
+def bus_env(enabled):
+    return {"SERVICEBUS_ENABLED": "true", "SERVICEBUS_FQDN": "sb-x.servicebus.windows.net"} if enabled else {}
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_build_deps_wires_env(monkeypatch, enabled):
     made = {}
 
     class Recorder:
@@ -151,14 +250,12 @@ def test_build_deps_wires_env(monkeypatch):
             return (name, *self.where)
 
     for name in ("ManagedIdentityCredential", "CosmosApplications", "CosmosMonitoring", "CosmosPrivacy",
-                 "BlobRawStore", "StorageQueueSender", "CosmosOps", "CosmosTranslations"):
+                 "BlobRawStore", "ServiceBusSender", "CosmosOps", "CosmosTranslations"):
         monkeypatch.setattr(f"console.adapters.{name}", type(name, (Recorder,), {}), raising=True)
     monkeypatch.setattr("console.adapters._cosmos_database", lambda endpoint, db, cred: FakeDb(endpoint, db))
-    monkeypatch.setattr("console.adapters._queue_factory", lambda endpoint, cred: ("queues", endpoint))
     env = {
         "AZURE_CLIENT_ID": "cid", "COSMOS_ENDPOINT": "https://cos", "COSMOS_DATABASE": "lending",
-        "DATA_BLOB_ENDPOINT": "https://blob", "QUEUE_ENDPOINT": "https://queue",
-        "PSEUDONYM_KEY": "k" * 32,
+        "DATA_BLOB_ENDPOINT": "https://blob", "PSEUDONYM_KEY": "k" * 32, **bus_env(enabled),
     }
     deps = build_deps(env)
     assert made["ManagedIdentityCredential"][1] == {"client_id": "cid"}
@@ -167,7 +264,12 @@ def test_build_deps_wires_env(monkeypatch):
     assert made["CosmosPrivacy"][0] == tuple(
         (name, "https://cos", "lending") for name in ("consents", "deletion_proofs", "grievances"))
     assert made["BlobRawStore"][0][0] == "https://blob"
-    assert made["StorageQueueSender"][0] == (("queues", "https://queue"),)
+    assert isinstance(deps.queue, ConsoleBusSender)
+    assert deps.queue.paused is not enabled
+    assert deps.queue.inbox == ("consent_commands", "https://cos", "lending")
+    assert ("ServiceBusSender" in made) is enabled
+    if enabled:
+        assert made["ServiceBusSender"][0][0] == "sb-x.servicebus.windows.net"
     assert deps.pseudonym_key == b"k" * 32
     assert made["CosmosOps"][0] == (("applications", "https://cos", "lending"),)
     assert made["CosmosTranslations"][0] == (("translations", "https://cos", "lending"),)
@@ -223,7 +325,7 @@ def test_build_deps_requires_endpoints():
 
 
 BASE_ENV = {"AZURE_CLIENT_ID": "cid", "COSMOS_ENDPOINT": "https://cos", "COSMOS_DATABASE": "lending",
-            "DATA_BLOB_ENDPOINT": "https://blob", "QUEUE_ENDPOINT": "https://queue", "PSEUDONYM_KEY": "k" * 32}
+            "DATA_BLOB_ENDPOINT": "https://blob", "PSEUDONYM_KEY": "k" * 32}
 
 
 @pytest.mark.parametrize("mode, role, expected", [
@@ -235,7 +337,6 @@ BASE_ENV = {"AZURE_CLIENT_ID": "cid", "COSMOS_ENDPOINT": "https://cos", "COSMOS_
 def test_build_deps_demo_mode_principal(monkeypatch, mode, role, expected):
     monkeypatch.setattr("console.adapters.ManagedIdentityCredential", lambda **kw: None)
     monkeypatch.setattr("console.adapters._cosmos_database", lambda *a: FakeDbAny())
-    monkeypatch.setattr("console.adapters._queue_factory", lambda *a: None)
     monkeypatch.setattr("console.adapters.BlobRawStore", lambda *a: None)
     env = BASE_ENV | {k: v for k, v in {"CONSOLE_AUTH_MODE": mode, "CONSOLE_DEMO_ROLE": role}.items() if v}
     demo = build_deps(env).demo_principal
@@ -246,7 +347,6 @@ def test_build_deps_demo_mode_principal(monkeypatch, mode, role, expected):
 def test_build_deps_demo_login_flag(monkeypatch, value, expected):
     monkeypatch.setattr("console.adapters.ManagedIdentityCredential", lambda **kw: None)
     monkeypatch.setattr("console.adapters._cosmos_database", lambda *a: FakeDbAny())
-    monkeypatch.setattr("console.adapters._queue_factory", lambda *a: None)
     monkeypatch.setattr("console.adapters.BlobRawStore", lambda *a: None)
     env = BASE_ENV | {"CONSOLE_AUTH_MODE": "demo"} | ({"CONSOLE_DEMO_LOGIN": value} if value else {})
     assert build_deps(env).demo_login is expected
@@ -256,7 +356,6 @@ def test_build_deps_demo_login_flag(monkeypatch, value, expected):
 def test_build_deps_demo_password(monkeypatch, value, expected):
     monkeypatch.setattr("console.adapters.ManagedIdentityCredential", lambda **kw: None)
     monkeypatch.setattr("console.adapters._cosmos_database", lambda *a: FakeDbAny())
-    monkeypatch.setattr("console.adapters._queue_factory", lambda *a: None)
     monkeypatch.setattr("console.adapters.BlobRawStore", lambda *a: None)
     env = BASE_ENV | {"CONSOLE_AUTH_MODE": "demo", "CONSOLE_DEMO_LOGIN": "true"}
     env |= {"CONSOLE_DEMO_PASSWORD": value} if value is not None else {}

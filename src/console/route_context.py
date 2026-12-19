@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from agents.pretranslate import RawScope
 from console.auth import Principal, verify_csrf
 from console.customer import parse_requested_usd_cents
+from console.i18n import _
 from console.monitoring import MonitoringStore
 from console.ops import OpsStore
 from console.privacy import PrivacyStore
@@ -68,6 +69,13 @@ class ApplicationStore(Protocol):
 
 class QueueSender(Protocol):
     def send(self, queue: str, message: dict[str, Any]) -> None: ...
+
+
+class Paused(HTTPException):
+    """일시정지(Service Bus 꺼짐) 중 쓰기 요청. 동의 명령은 inbox에 남기므로 예외다(스펙 5.5b)."""
+
+    def __init__(self) -> None:
+        super().__init__(503, _("The system is paused. Please try again later."))
 
 
 class TranslationReader(Protocol):

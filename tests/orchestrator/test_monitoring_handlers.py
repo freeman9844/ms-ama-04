@@ -38,6 +38,7 @@ from journey.payoff import _settle_payoff
 from mockapis.app import create_app as create_mock_app
 from mockapis.demo import FlowStore
 from shared.auto_adjust import consent_record
+from shared.consent_inbox import INBOX_CONTAINER
 from shared.contracts import USD_V1
 from shared.repayment import USD_DEBIT, due_dates
 from shared.usd_source import UsdMarketFlow
@@ -1684,8 +1685,18 @@ def test_legacy_pause_alert_id_still_promotes(mock_app):
     assert loan(deps)["monitoring"]["status"] == "awaiting_resume"
 
 
+def commands(deps):
+    """inbox(consent_commands)에 쓴 동의 명령(쓴 순서)."""
+    return [d["command"] for (c, _), d in deps.store.docs.items() if c == INBOX_CONTAINER]
+
+
+def clear_commands(deps):
+    for key in [k for k in deps.store.docs if k[0] == INBOX_CONTAINER]:
+        del deps.store.docs[key]
+
+
 def purpose_ends(deps):
-    return [m for q, m in deps.queue.sent if q == "consent-commands" and m["action"] == "purpose_end"]
+    return [m for m in commands(deps) if m["action"] == "purpose_end"]
 
 
 def consent_ids(deps):
@@ -1800,7 +1811,7 @@ def test_settle_payoff_twice_sends_once(mock_app):
     doc = loan(deps)
     doc.pop("repaid_at")
     deps.store.upsert(LOANS, doc)
-    deps.queue.sent.clear()
+    clear_commands(deps)
     assert _settle_payoff(deps, LOAN) is True
     assert len(purpose_ends(deps)) == 1
     assert _settle_payoff(deps, LOAN) is False  # 동의는 아직 granted(큐 미처리)여도 repaid_at이 막는다
@@ -1818,7 +1829,7 @@ def test_payoff_without_monitoring_consent_ids_uses_current(mock_app):
     for key in ("repaid_at", "monitoring_consent_ids"):
         doc.pop(key)
     deps.store.upsert(LOANS, doc)
-    deps.queue.sent.clear()
+    clear_commands(deps)
     assert _settle_payoff(deps, LOAN) is True
     assert sorted(m["consent_id"] for m in purpose_ends(deps)) == sorted([underwriting["consent_id"], legacy])
 
@@ -1833,15 +1844,15 @@ def test_payoff_ends_earlier_replays_consents_and_survives_one_send_failure(mock
     doc = loan(deps)
     doc.pop("repaid_at")
     deps.store.upsert(LOANS, doc)
-    deps.queue.sent.clear()
-    send = deps.queue.send
+    clear_commands(deps)
+    send = deps.store.create_if_absent
 
-    def flaky(queue, message):
-        if message.get("consent_id") == first:
+    def flaky(container, document):
+        if document["consent_id"] == first:
             raise RuntimeError("queue down")
-        send(queue, message)
+        send(container, document)
 
-    monkeypatch.setattr(deps.queue, "send", flaky)
+    monkeypatch.setattr(deps.store, "create_if_absent", flaky)
     assert _settle_payoff(deps, LOAN) is True
     assert sorted(m["consent_id"] for m in purpose_ends(deps)) == sorted([underwriting["consent_id"], second])
     assert "상환 완료 목적 종료 명령 실패" in caplog.text
@@ -1850,7 +1861,7 @@ def test_payoff_ends_earlier_replays_consents_and_survives_one_send_failure(mock
     pending = deps.store.read("consents", first, first)["purpose_end_pending"]
     assert pending == {"purpose": "loan_repaid", "requested_by": "system:monitoring",
                        "delete_at": (NOW + timedelta(days=30)).isoformat()}
-    monkeypatch.setattr(deps.queue, "send", send)
+    monkeypatch.setattr(deps.store, "create_if_absent", send)
     later = replace(deps, clock=lambda: NOW + timedelta(days=1))
     sweep_raw_repairs(later)
     sweep_raw_repairs(later)
@@ -1956,7 +1967,7 @@ def test_payoff_checkpoint_redelivery_only_retries_settlement(mock_app, monkeypa
                    weeks=mon["weeks"][:paused_week])
         deps.store.upsert(LOANS, doc)
         payload.update(action="resume", replay_id=rid, paused_week=paused_week)
-    deps.queue.sent.clear()
+    clear_commands(deps)
     requested = NOW + timedelta(hours=2)
     deps = replace(deps, clock=lambda: requested)
     deadline = requested + timedelta(days=30)
@@ -2108,7 +2119,7 @@ def test_resume_to_completion_survives_payoff_conflict(mock_app, monkeypatch, ca
     doc.pop("repaid_at")
     doc["monitoring"].update(status="awaiting_resume", paused_week=WEEKS)
     deps.store.upsert(LOANS, doc)
-    deps.queue.sent.clear()
+    clear_commands(deps)
     body = json.dumps({**USD, "loan_id": LOAN, "action": "resume", "replay_id": rid})
     with monkeypatch.context() as patch:
         refuse_repaid_writes(patch, deps)
@@ -2197,9 +2208,11 @@ def test_unknown_loan_and_bad_messages(mock_app):
 def test_replay_does_not_schedule_another_consent_lifecycle(mock_app):
     deps = make_deps(mock_app)
     underwriting = approved_loan(deps)
+    uw = underwriting["consent_id"]
+    before = deps.store.read("consents", uw, uw)["lifecycle"]
     replay(deps)
-    scheduled = [m["consent_id"] for q, m in deps.queue.sent if q == "consent-lifecycle"]
-    assert scheduled == [underwriting["consent_id"]]
+    scheduled = [i for (c, i), d in deps.store.docs.items() if c == "consents" and d.get("lifecycle")]
+    assert scheduled == [uw] and deps.store.read("consents", uw, uw)["lifecycle"] == before
 
 
 def test_replay_refused_after_underwriting_consent_ended(mock_app):
@@ -2209,7 +2222,7 @@ def test_replay_refused_after_underwriting_consent_ended(mock_app):
     deps.store.upsert("consents", {**doc, "status": "expired"})
     assert replay(deps) is None
     assert loan(deps)["monitoring"] is None
-    assert len(deps.queue.sent) == 1
+    assert not deps.queue.sent and not commands(deps)
 
 
 def paused_inline(mock_app):

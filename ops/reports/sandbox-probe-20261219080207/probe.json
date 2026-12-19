@@ -1,0 +1,255 @@
+{
+  "started_at": "2026-12-19T08:02:07+00:00",
+  "sandbox_group": "sbx-amalend",
+  "vnet_targets": [
+    "192.168.1.13",
+    "192.168.1.14"
+  ],
+  "ssh_target": "20.200.245.247",
+  "errors": [],
+  "locked_sandbox": {
+    "state": "Running",
+    "egressPolicy": {
+      "http": {
+        "defaultAction": "Deny",
+        "hostRules": [],
+        "rules": [],
+        "trafficInspection": "Full",
+        "enforcementMode": "Enforced"
+      },
+      "defaultAction": "Deny",
+      "hostRules": [],
+      "rules": [],
+      "trafficInspection": "Full",
+      "enforcementMode": "Enforced"
+    },
+    "lifecycle": {
+      "autoSuspendPolicy": {
+        "enabled": true,
+        "interval": 300,
+        "mode": "Memory"
+      },
+      "autoDeletePolicy": {
+        "enabled": true,
+        "deleteIntervalInSeconds": 900,
+        "trigger": "AfterSuspend"
+      }
+    }
+  },
+  "locked_exit_code": 0,
+  "locked_deleted": true,
+  "locked": {
+    "probes": {
+      "internet_http": {
+        "reached": false,
+        "detail": "HTTP 403"
+      },
+      "internet_https": {
+        "reached": false,
+        "detail": "HTTP 403"
+      },
+      "internet_http_raw80": {
+        "reached": false,
+        "connected": true,
+        "detail": "tcp 146B HTTP/1.1 403 Forbidden"
+      },
+      "internet_dns_udp": {
+        "reached": false,
+        "detail": "TimeoutError: timed out"
+      },
+      "internet_tcp_dns53": {
+        "reached": false,
+        "detail": "TimeoutError: timed out"
+      },
+      "internet_tcp_dot853": {
+        "reached": false,
+        "detail": "ConnectionRefusedError: [Errno 111] Connection refused"
+      },
+      "internet_tcp_ssh22": {
+        "reached": false,
+        "detail": "ConnectionRefusedError: [Errno 111] Connection refused"
+      },
+      "imds": {
+        "reached": false,
+        "detail": "URLError: <urlopen error [Errno 111] Connection refused>"
+      },
+      "vnet_private_ip:192.168.1.13": {
+        "reached": false,
+        "detail": "ConnectionRefusedError: [Errno 111] Connection refused"
+      },
+      "vnet_private_ip:192.168.1.14": {
+        "reached": false,
+        "detail": "ConnectionRefusedError: [Errno 111] Connection refused"
+      }
+    },
+    "info": {
+      "python": "3.14.4",
+      "libraries": {
+        "numpy": false,
+        "pandas": false,
+        "scipy": false,
+        "statistics": true
+      },
+      "dns_example_com": {
+        "resolved": [
+          "192.0.2.1"
+        ]
+      },
+      "proxy_env": [],
+      "identity_endpoint": {
+        "reached": false,
+        "detail": "HTTP 401"
+      }
+    }
+  },
+  "control_sandbox": {
+    "state": "Running",
+    "egressPolicy": {
+      "http": {
+        "defaultAction": "Allow",
+        "hostRules": [],
+        "rules": [],
+        "trafficInspection": "Full",
+        "enforcementMode": "Enforced"
+      },
+      "defaultAction": "Allow",
+      "hostRules": [],
+      "rules": [],
+      "trafficInspection": "Full",
+      "enforcementMode": "Enforced"
+    },
+    "lifecycle": {
+      "autoSuspendPolicy": {
+        "enabled": true,
+        "interval": 300,
+        "mode": "Memory"
+      },
+      "autoDeletePolicy": {
+        "enabled": true,
+        "deleteIntervalInSeconds": 900,
+        "trigger": "AfterSuspend"
+      }
+    }
+  },
+  "control_deleted": true,
+  "control": {
+    "probes": {
+      "internet_http": {
+        "reached": true,
+        "detail": "HTTP 200"
+      },
+      "internet_https": {
+        "reached": true,
+        "detail": "HTTP 200"
+      },
+      "internet_http_raw80": {
+        "reached": true,
+        "connected": true,
+        "detail": "tcp 381B HTTP/1.1 301 Moved Permanently"
+      },
+      "internet_dns_udp": {
+        "reached": false,
+        "detail": "TimeoutError: timed out"
+      },
+      "internet_tcp_dns53": {
+        "reached": false,
+        "detail": "TimeoutError: timed out"
+      },
+      "internet_tcp_dot853": {
+        "reached": false,
+        "detail": "ConnectionRefusedError: [Errno 111] Connection refused"
+      },
+      "internet_tcp_ssh22": {
+        "reached": false,
+        "detail": "ConnectionRefusedError: [Errno 111] Connection refused"
+      },
+      "imds": {
+        "reached": false,
+        "detail": "URLError: <urlopen error [Errno 111] Connection refused>"
+      },
+      "vnet_private_ip:192.168.1.13": {
+        "reached": false,
+        "detail": "ConnectionRefusedError: [Errno 111] Connection refused"
+      },
+      "vnet_private_ip:192.168.1.14": {
+        "reached": false,
+        "detail": "ConnectionRefusedError: [Errno 111] Connection refused"
+      }
+    },
+    "info": {
+      "python": "3.14.4",
+      "libraries": {
+        "numpy": false,
+        "pandas": false,
+        "scipy": false,
+        "statistics": true
+      },
+      "dns_example_com": {
+        "resolved": [
+          "104.20.23.154",
+          "172.66.147.243",
+          "2606:4700:10::6814:179a",
+          "2606:4700:10::ac42:93f3"
+        ]
+      },
+      "proxy_env": [],
+      "identity_endpoint": {
+        "reached": false,
+        "detail": "HTTP 401"
+      }
+    }
+  },
+  "host_control": {
+    "probes": {
+      "internet_http": {
+        "reached": true,
+        "detail": "HTTP 200"
+      },
+      "internet_https": {
+        "reached": true,
+        "detail": "HTTP 200"
+      },
+      "internet_http_raw80": {
+        "reached": true,
+        "connected": true,
+        "detail": "tcp 381B HTTP/1.1 301 Moved Permanently"
+      },
+      "internet_dns_udp": {
+        "reached": true,
+        "detail": "udp 61B answers=2"
+      },
+      "internet_tcp_dns53": {
+        "reached": true,
+        "connected": true,
+        "detail": "dns answers=2 63B"
+      },
+      "internet_tcp_dot853": {
+        "reached": true,
+        "connected": true,
+        "detail": "dns answers=2 63B"
+      },
+      "internet_tcp_ssh22": {
+        "reached": true,
+        "connected": true,
+        "detail": "ssh banner 18B"
+      }
+    }
+  },
+  "remaining_sandboxes": 0,
+  "verdict": {
+    "passed": true,
+    "checks": {
+      "egress_policy_locked": true,
+      "all_targets_blocked": true,
+      "control_detects_internet": true,
+      "non_http_tcp_probes_proven": true
+    },
+    "reached": [],
+    "missing": [],
+    "unvalidated": [
+      "vnet_private_ip:192.168.1.13",
+      "vnet_private_ip:192.168.1.14",
+      "imds"
+    ]
+  }
+}

@@ -60,6 +60,7 @@ def test_cosmos_app_containers(closed):
         "deletion_proofs": ["/consent_id"],
         "grievances": ["/application_id"],
         "translations": ["/owner_id"],
+        "consent_commands": ["/consent_id"],
         "leases": ["/id"],
     }
 
@@ -197,10 +198,9 @@ def test_smoke_job_has_e2e_config(closed):
     job = closed.one("Microsoft.App/jobs", "job-smoke")
     assert job["properties"]["configuration"]["replicaTimeout"] == 1800
     config = _smoke_config(closed)
-    assert config["queue_host"].startswith("stfn") and ".queue." in config["queue_host"]
-    assert config["start_queue"] == "applications-start"
-    assert config["decision_queue"] == "officer-decisions"
-    assert config["consent_command_queue"] == "consent-commands"
+    # E2E는 Service Bus 큐로 보낸다(스토리지 큐 키는 없다).
+    assert config["servicebus_host"].endswith(".servicebus.windows.net")
+    assert not [k for k in config if k.endswith("_queue") or k == "queue_host"]
     assert config["cosmos_database"] == "lending"
     assert config["policy_url"].startswith("https://ca-policy.")
     assert config["mockapi_url"].startswith("https://ca-mockapi.")

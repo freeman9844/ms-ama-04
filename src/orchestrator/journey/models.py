@@ -55,6 +55,13 @@ def next_wake(now: datetime, target: datetime) -> datetime:
     return max(now, min(target, now + MAX_TIMER))
 
 
+def new_lifecycle(expires_at: datetime) -> dict[str, Any]:
+    """새 동의의 수명주기(consents.lifecycle). 갱신 안내 시각에 처음 깨어난다."""
+    renewal = renewal_at(expires_at).isoformat()
+    return {"state": "waiting", "expires_at": expires_at.isoformat(), "renewal_at": renewal, "wake_at": renewal,
+            "reminded": False, "purposed": False, "purpose_by": None, "delete_at": None, "ended": None}
+
+
 # 대기 항목(추심 승인·고객 응답·플랜 변경 승인·재조정 결정)으로 멈춘 재생. 새 재생(start)이 이 재생을 덮지 않게 막는다.
 # paused·awaiting_customer는 대기 항목이 끝나기를, awaiting_resume은 resume·stop을 기다린다.
 REPLAY_HELD = frozenset({"paused", "awaiting_resume", "awaiting_customer"})

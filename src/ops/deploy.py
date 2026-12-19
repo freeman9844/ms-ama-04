@@ -19,7 +19,7 @@ from ops.azdenv import get_env, provision, set_env
 from ops.window import CLOSED, validate_operator_ip
 
 ROOT = Path(__file__).resolve().parents[2]
-TARGETS = ("policy", "mockapi", "console", "eval", "orchestrator", "all")
+TARGETS = ("policy", "mockapi", "console", "eval", "runtime", "orchestrator", "all")
 # pip는 manylinux_2_28만 주면 manylinux_2_17/2014 wheel(pydantic-core 등)을 고르지 않습니다.
 PIP_PLATFORMS = ("manylinux_2_28_x86_64", "manylinux_2_17_x86_64", "manylinux2014_x86_64")
 PYTHON_VERSION = "3.12"
@@ -52,6 +52,10 @@ CONTAINERS = (
                      (("app", "CONSOLE_APP_NAME"),)),
     ContainerService("eval", "src/evals/Dockerfile", "SERVICE_EVAL_IMAGE_NAME",
                      (("job", "EVAL_JOB_NAME"), ("job", "OPS_JOB_NAME"))),
+    # Service Bus 워커(역할별 앱)와 job-wake는 한 이미지를 args로 나눠 쓴다.
+    ContainerService("runtime", "src/runtime/Dockerfile", "SERVICE_RUNTIME_IMAGE_NAME",
+                     (("app", "WK_JOURNEY_APP_NAME"), ("app", "WK_ASSEMBLE_APP_NAME"), ("app", "WK_ASSESS_APP_NAME"),
+                      ("app", "WK_CONSENT_APP_NAME"), ("app", "WK_MONITORING_APP_NAME"), ("job", "WAKE_JOB_NAME"))),
 )
 
 
@@ -202,7 +206,7 @@ def deploy_function(runner: Runner, root: Path, *, probe: Callable[[str], str | 
 
 def deploy(runner: Runner, target: str, *, root: Path | None = None, tag: str | None = None,
            full_provision: bool = False) -> list[str]:
-    """target: policy | mockapi | console | eval | orchestrator | all. 배포한 이미지·앱 이름 목록을 돌려줍니다."""
+    """target: policy | mockapi | console | eval | runtime | orchestrator | all. 배포한 이미지·앱 이름 목록을 돌려줍니다."""
     if target not in TARGETS:
         raise OpsError(f"알 수 없는 배포 대상: {target}")
     root = root or ROOT

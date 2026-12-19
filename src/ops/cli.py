@@ -6,13 +6,15 @@ import json
 import sys
 from typing import Callable
 
+from agents.sandbox import CODE_RUNTIMES
 from ops import console_access
 from ops import deploy as deploy_module
-from ops import faults, model_compare, opsrun, overload, sre_agent
+from ops import faults, model_compare, opsrun, overload, sandbox_probe, sre_agent
 from ops.costs import FX_FLAG
 from ops.azcli import OpsError, Runner, subprocess_runner
 from ops.azdenv import get_env
 from ops.console_gate import check_console_gate
+from ops.cutover import cutover
 from ops.eval_runner import run_eval, run_gateway_probe
 from ops.lifecycle import pause, resume, teardown
 from ops.smoke_runner import run_smoke
@@ -23,14 +25,16 @@ MAX_EVAL_BUDGET_USD = 15.0
 GATEWAY_PROBE_MODES = ("all", "throttle", "unsafe")
 
 
-def eval_overrides(suite: str, full: str | None, mini: str | None, budget: float | None) -> dict[str, str] | None:
-    """모델·예산을 지정하면 평가 Job 환경 변수 덮어쓰기를 만든다. 아무것도 없으면 None(run_eval이 suite만 처리)."""
+def eval_overrides(suite: str, full: str | None, mini: str | None, budget: float | None,
+                   code_runtime: str | None = None) -> dict[str, str] | None:
+    """모델·예산·분석가 계산 도구를 지정하면 평가 Job 환경 변수 덮어쓰기를 만든다. 아무것도 없으면 None(run_eval이 suite만 처리)."""
     if budget is not None and not 0 < budget <= MAX_EVAL_BUDGET_USD:
         raise OpsError(f"--budget은 0 초과 {MAX_EVAL_BUDGET_USD:g} 이하입니다(USD)")
-    if full is None and mini is None and budget is None:
+    if full is None and mini is None and budget is None and code_runtime is None:
         return None
     overrides = {} if suite == "all" else {"EVAL_SUITE": suite}
-    for key, value in (("EVAL_FULL_MODEL", full), ("EVAL_MINI_MODEL", mini)):
+    pairs = (("EVAL_FULL_MODEL", full), ("EVAL_MINI_MODEL", mini), ("ANALYST_CODE_RUNTIME", code_runtime))
+    for key, value in pairs:
         if value is not None:
             overrides[key] = value
     if budget is not None:
@@ -58,7 +62,11 @@ def build_parser() -> argparse.ArgumentParser:
     ip_filter.add_argument("mode", choices=("off", "on", "status"))
     ip_filter.add_argument("--ip", help="on: 허용할 공인 IPv4(기본: 자동 감지)")
 
-    commands.add_parser("pause", help="Service Bus Premium 삭제(비용 절감)")
+    pauser = commands.add_parser("pause", help="SERVICEBUS_DRAINING으로 콘솔 쓰기를 막고 큐·outbox(VNet 안 job-wake 확인)를 "
+                                              "비운 뒤 SERVICEBUS_FENCED로 job-wake 버스를 끄고 큐를 다시 확인해 "
+                                              "Service Bus Premium 삭제(비용 절감)")
+    pauser.add_argument("--discard-dlq", action="store_true",
+                        help="DLQ에 메시지가 있어도 삭제(기본은 DLQ 수를 보여 주고 거부)")
     commands.add_parser("resume", help="Service Bus 다시 배포")
     commands.add_parser("smoke", help="VNet 안 smoke Job 실행 + (멈춘 App Gateway 시작) + 콘솔 로그인 관문 확인")
     evaluator = commands.add_parser("eval", help="평가 Job 실행 후 리포트를 eval/reports/<실행>/에 저장")
@@ -68,6 +76,8 @@ def build_parser() -> argparse.ArgumentParser:
     evaluator.add_argument("--mini-model", metavar="DEPLOYMENT", help="mini 구성 모델(EVAL_MINI_MODEL) 덮어쓰기")
     evaluator.add_argument("--budget", type=float,
                            help=f"평가 비용 한도(USD, EVAL_BUDGET_USD, 최대 {MAX_EVAL_BUDGET_USD:g})")
+    evaluator.add_argument("--code-runtime", choices=CODE_RUNTIMES,
+                           help="분석가 계산 도구(ANALYST_CODE_RUNTIME) 덮어쓰기. sandbox 전환 비교용")
     eval_actions = evaluator.add_subparsers(dest="eval_action")
     comparer = eval_actions.add_parser("compare", help="평가 실행들을 기준선과 비교해 분석 모델 후보 판정")
     comparer.add_argument("executions", nargs="+", metavar="EXECUTION", help="eval/reports/<실행>/summary.json")
@@ -76,6 +86,10 @@ def build_parser() -> argparse.ArgumentParser:
     probe = gateway_actions.add_parser("probe", help="eval Job으로 토큰 한도(429)·콘텐츠 차단(403) 재현")
     probe.add_argument("--mode", default="all", choices=GATEWAY_PROBE_MODES)
     probe.add_argument("--collect", metavar="EXECUTION", help="Job을 다시 돌리지 않고 끝난 프로브 결과만 회수")
+    sandbox = commands.add_parser("sandbox", help="분석가 Sandbox 확인")
+    sandbox_actions = sandbox.add_subparsers(dest="action", required=True)
+    sandbox_actions.add_parser("probe", help="R19 격리 프로브: egress Deny sandbox에서 인터넷·VNet 사설 IP·IMDS 차단 확인 "
+                                        "(대조군 Allow sandbox 포함, 결과는 ops/reports/sandbox-probe-<UTC>/)")
     loader = commands.add_parser("load", help="job-ops로 균형 격자 신청을 제출하고 결과를 ops/reports/<run>/에 저장")
     loader.add_argument("--count", type=int, default=opsrun.MAX_COUNT, help=f"제출 건수(1~{opsrun.MAX_COUNT})")
     loader.add_argument("--interval", type=float, default=15.0, help="제출 간격 초")
@@ -95,10 +109,14 @@ def build_parser() -> argparse.ArgumentParser:
         "scenario", choices=(*faults.SCENARIOS, overload.OVERLOAD.name))
     fault_actions.add_parser("tpm", help=f"{overload.ANALYST_PRODUCT} 토큰 한도(TPM) 조회·설정").add_argument(
         "value", nargs="?", type=int, help="설정할 TPM(없으면 현재 값 출력)")
-    deployer = commands.add_parser("deploy", help="정책·Mock·콘솔·평가 이미지(ACR Build)와 Function 코드 배포")
+    deployer = commands.add_parser("deploy", help="정책·Mock·콘솔·평가·runtime 이미지(ACR Build)와 Function 코드 배포")
     deployer.add_argument("target", nargs="?", default="all", choices=deploy_module.TARGETS)
     deployer.add_argument("--provision", action="store_true",
                           help="이미지만 바꾸지 않고 전체 프로비저닝(Bicep 변경을 함께 반영할 때)")
+    switch = commands.add_parser("cutover", help="Durable → Service Bus 전환: 창 확인 → Durable 인스턴스 종료 → 함수 앱 "
+                                                "중지 → VNet 안 job-wake로 문서 상태 이전")
+    switch.add_argument("--dry-run", action="store_true",
+                        help="종료·중지·문서 변경 없이 옮길 문서·종료할 인스턴스 수만 출력")
     destroy = commands.add_parser("teardown", help="환경 전체 삭제")
     destroy.add_argument("--confirm", required=True, help="삭제할 리소스 그룹 이름")
     sre = commands.add_parser("sre", help="Azure SRE Agent(rg-<env>-sre) 만들기·점검·삭제. 있는 동안 상시 과금")
@@ -151,7 +169,7 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
             print(f"WAF 운영자 IP 규칙: {status.state}, 허용: {', '.join(status.allowed) or '-'}, "
                   f"데모 비밀번호: {'설정됨' if status.password_set else '없음'}", file=out)
         elif args.command == "pause":
-            deleted = pause(runner)
+            deleted = pause(runner, discard_dlq=args.discard_dlq)
             print("Service Bus를 삭제했습니다." if deleted else "Service Bus가 이미 없습니다.", file=out)
         elif args.command == "resume":
             resume(runner)
@@ -171,7 +189,7 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
             print(f"선택: {choice}", file=out)
             print(f"비교 리포트: {report}", file=out)
         elif args.command == "eval":
-            overrides = eval_overrides(args.suite, args.full_model, args.mini_model, args.budget)
+            overrides = eval_overrides(args.suite, args.full_model, args.mini_model, args.budget, args.code_runtime)
             result = run_eval(runner, suite=args.suite, collect=args.collect, overrides=overrides)
             summary = result.summary
             failures = sum(summary.get("failure_counts", {}).values())
@@ -186,6 +204,12 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
             checks = checks if isinstance(checks, dict) else {}
             # 빈 checks는 all()이 True가 되므로 재현 실패로 따로 막는다.
             if not checks or not all(isinstance(c, dict) and c.get("reproduced") for c in checks.values()):
+                return 2
+        elif args.command == "sandbox":
+            result = sandbox_probe.run_probe(runner)
+            print(json.dumps(result.result["verdict"], ensure_ascii=False, indent=2), file=out)
+            print(f"프로브 결과: {result.out_dir}", file=out)
+            if not result.result["verdict"]["passed"]:
                 return 2
         elif args.command == "load":
             result = opsrun.load(runner, count=args.count, interval_s=args.interval, budget_usd=args.budget,
@@ -228,6 +252,10 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
         elif args.command == "fault":
             faults.set_fault(runner, args.action, args.mode in ("flaky", "on"))
             print(f"{args.action} 장애 모드: {args.mode}", file=out)
+        elif args.command == "cutover":
+            counts = cutover(runner, dry_run=args.dry_run)
+            label = "컷오버 미리보기(바꾸지 않음)" if args.dry_run else "컷오버를 마쳤습니다"
+            print(f"{label}: {json.dumps(counts, ensure_ascii=False)}", file=out)
         elif args.command == "teardown":
             teardown(runner, args.confirm)
             print(f"{args.confirm} 삭제를 마쳤습니다.", file=out)

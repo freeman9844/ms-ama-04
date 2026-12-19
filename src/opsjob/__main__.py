@@ -13,17 +13,22 @@ def main() -> int:
     from azure.identity import ManagedIdentityCredential
 
     from opsjob.azure import CosmosRuns, QueueSender
+    from runtime.bus import ServiceBusSender
 
-    # Cosmos·큐 호출을 App Insights 의존성으로 남긴다. 남은 텔레메트리는 종료(atexit) 때 내보낸다.
+    # Cosmos·Service Bus 호출을 App Insights 의존성으로 남긴다. 남은 텔레메트리는 종료(atexit) 때 내보낸다.
     otel.configure_monitor("opsjob")
     cfg = config_from_env(os.environ)
     credential = ManagedIdentityCredential(client_id=os.environ.get("AZURE_CLIENT_ID"))
-    summary = run(
-        cfg,
-        queue=QueueSender(os.environ["QUEUE_ENDPOINT"], credential),
-        store=CosmosRuns(os.environ["COSMOS_ENDPOINT"], os.environ["COSMOS_DATABASE"], credential),
-        prices=load_prices(),
-    )
+    bus = ServiceBusSender(os.environ["SERVICEBUS_FQDN"], credential)
+    try:
+        summary = run(
+            cfg,
+            queue=QueueSender(bus),
+            store=CosmosRuns(os.environ["COSMOS_ENDPOINT"], os.environ["COSMOS_DATABASE"], credential),
+            prices=load_prices(),
+        )
+    finally:
+        bus.close()
     emit(cfg.run_id, [cfg.out_dir / "docs.json", cfg.out_dir / "summary.json"], print)
     return 0 if summary.get("mode") == "collect" or summary.get("submitted") else 1
 

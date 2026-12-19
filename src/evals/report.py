@@ -107,6 +107,7 @@ def build_summary(
     cleanup: dict[str, int] | None,
     errors: list[str],
     gateway: dict[str, Any] | None = None,
+    analyst_code_runtime: str | None = None,
 ) -> dict[str, Any]:
     failures = [f for s in suites.values() for f in s.get("failures", [])]
     summary = {
@@ -129,6 +130,9 @@ def build_summary(
         "errors": errors,
         "gateway": gateway or {"enabled": False, "content_blocked": 0, "rate_limited": 0},
     }
+    if analyst_code_runtime not in (None, "foundry"):
+        # 기본(foundry) 리포트 모양은 그대로 두고, 다른 계산 런타임일 때만 남긴다(스펙 5.8 비교용).
+        summary["analyst_code_runtime"] = analyst_code_runtime
     if "underwriting_extended" in dataset or "officer_chat" in dataset:
         unpriced = sum(v["calls"] for v in by_model.values() if v["cost_usd"] is None)
         summary.update(unpriced_calls=unpriced, total_cost_usd=None if unpriced else spent_usd)
@@ -351,7 +355,8 @@ def render_markdown(summary: dict[str, Any]) -> str:
     lines = [
         "# P6a 평가 리포트 (합성 데이터 기준)", "",
         f"> {summary.get('disclaimer', DISCLAIMER)}", "",
-        f"- 실행 ID: `{summary['run_id']}` / 모드: {summary['mode']}",
+        f"- 실행 ID: `{summary['run_id']}` / 모드: {summary['mode']}"
+        + (f" / 분석가 계산 런타임: {summary['analyst_code_runtime']}" if "analyst_code_runtime" in summary else ""),
         f"- 시간: {summary['started_at']} ~ {summary['finished_at']}",
         f"- 예산: ${summary['budget_usd']:.2f}, 사용(단가 확인분): {_usd(summary['spent_usd'], unpriced)}"
         + (" — 총비용 미확인" if unpriced else "")
