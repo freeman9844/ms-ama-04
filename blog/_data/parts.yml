@@ -33,3 +33,8 @@
   title_ko: "보여 주기 전에 확인하기"
   intro_en: "The diary itself was rebuilt as a serial, and a review under a different model found that the system's evidence was weaker than its features. A number check passed six years for six months, a report counted 29/29 while its judge had failed, and a deletion deadline could drift with each retry. A dependency bot proposed a major version CI had never run, and a single live loan, from application to repayment, checked that the deployed pieces still fit together."
   intro_ko: "블로그를 연재로 다시 엮고, 다른 모델로 받은 리뷰는 시스템의 근거가 기능보다 약하다는 것을 보여 주었습니다. 숫자 검증은 6개월에 6년을 통과시켰고, 보고서는 judge가 실패했는데도 29/29라고 셌으며, 삭제 기한은 재시도할 때마다 밀릴 수 있었습니다. 의존성 봇은 CI가 한 번도 돌리지 않은 메이저 버전을 제안했고, 신청부터 상환까지 실제 대출 한 건을 돌려 배포된 조각들이 여전히 맞물리는지 확인했습니다."
+- id: 8
+  title_en: "Swapping the Runtime"
+  title_ko: "런타임을 갈아 끼우다"
+  intro_en: "Speaker notes turned from a list of evidence into sentences meant to be spoken, and a request to change languages for performance and stability split into three numbers: model limits, opinion quality and overload. Even fast, cheap models were measured, but none replaced the current one; instead Durable Functions came out, and the runtime was swapped for Service Bus and Container Apps workers that scale to zero. Autoscaling found the next limit first, pause gained a fence, and once the way back was deleted, three representative sellers went from application to week 26 again."
+  intro_ko: "발표자 노트는 근거 목록에서 말하는 문장으로 바뀌었고, 성능과 안정성을 위해 언어를 바꾸자는 요청은 모델 한도와 의견서 품질, 과부하라는 세 숫자로 나뉘었습니다. 빠르고 싼 모델까지 재 보았지만 교체하지 않았고, 대신 Durable Functions를 걷어내고 Service Bus와 0까지 줄어드는 Container Apps 워커로 런타임을 갈아 끼웠습니다. 자동 확장은 다음 한도를 먼저 찾아냈고, pause에는 펜스가 생겼으며, 되돌아갈 길을 지운 뒤 대표 셀러 세 명이 신청부터 26주까지 다시 지나갔습니다."

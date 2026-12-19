@@ -203,3 +203,23 @@
   days: "2026-12-13"
   title_en: "One loan, start to finish"
   title_ko: "대출 한 건, 처음부터 끝까지"
+- ref: day-42
+  part: 8
+  days: "2026-12-14 – 2026-12-16"
+  title_en: "Speaker notes are not for reading"
+  title_ko: "발표자 노트는 읽는 글이 아니다"
+- ref: day-43
+  part: 8
+  days: "2026-12-16 – 2026-12-17"
+  title_en: "The bottleneck wasn't the language"
+  title_ko: "병목은 언어가 아니었다"
+- ref: day-44
+  part: 8
+  days: "2026-12-18 – 2026-12-19"
+  title_en: "Autoscaling found the limit"
+  title_ko: "자동 확장이 찾아낸 한도"
+- ref: day-45
+  part: 8
+  days: "2026-12-19"
+  title_en: "A fence, a removal, then three loans"
+  title_ko: "펜스를 세우고, 지우고, 대출 세 건"
