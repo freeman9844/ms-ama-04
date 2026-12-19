@@ -1,12 +1,14 @@
 """내용 YAML → 1219 스타일 pptx와 발표 대본."""
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 from pptx import Presentation
+from pptx.dml.color import RGBColor
 
 from . import style as S
-from .components import DeckBuildError, add_box, add_text, fitted_text, layout_body, px, render_part
+from .components import DeckBuildError, add_box, add_text, fitted_text, layout_body, need_height, px, render_part
 
 C = S.C
 
@@ -96,4 +98,166 @@ def build(spec_path: Path, out_dir: Path | None = None) -> BuildResult:
 
     out = out_dir / deck["output"]
     prs.save(str(out))
-    return BuildResult(pptx=out, script=out.with_suffix(".script.md"), slides=total)
+    seconds = timing(spec)
+    script = out.with_suffix(".script.md")
+    script.write_text(render_script(spec, seconds), encoding="utf-8")
+    return BuildResult(pptx=out, script=script, slides=total, seconds=seconds)
+
+
+# ── 짙은 장·영상 장 ───────────────────────────────────────
+def _dark(sl) -> None:
+    sl.background.fill.solid()
+    sl.background.fill.fore_color.rgb = RGBColor.from_string(C["dark"])
+
+
+def parse_duration(text: str) -> int:
+    m = re.fullmatch(r"(\d+):([0-5]\d)", str(text).strip())
+    if not m:
+        raise DeckBuildError(f"영상 길이 형식이 m:ss가 아닙니다: {text!r}")
+    return int(m[1]) * 60 + int(m[2])
+
+
+def render_cover(sl, slide: dict, ctx: dict) -> None:
+    where = ctx["where"]
+    _dark(sl)
+    add_text(sl, 67, 70, 1146, 24, [slide["label"]], 12, color=C["d_label"], bold=True, pad=0)
+    fitted_text(sl, 67, 104, 1146, 84, [slide["title"]], 48, where=f"{where} 제목", color=C["white"], bold=True, pad=2)
+    fitted_text(sl, 67, 192, 1146, 44, [slide["subtitle"]], 22, where=f"{where} 부제", color=C["white"], bold=True,
+                pad=2)
+    fitted_text(sl, 67, 250, 1146, 100, [slide["desc"]], 13.5, where=f"{where} 설명", color=C["d_body"], pad=2)
+    for i, card in enumerate(slide["cards"]):
+        x, y = 67 + i * 290, 394
+        add_box(sl, x, y, 274, 178, fill=C["card"])
+        cw = f"{where} 카드{i + 1}"
+        fitted_text(sl, x, y + 16, 274, 48, [card["value"]], 26, where=cw, color=C["gold"], bold=True, pad=2,
+                    align="c")
+        fitted_text(sl, x, y + 68, 274, 26, [card["label"]], 12, where=cw, color=C["white"], bold=True, pad=2,
+                    align="c")
+        fitted_text(sl, x, y + 96, 274, 76, [card["desc"]], 9.5, where=cw, color=C["d_card"], align="c")
+    if slide.get("bottom"):
+        add_text(sl, 67, 600, 1146, 24, [slide["bottom"]], 10, color=C["d_page"], pad=0)
+
+
+def render_closing(sl, slide: dict, ctx: dict) -> None:
+    where = ctx["where"]
+    _dark(sl)
+    add_text(sl, 48, 40, 900, 24, [slide["label"]], 12, color=C["d_label"], bold=True, pad=0)
+    add_text(sl, 1136, 24, 96, 20, [ctx["page"]], 10, color=C["d_page"], align="r", pad=0)
+    fitted_text(sl, 48, 70, 1184, 100, [slide["title"]], 32, where=f"{where} 제목", color=C["white"], bold=True,
+                pad=2)
+    for i, v in enumerate(slide["values"]):
+        y = 190 + i * 104
+        add_box(sl, 48, y, 610, 94, fill=C["card"])
+        fitted_text(sl, 64, y + 6, 578, 30, [v["title"]], 13, where=f"{where} 가치{i + 1}", color=C["gold"],
+                    bold=True, pad=4)
+        fitted_text(sl, 64, y + 34, 578, 58, [v["text"]], 10.5, where=f"{where} 가치{i + 1}", color=C["d_body"],
+                    pad=4)
+    rows = [{"criterion": "평가 기준", "where": "근거 장"}, *slide["rubric"]]
+    y = 190
+    for i, r in enumerate(rows):
+        h = max(need_height([r["criterion"]], 287, 10.5, 4), need_height([r["where"]], 229, 10.5, 4))
+        if y + h > 600:
+            raise DeckBuildError(f"{where} 평가 기준: 글이 넘칩니다")
+        color, bold = (C["d_label"], True) if i == 0 else (C["d_body"], False)
+        add_text(sl, 706, y, 287, h, [r["criterion"]], 10.5, color=color, bold=bold, pad=4)
+        add_text(sl, 1003, y, 229, h, [r["where"]], 10.5, color=color, bold=bold, pad=4)
+        y += h
+    fitted_text(sl, 48, 620, 1184, 40, [slide["ask"]], 16, where=f"{where} 요청", color=C["white"], bold=True, pad=4)
+
+
+def render_video(sl, slide: dict, ctx: dict) -> None:
+    where = ctx["where"]
+    try:
+        parse_duration(slide["duration"])
+    except DeckBuildError as exc:
+        raise DeckBuildError(f"{where}: {exc}") from None
+    _frame(sl, ctx["label"], ctx["page"], slide["title"], ctx["footer"], where)
+    add_box(sl, 240, 150, 800, 450, fill=C["dark"])
+    add_text(sl, 240, 300, 800, 70, ["▶"], 40, color=C["white"], align="c", pad=0)
+    add_text(sl, 240, 380, 800, 28, [slide["file"]], 12, color=C["white"], bold=True, align="c", pad=2)
+    add_text(sl, 240, 410, 800, 28, [slide["duration"]], 12, color=C["d_label"], align="c", pad=2)
+
+
+def render_divider(sl, slide: dict, ctx: dict) -> None:
+    _dark(sl)
+    add_text(sl, 1136, 24, 96, 20, [ctx["page"]], 10, color=C["d_page"], align="r", pad=0)
+    fitted_text(sl, 96, 280, 1088, 70, [slide["title"]], 40, where=f"{ctx['where']} 제목", color=C["white"],
+                bold=True, pad=0)
+    if slide.get("subtitle"):
+        add_text(sl, 96, 360, 1088, 40, [slide["subtitle"]], 16, color=C["d_body"], pad=0)
+
+
+RENDERERS.update(cover=render_cover, closing=render_closing, video=render_video, divider=render_divider)
+
+
+# ── 발표 시간과 대본 ──────────────────────────────────────
+QA_PREFIX = "질의응답 참고:"
+
+
+def notes_body(notes: str) -> str:
+    return "\n".join(ln for ln in (notes or "").splitlines() if not ln.strip().startswith(QA_PREFIX))
+
+
+def speech_chars(notes: str) -> int:
+    return len("".join(notes_body(notes).split()))
+
+
+def speech_seconds(notes: str, cpm: float) -> float:
+    return speech_chars(notes) / cpm * 60
+
+
+def slide_seconds(slide: dict, cpm: float) -> float:
+    video = parse_duration(slide["duration"]) if slide.get("kind") == "video" else 0
+    return speech_seconds(slide.get("notes"), cpm) + video
+
+
+def timing(spec: dict) -> dict[str, float]:
+    cpm = spec["deck"]["chars_per_min"]
+    sec = {str(a): 0.0 for a in range(1, 6)} | {"main": 0.0, "speech": 0.0, "video": 0.0}
+    for s in spec["slides"]:
+        if s.get("optional"):
+            continue
+        talk, total = speech_seconds(s.get("notes"), cpm), slide_seconds(s, cpm)
+        if s.get("act") in range(1, 6):
+            sec[str(s["act"])] += total
+        sec["main"] += total
+        sec["speech"] += talk
+        sec["video"] += total - talk
+    return sec
+
+
+def mmss(sec: float) -> str:
+    s = round(sec)
+    return f"{s // 60}분 {s % 60:02d}초"
+
+
+def _md(text: str) -> str:
+    return str(text).replace("~", r"\~")
+
+
+def _cell(text: str) -> str:
+    return _md(text).replace("|", r"\|")
+
+
+def render_script(spec: dict, seconds: dict) -> str:
+    deck, slides = spec["deck"], spec["slides"]
+    main = [s for s in slides if not s.get("optional")]
+    out = [
+        f"# {_md(deck['title'])} — 발표 대본",
+        "",
+        f"{len(slides)}장(본편 {len(main)}장 · 부록 {len(slides) - len(main)}장) · 본편 예상 {mmss(seconds['main'])}"
+        f"(말 {mmss(seconds['speech'])} + 영상 {mmss(seconds['video'])}) · 목표 {deck['duration_min']}분",
+        "",
+        "| 막 | 장 | 예상 |",
+        "|---|---|---|",
+    ]
+    for a in range(1, 6):
+        ids = "·".join(s["id"] for s in main if s.get("act") == a)
+        out.append(f"| {a}막 | {_cell(ids)} | {mmss(seconds[str(a)])} |")
+    cpm = deck["chars_per_min"]
+    for n, s in enumerate(slides, 1):
+        title = s.get("title", s["id"]) + (" (부록)" if s.get("optional") else "")
+        out += ["", f"## {n}. {_md(title)}", "",
+                f"_{mmss(slide_seconds(s, cpm))} · {speech_chars(s.get('notes'))}자_", "",
+                _md((s.get("notes") or "").strip())]
+    return "\n".join(out) + "\n"

@@ -89,3 +89,63 @@ def test_parts_render_editable(tmp_path):
     code = next(sh for sh in s.shapes if sh.has_text_frame and sh.text_frame.text == "판정")
     assert str(code.fill.fore_color.rgb) == "0B3C49"
     assert any(sh.has_text_frame and sh.text_frame.text == "정책 탭" for sh in s.shapes)
+
+
+def fmt(sec: float) -> str:
+    s = round(sec)
+    return f"{s // 60}분 {s % 60:02d}초"
+
+
+VIDEO = {"id": "v", "kind": "video", "act": 1, "section": "소개 영상", "title": "AMALend 1분 소개",
+         "file": "amalend-missing-beat-3d.en.mp4", "duration": "1:00", "notes": "영상을 보시죠."}
+
+
+def test_video_placeholder(tmp_path):
+    s = spec(tmp_path, [VIDEO]).slides[0]
+    texts = [sh.text_frame.text for sh in s.shapes if sh.has_text_frame]
+    assert "amalend-missing-beat-3d.en.mp4" in texts and "1:00" in texts and "▶" in texts
+    assert "기술 가치" not in texts and "비즈니스 가치" not in texts
+
+
+def test_bad_duration_fails(tmp_path):
+    with pytest.raises(DeckBuildError, match="1장 v: 영상 길이"):
+        spec(tmp_path, [{**VIDEO, "duration": "60s"}])
+
+
+def test_appendix_label_and_page(tmp_path):
+    div = {"id": "ap", "kind": "divider", "title": "부록", "subtitle": "상세 근거", "optional": True, "notes": "부록"}
+    aps = [{**CONTENT, "id": f"ap-{i}", "act": None, "optional": True, "section": f"주제{i}"} for i in range(3)]
+    s = spec(tmp_path, [CONTENT, div, *aps]).slides[4]
+    texts = [sh.text_frame.text for sh in s.shapes if sh.has_text_frame]
+    assert "A3 · 부록 · 주제2" in texts and "5 / 5" in texts and "요점" in texts
+
+
+def test_timing_and_script(tmp_path):
+    cpm = 337
+    spec(tmp_path, [CONTENT, VIDEO])
+    md = (tmp_path / "out.script.md").read_text(encoding="utf-8")
+    talk = (len("".join(CONTENT["notes"].splitlines()[0].split())) + len("영상을보시죠.")) / cpm * 60
+    assert f"본편 예상 {fmt(talk + 60)}" in md and "영상 1분 00초" in md
+    assert md.count("\n## ") == 2
+
+
+COVER = {"id": "c", "kind": "cover", "act": 1, "label": "AMA Capstone", "title": "AMALend", "subtitle": "부제",
+         "desc": "설명", "cards": [{"value": "약 2.9분", "label": "속도", "desc": "p95"}] * 4, "bottom": "발표자",
+         "notes": "안녕하세요"}
+CLOSING = {"id": "z", "kind": "closing", "act": 5, "label": "결론", "title": "함께 열겠습니다",
+           "values": [{"title": "가치", "text": "설명"}] * 4, "rubric": [{"criterion": "기준", "where": "12장"}],
+           "ask": "섀도 모드 파일럿에 참여해 주십시오", "notes": "감사합니다"}
+
+
+def _run(slide, text):
+    return next(sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.text == text).text_frame.paragraphs[0].runs[0]
+
+
+def test_cover_and_closing(tmp_path):
+    cover, closing = spec(tmp_path, [COVER, CLOSING]).slides
+    for s in (cover, closing):
+        assert str(s.background.fill.fore_color.rgb) == "0B3C49"
+        assert not any(sh.has_text_frame and sh.text_frame.text in ("비즈니스 가치", "기술 가치") for sh in s.shapes)
+    num = _run(cover, "약 2.9분")
+    assert (num.font.size.pt, str(num.font.color.rgb)) == (26, "FFD58A")
+    assert _run(closing, CLOSING["ask"]).font.size.pt == 16
