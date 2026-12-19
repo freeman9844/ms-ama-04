@@ -7,7 +7,8 @@ from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from pitchdeck import DeckBuildError, build
-from pitchdeck.components import count_lines, fit_image, fit_size, layout_body
+from pitchdeck.check import small_runs
+from pitchdeck.components import add_text, count_lines, fit_image, fit_size, layout_body, px, set_font
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "docs" / "deck" / "assets"
@@ -47,10 +48,37 @@ def test_content_frame_style(tmp_path):
     assert s.notes_slide.notes_text_frame.text.strip() == CONTENT["notes"].strip()
 
 
-def test_fit_shrinks_then_fails():
-    assert 9 <= fit_size(["가" * 60], 400, 60, 12, where="x") < 12
+def test_fit_floor_is_12pt():
+    assert 12 <= fit_size(["가" * 40], 400, 60, 14, where="x") < 14
     with pytest.raises(DeckBuildError, match="x"):
-        fit_size(["가" * 400], 200, 30, 12, where="x")
+        fit_size(["가" * 60], 400, 60, 12, where="x")  # 12pt 3줄 = 76px > 60, 12 아래로 줄이지 않음
+
+
+def test_small_runs_reports_table_cells_and_skips_frame():
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = px(1280), px(720)
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    add_text(s, 48, 24, 300, 20, ["라벨"], 10, color="000000")
+    add_text(s, 900, 682, 300, 16, ["출처"], 8, color="000000")
+    add_text(s, 48, 200, 300, 40, ["본문"], 10, color="000000")
+    cell = s.shapes.add_table(1, 1, px(48), px(300), px(200), px(40)).table.cell(0, 0)
+    run = cell.text_frame.paragraphs[0].add_run()
+    run.text = "셀"
+    set_font(run, 11, "000000")
+    assert small_runs(prs, 12) == ["1장 본문 10.0pt", "1장 셀 11.0pt"]
+
+
+def test_content_text_is_at_least_12pt(tmp_path):
+    body = {"left": [{"type": "steps", "items": [{"text": "분류", "role": "ai"}, {"text": "판정", "role": "code"}],
+                      "h": 72},
+                     {"type": "table", "rows": [["a", "b"], ["1", "2"]]},
+                     {"type": "tiles", "items": [{"value": "약 2.9분", "label": "p95"}]}],
+            "right": [{"type": "box", "title": "t", "items": ["x"]},
+                      {"type": "screen", "file": "console-tab-policy.png", "caption": "정책 탭 · 룰셋 버전과 사유 코드"}]}
+    prs = spec(tmp_path, [{**CONTENT, "body": body}, COVER, CLOSING])
+    assert small_runs(prs, 12) == []
+    cap = next(sh for sh in prs.slides[0].shapes if sh.has_text_frame and sh.text_frame.text.startswith("정책 탭"))
+    assert cap.height == 36 * 9525
 
 
 def test_fit_wraps_on_spaces():

@@ -20,7 +20,8 @@ BAND_BOTTOM = 672
 COL_LEFT_W, COL_GAP, COL_RIGHT_W = 470, 20, 694
 ROW_GAP = 16
 
-MIN_PT, STEP_PT, LINE, PAD = 9.0, 0.5, 1.25, 8
+MIN_PT, STEP_PT, LINE, PAD = 12.0, 0.5, 1.25, 8
+BODY_PT = 12.0
 
 ACT_VALUE_LABEL = {1: "비즈니스 가치", 2: "기술 가치", 3: "기술 가치", 4: "기술 가치", 5: "비즈니스 가치"}
 APPENDIX_VALUE_LABEL = "요점"

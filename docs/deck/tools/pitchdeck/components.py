@@ -183,7 +183,7 @@ BOX_STYLE = {"plain": ("pale", "line", "dark"), "value": ("mint", "teal", "teal"
 STEP_ROLE = {"ai": ("mint", "teal"), "code": ("dark", "white"), "human": ("cream", "brown"), "neutral": ("pale", "ink")}
 TILE_STYLE = {"cream": ("cream", "amber"), "mint": ("mint", "teal")}
 CELL_PAD = 4
-TABLE_PT = 9.8
+CAPTION_H = 36
 
 
 def _c(name: str) -> str:
@@ -215,7 +215,8 @@ def _box(slide, part, rect, where, assets):
     items = part.get("items")
     paras = items if items else ([part["text"]] if part.get("text") else [])
     if paras:
-        fitted_text(slide, x, top, w, y + h - top, paras, 10, where=where, color=_c("ink"), bullets=bool(items))
+        fitted_text(slide, x, top, w, y + h - top, paras, S.BODY_PT, where=where, color=_c("ink"),
+                    bullets=bool(items))
 
 
 def _cell_border(cell, color: str) -> None:
@@ -239,7 +240,7 @@ def _table(slide, part, rect, where, assets):
     rows = part["rows"]
     ratio = part.get("widths") or [1] * len(rows[0])
     widths = [w * r / sum(ratio) for r in ratio]
-    size = TABLE_PT
+    size = S.BODY_PT
     while sum(_row_heights(rows, widths, size)) > h:
         if size <= S.MIN_PT:
             raise DeckBuildError(f"{where}: 표가 넘칩니다")
@@ -278,7 +279,7 @@ def _steps(slide, part, rect, where, assets):
     for i, item in enumerate(items):
         fill, color = (_c(k) for k in STEP_ROLE[item.get("role", "neutral")])
         bx = x + i * (bw + arrow)
-        fitted_text(slide, bx, y, bw, h, [item["text"]], 10.5, where=f"{where} {i + 1}단계", color=color,
+        fitted_text(slide, bx, y, bw, h, [item["text"]], S.BODY_PT, where=f"{where} {i + 1}단계", color=color,
                     bold=True, align="c", anchor="m", fill=fill, pad=6, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
         if i:
             add_text(slide, bx - arrow, y, arrow, h, ["→"], 14, color=_c("gray"), bold=True, align="c",
@@ -287,10 +288,10 @@ def _steps(slide, part, rect, where, assets):
 
 def _screen(slide, part, rect, where, assets):
     x, y, w, h = rect
-    fitted_text(slide, x, y, w, 31, [part.get("caption", "")], 10, where=f"{where} 캡션", color=_c("white"),
-                bold=True, fill=_c("dark"), anchor="m", pad=6)
-    add_box(slide, x, y + 31, w, h - 31, fill=_c("white"), line=_c("line"))
-    _picture(slide, assets / part["file"], (x + 4, y + 35, w - 8, h - 39), where)
+    fitted_text(slide, x, y, w, CAPTION_H, [part.get("caption", "")], S.BODY_PT, where=f"{where} 캡션",
+                color=_c("white"), bold=True, fill=_c("dark"), anchor="m", pad=6)
+    add_box(slide, x, y + CAPTION_H, w, h - CAPTION_H, fill=_c("white"), line=_c("line"))
+    _picture(slide, assets / part["file"], (x + 4, y + CAPTION_H + 4, w - 8, h - CAPTION_H - 8), where)
 
 
 def _tiles(slide, part, rect, where, assets):
@@ -303,7 +304,7 @@ def _tiles(slide, part, rect, where, assets):
         add_box(slide, tx, y, tw, h, fill=fill, line=line)
         fitted_text(slide, tx, y + 2, tw, 32, [item["value"]], 14, where=f"{where} {i + 1}값", color=_c("dark"),
                     bold=True, align="c", pad=4)
-        fitted_text(slide, tx, y + 30, tw, h - 30, [item["label"]], 10, where=f"{where} {i + 1}설명",
+        fitted_text(slide, tx, y + 30, tw, h - 30, [item["label"]], S.BODY_PT, where=f"{where} {i + 1}설명",
                     color=_c("gray"), align="c", pad=4)
 
 

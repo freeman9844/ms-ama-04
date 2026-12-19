@@ -8,6 +8,7 @@ from pptx import Presentation
 from pptx.dml.color import RGBColor
 
 from . import style as S
+from .check import small_runs
 from .components import DeckBuildError, add_box, add_text, fitted_text, layout_body, need_height, px, render_part
 
 C = S.C
@@ -47,7 +48,7 @@ def _value_band(sl, value, label: str, where: str) -> None:
     add_box(sl, 48, 612, 1184, 60, fill=C["mint"])
     add_text(sl, 48, 612, 130, 60, [label], 12, color=C["white"], bold=True, align="c", fill=C["teal"],
              pad=4, anchor="m")
-    fitted_text(sl, 186, 612, 1036, 60, [text], 10.5, where=f"{where} 가치 띠", color=C["dark"], anchor="m")
+    fitted_text(sl, 186, 612, 1036, 60, [text], S.BODY_PT, where=f"{where} 가치 띠", color=C["dark"], anchor="m")
 
 
 def render_content(sl, slide: dict, ctx: dict) -> None:
@@ -98,6 +99,9 @@ def build(spec_path: Path, out_dir: Path | None = None) -> BuildResult:
         if kind == "divider":
             appendix_no = 0
 
+    small = small_runs(prs, S.MIN_PT)
+    if small:
+        raise DeckBuildError("12pt 미만 글자: " + ", ".join(small))
     out = out_dir / deck["output"]
     prs.save(str(out))
     seconds = timing(spec)
@@ -135,9 +139,9 @@ def render_cover(sl, slide: dict, ctx: dict) -> None:
                     align="c")
         fitted_text(sl, x, y + 68, 274, 26, [card["label"]], 12, where=cw, color=C["white"], bold=True, pad=2,
                     align="c")
-        fitted_text(sl, x, y + 96, 274, 76, [card["desc"]], 9.5, where=cw, color=C["d_card"], align="c")
+        fitted_text(sl, x, y + 96, 274, 76, [card["desc"]], S.BODY_PT, where=cw, color=C["d_card"], align="c")
     if slide.get("bottom"):
-        add_text(sl, 67, 600, 1146, 24, [slide["bottom"]], 10, color=C["d_page"], pad=0)
+        add_text(sl, 67, 600, 1146, 24, [slide["bottom"]], S.BODY_PT, color=C["d_page"], pad=0)
 
 
 def render_closing(sl, slide: dict, ctx: dict) -> None:
@@ -152,17 +156,17 @@ def render_closing(sl, slide: dict, ctx: dict) -> None:
         add_box(sl, 48, y, 610, 94, fill=C["card"])
         fitted_text(sl, 64, y + 6, 578, 30, [v["title"]], 13, where=f"{where} 가치{i + 1}", color=C["gold"],
                     bold=True, pad=4)
-        fitted_text(sl, 64, y + 34, 578, 58, [v["text"]], 10.5, where=f"{where} 가치{i + 1}", color=C["d_body"],
+        fitted_text(sl, 64, y + 34, 578, 58, [v["text"]], S.BODY_PT, where=f"{where} 가치{i + 1}", color=C["d_body"],
                     pad=4)
     rows = [{"criterion": "평가 기준", "where": "근거 장"}, *slide["rubric"]]
     y = 190
     for i, r in enumerate(rows):
-        h = max(need_height([r["criterion"]], 287, 10.5, 4), need_height([r["where"]], 229, 10.5, 4))
+        h = max(need_height([r["criterion"]], 287, S.BODY_PT, 4), need_height([r["where"]], 229, S.BODY_PT, 4))
         if y + h > 600:
             raise DeckBuildError(f"{where} 평가 기준: 글이 넘칩니다")
         color, bold = (C["d_label"], True) if i == 0 else (C["d_body"], False)
-        add_text(sl, 706, y, 287, h, [r["criterion"]], 10.5, color=color, bold=bold, pad=4)
-        add_text(sl, 1003, y, 229, h, [r["where"]], 10.5, color=color, bold=bold, pad=4)
+        add_text(sl, 706, y, 287, h, [r["criterion"]], S.BODY_PT, color=color, bold=bold, pad=4)
+        add_text(sl, 1003, y, 229, h, [r["where"]], S.BODY_PT, color=color, bold=bold, pad=4)
         y += h
     fitted_text(sl, 48, 620, 1184, 40, [slide["ask"]], 16, where=f"{where} 요청", color=C["white"], bold=True, pad=4)
 
