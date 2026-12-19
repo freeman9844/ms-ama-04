@@ -24,8 +24,16 @@ def em_px(size_pt: float) -> float:
     return size_pt * 96 / 72
 
 
+WIDE_SYMBOLS = frozenset("→←↔↑↓—※…%")
+
+
 def text_em(text: str) -> float:
-    return sum(1.0 if unicodedata.east_asian_width(ch) in ("W", "F") else 0.55 for ch in text)
+    """Malgun Gothic 기준 근사 폭: 한글·전각 1em, 넓은 기호 1em, 대문자 0.66em(굵게), 그 밖 0.55em."""
+    def em(ch: str) -> float:
+        if ch in WIDE_SYMBOLS or unicodedata.east_asian_width(ch) in ("W", "F"):
+            return 1.0
+        return 0.66 if "A" <= ch <= "Z" else 0.55
+    return sum(em(ch) for ch in text)
 
 
 def _word_lines(word_w: float, width: float) -> tuple[int, float]:
@@ -211,13 +219,14 @@ def _box(slide, part, rect, where, assets):
 
 
 def _cell_border(cell, color: str) -> None:
+    # 스키마상 ln*은 채우기보다 앞에 와야 PowerPoint가 읽는다
     tc_pr = cell._tc.get_or_add_tcPr()
-    for tag in ("a:lnL", "a:lnR", "a:lnT", "a:lnB"):
+    for i, tag in enumerate(("a:lnL", "a:lnR", "a:lnT", "a:lnB")):
         ln = tc_pr.makeelement(qn(tag), {"w": "9525"})
         fill = ln.makeelement(qn("a:solidFill"), {})
         fill.append(fill.makeelement(qn("a:srgbClr"), {"val": color}))
         ln.append(fill)
-        tc_pr.append(ln)
+        tc_pr.insert(i, ln)
 
 
 def _row_heights(rows: list, widths: list, size: float) -> list:

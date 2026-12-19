@@ -55,7 +55,8 @@ DECK_SETTINGS = {
 }
 NON_SURFACE = {"notes", "id", "kind", "act", "optional", "h", "style", "role", "widths", "type", "duration"}
 QA_PREFIX = "질의응답 참고:"
-RUN_ID = re.compile(r"load-\d|job-eval-|\bn\s*=\s*\d|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
+RUN_ID = re.compile(r"load-\d|job-eval-|\bn\s*=\s*\d|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b"
+                    r"|\b[a-z]+-(?:[\w-]*-)?\d{8}\b")
 FIGURE = re.compile(r"\$[\d,]+(?:\.\d+)?|\d+(?:\.\d+)?%")
 BRACKET_LABEL = re.compile(r"\[[^\]]*(합성|실측|계산|가정|추정)[^\]]*\]")
 
@@ -164,6 +165,11 @@ def test_no_run_ids_in_main():
     main, _ = split(load()["slides"])
     hits = {s["id"]: m for s in main for t in [*surface(s), notes_body(s)] for m in RUN_ID.findall(t)}
     assert hits == {}
+
+
+@pytest.mark.parametrize("run_id", ["usd-snackbox-20261203", "usd-ev-20261202-0931", "app-20261203-50f0b4"])
+def test_run_id_pattern_catches_dated_ids(run_id):
+    assert RUN_ID.search(f"실행 {run_id} 기준")
 
 
 def test_no_internal_approval_tone():

@@ -58,6 +58,11 @@ def test_fit_wraps_on_spaces():
     assert count_lines("가나다라 마바사아 자차카타 파하가나", 6 * 16, 12) == 4
 
 
+def test_fit_counts_wide_symbols_and_capitals():
+    # Malgun Gothic 실측: → 0.95~1.0em, 대문자 평균 0.63~0.66em — 0.55em으로 세면 1줄로 잘못 잡음
+    assert count_lines("APIM→AOAI→KEDA→ACR→AKS→ADLS", 209, 10.5) == 2
+
+
 def test_layout_two_columns_split_free_height():
     body = {"left": [{"type": "heading", "text": "a", "h": 24}, {"type": "box", "title": "b", "text": "c"}],
             "right": [{"type": "row", "parts": [{"type": "box", "title": "x", "text": "y"}] * 2}]}
@@ -83,6 +88,13 @@ def test_table_overflow_names_slide(tmp_path):
     bad = {**CONTENT, "id": "tbl", "body": [{"type": "table", "rows": rows, "h": 200}]}
     with pytest.raises(DeckBuildError, match="2장 tbl table"):
         spec(tmp_path, [CONTENT, bad])
+
+
+def test_table_cell_borders_precede_fill(tmp_path):
+    # OOXML tcPr 순서: lnL·lnR·lnT·lnB가 채우기보다 앞이어야 PowerPoint가 테두리를 읽음
+    s = spec(tmp_path, [{**CONTENT, "body": [{"type": "table", "rows": [["a", "b"], ["1", "2"]]}]}]).slides[0]
+    tc_pr = next(sh for sh in s.shapes if sh.has_table).table.cell(1, 0)._tc.tcPr
+    assert [el.tag.split("}")[1] for el in tc_pr] == ["lnL", "lnR", "lnT", "lnB", "solidFill"]
 
 
 def test_table_fills_assigned_height(tmp_path):
