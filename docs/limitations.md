@@ -147,7 +147,7 @@
 - 구버전 메모리 원장의 과거 철회 목록은 재시작 뒤 복구할 수 없다. [전환 절차](runbook/usd-cutover.md)에 따라 확인된 활성 동의만 이관하고, 불분명한 동의는 보류한다. 새 원장을 읽지 못하면 유효한 토큰도 사용할 수 없다.
 - 승인 뒤 심사 동의를 끝내면 그 대출의 사후 재생을 시작할 수 없다(프로필 원천 데이터가 지워짐). (P5b)
 - 데이터 조립 중 철회가 오면 여정이 실패하고, 방금 쓴 원천 데이터를 지운 뒤(`late_cleanup`) 멈춘다. 철회 종료(`withdrawn`)는 심사역 대기 단계에서만 처리한다. (P5b)
-- Durable 실행 기록은 지우지 않는다(동의 ID와 상태만 있고 개인정보 없음). (P5b. 2026-12-19 뒤로는 Service Bus 메시지와 `journeys`·`consent_inbox` 상태 문서가 그 역할을 한다)
+- Durable 실행 기록은 지우지 않는다(동의 ID와 상태만 있고 개인정보 없음). (P5b. 2026-12-19 뒤로는 Service Bus 메시지와 Cosmos 상태 필드(`applications` 문서의 `run`, `consents` 문서의 `lifecycle`)·동의 명령 inbox `consent_commands`가 그 역할을 한다)
 - 삭제가 끝난 뒤 늦게 끝난 실행의 대화·컨테이너는 한 번만 지우고 `late_cleanup`에 기록한다. 그 삭제가 실패해도 증명은 완료로 남고 자동 재시도하지 않는다. (P5b)
 - 삭제가 끝나지 않은 채 종료된 동의(`deletion_complete=false`, 등록부 철회·대화 삭제 실패 등)는 5분 sweep이 증명 시도 20회(`MAX_SWEEP_DELETION_ATTEMPTS`)까지 다시 지우고, 끝나면 삭제 안내를 남긴다. 20회를 넘으면 `deletion_retry_exhausted` 경고만 남기고 운영자 명령으로 처리한다. 단, 남은 원인이 평가 펜스(`foundry_inventory_pending`)뿐이면 20회 뒤에도 컨테이너 목록 대조만 계속하고 펜스가 풀리면 삭제를 마친다. (2026-12-10)
 - P5b 이전 동의는 명령이 올 때까지 수명주기가 없다. 이의제기 중복 확인과 저장은 원자적이지 않다(같은 ID 재전송만 막음). (P5b)
@@ -227,9 +227,9 @@
 - **사후 감시 재설계는 후속:** `wk-monitoring`은 재생·이의·재조정·사전 번역 큐와 조기경보·추심 구독을 받아 기존 처리 코드를 부를 뿐, 사후 흐름에는 신청 여정 같은 상태 그래프가 없다. 시스템 상태 화면(`/system`)도 아직 Orchestrator·`func-*` 노드로 그린다.
 - **사전 번역은 최선 노력:** 쓰기 뒤 `pretranslate` 큐 발행이 실패하면 경고만 남기고, job-wake가 최근 10분(2분 유예) 변경을 다시 보내 채운다. 그보다 오래 빠진 문서는 콘솔 즉시 번역이 처리한다.
 - **분석가 R21 상한 미검증:** `wk-agent-assess` `maxReplicas` 4(동시 8)는 첫 회차(`load-20261219003724`, 동시 14·429 447건·에이전트 단계 95.0%)를 막으려는 최악 경계다. 재측정(`load-20261219022222`, 100%)은 최대 3복제본·동시 6이라 상한에 닿지 않았다. 동시 8에서 `gw-analyst` 250k TPM 여유는 얇다([근거 색인](evidence.md)).
-- **오래된 재전송 유실:** outbox·inbox 재전송은 Service Bus 중복 제거 창(1시간) 안에서 같은 메시지 ID로 나간다. 재전송이 브로커에 닿지 못하고 유실되면 같은 ID가 중복 제거 창에 걸려 있어 1시간이 지난 뒤에야 다시 처리된다.
+- **낡은 실행 표시 재전송 유실:** 워커가 죽어 `run.running.started_at`이 30분을 넘으면 job-wake가 고정 MessageId로 다시 보낸다(원격 단계 `<app>:<step>:<attempt>:stale:<started_at>`, 인라인 단계 `<app>:resume:<started_at>`, `src/orchestrator/journey/wake.py` `_resend_stale`). 브로커가 이 메시지를 받은 뒤 그 메시지가 유실되면(dead-letter 등), 1분마다 하는 재전송이 같은 ID라 Service Bus 중복 감지 창(1시간) 동안 버려져 **1시간이 지난 뒤에야** 다시 처리된다. 브로커에 닿지 못한 outbox·inbox 재전송은 중복 처리되지 않으므로 같은 ID로 다시 보내 성공하고, 타이머 메시지는 분 단위 접미사(R11)가 붙어 영향이 없다([ADR-014](adr/ADR-014-servicebus-aca-runtime.md#결정)).
 - **동의 수명주기:** 삭제 중(`deleting`) 동의에 철회가 오면 삭제는 이어지지만 철회 이벤트는 따로 내지 않는다. `pending_withdrawal`은 동의마다 한 건만 기억한다. 전환 때 다시 시작한 신청은 옛 동의를 만료까지 유지한다. 만료(`expire_now` 포함)로 동의가 지워져도 신청 철회 봉투는 철회(revoke)에서만 만들어지므로 심사역 대기 신청은 `awaiting_officer`로 남는다.
-- **pause 중 처리:** pause 동안 신청·결정·재생은 503(Paused)이고, 동의 철회·만료·목적 종료만 콘솔이 `consent_inbox`에 쓰고 job-wake가 처리한다(실측 12\~13초). 일시 정지 뒤 자연 만료 시각(`wake_at`) 경로는 실측하지 않았다. pause는 드레인 때문에 907초(provision 2번), resume은 466초였다(`ops/reports/load-20261219003724/scale-pause.md`).
+- **pause 중 처리:** pause 동안 신청·결정·재생은 503(Paused)이고, 동의 철회·만료·목적 종료만 콘솔이 Cosmos `consent_commands`(동의 명령 inbox)에 쓰고 job-wake가 처리한다(실측 12\~13초). 일시 정지 뒤 자연 만료 시각(`wake_at`) 경로는 실측하지 않았다. pause는 드레인 때문에 907초(provision 2번), resume은 466초였다(`ops/reports/load-20261219003724/scale-pause.md`).
 - **운영 명령의 모서리:** `ops cutover`는 충돌(conflicts)이 있어도 성공으로 보고한다. `ops pause` 중 Ctrl+C는 `SERVICEBUS_DRAINING=true`를 남기므로 `ops resume`으로 푼다. `ops.azdenv.provision`이 옛 `consent` 토픽을 지울 때 남은 메시지를 확인하지 않는다(맨 `azd provision`은 아예 지우지 않는다). job-wake 실행(1분 cron)은 서로 겹칠 수 있어 재전송·타이머 처리는 멱등에 기댄다. 워커 이미지는 첫 프로비저닝에 자리표시 이미지로 만들어지고, outbox 대기 수는 job-wake 로그(`OUTBOX_PENDING`)로만 본다.
 - **resume 직후 오류:** resume 뒤 1\~2분 job-wake에 `ServiceBusConnectionError`·`ServiceBusAuthenticationError`가 일시로 났다(네임스페이스·권한 준비 전). 문서는 남아 다음 주기에 다시 보냈고 첫 정상 주기 뒤 12초에 밀린 일이 반영됐다. 전환 전후 콘솔 새 리비전은 콘솔 배포 전까지 `KeyError: 'QUEUE_ENDPOINT'`로 떴다([운영 실행 기록](runbook/deploy-history.md)).
 - **ACA Sandboxes(preview):** `ANALYST_CODE_RUNTIME=sandbox`는 비교용이고 기본값은 `foundry`다(분석가 비교에서 sandbox 쪽 코드 도구 호출 0건, [ADR-014](adr/ADR-014-servicebus-aca-runtime.md)). Sandbox 그룹은 preview이고 우리 VNet에 붙지 않는다(설계와 다른 점). 격리 탐침(`ops/reports/sandbox-probe-20261219080207`)은 비-HTTP TCP 차단까지 통과했지만 포트 80 HTTP는 프록시가 가로채 403을 돌려주고, 사설 엔드포인트·IMDS 탐침에는 양성 대조가 없다.

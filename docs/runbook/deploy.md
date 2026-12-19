@@ -227,7 +227,7 @@ python -m ops smoke                # 34/34, servicebus 점검 포함
 
 ### 전환(cutover) — 한 번만, 2026-12-19 완료
 
-`python -m ops cutover`는 창이 열려 있어야 합니다. 실행 중인 Durable 인스턴스를 종료하고, Functions 앱을 `az functionapp stop`으로 멈춘 뒤, VNet 안에서 `job-wake cutover`로 문서 상태(`journeys`·동의 수명주기)를 옮깁니다. 결과는 job-wake 로그의 `CUTOVER_RESULT` 줄에서 읽습니다.
+`python -m ops cutover`는 창이 열려 있어야 합니다. 실행 중인 Durable 인스턴스를 종료하고, Functions 앱을 `az functionapp stop`으로 멈춘 뒤, VNet 안에서 `job-wake cutover`로 Durable 시기 문서에 새 상태 필드를 채웁니다(`applications` 문서의 `run`, `consents` 문서의 `lifecycle`, `src/runtime/cutover.py`). 결과는 job-wake 로그의 `CUTOVER_RESULT` 줄에서 읽습니다.
 
 ```powershell
 python -m ops window open
@@ -262,7 +262,7 @@ Service Bus 런타임에서 Durable로 되돌릴 때 순서입니다. 전환 때
    azd env set SERVICE_EVAL_IMAGE_NAME <acr>/eval:20261217005421
    ```
 2. `az functionapp start -g rg-amalend -n <function-app>`로 Functions 앱을 다시 켭니다.
-3. Service Bus 쪽에서 끝나지 않은 신청(`journeys` 단계가 `done`이 아닌 것)은 `failed`로 표시하고 필요하면 다시 접수합니다.
+3. Service Bus 쪽에서 끝나지 않은 신청(Cosmos `applications`에서 `c.run.phase != 'done'`인 문서)은 `failed`로 표시하고 필요하면 다시 접수합니다.
 
 옛 이미지가 레지스트리에 남아 있는지와 옛 리비전이 실제로 뜨는지는 되돌리기 전에 확인하지 않았습니다. 이 절차는 리허설하지 않았습니다.
 

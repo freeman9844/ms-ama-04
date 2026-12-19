@@ -55,7 +55,7 @@
 
 - **결론:** 원천은 지우고, 설명에 필요한 파생값·사유 코드·규칙·모델 버전·심사역 결정만 남긴다.
 - **근거:** [ADR-009](../adr/ADR-009-deletion-vs-explainability.md). 삭제 전 파일 목록과 sha256 manifest를 기록하고 삭제 증명을 장기 보존한다.
-- **남은 공백:** Durable 실행 기록(되돌리기용으로 남음)·Service Bus 상태 문서(`journeys`·`consent_inbox`)·Foundry 트레이스의 보존 정책(관문 G5).
+- **남은 공백:** Durable 실행 기록(되돌리기용으로 남음)·Service Bus 런타임 상태(Cosmos `applications.run`·`consents.lifecycle`·`consent_commands`)·Foundry 트레이스의 보존 정책(관문 G5).
 
 ## 사업 성과
 

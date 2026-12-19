@@ -118,7 +118,7 @@ flowchart TB
 | 대출·모니터링·경보 | 파생·내부 | Cosmos `loans`·`alerts` | 장기 보존 | `docs/runbook/deploy-history.md:303-304` |
 | 영문 화면 사전 번역 | 파생·내부(가명 토큰 포함, 원문 없음. 원천이 없을 때의 패턴 마스킹뿐인 경우 영문에 로마자 이름이 남을 수 있다) | Cosmos `translations`(`/owner_id`), 변경 피드 리스 `leases` | 신청 판단 기록과 같은 기준으로 장기 보존 | `infra/resources.bicep`, `src/agents/pretranslate.py` |
 | 동의·삭제 증명·이의제기 | 증적 | Cosmos `consents`·`deletion_proofs`·`grievances` | 장기 보존 | `docs/runbook/deploy-history.md:388-390` |
-| 신청 진행 상태 | 휘발·내부 | Durable Task 저장소(2026-12-19 전까지, 되돌리기용으로 남음). 이후 Cosmos `journeys`·`consent_inbox` 문서와 Service Bus 메시지 | 삭제하지 않음(동의 ID·상태, Durable 시기 활동 입력의 동의 토큰 포함) | `docs/runbook/deploy-history.md:452`, `docs/limitations.md:49` |
+| 신청 진행 상태 | 휘발·내부 | Durable Task 저장소(2026-12-19 전까지, 되돌리기용으로 남음). 이후 Cosmos `applications` 문서의 `run`(단계·타이머·outbox, `run.result`의 동의 토큰은 지움 `src/orchestrator/journey/driver.py` `_redact`)·`consents` 문서의 `lifecycle`·동의 명령 inbox `consent_commands`와 Service Bus 메시지 | 삭제하지 않음(동의 ID·상태, Durable 시기 활동 입력의 동의 토큰 포함) | `docs/runbook/deploy-history.md:452`, `docs/limitations.md:49` |
 
 원천 데이터는 삭제하고 판단 기록에는 원천 없이도 설명 가능한 파생값·근거 ID만 남긴다. 삭제는 원천 Blob → Mock 동의 레지스트리 → Foundry 대화 → 코드 실행 컨테이너 순으로 멱등하게 수행한다(`src/orchestrator/journey/consent.py:143-153`).
 
@@ -149,7 +149,7 @@ flowchart TB
 - **G2 동의:** 범위별 opt-in UI와 실제 마이데이터 연동.
 - **G3 고지·설명:** AI 보조 사실 사전 고지, 이의제기 처리 기한, 자동화 결정 거부 경로.
 - **G4 인증:** Entra 로그인 복원([ADR-007](../adr/ADR-007-demo-auth-mode.md)).
-- **G5 잔존 데이터:** Durable 실행 기록(되돌리기용으로 남음)·Service Bus 상태 문서·Foundry 트레이스 보존 정책.
+- **G5 잔존 데이터:** Durable 실행 기록(되돌리기용으로 남음)·Service Bus 상태(Cosmos `applications.run`·`consents.lifecycle`·`consent_commands`, Service Bus 메시지)·Foundry 트레이스 보존 정책.
 
 ### 데모 수준 원칙
 
