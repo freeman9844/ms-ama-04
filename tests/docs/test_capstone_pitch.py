@@ -11,26 +11,26 @@ DECK = ROOT / "docs" / "deck"
 SPEC = DECK / "capstone-pitch.yaml"
 # 현행 capstone-1215.pptx 장 번호 → 그 내용을 담는 새 장 id
 COVERAGE = {
-    1: "cover", 2: "summary", 3: "solution", 4: "market-gap", 5: "why-hard", 6: "why-amalend",
-    7: "ap-principles", 8: "journey", 9: "agents", 10: "before-after", 11: "demo",
+    1: "cover", 2: "summary", 3: "thesis", 4: "market-gap", 5: "why-hard",
+    7: "principles", 8: "journey", 9: "agents", 10: "before-after", 11: "demo",
     12: "console-cashflow", 13: "console-marketplace", 14: "console-policy", 15: "console-opinion",
     16: "console-evidence-decision", 17: "post-loan-watch", 18: "architecture", 19: "ap-network",
     20: "ap-keyless", 21: "ap-components", 22: "ap-orchestration", 23: "ap-consent",
     24: "ap-ms-compute", 25: "ap-ms-data", 26: "ap-ms-foundry", 27: "ap-scenes",
     28: "policy-engine", 29: "grounded-opinion", 30: "post-loan-monitoring", 31: "responsible-ai",
-    32: "ap-dev-process", 33: "ap-quality", 34: "ap-cost", 35: "ap-iac", 36: "ap-ops",
+    32: "ap-dev-process", 33: "ap-quality", 34: "ap-cost", 35: "ap-iac", 36: "ops",
     37: "three-parties", 38: "adoption", 39: "ap-section-d", 40: "closing",
 }
-NEW_SLIDES = {"why-now", "ms-tech-summary", "lender-value", "poc", "ap-rubric",
+NEW_SLIDES = {"thesis", "tech-diff", "why-now", "ms-tech-summary", "lender-value", "poc", "ap-rubric",
               "video-intro", "video-snackbox", "video-toyland", "video-postloan"}
 MAIN_ORDER = [
-    *[(i, 1) for i in ("cover", "summary", "video-intro", "market-gap", "why-hard", "why-now")],
-    *[(i, 2) for i in ("solution", "why-amalend", "journey", "agents", "before-after")],
+    *[(i, 1) for i in ("cover", "summary", "video-intro", "thesis", "market-gap", "why-hard", "why-now")],
+    *[(i, 2) for i in ("solution", "principles", "journey", "agents", "before-after")],
     *[(i, 3) for i in ("video-snackbox", "video-toyland", "demo", "console-cashflow", "console-marketplace",
                        "console-policy", "console-opinion", "console-evidence-decision", "video-postloan",
                        "post-loan-watch")],
     *[(i, 4) for i in ("architecture", "policy-engine", "grounded-opinion", "post-loan-monitoring",
-                       "responsible-ai", "ms-tech-summary")],
+                       "responsible-ai", "ops", "tech-diff", "ms-tech-summary")],
     *[(i, 5) for i in ("lender-value", "poc", "three-parties", "adoption", "closing")],
 ]
 VIDEOS = {
@@ -47,7 +47,7 @@ CONSOLE = {  # 계획서 "콘솔 화면 배치" 표와 같다
     "console-opinion": ["console-tab-opinion.png", "console-tab-reflection.png"],
     "console-evidence-decision": ["console-tab-evidence.png", "console-tab-consent.png", "console-tab-decision.png"],
     "post-loan-watch": ["console-loan-watch.png"],
-    "ap-ops": ["console-system-health-flow.png"],
+    "ops": ["console-system-health-flow.png"],
 }
 DECK_SETTINGS = {
     "title": "AMALend — 마켓 셀러 대출을 여는 에이전틱 심사 플랫폼",
@@ -121,7 +121,8 @@ def test_main_order_and_acts():
 
 
 def test_every_source_slide_has_a_home():
-    assert set(COVERAGE) == set(range(1, 41))
+    # 현행 6장(사업 대안 비교)은 사용자 결정으로 제외
+    assert set(COVERAGE) == set(range(1, 41)) - {6}
     assert (set(COVERAGE.values()) | NEW_SLIDES) - set(ids(load()["slides"])) == set()
 
 
@@ -195,8 +196,8 @@ def test_console_screens_placed():
 
 def test_timing_targets():
     sec = timing(load())
-    assert 44 * 60 <= sec["main"] <= 46 * 60, sec
-    assert all(abs(sec[str(a)] - m * 60) <= 60 for a, m in {1: 7, 2: 7, 3: 14, 4: 9, 5: 8}.items()), sec
+    assert 47 * 60 <= sec["main"] <= 49 * 60, sec
+    assert all(abs(sec[str(a)] - m * 60) <= 60 for a, m in {1: 8, 2: 7, 3: 14, 4: 11, 5: 8}.items()), sec
 
 
 def _norm(text: str) -> str:
@@ -231,3 +232,24 @@ def test_approval_expansion_counts_only_changed_opportunity_scenes():
     tiles = [i for p in parts(slides["lender-value"]["body"]) if p["type"] == "tiles" for i in p["items"]]
     value = next(i["value"] for i in tiles if i["label"] == "승인 확대")
     assert value.startswith(f"{len(changed)}개"), (value, [r[0] for r in changed])
+
+
+def test_journey_policy_before_opinion():
+    j = {s["id"]: s for s in load()["slides"]}["journey"]
+    steps = [i["text"] for p in parts(j["body"]) if p["type"] == "steps" for i in p["items"]]
+    rows = [r[0] for p in parts(j["body"]) if p["type"] == "table" for r in p["rows"][1:]]
+    for seq in (steps, rows):
+        assert seq.index("④ 정책 판정") < seq.index("⑤ 심사 의견")
+    body = notes_body(j)
+    assert body.index("룰셋") < body.index("분석가")
+
+
+def test_removed_slide_facts_kept():
+    main, _ = split(load()["slides"])
+    qa = "\n".join(line for s in main for line in (s.get("notes") or "").splitlines() if QA_PREFIX in line)
+    assert all(f in qa for f in ("22.2%", "84.7%", "$3,500"))
+
+
+def test_no_bridge_to_removed_slide():
+    main, _ = split(load()["slides"])
+    assert [s["id"] for s in main if "다른 길" in notes_body(s)] == []
