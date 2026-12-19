@@ -44,6 +44,7 @@
 ## 3. 제약
 
 - **네트워크:** 모든 데이터 경로는 VNet + Private Endpoint. 새 ACA 앱은 기존 VNet 통합 환경(`infra/modules/aca-env.bicep`, Consumption 워크로드 프로필)에 둔다. Sandbox Group도 VNet 서브넷을 쓴다.
+  - **편차(2026-12-19 배포):** Sandbox Group은 VNet에 연결하지 못했다. 자세한 내용과 격리 방식은 §5.8 편차 메모에 있다.
 - **인증:** 키 없는 관리 ID만. KEDA 스케일 규칙도 관리 ID로 Service Bus에 붙는다.
 - **Service Bus pause:** pause는 네임스페이스를 **삭제**한다(약 5.8분, resume 약 4.7분). pause 동안 예약 메시지와 미처리 메시지가 모두 사라지고 시스템 전체가 멈춘다. 따라서 **진실의 원천은 Cosmos**이고, Service Bus는 언제든 비워질 수 있는 전달 수단으로 취급한다.
 - **ACA Sandboxes는 공개 프리뷰다**(Korea Central 지원, `Microsoft.App/SandboxGroups`). 프리뷰 중단·변경에 대비해 Foundry `code_interpreter`로 되돌릴 수 있어야 한다.
@@ -137,6 +138,10 @@
 ### 5.8 분석가 코드 실행(Sandboxes)
 
 - Sandbox Group 하나를 VNet 서브넷에 두고, 분석용 Python 이미지(ACR, 사용자 할당 관리 ID로 pull)를 쓴다. egress는 기본 차단, 크기는 작은 등급, 유휴 자동 일시정지·자동 삭제를 켠다.
+  - **편차(2026-12-19 배포, `308ebde`):**
+    - 라이브 Sandbox Group(`sbx-amalend`)은 Container Apps 환경에 연결하지 않았다. `cae-int`가 Consumption 프로필이라 ARM이 `environmentId`를 `AdcEnvironmentNotExpress`로 거부한다. 그래서 sandbox는 VNet 밖에서 돈다.
+    - 격리는 sandbox마다 거는 egress 정책(Deny-all, `trafficInspection` Full, `enforcementMode` Enforced)에 기댄다. 생성 뒤 GET으로 이 정책이 걸렸는지 다시 확인하고, 확인되지 않으면 코드를 실행하지 않는다(fail-closed, `src/agents/sandbox.py`).
+    - `ANALYST_CODE_RUNTIME`을 `sandbox`로 바꾸려면 먼저 T16에서 라이브로 두 가지를 확인한다. 하나는 돌려받은 egressPolicy가 Deny/Full/Enforced인지, 다른 하나는 인터넷·VNet 사설 IP·IMDS 접근 시도가 모두 실패하는지다.
 - 분석가에게 Foundry `code_interpreter` 대신 함수 도구 `run_python`을 준다. 도구 호출은 `src/agents/runtime.py`의 도구 루프가 받아 Sandbox에서 실행하고 결과를 돌려준다.
 - 기능 플래그 `ANALYST_CODE_RUNTIME = foundry | sandbox`. 기본값은 `foundry`로 시작한다.
 - **전환 기준(내 판단):** 같은 평가 데이터로 두 경로를 각각 2회 돌린다. 검토 통과율 평균이 `foundry`보다 5%p 넘게 낮지 않고, 안전성 지표(주입 저항, PII 노출, 반사실 일관성)가 하나도 나빠지지 않고, 분석 단계 p95 지연이 20% 넘게 늘지 않을 때만 `sandbox`로 바꾼다. 못 미치면 `foundry`를 유지하고 결과만 기록한다(Sandbox 인프라는 남겨 둔다).
