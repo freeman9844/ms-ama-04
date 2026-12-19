@@ -25,6 +25,9 @@ param serviceBusEnabled bool = true
 @description('pause 1단계(azd env SERVICEBUS_DRAINING=true): 생산자(콘솔·운영·smoke Job)만 버스를 끄고 워커·job-wake가 남은 메시지를 처리합니다. 네임스페이스는 남습니다.')
 param serviceBusDraining bool = false
 
+@description('pause 펜스(azd env SERVICEBUS_FENCED=true, 판정 R22): job-wake도 버스를 끕니다. 철회·동의 타이머는 신청 outbox(Cosmos)에만 남고 resume 뒤 첫 job-wake가 보냅니다. 워커는 버스를 유지합니다.')
+param serviceBusFenced bool = false
+
 @description('false면 Foundry 프로젝트 capability host 배포를 건너뜁니다(최초 배포 이후).')
 param deployCapabilityHost bool = true
 
@@ -151,6 +154,7 @@ module resources 'resources.bicep' = {
     operatorPrincipalId: operatorPrincipalId
     serviceBusEnabled: serviceBusEnabled
     serviceBusDraining: serviceBusDraining
+    serviceBusFenced: serviceBusFenced
     deployCapabilityHost: deployCapabilityHost
     modelDeployments: modelDeployments
     mockConsentSecret: mockConsentSecret

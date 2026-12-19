@@ -390,6 +390,37 @@ def test_wake_leaves_fresh_inbox_to_worker_when_bus_on():
     assert store.read("consents", "c-1", "c-1")["lifecycle"]["delete_at"] == (NOW + timedelta(days=5)).isoformat()
 
 
+def test_fenced_wake_keeps_inbox_revoke_in_outbox_until_resume():
+    # 판정 R22: pause 펜스 뒤 job-wake는 버스 없이 돈다. 마지막 큐 확인과 네임스페이스 삭제 사이에 들어온 철회도
+    # 신청 outbox(Cosmos)에만 남고, resume 뒤 첫 job-wake가 신청 여정에 보낸다. 보내다 잃는 길이 없다.
+    deps, store, clock = consent_env(NOW + timedelta(days=1))
+    doc = officer_doc()
+    doc["run"]["wake_at"] = None
+    store.upsert("applications", doc)
+    cmd = {**USD, "consent_id": "c-1", "action": "revoke", "requested_by": "borrower:a", "application_id": APP}
+    inbox = inbox_doc(cmd, clock.now - timedelta(seconds=10))
+    store.create_if_absent(INBOX_CONTAINER, inbox)
+
+    counts = run_wake(deps, None, clock)
+    assert counts["inbox"] == 1 and counts["outbox"] == 0
+    assert store.read(INBOX_CONTAINER, inbox["id"], "c-1")["processed_at"] == clock.now.isoformat()
+    assert store.read("consents", "c-1", "c-1")["lifecycle"]["ended"] == {"action": "revoke", "by": "borrower:a"}
+    [item] = store.read("applications", APP, APP)["run"]["outbox"]
+    assert item["message_id"].startswith(f"{APP}:") and item["message_id"].endswith(":withdrawn:c-1")
+    # 펜스가 길어져도 다음 회차는 보내지 않고 같은 항목을 그대로 둔다.
+    clock.now += timedelta(minutes=5)
+    assert run_wake(deps, None, clock)["outbox"] == 0
+    assert store.read("applications", APP, APP)["run"]["outbox"] == [item]
+
+    bus = FakeBus()
+    clock.now += timedelta(minutes=1)
+    assert run_wake(deps, bus, clock)["outbox"] == 1
+    [sent] = bus.sent
+    assert (sent.queue, sent.message_id, sent.session_id) == ("journey", item["message_id"], APP)
+    assert sent.body == {"kind": "withdrawn", "application_id": APP, "consent_id": "c-1", "requested_by": "borrower:a"}
+    assert store.read("applications", APP, APP)["run"]["outbox"] == []
+
+
 # ---- 격리 ----
 
 

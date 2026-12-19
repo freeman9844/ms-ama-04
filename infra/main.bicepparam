@@ -11,6 +11,7 @@ param acrPublic = readEnvironmentVariable('ACR_PUBLIC', 'false') == 'true'
 param operatorPrincipalId = readEnvironmentVariable('AZURE_PRINCIPAL_ID', '')
 param serviceBusEnabled = readEnvironmentVariable('SERVICEBUS_ENABLED', 'true') == 'true'
 param serviceBusDraining = readEnvironmentVariable('SERVICEBUS_DRAINING', 'false') == 'true'
+param serviceBusFenced = readEnvironmentVariable('SERVICEBUS_FENCED', 'false') == 'true'
 param deployCapabilityHost = readEnvironmentVariable('DEPLOY_CAPHOST', 'true') == 'true'
 param chatModelSku = readEnvironmentVariable('CHAT_MODEL_SKU', 'GlobalStandard')
 param decisionModelSku = readEnvironmentVariable('DECISION_MODEL_SKU', 'GlobalStandard')

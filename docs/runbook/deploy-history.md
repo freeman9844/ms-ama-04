@@ -1606,6 +1606,8 @@ python -m ops smoke
 
 ## 2026-12-19 Durable → Service Bus·ACA 런타임 컷오버(PR #132, `308ebde`)
 
+시각은 KST입니다.
+
 - **범위:** 신청 여정·동의 수명주기를 Durable Functions에서 Service Bus 큐 + Container Apps 워커(`wk-journey`·`wk-agent-assemble`·`wk-agent-assess`·`wk-consent`·`wk-monitoring`, 모두 min 0)와 1분 주기 `job-wake`로 옮겼습니다. 설계: [spec](../superpowers/specs/2026-12-18-durable-to-servicebus-aca-design.md) §5.9. 배포 커밋은 브랜치 `feat/servicebus-aca-runtime`의 `bbf46be`에 아래 Sandbox 수정 `308ebde`를 더한 것입니다.
 - **배포 순서(KST):**
   - 08:17 `ops resume` 실패(5.9분): Sandbox Group이 `AdcEnvironmentNotExpress`로 거부됐습니다. 나머지 리소스는 이때 이미 갱신됐습니다.
@@ -1626,7 +1628,7 @@ python -m ops smoke
 - **KEDA(Private Endpoint):** `cae-int`의 KEDA가 PE 뒤 Service Bus를 읽습니다. smoke 동안 5개 워커가 모두 `KEDAScaleTargetActivated`(0→1, 예: `s0-azure-servicebus-journey`, `s4-azure-servicebus-pretranslate`)였고, 큐가 비자 5분 안에 `KEDAScaleTargetDeactivated`(1→0)로 돌아갔습니다. `KEDAScalerFailed`는 없었습니다.
 - **문제와 대응:**
   - Sandbox Group(`Microsoft.App/sandboxGroups@2026-07-01`)의 `environmentId`는 Express 환경만 받습니다. `cae-int`는 Consumption 프로필이라 연결하지 않았습니다(연결은 한 번 하면 바꾸거나 풀 수 없음). 운영 경로는 `ANALYST_CODE_RUNTIME=foundry` 그대로라 영향이 없습니다. Sandbox 경로 평가(T16)에서 VNet 밖 실행과 egress 차단을 다시 확인해야 합니다.
-  - 첫 `ops resume`부터 `ops deploy console`까지(08:22\~08:45) 새 콘솔 리비전이 이전 이미지 + 새 환경 변수로 떠서 `KeyError: 'QUEUE_ENDPOINT'`로 시작하지 못했습니다(`Deployment Progress Deadline Exceeded`). `ops deploy console` 뒤 정상입니다. 다음 전환에서는 resume 직후 콘솔을 바로 배포합니다.
+  - 첫 `ops resume`부터 `ops deploy console`까지(08:22\~08:45 KST) 새 콘솔 리비전이 이전 이미지 + 새 환경 변수로 떠서 `KeyError: 'QUEUE_ENDPOINT'`로 시작하지 못했습니다(`Deployment Progress Deadline Exceeded`). `ops deploy console` 뒤 정상입니다. 다음 전환에서는 resume 직후 콘솔을 바로 배포합니다.
   - 런타임 이미지가 Azure SDK HTTP·AMQP 로그를 INFO로 남깁니다. `job-wake`만 실행당 약 0.4 MB(하루 약 0.6 GB 추정)이고, 워커는 복제본이 있을 때 분당 수 MB입니다. `log-amalend` 일일 상한 2 GB에 닿을 수 있어, `azure.*` 로거를 WARNING으로 낮추는 수정을 `d97edc3`에 넣었습니다. 다만 라이브 런타임 이미지 `runtime:20261218233450`은 `d97edc3`보다 앞선 빌드라 이 수정이 아직 배포되지 않았습니다. T15의 48건 부하 전에 `ops window open` → `ops deploy runtime` → `ops window close`로 런타임을 다시 배포해야 합니다. 세션 큐 워커의 유휴 수신 시간 초과(`OperationTimeoutError`)도 INFO로 반복되지만 오류는 아닙니다.
 - **끝 상태:** 창 닫힘. `SERVICEBUS_ENABLED=true`, `SERVICEBUS_DRAINING=false`. 함수 앱 `func-gaz7yh2zic7zc`는 중지 상태로 남깁니다(롤백용). Functions·Durable 허브·Storage 큐 삭제는 48건 부하가 통과한 뒤 하기로 했으나(스펙 §5.9) 그 작업(T17)은 승인되지 않아 하지 않았고, 코드와 리소스는 되돌리기용으로 남아 있습니다. App Gateway 실행 중(smoke가 시작).
 - **되돌릴 때(스펙 §5.9, Functions 삭제 전까지):** 이전 이미지는 콘솔 `console:20261210043306`, 평가·운영 Job `eval:20261217005421`입니다. 이 이미지들은 `QUEUE_ENDPOINT`(`https://stfngaz7yh2zic7zc.queue.core.windows.net/`)가 있어야 뜨므로 콘솔은 `az containerapp update --image <이전> --set-env-vars QUEUE_ENDPOINT=<값>`, `job-eval`·`job-ops`는 `az containerapp job update --image <이전> --set-env-vars QUEUE_ENDPOINT=<값>`으로 되돌리고 `azd env set SERVICE_CONSOLE_IMAGE_NAME`·`SERVICE_EVAL_IMAGE_NAME`도 맞춥니다. 그다음 `az functionapp start`, 새 쪽 미완료 신청은 `failed`로 표시합니다. 종료한 동의 수명주기 Durable 인스턴스 349개는 되살아나지 않으므로, 롤백 뒤 동의 만료·삭제 타이머는 다시 만들어야 합니다. 옛 이미지·리비전이 실제로 뜨는지는 확인하지 않았고 절차도 리허설하지 않았습니다. 절차 전체는 [배포](deploy.md#되돌리기rollback)에 있습니다.

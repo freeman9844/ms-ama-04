@@ -44,7 +44,7 @@ Durable을 걷어내고(접근 B), **Service Bus 메시지 + Cosmos 문서에 �
 - **늦은 이벤트.** `run.token`(`<단계>:<시도>`)과 맞지 않는 완료·실패는 문서를 바꾸지 않고 버린다.
 - **낡은 실행 표시(R1·R13).** 에이전트 단계는 시작 때 `run.running.started_at`을 남긴다. 워커가 죽어 30분(`STALE_RUNNING`)이 지나면 job-wake가 원격 단계는 `<app>:<step>:<attempt>:stale:<started_at>`, 인라인 단계는 `<app>:resume:<started_at>`로 다시 보낸다. 이미 실행 중인 메시지를 받은 워커는 그 메시지를 완료 처리한다(Deferred). 이 재전송 메시지마저 유실되면 같은 MessageId라 **중복 감지 창(1시간)이 지난 뒤에야** 다시 보내진다.
 - **재시도는 그대로다.** 내용 실패 2회(`ASSESS_ATTEMPTS`), 일시 장애가 있으면 3회(`ASSESS_MAX_ATTEMPTS`), 60·120초 대기는 예약 메시지와 `run.wake_at` 타이머(안전망)로 구현한다. `journey_version`은 3만 남겼다.
-- **드레인·운영 작업(R16·R17).** pause는 먼저 `SERVICEBUS_DRAINING=true`로 생산자(콘솔·운영·smoke Job)만 버스를 끄고, 워커·job-wake가 남은 메시지를 다 처리한 뒤 네임스페이스를 지운다. VNet 안에서만 읽을 수 있는 확인(`outbox-pending`)과 전환(`cutover`)은 job-wake를 인수만 바꿔 한 번 돌린다.
+- **드레인·운영 작업(R16·R17·R22).** pause는 먼저 `SERVICEBUS_DRAINING=true`로 생산자(콘솔·운영·smoke Job)만 버스를 끄고, 워커·job-wake가 남은 메시지와 outbox를 다 처리하게 한다. 그다음 `SERVICEBUS_FENCED=true`로 job-wake도 버스를 끈다(펜스). 펜스가 없으면 마지막 확인과 삭제 사이에 job-wake가 보낸 동의 철회·타이머가 네임스페이스와 함께 사라진다. 펜스 뒤에는 이 메시지가 Cosmos outbox에 남고 resume 뒤 첫 job-wake가 보낸다. 펜스 전에 시작한 job-wake 실행이 끝나기를 기다리고 큐·구독이 0인지 다시 본 뒤에야 네임스페이스를 지운다. 삭제 전 실패·시간 초과·Ctrl+C는 DRAINING·FENCED를 되돌린다. DLQ에 메시지가 있으면(콘솔 결정일 수 있음) `--discard-dlq` 없이는 거부한다. outbox 확인은 job-wake 성공만 믿지 않고 로그의 `OUTBOX_PENDING n` 줄을 요구한다. VNet 안에서만 읽을 수 있는 확인(`outbox-pending`)과 전환(`cutover`)은 job-wake를 인수만 바꿔 한 번 돌린다.
 - **전환 순서(R18).** 배포 창을 연 상태에서 실행 중·대기 Durable 인스턴스를 종료하고 Functions 앱을 정지한 뒤, job-wake `cutover`가 Cosmos 문서를 새 형식으로 옮긴다(`src/runtime/cutover.py`). 옮기기는 멱등이라 시간 초과로 끊기면 다시 돌려 끝낸다.
 
 ### 상태 그래프
@@ -91,7 +91,7 @@ pause 중에는 버스가 없어도 동의 철회·만료가 멈추면 안 된�
 
 ### 장점과 대가
 - 장점: 단계별 독립 확장(0→N→0 실측), 상태 그래프가 데이터·코드 상수로 드러남, Durable 재생 분기 제거, pause 중에도 동의 철회·만료가 계속된다.
-- 대가: 타이머·멱등·동시성을 직접 구현했다. 운영 절차가 늘었다(드레인 pause, resume 직후 콘솔 배포, 전환·되돌리기). 서킷 브레이커는 여전히 프로세스(워커 복제본) 단위다. `wk-monitoring`은 상태 기계 없이 옛 핸들러를 옮겼고, 콘솔 `/system` 흐름도는 아직 Orchestrator(`func-*`) 기준이다. 남은 공백은 [한계](../limitations.md#service-bus--aca-런타임-전환2026-12-19)에 있다.
+- 대가: 타이머·멱등·동시성을 직접 구현했다. 운영 절차가 늘었다(드레인·펜스 pause, resume 직후 콘솔 배포, 전환·되돌리기). 서킷 브레이커는 여전히 프로세스(워커 복제본) 단위다. `wk-monitoring`은 상태 기계 없이 옛 핸들러를 옮겼고, 콘솔 `/system` 흐름도는 아직 Orchestrator(`func-*`) 기준이다. 남은 공백은 [한계](../limitations.md#service-bus--aca-런타임-전환2026-12-19)에 있다.
 - Functions·Durable·Storage 큐 코드와 Functions 앱은 되돌리기용으로 남아 있다(T17 미승인). `python -m ops deploy all`·`orchestrator`는 아직 정지된 Functions 앱에도 zip을 올린다.
 
 ## 재검토 조건

@@ -10,6 +10,8 @@ param operatorPrincipalId string
 param serviceBusEnabled bool
 @description('pause 1단계(R16): true면 생산자(콘솔·운영·smoke Job)만 버스를 끄고, 워커·job-wake는 남은 메시지를 처리합니다.')
 param serviceBusDraining bool = false
+@description('pause 펜스(R22): true면 job-wake도 버스를 끕니다. 워커는 남은 메시지를 계속 처리합니다.')
+param serviceBusFenced bool = false
 param deployCapabilityHost bool
 param modelDeployments array
 @secure()
@@ -496,8 +498,11 @@ module serviceBus 'modules/servicebus.bicep' = if (serviceBusEnabled) {
 
 // 조건부 모듈의 출력을 참조하지 않도록 이름으로 계산합니다.
 var serviceBusFqdn = '${names.sb}.servicebus.windows.net'
-// 생산자(콘솔·운영·smoke Job)는 드레인(R16) 중 버스에 새 메시지를 넣지 않습니다. 워커·job-wake는 serviceBusEnabled만 봅니다.
+// 생산자(콘솔·운영·smoke Job)는 드레인(R16) 중 버스에 새 메시지를 넣지 않습니다. 워커는 serviceBusEnabled만 봅니다.
 var producerBus = serviceBusEnabled && !serviceBusDraining
+// job-wake는 펜스(R22) 뒤 버스 없이 돕니다. 마지막 큐 확인과 네임스페이스 삭제 사이에 보낸 메시지가 사라지지 않게,
+// 철회·동의 타이머를 신청 outbox(Cosmos)에만 남깁니다.
+var wakeBus = serviceBusEnabled && !serviceBusFenced
 output SERVICEBUS_NAME string = names.sb
 output SERVICEBUS_FQDN string = serviceBusEnabled ? '${names.sb}.servicebus.windows.net' : ''
 
@@ -1025,6 +1030,10 @@ var workerEnv = concat(map(items(runtimeSettings), s => { name: s.key, value: s.
   { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
   { name: 'SERVICEBUS_ENABLED', value: serviceBusEnabled ? 'true' : 'false' }
 ], sandboxEnv)
+var wakeEnv = concat(map(items(union(runtimeSettings, { SERVICEBUS_FQDN: wakeBus ? serviceBusFqdn : '' })), s => { name: s.key, value: s.value }), [
+  { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
+  { name: 'SERVICEBUS_ENABLED', value: wakeBus ? 'true' : 'false' }
+], sandboxEnv)
 // (앱, 역할, messageCount, maxReplicas, cpu, memory, 원천). 원천 순서가 KEDA 규칙 순서입니다.
 var workers = [
   { name: names.wkJourney, role: 'journey', messageCount: 20, maxReplicas: 10, cpu: '0.5', memory: '1Gi', sources: [ { queue: 'journey' } ] }
@@ -1080,7 +1089,7 @@ module wakeJob 'modules/wake-job.bicep' = {
     identityClientId: identities.outputs.orchestratorClientId
     registryServer: acr.outputs.loginServer
     image: runtimeImage
-    envVars: concat(workerEnv, [ { name: 'OTEL_SERVICE_NAME', value: names.wakeJob } ])
+    envVars: concat(wakeEnv, [ { name: 'OTEL_SERVICE_NAME', value: names.wakeJob } ])
   }
 }
 

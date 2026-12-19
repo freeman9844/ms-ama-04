@@ -2,7 +2,9 @@
 
 - Service Bus가 켜져 있으면 1분 넘게 남은 신청 outbox를 다시 보내고, 만기된 신청 타이머(`run.wake_at`)와
   30분 넘은 실행 중 표시(`run.running`)를 메시지로 깨운다. 또 2~10분 전에 바뀐 번역 대상 문서의 번역 요청을
-  같은 MessageId로 다시 보낸다. 꺼져 있으면(pause) 신청 여정은 멈춰 있으므로 건너뛴다.
+  같은 MessageId로 다시 보낸다. 꺼져 있으면(pause) 신청 여정은 멈춰 있으므로 건너뛴다. pause 펜스
+  (SERVICEBUS_FENCED, 판정 R22) 동안에도 버스 없이 돌아 철회·동의 타이머의 철회 봉투를 신청 outbox에만 남긴다.
+  resume 뒤 첫 회차가 그 outbox를 보낸다.
 - 동의 명령 inbox와 동의 타이머는 버스와 관계없이 `ConsentDriver`로 직접 처리한다. 버스가 켜져 있으면
   inbox는 `consent` 큐 워커의 몫이라 2분 넘게 처리되지 않은 명령만 집는다.
 - 삭제 복구(`sweep_raw_repairs`)는 늘 돈다.

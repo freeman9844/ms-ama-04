@@ -22,12 +22,14 @@ azd 환경에 이전 `AI_ACCOUNT_NAME`이 남아 있어, `ops window/pause/resum
 `false`로 바뀌고 새 환경에 capability host가 만들어지지 않습니다.
 
 - `python -m ops pause`(`src/ops/lifecycle.py`): 2026-12-19 Service Bus 전환 뒤에는 바로 지우지 않고 먼저 비웁니다.
+  0. 큐·구독의 DLQ가 하나라도 있으면 플래그를 바꾸기 전에 "pause 거부: 배달 못 한 메시지(DLQ) …"로 멈춥니다. 콘솔 결정이 들어 있을 수 있으니 확인·처리한 뒤 다시 하고, 버려도 되면 `python -m ops pause --discard-dlq`를 씁니다.
   1. `SERVICEBUS_DRAINING=true`로 프로비저닝해 콘솔·운영·smoke 쪽 쓰기를 멈춥니다(콘솔 쓰기 503).
-  2. 큐·구독이 0, outbox 대기가 0(VNet 안 `job-wake outbox-pending`), 다시 큐가 0이 될 때까지 기다립니다.
-  3. Service Bus 사설 엔드포인트와 네임스페이스를 지우고 `SERVICEBUS_ENABLED=false`·`SERVICEBUS_DRAINING=false`로 프로비저닝합니다.
-  - 15분 안에 비지 않으면 "pause 거부: 남은 메시지 …"로 멈추고 `SERVICEBUS_DRAINING=false`로 되돌립니다. 중간에 Ctrl+C로 끊으면 DRAINING이 남으니 `python -m ops resume`으로 풉니다. 이미 없으면 "이미 없습니다"라고만 알립니다.
+  2. 큐·구독이 0, outbox 대기가 0(VNet 안 `job-wake outbox-pending`, 로그에 `OUTBOX_PENDING 0`이 있어야 함), 다시 큐가 0이 될 때까지 기다립니다.
+  3. `SERVICEBUS_FENCED=true`로 프로비저닝해 job-wake도 버스 없이 돌게 합니다(펜스, 판정 R22). 펜스 전에 시작한 job-wake 실행이 끝나기를 기다리고 큐·구독이 0인지 다시 봅니다. 이제 동의 철회·타이머는 Cosmos outbox에만 남습니다.
+  4. Service Bus 사설 엔드포인트와 네임스페이스를 지우고 `SERVICEBUS_ENABLED`·`SERVICEBUS_DRAINING`·`SERVICEBUS_FENCED=false`로 프로비저닝합니다.
+  - 15분 안에 비지 않거나, 펜스 뒤 10분 안에 큐가 다시 비지 않거나, 확인이 실패하거나, 삭제 전에 Ctrl+C로 끊으면 "pause 거부: …"로 멈추고 `SERVICEBUS_DRAINING`·`SERVICEBUS_FENCED=false`로 되돌립니다. 되돌리기도 실패하면 그렇게 알리니 `python -m ops resume`으로 풉니다. 삭제 단계 실패("pause 삭제 단계 실패 …")는 펜스를 그대로 두므로 `python -m ops pause`를 다시 하거나 `python -m ops resume`을 합니다. 이미 없으면 "이미 없습니다"라고만 알립니다.
 - **pause 중 동작:** 신청·결정·재생 같은 콘솔 쓰기는 503(Paused)입니다. 동의 철회·만료·목적 종료만 콘솔이 Cosmos `consent_commands`(동의 명령 inbox)에 쓰고 1분 주기 `job-wake`가 처리합니다(실측 12\~13초 뒤 삭제 증명). 심사역 SLA 상향 같은 신청 타이머는 resume 뒤 처리됩니다. 전환 전 Durable 시기의 "인라인 모드"(이벤트 발행 생략, `servicebus_disabled`)는 더 이상 쓰지 않습니다.
-- `python -m ops resume`: `SERVICEBUS_ENABLED=true`·`SERVICEBUS_DRAINING=false`로 프로비저닝해 Service Bus를 다시 만듭니다. 직후 1\~2분 `job-wake`에 연결·인증 오류가 날 수 있고 다음 주기에 다시 보냅니다. 재개 뒤에는 구독 규칙이 `subject-label`인지 확인하고([deploy](deploy.md#service-bus-구독-규칙-확인)) 콘솔이 응답하지 않으면 `ops deploy console`을 다시 합니다([deploy](deploy.md#pauseresume)).
+- `python -m ops resume`: `SERVICEBUS_ENABLED=true`·`SERVICEBUS_DRAINING=false`·`SERVICEBUS_FENCED=false`로 프로비저닝해 Service Bus를 다시 만듭니다. 첫 job-wake가 pause 동안 outbox에 남은 철회·타이머를 보냅니다. 직후 1\~2분 `job-wake`에 연결·인증 오류가 날 수 있고 다음 주기에 다시 보냅니다. 재개 뒤에는 구독 규칙이 `subject-label`인지 확인하고([deploy](deploy.md#service-bus-구독-규칙-확인)) 콘솔이 응답하지 않으면 `ops deploy console`을 다시 합니다([deploy](deploy.md#pauseresume)).
 - 맨 `azd provision`이 아니라 `ops` 명령으로 프로비저닝합니다. `ops`는 `ops.azdenv.provision`을 거쳐 옛 `consent` 토픽을 지웁니다.
 - 실측: pause 907초·resume 466초(2026-12-19, `ops/reports/load-20261219003724/scale-pause.md`). 전환 전: pause 5.8분·resume 4.7분(P2), pause 6.0분·resume 4.5분(P4b) — `docs/runbook/deploy-history.md`의 "운영 명령" 표와 "실제 배포 기록(P4b…)" 표.
 

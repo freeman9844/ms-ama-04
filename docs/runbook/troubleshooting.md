@@ -50,8 +50,12 @@
 - **`ScaledObjectCheckFailed`("Target resource doesn't exist"):** 배포·resume 중 리비전 교체 때 잠깐 나고 사라집니다(2026-12-19 관측). 계속 남으면 워커 리비전 상태를 봅니다.
 - **resume 직후 `job-wake`의 `ServiceBusConnectionError`·`ServiceBusAuthenticationError`:** 네임스페이스·권한이 준비되기 전 1\~2분 동안 납니다. 보낼 일은 문서(outbox·inbox·타이머)에 남아 다음 주기에 다시 보내므로 기다립니다. 5분 넘게 계속되면 Private Endpoint와 `id-orch`의 Service Bus 역할을 확인합니다.
 - **콘솔 새 리비전이 `KeyError: 'QUEUE_ENDPOINT'`로 뜨지 않음(`Deployment Progress Deadline Exceeded`):** 콘솔 이미지가 환경 변수보다 옛것입니다. 창을 열고 `python -m ops deploy console`을 합니다(2026-12-19 08:22\~08:45 KST 사례).
-- **콘솔 쓰기가 503(Paused):** Service Bus가 pause됐거나 `SERVICEBUS_DRAINING=true`가 남았습니다(`azd env get-value SERVICEBUS_DRAINING`). pause 중이면 정상입니다(동의 철회·만료만 받음). pause를 Ctrl+C로 끊었다면 `python -m ops resume`으로 풉니다.
-- **"pause 거부: 남은 메시지 …":** 15분 안에 큐·outbox가 비지 않았습니다. 명령이 DRAINING을 이미 되돌렸으니 남은 큐와 DLQ를 위 명령으로 확인하고, 처리가 끝난 뒤 다시 `ops pause`를 합니다.
+- **콘솔 쓰기가 503(Paused):** Service Bus가 pause됐거나 `SERVICEBUS_DRAINING=true`가 남았습니다(`azd env get-value SERVICEBUS_DRAINING`). pause 중이면 정상입니다(동의 철회·만료만 받음). pause가 삭제 단계에서 끊겼거나 되돌리기에 실패했다면(`SERVICEBUS_FENCED`도 true일 수 있음) `python -m ops resume`으로 풉니다.
+- **"pause 거부: 남은 메시지 …":** 15분 안에 큐·outbox가 비지 않았습니다. 명령이 DRAINING·FENCED를 이미 되돌렸으니 남은 큐와 DLQ를 위 명령으로 확인하고, 처리가 끝난 뒤 다시 `ops pause`를 합니다.
+- **"pause 거부: 배달 못 한 메시지(DLQ) …":** 큐·구독의 DLQ에 메시지가 있습니다(콘솔 결정일 수 있음). 메시지에 큐·구독별 수가 나옵니다. 내용을 확인해 처리한 뒤 다시 하거나, 버려도 되면 `python -m ops pause --discard-dlq`를 합니다.
+- **"pause 거부: 펜스 뒤 남은 메시지 …":** job-wake 펜스(`SERVICEBUS_FENCED=true`) 뒤에도 큐가 10분 안에 비지 않았습니다. 플래그는 되돌려졌습니다. 워커 상태를 보고 다시 `ops pause`를 합니다.
+- **"… OUTBOX_PENDING 결과가 없습니다":** `job-wake outbox-pending` 실행이 성공해도 로그에 `OUTBOX_PENDING n` 줄이 없으면 결과를 모르는 것으로 보고 거부합니다. job-wake 이미지(자리표시 이미지인지)·역할·Log Analytics 수집을 확인합니다.
+- **"pause 삭제 단계 실패 …":** 네임스페이스 삭제나 마지막 프로비저닝이 실패했거나 끊겼습니다. DRAINING·FENCED가 true로 남을 수 있습니다. `python -m ops pause`를 다시 하거나 `python -m ops resume`으로 버스를 되살립니다.
 - **pause 중 동의 철회가 처리되지 않음:** `job-wake`가 Cosmos `consent_commands`(동의 명령 inbox)의 `processed_at`이 빈 문서를 1분마다 읽습니다. `job-wake` 실행 기록과 로그(`job-wake 완료` 요약의 `inbox` 수)를 봅니다.
 - **`ops cutover`가 `CUTOVER_RESULT`를 못 찾음:** 10분 안에 결과 줄이 없으면 실패로 보고합니다. 멱등이니 창이 열린 채로 같은 명령을 다시 돌립니다. 성공 출력이어도 conflicts 수를 확인합니다.
 - **job-wake 로그가 많음:** `azure.*` 로거를 WARNING으로 낮춘 이미지(`d97edc3` 이후)인지 봅니다. 남는 opentelemetry "already instrumented" WARNING과 세션 큐 유휴 `OperationTimeoutError`(INFO)는 오류가 아닙니다.

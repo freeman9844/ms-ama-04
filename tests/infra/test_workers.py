@@ -1,4 +1,4 @@
-"""Service Bus 워커 런타임 IaC: 큐, 역할별 워커 앱(KEDA), job-wake, Sandbox Group, DLQ 경보, 드레인(R16)."""
+"""Service Bus 워커 런타임 IaC: 큐, 역할별 워커 앱(KEDA), job-wake, Sandbox Group, DLQ 경보, 드레인(R16)·펜스(R22)."""
 import json
 import re
 
@@ -41,6 +41,14 @@ def draining(expand_azd):
     return expand_azd({"AZURE_ENV_NAME": "amatest", "OPERATOR_IP": "closed", "SERVICEBUS_ENABLED": "true",
                        "SERVICEBUS_DRAINING": "true", "SERVICE_RUNTIME_IMAGE_NAME": RUNTIME_IMAGE,
                        "OPS_ALERT_EMAIL": "ops@example.com"})
+
+
+@pytest.fixture(scope="module")
+def fenced(expand_azd):
+    """azd 환경: pause 펜스(SERVICEBUS_FENCED=true, 판정 R22). 드레인 확인을 마친 뒤 job-wake만 버스를 끈다."""
+    return expand_azd({"AZURE_ENV_NAME": "amatest", "OPERATOR_IP": "closed", "SERVICEBUS_ENABLED": "true",
+                       "SERVICEBUS_DRAINING": "true", "SERVICEBUS_FENCED": "true",
+                       "SERVICE_RUNTIME_IMAGE_NAME": RUNTIME_IMAGE})
 
 
 def _container(app: dict) -> dict:
@@ -172,6 +180,26 @@ def test_draining_blocks_producers_but_keeps_namespace(draining, closed):
         assert env["SERVICEBUS_FQDN"].endswith(".servicebus.windows.net"), name
     smoke = json.loads(_env(draining.one(JOB, "job-smoke"))["SMOKE_CONFIG"])
     assert smoke["servicebus_host"] == ""
+
+
+def test_fence_turns_off_wake_bus_only(fenced, draining):
+    # 판정 R22: 펜스 뒤 job-wake는 버스 없이 돌아 철회·동의 타이머를 신청 outbox(Cosmos)에만 남긴다.
+    params = fenced.root_parameters()
+    assert (params["serviceBusEnabled"], params["serviceBusDraining"], params["serviceBusFenced"]) == (True, True, True)
+    assert draining.root_parameters()["serviceBusFenced"] is False
+    wake = _env(fenced.one(JOB, "job-wake"))
+    assert (wake["SERVICEBUS_ENABLED"], wake["SERVICEBUS_FQDN"]) == ("false", "")
+    assert wake["OTEL_SERVICE_NAME"] == "job-wake" and wake["COSMOS_DATABASE"]
+    assert len(fenced.one(JOB, "job-wake")["properties"]["template"]["containers"][0]["env"]) == len(wake)
+    assert _env(draining.one(JOB, "job-wake"))["SERVICEBUS_ENABLED"] == "true"
+    # 네임스페이스는 남고, 워커는 남은 메시지를 계속 처리하며(R16), 생산자는 계속 막힌다.
+    assert fenced.of_type(SB) and fenced.of_type(f"{SB}/queues")
+    for name, *_ in WORKERS:
+        env = _env(fenced.one(CA, name))
+        assert env["SERVICEBUS_ENABLED"] == "true" and env["SERVICEBUS_FQDN"].endswith(".servicebus.windows.net")
+        assert fenced.one(CA, name)["properties"]["template"]["scale"]["rules"], name
+    for kind, name in [(CA, "ca-console"), (JOB, "job-ops")]:
+        assert _env(fenced.one(kind, name))["SERVICEBUS_ENABLED"] == "false", name
 
 
 def test_console_can_write_only_consent_commands(closed):

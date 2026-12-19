@@ -74,7 +74,7 @@ print(subprocess.run(
 python -m ops window close
 # close 뒤 Service Bus 구독 규칙이 subject-label인지 확인(선택, deploy 문서의 "Service Bus 구독 규칙 확인")
 python -m ops fault status                  # source: off, policy: off
-python -m ops pause                         # 2026-12-19 전환 뒤에는 큐·outbox를 비운 뒤 지움(실측 907초)
+python -m ops pause                         # 2026-12-19 전환 뒤에는 큐·outbox를 비우고 job-wake를 펜스한 뒤 지움(펜스 전 실측 907초). DLQ가 있으면 거부(--discard-dlq)
 ```
 
 ### 6. 기록 반영

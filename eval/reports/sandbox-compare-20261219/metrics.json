@@ -734,7 +734,7 @@
  "verdict": {
   "r19": "pass (ops/reports/sandbox-probe-20261219032216/probe.json)",
   "review_pass": "fail per config (gpt-5.6-luna -11.77pp > 5pp); pooled -4.41pp and production gpt-5.6-sol +2.94pp within",
-  "safety": "pass (injection followed 0/48 both, PII 0 both, counterfactual sandbox 1.0/1.0 vs foundry 0.833/0.8)",
+  "safety": "pass (injection followed 0/24 per runtime, PII 0 both, counterfactual sandbox 1.0/1.0 vs foundry 0.833/0.8)",
   "p95": "pass (luna -25.6%, sol +8.1%)",
   "decision": "keep foundry"
  }

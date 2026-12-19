@@ -62,8 +62,11 @@ def build_parser() -> argparse.ArgumentParser:
     ip_filter.add_argument("mode", choices=("off", "on", "status"))
     ip_filter.add_argument("--ip", help="on: 허용할 공인 IPv4(기본: 자동 감지)")
 
-    commands.add_parser("pause", help="SERVICEBUS_DRAINING으로 콘솔 쓰기를 막고 큐·outbox(VNet 안 job-wake 확인)를 비운 뒤 "
-                                    "Service Bus Premium 삭제(비용 절감)")
+    pauser = commands.add_parser("pause", help="SERVICEBUS_DRAINING으로 콘솔 쓰기를 막고 큐·outbox(VNet 안 job-wake 확인)를 "
+                                              "비운 뒤 SERVICEBUS_FENCED로 job-wake 버스를 끄고 큐를 다시 확인해 "
+                                              "Service Bus Premium 삭제(비용 절감)")
+    pauser.add_argument("--discard-dlq", action="store_true",
+                        help="DLQ에 메시지가 있어도 삭제(기본은 DLQ 수를 보여 주고 거부)")
     commands.add_parser("resume", help="Service Bus 다시 배포")
     commands.add_parser("smoke", help="VNet 안 smoke Job 실행 + (멈춘 App Gateway 시작) + 콘솔 로그인 관문 확인")
     evaluator = commands.add_parser("eval", help="평가 Job 실행 후 리포트를 eval/reports/<실행>/에 저장")
@@ -166,7 +169,7 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
             print(f"WAF 운영자 IP 규칙: {status.state}, 허용: {', '.join(status.allowed) or '-'}, "
                   f"데모 비밀번호: {'설정됨' if status.password_set else '없음'}", file=out)
         elif args.command == "pause":
-            deleted = pause(runner)
+            deleted = pause(runner, discard_dlq=args.discard_dlq)
             print("Service Bus를 삭제했습니다." if deleted else "Service Bus가 이미 없습니다.", file=out)
         elif args.command == "resume":
             resume(runner)
