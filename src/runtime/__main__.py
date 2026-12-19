@@ -3,11 +3,11 @@
 운영 작업(`outbox-pending`, `cutover [--dry-run]`)은 job-wake를 args만 바꿔 한 번 돌리고 그 종료 코드를 돌려준다(판정 R17).
 """
 
-import logging
 import sys
 
 from journey import telemetry
 from runtime import worker
+from runtime.logsetup import configure_logging
 
 
 def _valid(args: list[str]) -> bool:
@@ -25,7 +25,7 @@ def main(argv: list[str] | None = None) -> int:
         tasks = " | ".join(f"{t}{''.join(f' [{o}]' for o in opts)}" for t, opts in worker.TASKS.items())
         print(f"usage: python -m runtime <{'|'.join(worker.ROLES)}> | {tasks}", file=sys.stderr)
         return 2
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    configure_logging()
     telemetry.setup()
     if args[0] in worker.TASKS:
         return worker.run_task(args[0], args[1:])
