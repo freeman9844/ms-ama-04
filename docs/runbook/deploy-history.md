@@ -1750,3 +1750,16 @@ python -m ops smoke
   - 창 닫힘. `SERVICEBUS_ENABLED=true`.
   - Functions 앱·플랜은 없습니다.
   - App Gateway `agw-amalend`는 실행 중(`Running`)입니다.
+
+## 2026-12-19 대표 케이스 콘솔 e2e 확인
+
+시각은 KST입니다. Functions 제거 뒤 Service Bus·Container Apps 런타임에서 사용자 경로가 정상인지 확인했습니다. 콘솔(App Gateway, `demo.officer` 데모 로그인)에서 HTTP로 고객 신청 → 심사역 결정 → 사후 26주 재생을 차례로 실행했습니다. 대기 시간은 10초 간격, 결정 반영은 5초 간격으로 폴링해 쟀으므로 그 단위의 근사값입니다.
+
+| 셀러 | 신청 | 접수 → 심사역 대기 | 정책 코드 | 심사역 결정 | 26주 재생 |
+|---|---|---|---|---|---|
+| `seller-snackbox-22`(기회) | `app-20261219-e844d4` | 165초 | R103·R107·R108·S003 | 승인, HTTP 202, 5초 안 `approved` | 206초, 26/26주 `completed`, 경보 1건(7주차 전후), 미납 없음 |
+| `seller-vitamin-27`(숨은 위험) | `app-20261219-036e08` | 72초 | R107·R108·R112 | 사유 포함 거절, HTTP 202, 5초 안 `declined` | 해당 없음 |
+| `seller-bakery-20`(일반 적격) | `app-20261219-79cab4` | 154초 | R107·R108 | 승인, HTTP 202, 5초 안 `approved` | 92초, 26/26주 `completed`, 경보·미납 없음 |
+
+- 22:58 첫 신청부터 23:10 마지막 재생 완료까지 오류나 수동 개입은 없었습니다. snackbox 재생은 경보가 났지만 심사역 대기로 멈추지 않고 끝까지 진행됐습니다.
+- 세 건은 콘솔 신청·대출 목록에 남겨 두었습니다.
