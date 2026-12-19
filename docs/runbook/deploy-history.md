@@ -1603,3 +1603,30 @@ python -m ops smoke
 - **재평가:** `job-eval-mwr34cq`($6.35)·`compare-20261217T034807Z`에서 선택은 기준선 `gpt-5.6-sol`입니다. 운영 분석가 설정(`ANALYST_MODEL`)과 TPM은 바꾸지 않았고, 과부하 회차(TPM 임시 하향)는 하지 않았습니다.
 - **비용:** 스파이크 약 $0.01, `job-eval-vfcxclp` 약 $3.0(보고서 없음, 추정), `job-eval-mwr34cq` $6.35. chat 경로 3회차는 400으로 $0입니다.
 - **되돌릴 때:** `gw-analyst-v1`과 `responses` 작업은 gpt-6 계열 모델만 쓰므로 운영 경로에 영향이 없습니다. 지우려면 `infra/resources.bicep`의 `responsesGateways`를 비우고 `apim.bicep`의 `responsesOperation`을 뺀 뒤 provision 합니다(Bicep은 연결을 지우지 않으니 연결은 따로 삭제).
+
+## 2026-12-19 Durable → Service Bus·ACA 런타임 컷오버(PR #132, `308ebde`)
+
+- **범위:** 신청 여정·동의 수명주기를 Durable Functions에서 Service Bus 큐 + Container Apps 워커(`wk-journey`·`wk-agent-assemble`·`wk-agent-assess`·`wk-consent`·`wk-monitoring`, 모두 min 0)와 1분 주기 `job-wake`로 옮겼습니다. 설계: [spec](../superpowers/specs/2026-12-18-durable-to-servicebus-aca-design.md) §5.9. 배포 커밋은 브랜치 `feat/servicebus-aca-runtime`의 `bbf46be`에 아래 Sandbox 수정 `308ebde`를 더한 것입니다.
+- **배포 순서(KST):**
+  - 08:17 `ops resume` 실패(5.9분): Sandbox Group이 `AdcEnvironmentNotExpress`로 거부됐습니다. 나머지 리소스는 이때 이미 갱신됐습니다.
+  - `308ebde`로 Sandbox Group의 환경 연결을 빼고 08:28 `ops resume` 다시 실행(5.4분, provision 5분 12초). azd 환경에 `WAKE_JOB_NAME`·`LOG_ANALYTICS_CUSTOMER_ID`·`WK_*_APP_NAME`·`SANDBOX_GROUP_NAME`이 생겼고, 옛 토픽 `consent`는 지워지고 큐 `consent`와 토픽 `consent.events`가 생겼습니다.
+  - 08:34 `window open --acr`(27초) → `ops deploy runtime`(6.4분, `runtime:20261218233450`, 프로비저닝 경로) → `ops deploy console`(1.7분, `console:20261218234327`, 이미지 교체) → `ops deploy eval`(2.0분, `eval:20261218234520`, `job-eval`·`job-ops`).
+  - 확인: 워커 5개 활성 리비전 복제본 0(`ScaledToZero`), `job-wake` 1분 실행 모두 `Succeeded`.
+  - 08:50 `ops cutover --dry-run`(74초, `job-wake-m4fw055`) → 08:51 `ops cutover`(155초, `job-wake-0urjcf7`). `cutover`가 창 확인 → Durable 종료 → `az functionapp stop`을 직접 하므로 따로 중지하지 않았습니다. 함수 앱 상태 `Stopped`.
+  - 08:54 `ops smoke` `job-smoke-on31acj` 성공(11.6분, 멈춘 App Gateway 시작 포함) → 09:07 `window close`(20초).
+- **컷오버 수치:**
+
+  | 실행 | durable | terminated | consents | officer | restarted | unrestartable | conflicts |
+  |------|---------|------------|----------|---------|-----------|---------------|-----------|
+  | `--dry-run` | 349 | 0 | 349 | 0 | 0 | 0 | 0 |
+  | 실제 | 349 | 349 | 349 | 0 | 0 | 0 | 0 |
+
+  Running·Pending Durable 인스턴스 수와 이전한 살아 있는 동의 수가 349로 같았고, 심사역 대기·처리 중간 신청은 0건이었습니다.
+- **smoke:** 34/34 통과. `journey`는 새 경로(`journey` 큐 → 조립·평가 워커)로 `awaiting_officer`에 도달한 뒤 심사역 승인까지 193초(`smoke-20261218-235500`, 7단계, 모니터링 등록). `consent`는 `consent` 큐의 `expire_now` 명령을 처리해 42초 만에 삭제 증명을 마쳤습니다. 끝난 뒤 큐 9개 모두 활성·DLQ 0.
+- **KEDA(Private Endpoint):** `cae-int`의 KEDA가 PE 뒤 Service Bus를 읽습니다. smoke 동안 5개 워커가 모두 `KEDAScaleTargetActivated`(0→1, 예: `s0-azure-servicebus-journey`, `s4-azure-servicebus-pretranslate`)였고, 큐가 비자 5분 안에 `KEDAScaleTargetDeactivated`(1→0)로 돌아갔습니다. `KEDAScalerFailed`는 없었습니다.
+- **문제와 대응:**
+  - Sandbox Group(`Microsoft.App/sandboxGroups@2026-07-01`)의 `environmentId`는 Express 환경만 받습니다. `cae-int`는 Consumption 프로필이라 연결하지 않았습니다(연결은 한 번 하면 바꾸거나 풀 수 없음). 운영 경로는 `ANALYST_CODE_RUNTIME=foundry` 그대로라 영향이 없습니다. Sandbox 경로 평가(T16)에서 VNet 밖 실행과 egress 차단을 다시 확인해야 합니다.
+  - 첫 `ops resume`부터 `ops deploy console`까지(08:22\~08:45) 새 콘솔 리비전이 이전 이미지 + 새 환경 변수로 떠서 `KeyError: 'QUEUE_ENDPOINT'`로 시작하지 못했습니다(`Deployment Progress Deadline Exceeded`). `ops deploy console` 뒤 정상입니다. 다음 전환에서는 resume 직후 콘솔을 바로 배포합니다.
+  - 런타임 이미지가 Azure SDK HTTP·AMQP 로그를 INFO로 남깁니다. `job-wake`만 실행당 약 0.4 MB(하루 약 0.6 GB 추정)이고, 워커는 복제본이 있을 때 분당 수 MB입니다. `log-amalend` 일일 상한 2 GB에 닿을 수 있어 48건 부하 전에 `azure.*` 로거를 WARNING으로 낮춥니다. 세션 큐 워커의 유휴 수신 시간 초과(`OperationTimeoutError`)도 INFO로 반복되지만 오류는 아닙니다.
+- **끝 상태:** 창 닫힘. `SERVICEBUS_ENABLED=true`, `SERVICEBUS_DRAINING=false`. 함수 앱 `func-gaz7yh2zic7zc`는 중지 상태로 남깁니다(롤백용). Functions·Durable 허브·Storage 큐 삭제는 48건 부하가 통과한 뒤 합니다(스펙 §5.9). App Gateway 실행 중(smoke가 시작).
+- **되돌릴 때(스펙 §5.9, Functions 삭제 전까지):** 이전 이미지는 콘솔 `console:20261210043306`, 평가·운영 Job `eval:20261217005421`입니다. 이 이미지들은 `QUEUE_ENDPOINT`(`https://stfngaz7yh2zic7zc.queue.core.windows.net/`)가 있어야 뜨므로 `az containerapp update --image <이전> --set-env-vars QUEUE_ENDPOINT=<값>`으로 되돌리고 `azd env set SERVICE_CONSOLE_IMAGE_NAME`·`SERVICE_EVAL_IMAGE_NAME`도 맞춥니다. 그다음 `az functionapp start`, 새 쪽 미완료 신청은 `failed`로 표시합니다. 종료한 동의 수명주기 Durable 인스턴스 349개는 되살아나지 않으므로, 롤백 뒤 동의 만료·삭제 타이머는 다시 만들어야 합니다.
