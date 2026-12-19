@@ -158,7 +158,7 @@ def test_wake_job_runs_every_minute(draining, variant):
     assert (config["replicaTimeout"], config["replicaRetryLimit"]) == (300, 0)
     assert list(job["identity"]["userAssignedIdentities"]) == [_identity_id(draining, "id-orch-amatest")]
     container = _container(job)
-    # ops는 ARM jobs/<job>/start로 args만 바꿔(outbox-pending, cutover [--dry-run]) 1회 실행한다.
+    # ops는 ARM jobs/<job>/start로 args만 바꿔(outbox-pending) 1회 실행한다.
     assert (container["name"], container["image"]) == ("wake", RUNTIME_IMAGE)
     assert (container["command"], container["args"]) == (RUNTIME_COMMAND, ["wake"])
     assert _env(job)["SERVICEBUS_ENABLED"] == "true"

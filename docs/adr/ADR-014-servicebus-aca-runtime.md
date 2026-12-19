@@ -1,7 +1,7 @@
 # ADR-014: 에이전트 런타임 — Service Bus + Container Apps 워커(Durable Functions 대체)
 
 ## 상태
-채택(2026-12-19 KST 전환, `python -m ops cutover`) · as-built. [ADR-001](ADR-001-orchestration.md)을 대체한다. Functions 앱 `func-*`는 정지(Stopped) 상태로 남아 있고, Functions·Durable·Storage 큐 코드(`src/orchestrator/function_app.py`, `src/orchestrator/journey/orchestration.py`, `src/orchestrator/journey/consent.py`, `infra/modules/functions.bicep`)는 **되돌리기용으로 유지한다**. 코드 제거(계획 Task 17)는 승인되지 않아 하지 않았다.
+채택(2026-12-19 KST 전환, `python -m ops cutover`) · as-built. [ADR-001](ADR-001-orchestration.md)을 대체한다. Functions 앱 `func-*`는 전환 때 정지했고, Functions·Durable·Storage 큐 코드와 Bicep(옛 `function_app.py`, `journey/orchestration.py`, `functions.bicep`)은 계획 Task 17에서 지웠다. **Durable로 되돌리는 경로는 없다.** Azure에 남은 리소스 정리는 [배포 런북](../runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)에 있다.
 
 ## 맥락
 [ADR-001](ADR-001-orchestration.md) 구성에서는 Azure Functions Flex Consumption(FC1) 앱 하나 안에서 Durable Functions가 신청 여정과 동의 수명주기를 돌렸고, 에이전트 호출(`src/agents/runtime.py`)은 Durable 활동 안에서 실행됐다. 사용자는 이것을 "좀 더 에이전트 운영환경 같은 구성", 곧 **서버리스에 필요할 때 부하에 따라 자동 확장되는 구성**으로 바꾸기를 원했다(설계 `docs/superpowers/specs/2026-12-18-durable-to-servicebus-aca-design.md` §1). 기존 구성의 한계는 셋이었다.
@@ -44,8 +44,8 @@ Durable을 걷어내고(접근 B), **Service Bus 메시지 + Cosmos 문서에 �
 - **늦은 이벤트.** `run.token`(`<단계>:<시도>`)과 맞지 않는 완료·실패는 문서를 바꾸지 않고 버린다.
 - **낡은 실행 표시(R1·R13).** 에이전트 단계는 시작 때 `run.running.started_at`을 남긴다. 워커가 죽어 30분(`STALE_RUNNING`)이 지나면 job-wake가 원격 단계는 `<app>:<step>:<attempt>:stale:<started_at>`, 인라인 단계는 `<app>:resume:<started_at>`로 다시 보낸다. 이미 실행 중인 메시지를 받은 워커는 그 메시지를 완료 처리한다(Deferred). 이 재전송 메시지마저 유실되면 같은 MessageId라 **중복 감지 창(1시간)이 지난 뒤에야** 다시 보내진다.
 - **재시도는 그대로다.** 내용 실패 2회(`ASSESS_ATTEMPTS`), 일시 장애가 있으면 3회(`ASSESS_MAX_ATTEMPTS`), 60·120초 대기는 예약 메시지와 `run.wake_at` 타이머(안전망)로 구현한다. `journey_version`은 3만 남겼다.
-- **드레인·운영 작업(R16·R17·R22).** pause는 먼저 `SERVICEBUS_DRAINING=true`로 생산자(콘솔·운영·smoke Job)만 버스를 끄고, 워커·job-wake가 남은 메시지와 outbox를 다 처리하게 한다. 그다음 `SERVICEBUS_FENCED=true`로 job-wake도 버스를 끈다(펜스). 펜스가 없으면 마지막 확인과 삭제 사이에 job-wake가 보낸 동의 철회·타이머가 네임스페이스와 함께 사라진다. 펜스 뒤에는 이 메시지가 Cosmos outbox에 남고 resume 뒤 첫 job-wake가 보낸다. 펜스 전에 시작한 job-wake 실행이 끝나기를 기다리고 큐·구독이 0인지 다시 본 뒤에야 네임스페이스를 지운다. 삭제 전 실패·시간 초과·Ctrl+C는 DRAINING·FENCED를 되돌린다. DLQ에 메시지가 있으면(콘솔 결정일 수 있음) `--discard-dlq` 없이는 거부한다. outbox 확인은 job-wake 성공만 믿지 않고 로그의 `OUTBOX_PENDING n` 줄을 요구한다. VNet 안에서만 읽을 수 있는 확인(`outbox-pending`)과 전환(`cutover`)은 job-wake를 인수만 바꿔 한 번 돌린다.
-- **전환 순서(R18).** 배포 창을 연 상태에서 실행 중·대기 Durable 인스턴스를 종료하고 Functions 앱을 정지한 뒤, job-wake `cutover`가 Cosmos 문서를 새 형식으로 옮긴다(`src/runtime/cutover.py`). 옮기기는 멱등이라 시간 초과로 끊기면 다시 돌려 끝낸다.
+- **드레인·운영 작업(R16·R17·R22).** pause는 먼저 `SERVICEBUS_DRAINING=true`로 생산자(콘솔·운영·smoke Job)만 버스를 끄고, 워커·job-wake가 남은 메시지와 outbox를 다 처리하게 한다. 그다음 `SERVICEBUS_FENCED=true`로 job-wake도 버스를 끈다(펜스). 펜스가 없으면 마지막 확인과 삭제 사이에 job-wake가 보낸 동의 철회·타이머가 네임스페이스와 함께 사라진다. 펜스 뒤에는 이 메시지가 Cosmos outbox에 남고 resume 뒤 첫 job-wake가 보낸다. 펜스 전에 시작한 job-wake 실행이 끝나기를 기다리고 큐·구독이 0인지 다시 본 뒤에야 네임스페이스를 지운다. 삭제 전 실패·시간 초과·Ctrl+C는 DRAINING·FENCED를 되돌린다. DLQ에 메시지가 있으면(콘솔 결정일 수 있음) `--discard-dlq` 없이는 거부한다. outbox 확인은 job-wake 성공만 믿지 않고 로그의 `OUTBOX_PENDING n` 줄을 요구한다. VNet 안에서만 읽을 수 있는 확인(`outbox-pending`)은 job-wake를 인수만 바꿔 한 번 돌린다(2026-12-19 전환 `cutover`도 같은 방식이었고 T17에서 지웠다).
+- **전환 순서(R18).** 배포 창을 연 상태에서 실행 중·대기 Durable 인스턴스를 종료하고 Functions 앱을 정지한 뒤, job-wake `cutover`가 Cosmos 문서를 새 형식으로 옮겼다. 옮기기는 멱등이라 시간 초과로 끊기면 다시 돌려 끝내게 했다. 전환이 끝나 이 코드는 T17에서 지웠다.
 
 ### 상태 그래프
 상태 그래프를 코드 상수와 그림으로 드러내는 것이 루브릭 A7의 근거다. 신청 여정은 순수 전이 함수 `transition(doc, event, now)`와 단계별 처리기 표 `TRANSITIONS`(`src/orchestrator/journey/graph.py`)로, 동의 수명주기는 `consent_transition`(`src/orchestrator/journey/consent_graph.py`)으로 정의한다. 두 함수 모두 입출력과 시계 읽기를 하지 않고, 문서와 이벤트를 받아 새 문서와 명령만 돌려준다. 그래서 Durable 재생 규칙 없이 전이를 표 단위로 테스트할 수 있고, 저장된 `run.phase`·`lifecycle.state`가 곧 콘솔·운영이 보는 상태다. 그림은 [아키텍처의 상태 그래프](../architecture.md#상태-그래프)에 있다.
@@ -73,7 +73,7 @@ pause 중에는 버스가 없어도 동의 철회·만료가 멈추면 안 된�
 ### 전환과 스모크(2026-12-19 KST)
 - 08:50 `cutover --dry-run`, 08:51 `cutover`(155초): Durable 인스턴스 349/349 종료, 동의 349건을 새 수명주기로 옮김, 심사역 대기 0·재시작 0·충돌 0. Functions 앱 정지. 옛 `consent` 토픽은 지우고 `consent` 큐와 `consent.events` 토픽으로 나눴다.
 - 스모크 `job-smoke-on31acj` 34/34(여정 193초, 동의 42초). 기록은 [배포 기록](../runbook/deploy-history.md).
-- 되돌리기는 가능하지만 **옮긴 349건의 Durable 동의 수명주기는 되살릴 수 없다**(종료된 인스턴스의 타이머를 다시 만들어야 한다). 절차는 [배포 런북](../runbook/deploy.md#service-bus--aca-런타임).
+- 전환 당시 되돌리기는 가능했지만 **옮긴 349건의 Durable 동의 수명주기는 되살릴 수 없었다**(종료된 인스턴스의 타이머를 다시 만들어야 한다). T17 뒤로는 되돌리기 경로가 없다([배포 런북](../runbook/deploy.md#되돌리기rollback)).
 
 ### 부하·확장·pause(T15)
 - 첫 회차 `ops/reports/load-20261219003724/report.md`(USD 균형 48건): p95 6.2분(도달 48/48), 에이전트 단계 95.0%(96/101, SLO2 미달), 건당 AI $0.3458, 고정비 월 $1,253.15. 최대 복제본 `wk-agent-assess` 7·`wk-monitoring` 5·`wk-agent-assemble` 2·`wk-journey` 1·`wk-consent` 0, 마지막 도달 약 5분 뒤 모두 0. assess 동시 14건이 APIM `gw-analyst` 토큰 한도(250k TPM)에서 429 447건을 냈고 `analyst_unavailable` 2건이 났다. 런타임 회귀로 진단했다.
@@ -91,12 +91,12 @@ pause 중에는 버스가 없어도 동의 철회·만료가 멈추면 안 된�
 
 ### 장점과 대가
 - 장점: 단계별 독립 확장(0→N→0 실측), 상태 그래프가 데이터·코드 상수로 드러남, Durable 재생 분기 제거, pause 중에도 동의 철회·만료가 계속된다.
-- 대가: 타이머·멱등·동시성을 직접 구현했다. 운영 절차가 늘었다(드레인·펜스 pause, resume 직후 콘솔 배포, 전환·되돌리기). 서킷 브레이커는 여전히 프로세스(워커 복제본) 단위다. `wk-monitoring`은 상태 기계 없이 옛 핸들러를 옮겼고, 콘솔 `/system` 흐름도는 아직 Orchestrator(`func-*`) 기준이다. 남은 공백은 [한계](../limitations.md#service-bus--aca-런타임-전환2026-12-19)에 있다.
-- Functions·Durable·Storage 큐 코드와 Functions 앱은 되돌리기용으로 남아 있다(T17 미승인). `python -m ops deploy all`·`orchestrator`는 아직 정지된 Functions 앱에도 zip을 올린다.
+- 대가: 타이머·멱등·동시성을 직접 구현했다. 운영 절차가 늘었다(드레인·펜스 pause, resume 직후 콘솔 배포, 전환·되돌리기). 서킷 브레이커는 여전히 프로세스(워커 복제본) 단위다. `wk-monitoring`은 상태 기계 없이 옛 핸들러를 옮겼다. 콘솔 `/system` 흐름도의 Orchestrator 노드는 워커가 `AppRequests`를 내지 않아 워커·`job-wake`의 리소스 상태와 의존성 호출로 판정한다. 남은 공백은 [한계](../limitations.md#service-bus--aca-런타임-전환2026-12-19)에 있다.
+- Functions·Durable·Storage 큐 코드·Bicep과 `ops deploy orchestrator`·`ops cutover`는 T17에서 지웠다. `azd provision`은 증분 배포라 Azure의 Function 앱·Storage 큐·DNS zone 등은 따로 지운다([배포 런북](../runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)). `snet-functions`는 그 정리 뒤 Bicep에서 뺀다.
 
 ## 재검토 조건
 - KEDA 목표가 4를 넘는 부하에서 R21 상한(동시 8)의 429·SLO2를 직접 측정했을 때, 또는 `gw-analyst` TPM을 올릴 때.
-- 되돌리기 가능성이 더는 필요 없어 Functions·Durable·Storage 큐 코드와 Functions 앱을 지울 때(계획 Task 17).
+- 플랫폼 오케스트레이터(Durable 등)로 되돌려야 할 때. T17 뒤에는 커밋 `4e6e154`에서 코드·Bicep을 되살려야 한다.
 - Service Bus pause·resume 시간이나 고정비가 데모 운용에 맞지 않을 때(Standard는 PE가 없어 대안이 아니다).
 - 계산을 강제하는 평가 케이스로 `run_python`·`code_interpreter`가 실제로 호출되는 비교에서 설계 §5.8을 다시 측정할 때.
 - 전용(Dedicated) 워크로드 프로필 환경 등으로 sandbox group을 VNet에 다시 연결할 수 있을 때, sandbox 이미지에 수치 라이브러리가 들어가거나 lazy open으로 오버헤드가 사라질 때, 또는 ACA Sandboxes 프리뷰가 바뀔 때.
@@ -104,7 +104,7 @@ pause 중에는 버스가 없어도 동의 철회·만료가 멈추면 안 된�
 
 ## 근거
 - 설계: `docs/superpowers/specs/2026-12-18-durable-to-servicebus-aca-design.md`(§1 의도, §4 접근 비교, §5.5a·5.5b pause 동의 처리, §5.8 sandbox 기준, §5.9 되돌리기).
-- 구현: `src/orchestrator/journey/graph.py`, `src/orchestrator/journey/driver.py`, `src/orchestrator/journey/consent_graph.py`, `src/orchestrator/journey/wake.py`, `src/runtime/worker.py`, `src/runtime/bus.py`, `src/runtime/cutover.py`, `src/ops/lifecycle.py`, `src/ops/cutover.py`, `infra/modules/servicebus.bicep`, `infra/modules/worker-app.bicep`, `infra/modules/wake-job.bicep`, `infra/modules/sandbox-group.bicep`.
+- 구현: `src/orchestrator/journey/graph.py`, `src/orchestrator/journey/driver.py`, `src/orchestrator/journey/consent_graph.py`, `src/orchestrator/journey/wake.py`, `src/runtime/worker.py`, `src/runtime/bus.py`, `src/ops/lifecycle.py`, `infra/modules/servicebus.bicep`, `infra/modules/worker-app.bicep`, `infra/modules/wake-job.bicep`, `infra/modules/sandbox-group.bicep`.
 - 부하·pause: `ops/reports/load-20261219003724/report.md`, `ops/reports/load-20261219003724/scale-pause.md`, `ops/reports/load-20261219022222/report.md`, `ops/reports/load-20261219022222/scale.md`.
 - Sandbox: `ops/reports/sandbox-probe-20261219080207/probe.json`(비HTTP TCP 포함 재측정), `ops/reports/sandbox-probe-20261219032216/probe.json`(첫 회차), `eval/reports/sandbox-compare-20261219/compare.md`, `eval/reports/sandbox-compare-20261219/metrics.json`(평가 `job-eval-fzvpzn7`·`job-eval-lq7hhs9`·`job-eval-gtbcc1l`·`job-eval-p3zb0dz`).
 - 실행 기록: [../runbook/deploy-history.md](../runbook/deploy-history.md), 수치 색인: [../evidence.md](../evidence.md).

@@ -1,5 +1,5 @@
 // job-wake: 매분 python -m runtime wake(만료 타이머·outbox 재발행·동의 명령)를 1회 실행하는 예약 Job.
-// ops는 ARM jobs/<job>/start로 args만 바꿔(outbox-pending, cutover [--dry-run]) 1회 실행합니다.
+// ops는 ARM jobs/<job>/start로 args만 바꿔(outbox-pending) 1회 실행합니다.
 // Service Bus가 꺼져도(pause) 동의 타이머·명령은 직접 처리하므로 Job은 늘 둡니다. pause 펜스(R22) 동안에도
 // 버스 없이 돌아 철회·동의 타이머를 신청 outbox에만 남깁니다(envVars SERVICEBUS_ENABLED=false).
 // image가 비면 MCR Python 자리표시 이미지로 만들고, ops deploy runtime이 ACR 이미지로 갱신합니다.

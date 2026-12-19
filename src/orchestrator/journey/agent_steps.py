@@ -56,7 +56,7 @@ def run_agent_step(
     try:
         value = run_metered(step, fn, deps, deepcopy(payload))
         result = {"token": token, "value": value}
-    except Exception as e:  # noqa: BLE001 - 활동 실패는 step_failed가 된다(Durable call_activity와 같이 재시도 없음)
+    except Exception as e:  # noqa: BLE001 - 활동 실패는 step_failed가 된다(재시도 없음)
         log.warning("에이전트 단계 실패: %s %s reason=%s", application_id, step, type(e).__name__)
         result = {"token": token, "error": _failure(e)}
     doc = _record(deps, application_id, token, generation, result)

@@ -1,11 +1,9 @@
 import json
 import logging
-import re
 import threading
 import time
 from dataclasses import replace
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
@@ -20,9 +18,8 @@ from tests.orchestrator.test_wake import NOW, consent_env, env, purpose_end
 from tests.runtime.fakes import FakeBus
 
 BUS_ENV = {"SERVICEBUS_ENABLED": "true", "SERVICEBUS_FQDN": "ns.servicebus.windows.net", "AZURE_CLIENT_ID": "cid"}
-FUNCTION_APP = Path(__file__).resolve().parents[2] / "src" / "orchestrator" / "function_app.py"
-# 함수 앱의 Durable 진입 큐는 journey(시작·결정)와 consent(수명주기·명령) 큐로 대체된다.
-REPLACED = {"applications-start", "officer-decisions", "consent-lifecycle", "consent-commands"}
+# 예전 함수 앱이 받던 큐. Durable 진입 큐는 journey(시작·결정)와 consent(수명주기·명령) 큐로 대체됐다.
+FORMER_QUEUES = {"grievances", "grievance-decisions", "monitoring-replay", "restructure-decisions"}
 
 
 class Msg:
@@ -334,16 +331,12 @@ def test_wake_role_runs_without_bus(monkeypatch):
     assert calls == [None]
 
 
-def test_every_function_app_trigger_has_a_role():
-    text = FUNCTION_APP.read_text(encoding="utf-8")
-    queues = set(re.findall(r'queue_name="([^"]+)"', text))
-    topics = {(getattr(monitoring, name), sub) for name, sub in re.findall(
-        r'topic_name=(\w+),\s*subscription_name="([^"]+)"', text)}
-    assert queues and len(topics) == 2
+def test_every_former_function_trigger_has_a_role():
+    topics = {(monitoring.TOPIC_FLOW, "early-warning"), (monitoring.TOPIC_REPAYMENT, "collections")}
 
     entities = {s.entity for sources in ROLES.values() for s in sources}
     subscriptions = {(s.entity, s.subscription) for sources in ROLES.values() for s in sources if s.subscription}
-    assert queues <= entities | REPLACED
+    assert FORMER_QUEUES <= entities
     assert topics <= subscriptions
     assert {"journey", "consent", "pretranslate"} <= entities
     assert all(s.sessions for s in ROLES["monitoring"] if s.subscription)

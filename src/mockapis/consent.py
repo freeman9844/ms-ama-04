@@ -1,4 +1,4 @@
-"""Signed grants; the deployed service also requires a durable active marker."""
+"""Signed grants; the deployed service also requires a persistent active marker."""
 
 import base64
 import hashlib

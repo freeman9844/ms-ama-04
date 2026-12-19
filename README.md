@@ -21,7 +21,7 @@ Case Study 18 캡스톤 데모다. **은행·카드 기록만으로는 대출이
 
 [![AMALend Azure 아키텍처 v5(USD 심사, 식별자 익명화, 2026-12-19 Service Bus 전환 전 그림): 심사역 콘솔, 대출 단계를 조율하는 Durable Functions, APIM AI 게이트웨이(에이전트별 연결·Decision-1.1 분류 API), 9개 Foundry 에이전트와 결정적 데이터 수집의 연결 관계](docs/diagrams/architecture-v5-en-agents/01-amalend-agents-en.png)](docs/diagrams/architecture-v5-en-agents/01-amalend-agents-en.png)
 
-편집형 소스: [YAML](docs/diagrams/architecture-v5-en-agents/amalend-architecture-agents-en.yaml) · [PPTX](docs/diagrams/architecture-v5-en-agents/amalend-architecture-agents-en.pptx). 이 그림은 Durable Functions 시기다. 2026-12-19부터 대출 단계는 Service Bus 큐·토픽과 Container Apps 워커 5개(최소 0, KEDA)·1분 주기 `job-wake`가 조율하고, Functions 앱은 정지한 채 되돌리기용으로 남겨 두었다([ADR-014](docs/adr/ADR-014-servicebus-aca-runtime.md), [아키텍처](docs/architecture.md#상태-그래프)). 현행 AI 에이전트는 9개이고 USD 데이터 수집(`data-collect`)은 LLM 없는 결정적 코드다([에이전트](docs/agents.md#데이터-수집결정적-l3)). 추심은 저위험 첫 연체 자동 발송·고위험 심사역 승인(단계 자율), 사전 동의(`aa-v1`) 고객은 2·3단계 상환 자동 조정(콘솔 철회 가능)을 적용한다([ADR-013](docs/adr/ADR-013-agent-autonomy-mapping.md)).
+편집형 소스: [YAML](docs/diagrams/architecture-v5-en-agents/amalend-architecture-agents-en.yaml) · [PPTX](docs/diagrams/architecture-v5-en-agents/amalend-architecture-agents-en.pptx). 이 그림은 Durable Functions 시기다. 2026-12-19부터 대출 단계는 Service Bus 큐·토픽과 Container Apps 워커 5개(최소 0, KEDA)·1분 주기 `job-wake`가 조율하고, Functions 앱과 Durable 코드는 지웠다([ADR-014](docs/adr/ADR-014-servicebus-aca-runtime.md), [아키텍처](docs/architecture.md#상태-그래프)). 현행 AI 에이전트는 9개이고 USD 데이터 수집(`data-collect`)은 LLM 없는 결정적 코드다([에이전트](docs/agents.md#데이터-수집결정적-l3)). 추심은 저위험 첫 연체 자동 발송·고위험 심사역 승인(단계 자율), 사전 동의(`aa-v1`) 고객은 2·3단계 상환 자동 조정(콘솔 철회 가능)을 적용한다([ADR-013](docs/adr/ADR-013-agent-autonomy-mapping.md)).
 
 인프라 관점(이력): [as-built 구성도](docs/diagrams/architecture-v4-en/01-amalend-asbuilt-en.png) · [이전 v4 에이전트 구성도](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)(당시 에이전트 10개, 현재 Foundry 에이전트 9개 + 결정적 수집). 사실의 기준은 `spec.md`·`facts.json` 및 `docs/architecture.md`다.
 
@@ -44,7 +44,7 @@ azd env new amalend --location koreacentral --subscription <구독 ID>
 azd provision --no-prompt                 # 최초 프로비저닝
 python -m ops window open --acr           # 배포 창: 운영자 IP만 잠시 허용 + 최초에는 인증서·게이트웨이 생성
 python -m ops smoke                       # Private Endpoint 경로 + 콘솔 관문 검증(게이트웨이가 있어야 함)
-python -m ops deploy all                  # 이미지 5종(Service Bus 워커 runtime 포함) + Functions 코드(되돌리기용)
+python -m ops deploy all                  # 이미지 5종(Service Bus 워커 runtime 포함)
 python -m ops window close                # 작업 뒤 반드시 닫기
 azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/ (자체 서명 인증서 경고는 넘긴다)
 ```
@@ -144,4 +144,4 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | 발표 덱·데모 녹화 | 덱 35장 → 40장(본편 27·부록 13, 영문 콘솔 실제 화면·시스템 상태 장)(PR #81), 사후 모니터링 데모 영상 녹화 플레이북(PR #82), 개별 데모 녹화 가이드·Mapo Snack Box E2E 한글 자막 대본(PR #83) | [발표 스크립트](docs/deck/capstone.script.md) · [영상 녹화 플레이북](docs/demo/postloan-video-spec.md) · [녹화 가이드](docs/demo/recording/README.md) · [녹화 가이드 Spec](docs/superpowers/specs/2026-12-04-modular-demo-recording-guides-design.md) · [자막 Spec](docs/superpowers/specs/2026-12-06-snackbox-ko-subtitles-design.md) |
 | 전체 리뷰 반영 | Container Apps `/healthz` 프로브 3종, CI ruff·`az bicep lint`·야간 `tests/infra`(PR #85), 주차 저장 etag 동시성(PR #86), 콘솔 언어 전환 405·KST 표시·데모 로그인 시도 제한(PR #87), 문서 정합성·배포 기록·ruff 수정(PR #84, #88\~89) | [기록](docs/runbook/deploy-history.md#2026-12-07-전체-리뷰-수정-배포pr-8487-프로비저닝-포함) |
 | 영문 덱·비즈니스 케이스 | 발표 장표 영문판(PR #90), README·비즈니스 케이스를 "마켓 셀러 데이터로 심사한다" 논지와 네 가지 한계로 정렬(PR #91) | [영문 장표](docs/deck/capstone.en.pptx) · [비즈니스 케이스](docs/business-case.md) · [Spec](docs/superpowers/specs/2026-12-08-business-case-thesis-design.md) |
-| Service Bus + ACA 런타임 | Durable Functions → Service Bus 큐·토픽 + Container Apps 워커 5개·`job-wake` 전환(2026-12-19 컷오버, Durable 349건 이전·smoke 34/34), pause 드레인·pause 중 동의 처리, 분석가 동시성 상한(R21), ACA Sandboxes 비교(기본 `foundry` 유지). Functions 코드는 되돌리기용으로 유지(PR #132) | [ADR-014](docs/adr/ADR-014-servicebus-aca-runtime.md) · [Spec](docs/superpowers/specs/2026-12-18-durable-to-servicebus-aca-design.md) · [기록](docs/runbook/deploy-history.md#2026-12-19-durable--service-busaca-런타임-컷오버pr-132-308ebde) |
+| Service Bus + ACA 런타임 | Durable Functions → Service Bus 큐·토픽 + Container Apps 워커 5개·`job-wake` 전환(2026-12-19 컷오버, Durable 349건 이전·smoke 34/34), pause 드레인·pause 중 동의 처리, 분석가 동시성 상한(R21), ACA Sandboxes 비교(기본 `foundry` 유지). Functions·Durable 코드·Bicep은 이후 제거(T17) | [ADR-014](docs/adr/ADR-014-servicebus-aca-runtime.md) · [Spec](docs/superpowers/specs/2026-12-18-durable-to-servicebus-aca-design.md) · [기록](docs/runbook/deploy-history.md#2026-12-19-durable--service-busaca-런타임-컷오버pr-132-308ebde) |

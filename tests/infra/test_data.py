@@ -6,12 +6,8 @@ from pathlib import Path
 ST = "Microsoft.Storage/storageAccounts"
 COSMOS = "Microsoft.DocumentDB/databaseAccounts"
 BLOB = "privatelink.blob.core.windows.net"
-ROLE_BLOB_OWNER = "b7e6dc6d-f1e8-4753-8033-0f276bb0955b"
 ROLE_BLOB_CONTRIBUTOR = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
 ROLE_BLOB_READER = "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1"
-ROLE_QUEUE_CONTRIBUTOR = "974c5e8b-45b9-4653-ba55-5f855dd0fb88"
-ROLE_TABLE_CONTRIBUTOR = "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3"
-ROLE_QUEUE_SENDER = "c6a89b2d-59bc-44d0-9896-0f6e12d7b80a"
 COSMOS_READER = "00000000-0000-0000-0000-000000000001"
 COSMOS_CONTRIBUTOR = "00000000-0000-0000-0000-000000000002"
 
@@ -27,20 +23,16 @@ def test_storage_accounts_are_keyless(closed):
 def test_storage_private_endpoints(closed):
     assert closed.private_endpoints("stagt") == {"blob": {BLOB}}
     assert closed.private_endpoints("stdat") == {"blob": {BLOB}}
-    assert closed.private_endpoints("stfn") == {
-        "blob": {BLOB},
-        "queue": {"privatelink.queue.core.windows.net"},
-        "table": {"privatelink.table.core.windows.net"},
-    }
+    assert closed.private_endpoints("stfn") == {"blob": {BLOB}}
 
 
-def test_function_storage_has_deployment_container_and_durable_roles(closed):
+def test_former_function_storage_keeps_only_mock_authority(closed):
     containers = {c["name"].split("/")[-1] for c in closed.of_type(f"{ST}/blobServices/containers")
                   if c["name"].startswith("stfn")}
-    assert containers == {"deploymentpackage", "consent-authority"}
-    assert closed.roles_on("stfn") == {
-        ROLE_BLOB_OWNER, ROLE_QUEUE_CONTRIBUTOR, ROLE_TABLE_CONTRIBUTOR, ROLE_QUEUE_SENDER,
-    }
+    assert containers == {"consent-authority"}
+    # 목업 API 권한은 컨테이너 범위(mock-authority-access)라 계정 범위 역할은 없다. 큐·큐 서비스도 없다.
+    assert closed.roles_on("stfn") == set()
+    assert closed.of_type(f"{ST}/queueServices") == [] and closed.of_type(f"{ST}/queueServices/queues") == []
 
 
 def test_data_storage_has_no_soft_delete(closed):
@@ -59,10 +51,10 @@ def test_cosmos_is_serverless_keyless_with_app_database(closed):
     assert dbs == {"lending"}
 
 
-def test_cosmos_has_translation_and_lease_containers(closed):
+def test_cosmos_has_translation_container_without_leases(closed):
     pks = {c["name"].split("/")[-1]: c["properties"]["resource"]["partitionKey"]["paths"]
            for c in closed.of_type(f"{COSMOS}/sqlDatabases/containers")}
-    assert pks["translations"] == ["/owner_id"] and pks["leases"] == ["/id"]
+    assert pks["translations"] == ["/owner_id"] and "leases" not in pks
 
 
 def cosmos_sql_roles(exp) -> set[tuple[str, str]]:

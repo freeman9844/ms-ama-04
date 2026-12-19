@@ -10,8 +10,7 @@ import pytest
 from journey import driver as driver_module
 from journey.activities import Conflict, Deps
 from journey.driver import InvalidMessage, JourneyDriver, Deferred, event_from_message, run_message_id
-from journey.graph import Event, transition
-from journey.orchestration import JOURNEY_VERSION
+from journey.graph import JOURNEY_VERSION, Event, transition
 from tests.orchestrator.graph_driver import (
     ASSESSED,
     COMPLETE,

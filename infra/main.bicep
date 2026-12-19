@@ -109,7 +109,7 @@ var tags = {
 // 2026-11-28 44건 부하에서 150K 한도에 호출의 29%가 429(1분 피크 162K)라 150 → 250으로 늘렸습니다(쿼터가 1000으로 늘어 이전 최대치 150 제약이 없어졌습니다).
 // gpt-5.4 200 = 평가 판정(EVAL_JUDGE_MODEL)·이전 분석 용량(쿼터 보유만).
 // gpt-6.1-sol 50 = 보유만. 게이트웨이 연결(chat completions)에서 함수 도구 + 추론을 거부해(400) 분석가로 쓰지 않습니다.
-// gpt-6-luna 250 = 심사역 채팅(gw-officer-chat 200K) + 콘솔 즉시 번역·Functions 사전 번역(gw-translator 50K 공유, 2026-11-09 쿼터 100/250에서 전량으로 증설).
+// gpt-6-luna 250 = 심사역 채팅(gw-officer-chat 200K) + 콘솔 즉시 번역·워커 사전 번역(gw-translator 50K 공유, 2026-11-09 쿼터 100/250에서 전량으로 증설).
 // 2026-12-17 분석 모델 후보(spec 2026-12-17-model-upgrade-resilience): gpt-6.2-sol·gpt-6.2-astra·gpt-6.3-astra·gpt-6.1-terra·MAI-Thinking-1을
 // 평가 비교용으로 250K로 배포합니다(용량을 나중에 올리면 반영이 늦으므로 처음부터 250). 선정 뒤 탈락 후보는 정리합니다.
 // MAI-Thinking-1(Preview)은 GlobalStandard만 지원해 DataZone 변형에서는 뺍니다. gateway: true로 분석 게이트웨이 연결 목록에 넣습니다.
@@ -213,7 +213,6 @@ output POLICY_APP_NAME string = resources.outputs.POLICY_APP_NAME
 output MOCKAPI_APP_NAME string = resources.outputs.MOCKAPI_APP_NAME
 output POLICY_URL string = resources.outputs.POLICY_URL
 output MOCKAPI_URL string = resources.outputs.MOCKAPI_URL
-output FUNCTION_APP_NAME string = resources.outputs.FUNCTION_APP_NAME
 
 output SMOKE_JOB_NAME string = resources.outputs.SMOKE_JOB_NAME
 output EVAL_JOB_NAME string = resources.outputs.EVAL_JOB_NAME

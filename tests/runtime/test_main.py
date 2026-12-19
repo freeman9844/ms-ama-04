@@ -1,4 +1,3 @@
-import json
 import signal
 import threading
 from types import SimpleNamespace
@@ -8,7 +7,6 @@ import pytest
 import runtime.__main__ as entry
 from journey import telemetry
 from runtime import worker
-from tests.runtime.test_cutover import FakeStore, application, consent
 
 
 @pytest.fixture(autouse=True)
@@ -24,7 +22,7 @@ def test_main_dispatches_role(monkeypatch):
 
 
 @pytest.mark.parametrize("argv", [[], ["nope"], ["journey", "extra"], ["outbox-pending", "x"],
-                                  ["cutover", "--force"], ["cutover", "--dry-run", "--dry-run"]])
+                                  ["cutover"], ["cutover", "--dry-run"]])
 def test_main_rejects_unknown_role(monkeypatch, capsys, argv):
     monkeypatch.setattr(worker, "serve", lambda role: pytest.fail("serve 호출"))
     assert entry.main(argv) == 2
@@ -50,9 +48,8 @@ def test_signal_handlers_are_skipped_off_main_thread():
     thread.join()
     assert result == [False]
 
-class OutboxStore(FakeStore):
+class OutboxStore:
     def __init__(self, pending):
-        super().__init__()
         self.pending, self.asked = pending, []
 
     def pending_outboxes(self, before_iso):
@@ -86,17 +83,6 @@ def test_outbox_pending_exit_code_and_count(task_deps, capsys, monkeypatch, pend
     assert len(store.asked) == 1
     # 비우기 확인은 보내지 않는다. 문서만 읽도록 버스를 끄고 Deps를 만든다.
     assert built[0]["SERVICEBUS_ENABLED"] == "false"
-
-
-@pytest.mark.parametrize("dry_run", [False, True])
-def test_cutover_prints_result_line(task_deps, capsys, dry_run):
-    store = FakeStore([application("app-mid", "received")], [consent("c-1")])
-    task_deps(store)
-    assert entry.main(["cutover", *(["--dry-run"] if dry_run else [])]) == 0
-    [line] = [x for x in capsys.readouterr().out.splitlines() if x.startswith("CUTOVER_RESULT ")]
-    counts = json.loads(line.removeprefix("CUTOVER_RESULT "))
-    assert counts == {"officer": 0, "restarted": 1, "unrestartable": 0, "consents": 1, "conflicts": 0}
-    assert (store.writes == []) is dry_run
 
 
 def test_task_failure_exits_nonzero(task_deps):

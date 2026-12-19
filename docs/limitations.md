@@ -29,14 +29,14 @@
   - 게이트웨이는 첫 `window open`에서 프로비저닝 → 인증서 → 두 번째 프로비저닝으로 만들어져 더 오래 걸린다.
   - 게이트웨이는 상시 비용이 든다(월 약 $370, [비용 모델](cost-model.md)).
 - 배포 창 동안에는 운영자 IP에서 데이터 평면에 접근할 수 있다. `window status`로 확인하고 작업 후 바로 닫는다. (P2)
-- 테넌트 정책(MCAPS)의 Modify 정책이 Key Vault·Cosmos·Storage의 `publicNetworkAccess`를 Disabled로, 로컬 인증을 끈다. 배포 창이 실제로 여는 것은 Foundry 계정·ACR·Functions뿐이고, 닫힌 서비스의 데이터 작업은 VNet 안 Job으로 한다(정책 우회 없음). (P2)
+- 테넌트 정책(MCAPS)의 Modify 정책이 Key Vault·Cosmos·Storage의 `publicNetworkAccess`를 Disabled로, 로컬 인증을 끈다. 배포 창이 실제로 여는 것은 Foundry 계정·ACR뿐이고(Functions는 2026-12 T17에서 제거), 닫힌 서비스의 데이터 작업은 VNet 안 Job으로 한다(정책 우회 없음). (P2)
 - 앱 비밀은 운영자 PC의 azd `.env`에 평문으로 있다. 운영 설계는 Key Vault 참조와 정기 교체다. (P3)
 - Key Vault 제거 보호(purge protection)는 끈 채 둔다(수용한 예외). teardown이 결정적 이름 `kv<접미사>`를 다시 쓰려고 삭제한 볼트를 purge하는데(`src/ops/lifecycle.py`), 제거 보호를 켜면 보존 기간(7일) 동안 같은 이름으로 다시 만들 수 없다. 그래서 soft delete(7일)만 있고, 그 사이 권한 있는 주체가 purge하면 비밀을 복구할 수 없다. 비밀은 가명 키·게이트웨이 인증서뿐이고 둘 다 ops가 다시 만든다. 운영 전환 시 제거 보호를 켜고 teardown purge를 뺀다(`infra/modules/keyvault.bicep`).
 - App Gateway ID(`id-appgw`)의 Key Vault Secrets User는 인증서 비밀 하나가 아니라 볼트 범위라 가명 키도 읽을 수 있다. 인증서 비밀 `appgw-console`은 첫 provision 뒤 ops가 만들고 같은 배포에서 게이트웨이가 바로 읽어야 해, 비밀 범위 역할로 바꾸면 새 환경에서 권한 전파 지연으로 게이트웨이 생성이 실패할 수 있다. 오케스트레이터·콘솔 ID는 `pseudonym-key` 비밀 범위로만 읽는다(2026-12-04).
 - Easy Auth는 클라이언트 비밀 없이 id_token(암시적 흐름)만 쓴다. 운영 설계는 인증 코드 흐름이다. (P4b)
 - 데모 모드(`CONSOLE_AUTH_ENABLED=false`)에서는 WAF 운영자 IP 규칙이 진입을 막고, 그 앞의 데모 로그인(`/login`)은 공유 비밀번호(`CONSOLE_DEMO_PASSWORD`, 2026-11-27 `375b478`부터, 값이 비면 아무 비밀번호나 통과) 하나만 확인한다. 사용자 식별이 없고, 시도 제한은 클라이언트별 10분 10회 실패뿐이다(프로세스 메모리라 재시작하면 초기화되고, 요청이 보낸 `X-Forwarded-For` 첫 주소를 그대로 믿으므로 헤더 위조로 우회된다. WAF 운영자 IP 규칙이 켜져 있으면 그 밖에서는 닿지 않는다). 로그아웃은 GET이며, 결정 기록의 심사역 ID는 고정 값 `demo-operator`다. (P4b, 2026-11-27 갱신)
 - 데모 인증(Easy Auth 꺼짐 + WAF 운영자 IP 규칙 + 공유 데모 비밀번호)은 모든 결정을 고정 주체 `demo-operator`로 기록해 감사 추적에 실제 신원이 없다. 복원은 환경 변수로 끝나지 않고 `window open` → `deploy console` → `window close` 재배포(실측 약 12분, `docs/runbook/deploy-history.md:250`)와 테넌트 관리자 동의가 선행돼야 한다([ADR-007](adr/ADR-007-demo-auth-mode.md), `src/console/adapters.py:229`).
-- Foundry·Functions는 배포 창 동안만 운영자 IP에 공용 접근을 연다. ACR는 빌드 창(`window open --acr`) 동안 IP 제한 없이 전체 공개(`defaultAction: Allow`)된다(`infra/modules/acr.bicep`, [ADR-004](adr/ADR-004-private-network-deploy-window.md)).
+- Foundry는 배포 창 동안만 운영자 IP에 공용 접근을 연다. ACR는 빌드 창(`window open --acr`) 동안 IP 제한 없이 전체 공개(`defaultAction: Allow`)된다(`infra/modules/acr.bicep`, [ADR-004](adr/ADR-004-private-network-deploy-window.md)).
 - 운영 Job의 광범위 읽기는 `id-smoke`에 한정돼 있어 엄격한 최소 권한은 아니다(`docs/security/threat-model.md:80`, [ADR-008](adr/ADR-008-vnet-jobs-for-eval-ops.md)).
 - 고객 신청 페이지(`/apply`)는 같은 진입 통제(WAF 운영자 IP 규칙, 데모 비밀번호가 설정돼 있으면 데모 로그인 세션도)를 받고, Easy Auth 모드에서는 CreditOfficer·CreditManager 역할이 있어야 대리로 들어간다(그 외 403). 고객 본인 인증·사업자 실명 확인은 범위 밖이라 고객 콘솔 첫 화면(`/borrower`)에서 데모 셀러(장면 셀러 29곳 중 시연 장면이 있는 16곳이 목록에 보임, `src/console/app.py`의 `SCENE_APPLICANTS`) 중 하나를 고르고 그 사업자로만 신청하며(사업자 없는 `/apply`는 선택 화면으로 돌아감), 진행 현황(`/apply/{id}`)은 신청번호만 알면 고객 콘솔에 들어온 사용자 누구나 본다(고객 신청 건만, 내부 근거 없이). 운영 설계는 고객용 Entra External ID와 신청-사용자 바인딩이다. (P9)
 
@@ -129,7 +129,7 @@
 
 ## 동의·삭제·이의제기
 
-- 동의 토큰이 활동 입력으로 Durable 기록(사설 Storage)에 남는다. 운영 설계는 토큰 대신 동의 ID로 조회한다. (P3. 2026-12-19 전환 뒤 새 신청은 Durable을 거치지 않지만 정지한 Functions의 기존 기록은 되돌리기용으로 남아 있다)
+- 동의 토큰이 활동 입력으로 Durable 기록(사설 Storage)에 남는다. 운영 설계는 토큰 대신 동의 ID로 조회한다. (P3. 2026-12-19 전환 뒤 새 신청은 Durable을 거치지 않는다. Functions는 T17에서 지웠지만 기존 기록은 `stfn` 계정의 Durable 작업 허브에 [정리 절차](runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)로 지울 때까지 남는다)
 - 동의 토큰은 계좌·세무·PG·마켓플레이스 4개 범위를 **한 토큰으로 한꺼번에** 발급하며 범위별 개별 선택 UI는 없다(`docs/security/threat-model.md:155`, `src/orchestrator/journey/activities.py:247-249`).
 - 데모 시나리오에는 동의 철회 장면이 없다(만료 처리로 삭제·증명을 보여준다)(`docs/security/threat-model.md:168`).
 - 재조정 결정은 기록만 하고 상환 원장(회차·상환일)을 실제로 바꾸지 않는다. 상환 원장을 바꾸는 것은 승인된 셀프 상환 플랜뿐이다. (P5a, 2026-11-11 갱신)
@@ -167,7 +167,7 @@
   - 조기경보 품질 신호(채택률·±1 조정 비율)는 주간 기록에 시각이 없어, 최근 24시간에 갱신된 대출의 주간 기록 전체를 센다. 그 대출의 오래된 주도 함께 세므로 24시간 안에 일어난 결정만의 비율이 아니다.
   - 신청서·대출 품질 신호(분석가·검토자·거래 분류 등)도 최근 24시간 창을 `updated_at` 기준으로 잡는다. 오래전에 끝난 평가라도 최근에 다른 이유로 갱신된 문서는 함께 세므로 24시간 안에 일어난 평가만의 비율이 아니다.
   - 에이전트별 토큰·429·차단·지연의 APIM 구독별 분리는 실데이터로 확인했다(2026-12-03). 게이트웨이 요청 로그는 `ApimSubscriptionId`가 `gw-*`로 나오고, 토큰 지표는 `Name == "Total Tokens"`이면서 `agent` 차원이 `gw-`로 시작하는 구독 이름으로 나눈다(`Properties["_MS.MetricNamespace"]`는 비어 있어 `ama-llm` 네임스페이스로는 거르지 않는다). Decision-1.1 호출(`decision` API)은 구독 값이 비어 있어 `txn-classifier (Decision-1.1)` 행이 따로 센다. 이 분리는 APIM 구독을 에이전트마다 하나씩 두는 현 구성에 의존한다.
-  - 실패로 세는 기준은 원천마다 다르다. 요청 기반 노드(`AppRequests`: Console·Orchestrator·Policy·Mock API·APIM)와 Work queues → Orchestrator 화살표는 4xx 클라이언트 오류를 429만 빼고 실패로 세지 않는다(앱 쪽 4xx는 시스템 불안정이 아니라는 판단이고, 이 쪽에서 429는 실패다). 에이전트 행과 게이트웨이 로그 기반 화살표는 5xx만 실패로 세고 429는 `throttled`, 401·403은 `blocked`로 따로 센다. 의존성 화살표(`AppDependencies`)도 같은 규칙으로 4xx를 429만 빼고 실패로 세지 않는다(Cosmos SDK의 교차 파티션 쿼리 계획 400, Foundry 대화 삭제의 404 같은 정상 응답이 화살표를 이상으로 만들지 않게 하려는 것이다. 2026-12-03 실측 24시간: Console → Cosmos 실패 1,260/11,756건(전부 400), Orchestrator → Foundry 31/587건(404)이던 것이 모두 0이 됐다). 부수 효과로, 앱 버그가 4xx로만 드러나면 요청 기반 노드와 의존성 화살표는 정상으로 보인다.
+  - 실패로 세는 기준은 원천마다 다르다. 요청 기반 노드(`AppRequests`: Console·Policy·Mock API·APIM)는 4xx 클라이언트 오류를 429만 빼고 실패로 세지 않는다(앱 쪽 4xx는 시스템 불안정이 아니라는 판단이고, 이 쪽에서 429는 실패다). 에이전트 행과 게이트웨이 로그 기반 화살표는 5xx만 실패로 세고 429는 `throttled`, 401·403은 `blocked`로 따로 센다. 의존성 화살표(`AppDependencies`)도 같은 규칙으로 4xx를 429만 빼고 실패로 세지 않는다(Cosmos SDK의 교차 파티션 쿼리 계획 400, Foundry 대화 삭제의 404 같은 정상 응답이 화살표를 이상으로 만들지 않게 하려는 것이다. 2026-12-03 실측 24시간: Console → Cosmos 실패 1,260/11,756건(전부 400), Orchestrator → Foundry 31/587건(404)이던 것이 모두 0이 됐다). 부수 효과로, 앱 버그가 4xx로만 드러나면 요청 기반 노드와 의존성 화살표는 정상으로 보인다.
   - Container Apps(`console`·`policy`·`mockapi`)와 모델 배포는 Resource Health가 상태를 주지 않아 App Insights 신호로만 판정하고, 이 노드에는 Resource Health 포털 링크가 없다. 호출이 표본 20 미만이면 회색이다.
   - 조기경보·추심 등 Cosmos 문서 기반 품질 신호는 Cosmos가 사설망 전용이라 실데이터로 검증하지 못했다. **배포 뒤 확인:** 콘솔 관리 ID로 Cosmos 질의(`applications`·`loans`·`grievances`와 동의 안내 저장 위치)가 실제로 값을 돌려주는지, 품질 표가 "품질 지표 조회 실패"가 아닌지 본다.
   - `console-translator` 품질 신호는 `console.translate` 로거를 INFO로 올린 뒤(`src/console/main.py`) `AppTraces`에서 읽는다. 올리기 전에는 0행이었으므로 **배포 뒤 확인:** 로그 형식(`result=`)이 신호가 읽는 값과 맞는지, 사전 번역 실패 로그(Functions `pretranslate … failed`)가 잡히는지 본다. 같은 이유로 동의 안내·이의 회신의 `source` 저장 위치와 translate 로거 출력은 배포 뒤 다시 확인한다.
@@ -212,25 +212,24 @@
 
 ## 배포 상태
 
-- Function 의존성은 운영자 PC에서 Linux wheel로 받아 zip에 넣는다(원격 빌드 미사용). (P3. 2026-12-19부터 Functions 앱은 정지 상태로 되돌리기용이다. `ops deploy all`·`orchestrator`는 아직 이 zip을 올린다)
 - P6b 검토에서 발견한 I1 수정(Policy 앱의 ASGI `http send`/`http receive` 스팬이 App Insights에서 제외되지 않던 문제 — 제외용 환경변수가 동작하지 않던 설정)은 Azure에 배포됐고 반영을 확인했다. 2026-11-03 리허설에서 최근 45분 Policy 요청 2건(라이브 리허설 건 포함) 중 ` http send`/` http receive` 스팬이 0건이었다([리허설 기록](demo/rehearsal.md)). 표본이 2건이라 경향 확인 수준이다.
 - Service Bus 모드 사후 재생은 2026-11-03 리허설 전까지 라이브에서 검증되지 않았고(그전 재생 실측은 모두 인라인 모드), 리허설에서 구독 규칙 결함을 발견해 고쳤다. Bicep이 `$Default` 이름으로 CorrelationFilter를 PUT하면 규칙이 남지 않고 자동 `1=1` 규칙도 사라져 두 구독(`flow.updated/early-warning`, 당시 `alert.raised/collections` — 현재는 `repayment.updated/collections`)의 규칙이 0개가 되어 재생 메시지가 모두 버려졌다. `subject-label` 규칙을 추가한 수정(커밋 `8cfe7d1`) 뒤 첫 라이브 재생이 약 3.1분에 성공했다(인라인 모드 참고 실측 132초보다 김). 2026-11-28 재개 리허설에서 두 번째 Service Bus 모드 재생(`rp-3881211bf0`)이 13주를 약 62초에 마쳤고 두 구독의 DLQ·활성 메시지는 0이었다. 재개·프로비저닝 뒤 규칙 확인은 [배포](runbook/deploy.md#service-bus-구독-규칙-확인)에 있다.
 - 재생 버튼을 두 번 누르면 `replay_in_progress` 확인이 원자적이지 않아 두 실행이 통과해 모니터링 동의가 2개 생기던 경쟁 조건은 `start_replay`의 ETag 조건부 대출 선점으로 고쳤다(커밋 `6c003a5`). 선점에 실패한 요청은 "동시 재생 요청 무시"로 끝난다. 그래도 데모에서는 재생 버튼을 한 번만 누른다.
-- 운영자 공인 IP는 회사 NAT처럼 출구 IP가 여러 개로 회전할 수 있어(2026-11-03 하루 4개 관측) 바뀔 때마다 콘솔은 `window open --ip`로 `CONSOLE_IP`를 갱신하거나 WAF 규칙에 `<추가 IP>/32` 조건을 더하고, Functions에는 `/32` 임시 규칙을 하나씩 더해야 하고, 프로비저닝(`window open` 등)은 Functions의 임시 규칙을 지우므로 다시 추가해야 한다([배포](runbook/deploy.md#운영자-ip가-바뀔-때)). 모바일 회선에서는 App Service(Functions 주 사이트·SCM)로 가는 트래픽이 `api.ipify`가 알려 주는 IP와 다른 통신사 NAT 출구 IP(관측 3개, 서로 다른 /24)로 나가 창이 열려 있어도 `ops deploy orchestrator`가 403이었다. 이때는 임시 진단 설정으로 실제 출구 IP를 찾아 허용한다(같은 절 "App Service 출구 IP가 다를 때").
+- 운영자 공인 IP는 회사 NAT처럼 출구 IP가 여러 개로 회전할 수 있어(2026-11-03 하루 4개 관측) 바뀔 때마다 콘솔은 `window open --ip`로 `CONSOLE_IP`를 갱신하거나 WAF 규칙에 `<추가 IP>/32` 조건을 더해야 한다([배포](runbook/deploy.md#운영자-ip가-바뀔-때)). (Functions 시기에는 Functions에도 `/32` 임시 규칙을 더했고, 모바일 회선에서 App Service로 가는 출구 IP가 달라 zip 배포가 403이던 문제가 있었다. Functions는 T17에서 지웠다)
 - 2분 데모 리허설은 1회(2026-11-03) 실시했으나 탐색 위주였고 2분 대본 시간 측정은 하지 못했다. 대본은 그 결과로 보완했고 2회차 리허설은 하지 않았다([리허설 기록](demo/rehearsal.md)).
 
 ## Service Bus + ACA 런타임 전환(2026-12-19)
 
 2026-12-19 08:51(KST) 오케스트레이션을 Durable Functions에서 Service Bus 큐·토픽 + Container Apps 워커로 옮겼다([ADR-014](adr/ADR-014-servicebus-aca-runtime.md), [아키텍처](architecture.md#상태-그래프), [배포](runbook/deploy.md#service-bus--aca-런타임)). 전환·부하·Sandbox 실측에서 남은 한계:
 
-- **되돌리기 코드 유지:** Functions·Durable·Storage 큐 코드 제거(T17)는 승인되지 않아 하지 않았다. 정지한 Functions 앱(`func-*`)과 Storage 큐, `src/orchestrator` 안의 Durable 진입점은 되돌리기용으로 남아 있고, `ops deploy all`·`orchestrator`는 아직 그 zip을 올린다. 되돌려도 전환 때 끝낸 Durable 동의 수명주기 349건은 복원되지 않는다.
-- **사후 감시 재설계는 후속:** `wk-monitoring`은 재생·이의·재조정·사전 번역 큐와 조기경보·추심 구독을 받아 기존 처리 코드를 부를 뿐, 사후 흐름에는 신청 여정 같은 상태 그래프가 없다. 시스템 상태 화면(`/system`)도 아직 Orchestrator·`func-*` 노드로 그린다.
+- **되돌리기 경로 없음:** Functions·Durable·Storage 큐 코드와 Bicep은 T17에서 지웠다. Durable로 되돌리려면 커밋 `4e6e154`에서 코드·Bicep을 되살려 다시 배포해야 하고(리허설 안 함), 그래도 전환 때 끝낸 Durable 동의 수명주기 349건은 복원되지 않는다. `azd provision`은 증분 배포라 Azure에 남은 Function 앱·Storage 큐·DNS zone 등은 [정리 절차](runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)로 따로 지운다(아직 실행 안 함).
+- **사후 감시 재설계는 후속:** `wk-monitoring`은 재생·이의·재조정·사전 번역 큐와 조기경보·추심 구독을 받아 기존 처리 코드를 부를 뿐, 사후 흐름에는 신청 여정 같은 상태 그래프가 없다.
 - **사전 번역은 최선 노력:** 쓰기 뒤 `pretranslate` 큐 발행이 실패하면 경고만 남기고, job-wake가 최근 10분(2분 유예) 변경을 다시 보내 채운다. 그보다 오래 빠진 문서는 콘솔 즉시 번역이 처리한다.
 - **분석가 R21 상한 미검증:** `wk-agent-assess` `maxReplicas` 4(동시 8)는 첫 회차(`load-20261219003724`, 동시 14·429 447건·에이전트 단계 95.0%)를 막으려는 최악 경계다. 재측정(`load-20261219022222`, 100%)은 최대 3복제본·동시 6이라 상한에 닿지 않았다. 동시 8에서 `gw-analyst` 250k TPM 여유는 얇다([근거 색인](evidence.md)).
 - **낡은 실행 표시 재전송 유실:** 워커가 죽어 `run.running.started_at`이 30분을 넘으면 job-wake가 고정 MessageId로 다시 보낸다(원격 단계 `<app>:<step>:<attempt>:stale:<started_at>`, 인라인 단계 `<app>:resume:<started_at>`, `src/orchestrator/journey/wake.py` `_resend_stale`). 브로커가 이 메시지를 받은 뒤 그 메시지가 유실되면(dead-letter 등), 1분마다 하는 재전송이 같은 ID라 Service Bus 중복 감지 창(1시간) 동안 버려져 **1시간이 지난 뒤에야** 다시 처리된다. 브로커에 닿지 못한 outbox·inbox 재전송은 중복 처리되지 않으므로 같은 ID로 다시 보내 성공하고, 타이머 메시지는 분 단위 접미사(R11)가 붙어 영향이 없다([ADR-014](adr/ADR-014-servicebus-aca-runtime.md#결정)).
 - **동의 수명주기:** 삭제 중(`deleting`) 동의에 철회가 오면 삭제는 이어지지만 철회 이벤트는 따로 내지 않는다. `pending_withdrawal`은 동의마다 한 건만 기억한다. 전환 때 다시 시작한 신청은 옛 동의를 만료까지 유지한다. 만료(`expire_now` 포함)로 동의가 지워져도 신청 철회 봉투는 철회(revoke)에서만 만들어지므로 심사역 대기 신청은 `awaiting_officer`로 남는다.
 - **pause 중 처리:** pause 동안 신청·결정·재생은 503(Paused)이고, 동의 철회·만료·목적 종료만 콘솔이 Cosmos `consent_commands`(동의 명령 inbox)에 쓰고 job-wake가 처리한다(실측 12\~13초). 일시 정지 뒤 자연 만료 시각(`wake_at`) 경로는 실측하지 않았다. pause는 드레인 때문에 907초(provision 2번), resume은 466초였다(`ops/reports/load-20261219003724/scale-pause.md`). 그 뒤 pause에 job-wake 펜스(`SERVICEBUS_FENCED`, provision 1번 추가)와 DLQ 거부를 더했고 이 둘은 단위·인프라 테스트로만 확인했다(실측 없음). 펜스 뒤 동의 철회는 outbox에 남아 resume 뒤 보내지고, 동의 종료 이벤트 발행은 펜스 동안 건너뛴다.
-- **운영 명령의 모서리:** `ops cutover`는 충돌(conflicts)이 있어도 성공으로 보고한다. `ops pause`를 삭제 전에 Ctrl+C로 끊으면 DRAINING·FENCED를 되돌리지만, 삭제 단계에서 끊기면 그대로 남으므로 `ops pause`를 다시 하거나 `ops resume`으로 푼다. 펜스 직전에 시작해 provision이 끝날 때 아직 목록에 없는 job-wake 실행은 기다리지 못한다(펜스 뒤 큐 재확인이 이를 일부만 잡는다). `ops.azdenv.provision`이 옛 `consent` 토픽을 지울 때 남은 메시지를 확인하지 않는다(맨 `azd provision`은 아예 지우지 않는다). job-wake 실행(1분 cron)은 서로 겹칠 수 있어 재전송·타이머 처리는 멱등에 기댄다. 워커 이미지는 첫 프로비저닝에 자리표시 이미지로 만들어지고, outbox 대기 수는 job-wake 로그(`OUTBOX_PENDING`)로만 보며, 실행이 성공해도 이 줄이 없으면 pause를 거부한다(자리표시 이미지 오판 방지).
+- **운영 명령의 모서리:** `ops pause`를 삭제 전에 Ctrl+C로 끊으면 DRAINING·FENCED를 되돌리지만, 삭제 단계에서 끊기면 그대로 남으므로 `ops pause`를 다시 하거나 `ops resume`으로 푼다. 펜스 직전에 시작해 provision이 끝날 때 아직 목록에 없는 job-wake 실행은 기다리지 못한다(펜스 뒤 큐 재확인이 이를 일부만 잡는다). `ops.azdenv.provision`이 옛 `consent` 토픽을 지울 때 남은 메시지를 확인하지 않는다(맨 `azd provision`은 아예 지우지 않는다). job-wake 실행(1분 cron)은 서로 겹칠 수 있어 재전송·타이머 처리는 멱등에 기댄다. 워커 이미지는 첫 프로비저닝에 자리표시 이미지로 만들어지고, outbox 대기 수는 job-wake 로그(`OUTBOX_PENDING`)로만 보며, 실행이 성공해도 이 줄이 없으면 pause를 거부한다(자리표시 이미지 오판 방지).
 - **resume 직후 오류:** resume 뒤 1\~2분 job-wake에 `ServiceBusConnectionError`·`ServiceBusAuthenticationError`가 일시로 났다(네임스페이스·권한 준비 전). 문서는 남아 다음 주기에 다시 보냈고 첫 정상 주기 뒤 12초에 밀린 일이 반영됐다. 전환 전후 콘솔 새 리비전은 콘솔 배포 전까지 `KeyError: 'QUEUE_ENDPOINT'`로 떴다([운영 실행 기록](runbook/deploy-history.md)).
 - **ACA Sandboxes(preview):** `ANALYST_CODE_RUNTIME=sandbox`는 비교용이고 기본값은 `foundry`다(분석가 비교에서 sandbox 쪽 코드 도구 호출 0건, [ADR-014](adr/ADR-014-servicebus-aca-runtime.md)). Sandbox 그룹은 우리 VNet에 붙지 않는다(설계와 다른 점). 환경 연결은 Express 환경만 받는데 `cae-int`는 Consumption 환경이라 `AdcEnvironmentNotExpress`로 거부됐다. 격리 탐침(`ops/reports/sandbox-probe-20261219080207`)은 비-HTTP TCP 차단까지 통과했지만 포트 80 HTTP는 프록시가 가로채 403을 돌려주고, 사설 엔드포인트·IMDS 탐침에는 양성 대조가 없다.
 
@@ -244,11 +243,11 @@
 | Korea Central 모델·도구 가용성 차이 | 실제 Azure 배포로 분류·심사·조기경보 경로 동작 확인(Code Interpreter 포함) |
 | Decision-1 한국어 적요 분류 품질·배포 가능 여부 | 현재(USD 영문 적요): 2026-11-28 배포를 Decision-1.1(`decision-1-1`)로 바꿨고, 2026-11-30 USD 분류 경로에 복원해 실제 USD 신청 1건에서 APIM 경유 호출 성공을 확인했다. Decision-1.1 단가는 Microsoft 발표 기준으로 비용에 넣는다(한계는 위 "에이전트·모델"). 이력: KRW 시기 Decision-1은 배포·호출은 확인했으나 공개 단가를 확인하지 못해 비용은 호출 수만 집계했다 |
 | 전체 비공개 네트워크 배포 복잡도 | 배포 창 토글로 운영, 실행 기록은 [deploy-history](runbook/deploy-history.md) |
-| 배포 창 동안 PaaS public access 일시 허용 | Foundry·Functions는 운영자 IP만 허용하고 작업 후 닫음. ACR는 빌드 창(`--acr`) 동안 전체 공개라 빌드 뒤 바로 닫음([ADR-004](adr/ADR-004-private-network-deploy-window.md)) |
+| 배포 창 동안 PaaS public access 일시 허용 | Foundry는 운영자 IP만 허용하고 작업 후 닫음. ACR는 빌드 창(`--acr`) 동안 전체 공개라 빌드 뒤 바로 닫음([ADR-004](adr/ADR-004-private-network-deploy-window.md)) |
 | 콘솔 외부 진입 | App Gateway WAF v2(Prevention, DRS 2.1)와 운영자 IP 규칙으로 구축([ADR-011](adr/ADR-011-appgw-waf-entry.md)). 데모 모드는 Easy Auth 꺼짐 + 공유 데모 비밀번호 관문([ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원). 자체 서명 인증서·오탐 조정 최소는 위 "인증·접근"의 한계 |
 | Decision-1 APAC 배포 문서·CLI 불일치 | 배포 SKU를 파라미터로 두고 배포 성공 |
 | Foundry caphost 삭제 후 서브넷 점유 | teardown 스크립트가 순서·대기 처리 |
-| Durable + 비공개 스토리지 조합 | 검증된 Durable 1.x Python + Azure Storage 백엔드로 배포해 운영했고, 2026-12-19 Service Bus + ACA 워커로 전환했다([ADR-014](adr/ADR-014-servicebus-aca-runtime.md)). Functions·Storage 큐 코드는 되돌리기용으로 남아 있다 |
+| Durable + 비공개 스토리지 조합 | 검증된 Durable 1.x Python + Azure Storage 백엔드로 배포해 운영했고, 2026-12-19 Service Bus + ACA 워커로 전환했다([ADR-014](adr/ADR-014-servicebus-aca-runtime.md)). Functions·Storage 큐 코드는 T17에서 지웠다 |
 | 합성 데이터의 현실성 한계 | 수치는 "합성 데이터 기준"으로 표기, 외적 타당성 제한을 위 절들에 명시 |
 | 4\~6주 일정 | E2E 골격 우선 연결 후 단계적으로 깊이 추가(P2\~P6b 단계 진행) |
 

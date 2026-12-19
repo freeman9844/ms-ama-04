@@ -1,10 +1,8 @@
-import asyncio
 import json
 import re
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,7 +14,7 @@ from console.app import create_app, state_tag
 from console.auth import AUDITOR, Principal
 from console.monitoring import load_monitoring_raw, loan_view, signal_metrics
 from consolepreview import fixtures
-from journey.entry import handle_decision, handle_start
+from journey.driver import parse_decision, parse_start, start_payload
 from journey.validation import validate_officer_decision
 from shared.contracts import USD_V1
 from opsmetrics.insights import decision_funnel
@@ -386,10 +384,7 @@ def test_usd_form_to_real_start_consumer(page, endpoint, source):
     assert client.post(endpoint, data={**form, "requested_amount_usd": "5000.001"}).status_code == 422
     assert client.post(endpoint, data=form).status_code == 303
     queue, msg = deps.queue.sent[-1]
-    durable = AsyncMock()
-    durable.get_status.return_value = None
-    asyncio.run(handle_start(durable, json.dumps(msg)))
-    payload = durable.start_new.await_args.args[-1]
+    payload = start_payload(parse_start(json.dumps(msg)))
     assert queue == "applications-start" and payload["requested_amount_cents"] == 500001
     assert payload["source"] == source and all(payload[k] == v for k, v in USD.items())
     assert "requested_amount_krw" not in payload
@@ -408,11 +403,10 @@ def test_usd_officer_detail_to_real_decision_consumer(enabled):
                                                                        decision="approve",
                                                                        amount_usd="5000.01", reason="Reviewed"))
     assert result.status_code == 202
-    durable = AsyncMock()
-    durable.get_status.return_value = SimpleNamespace(runtime_status="Running")
     queue, msg = deps.queue.sent[-1]
-    assert queue == "officer-decisions" and asyncio.run(handle_decision(durable, json.dumps(msg)))
-    decision, error = validate_officer_decision(durable.raise_event.await_args.args[-1], DOC["policy"])
+    message = parse_decision(json.dumps(msg))
+    assert queue == "officer-decisions" and message
+    decision, error = validate_officer_decision(message.decision, DOC["policy"])
     assert not error and decision.amount_cents == 500001
 
 

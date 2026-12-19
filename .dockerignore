@@ -6,7 +6,7 @@ docs
 infra
 tests
 src/orchestrator
-# 워커 런타임 이미지(src/runtime/Dockerfile)는 journey 패키지 전체를 씁니다. 함수 앱 파일은 계속 뺍니다.
+# 워커 런타임 이미지(src/runtime/Dockerfile)는 journey 패키지 전체를 씁니다. 나머지 orchestrator 파일은 뺍니다.
 # 심사역 콘솔 이미지(src/console/Dockerfile)는 그중 모델·검증 파일만 COPY합니다.
 !src/orchestrator/journey
 src/ops

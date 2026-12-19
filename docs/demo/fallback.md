@@ -2,7 +2,7 @@
 
 [2분 데모 대본](demo-script.md)이 라이브에서 막힐 때 쓰는 사전 준비 건, 장애 유형별 감지·대응, 전체 장애 시 절차입니다. 지금 콘솔(USD 전용·영어 기본, [ADR-012](../adr/ADR-012-usd-only-english-i18n.md)) 기준이며 화면 이름은 영어 원문(괄호 안은 `?lang=ko` 번역)입니다. 시작 전 점검 순서는 대본의 [사전 준비](demo-script.md#사전-준비), 시간 측정은 [rehearsal-checklist](rehearsal-checklist.md)에 있습니다.
 
-> **상태 기준.** 아래 "기록상 상태"는 `docs/runbook/deploy-history.md`의 2026-11-25\~27 USD 실행 기록입니다. 원화 정리(2026-11-29) 뒤 USD 신청 50건·대출 26건이 남았고([limitations](../limitations.md)), 아래 건은 그 USD 기록에 있던 ID입니다. 발표 전날 콘솔에서 각 건을 열어 지금 상태를 다시 확인합니다. 결정이 끝난 건은 한 번 더 결정할 수 없습니다. O3·R1·R2·R3·L1·A1·P는 2026-12-03에 다시 만든 ID입니다. `Awaiting officer`로 결정 없이 7일(`close_hours` 168시간, `src/orchestrator/journey/orchestration.py`의 `_await_officer`)이 지나면 `Closed undecided`(미결 종료)가 되어 결정할 수 없으므로, 결정에 쓰는 건(O3·R1·R2·R3)은 발표일 7일 안에 만들어야 합니다.
+> **상태 기준.** 아래 "기록상 상태"는 `docs/runbook/deploy-history.md`의 2026-11-25\~27 USD 실행 기록입니다. 원화 정리(2026-11-29) 뒤 USD 신청 50건·대출 26건이 남았고([limitations](../limitations.md)), 아래 건은 그 USD 기록에 있던 ID입니다. 발표 전날 콘솔에서 각 건을 열어 지금 상태를 다시 확인합니다. 결정이 끝난 건은 한 번 더 결정할 수 없습니다. O3·R1·R2·R3·L1·A1·P는 2026-12-03에 다시 만든 ID입니다. `Awaiting officer`로 결정 없이 7일(`close_hours` 168시간, `src/orchestrator/journey/graph.py`의 `_await_officer`)이 지나면 `Closed undecided`(미결 종료)가 되어 결정할 수 없으므로, 결정에 쓰는 건(O3·R1·R2·R3)은 발표일 7일 안에 만들어야 합니다.
 
 ## 사전 준비 건 (USD)
 

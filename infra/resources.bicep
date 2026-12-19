@@ -65,8 +65,6 @@ var names = {
   sb: 'sb-${sfx}'
   acr: 'acr${sfx}'
   caeInt: 'cae-int-${environmentName}'
-  plan: 'plan-${environmentName}'
-  func: 'func-${sfx}'
   idOrchestrator: 'id-orch-${environmentName}'
   idApps: 'id-apps-${environmentName}'
   idSmoke: 'id-smoke-${environmentName}'
@@ -98,21 +96,16 @@ var names = {
 var storageSuffix = environment().suffixes.storage
 var aiProjectEndpoint = 'https://${names.ais}.services.ai.azure.com/api/projects/${names.project}'
 var blobZone = 'privatelink.blob.${storageSuffix}'
-var queueZone = 'privatelink.queue.${storageSuffix}'
-var tableZone = 'privatelink.table.${storageSuffix}'
 var dnsZoneNames = [
   'privatelink.services.ai.azure.com'
   'privatelink.openai.azure.com'
   'privatelink.cognitiveservices.azure.com'
   'privatelink.search.windows.net'
   blobZone
-  queueZone
-  tableZone
   'privatelink.documents.azure.com'
   'privatelink.vaultcore.azure.net'
   'privatelink.servicebus.windows.net'
   'privatelink.azurecr.io'
-  'privatelink.azurewebsites.net'
   'azure-api.net'
 ]
 
@@ -120,11 +113,8 @@ var dnsZoneNames = [
 // kvValueReader = Key Vault Secrets User, kvValueAdmin = Key Vault Secrets Officer,
 // kvReader = Key Vault Reader(비밀 목록·메타데이터만, 값 읽기 없음)
 var role = {
-  blobOwner: 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
   blobContributor: 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
   blobReader: '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1'
-  queueContributor: '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
-  tableContributor: '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
   kvValueReader: '4633458b-17de-408a-b874-0445c86b69e6'
   kvValueAdmin: 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7'
   kvReader: '21090545-7ca7-4776-b22c-e363652d74d2'
@@ -139,7 +129,6 @@ var role = {
   acrPull: '7f951dda-4ed3-4680-a7ca-43fe172d538d'
   acrPush: '8311e382-0749-4cb8-b61a-304f252e45ec'
   metricsPublisher: '3913510d-42f4-4e42-8a64-420c390055eb'
-  queueSender: 'c6a89b2d-59bc-44d0-9896-0f6e12d7b80a'
   monitoringReader: '43d0d8ad-25c7-4714-9337-8ba259a9fe05'
 }
 var sp = 'ServicePrincipal'
@@ -283,6 +272,7 @@ module stData 'modules/storage.bicep' = {
   }
 }
 
+// 옛 Functions 스토리지 계정(이름 stfn* 유지). 지금은 목업 동의 기관 blob(consent-authority)만 씁니다.
 module stFunc 'modules/storage.bicep' = {
   name: 'storage-functions'
   params: {
@@ -293,22 +283,8 @@ module stFunc 'modules/storage.bicep' = {
     peSubnetId: subnetId['snet-pe']
     endpoints: [
       { groupId: 'blob', zoneId: zoneId[blobZone] }
-      { groupId: 'queue', zoneId: zoneId[queueZone] }
-      { groupId: 'table', zoneId: zoneId[tableZone] }
     ]
-    containers: [ 'deploymentpackage', 'consent-authority' ]
-    queues: [
-      'applications-start', 'officer-decisions', 'monitoring-replay', 'restructure-decisions'
-      'consent-lifecycle', 'consent-commands', 'grievances', 'grievance-decisions'
-    ]
-    roleAssignments: [
-      { principalId: identities.outputs.orchestratorPrincipalId, roleId: role.blobOwner, principalType: sp }
-      { principalId: identities.outputs.orchestratorPrincipalId, roleId: role.queueContributor, principalType: sp }
-      { principalId: identities.outputs.orchestratorPrincipalId, roleId: role.tableContributor, principalType: sp }
-      { principalId: identities.outputs.smokePrincipalId, roleId: role.queueSender, principalType: sp }
-      { principalId: identities.outputs.consolePrincipalId, roleId: role.queueSender, principalType: sp }
-      { principalId: identities.outputs.opsPrincipalId, roleId: role.queueSender, principalType: sp }
-    ]
+    containers: [ 'consent-authority' ]
   }
 }
 
@@ -329,9 +305,8 @@ module cosmos 'modules/cosmos.bicep' = {
       { name: 'alerts', partitionKey: '/loan_id' }
       { name: 'deletion_proofs', partitionKey: '/consent_id' }
       { name: 'grievances', partitionKey: '/application_id' }
-      // 영문 화면 사전 번역 저장소와 변경 피드 트리거 리스(리스는 소스 컨테이너마다 접두사로 구분).
+      // 영문 화면 사전 번역 저장소.
       { name: 'translations', partitionKey: '/owner_id' }
-      { name: 'leases', partitionKey: '/id' }
       // 콘솔이 남기는 동의 명령(철회 등). job-wake가 처리합니다. 콘솔의 유일한 Cosmos 쓰기 권한입니다.
       { name: 'consent_commands', partitionKey: '/consent_id' }
     ]
@@ -631,8 +606,8 @@ output MOCKAPI_APP_NAME string = caMockapi.outputs.name
 output POLICY_URL string = policyUrl
 output MOCKAPI_URL string = mockapiUrl
 
-// ── Functions (T7) ─────────────────────────────────────────────────────
-// 오케스트레이터(Functions)와 Service Bus 워커·job-wake가 같은 도메인 코드를 돌리므로 설정을 한 곳에 둡니다.
+// ── 런타임 공통 설정 ────────────────────────────────────────────────────
+// Service Bus 워커와 job-wake가 같은 도메인 코드를 돌리므로 설정을 한 곳에 둡니다.
 var runtimeSettings = {
   COSMOS_ENDPOINT: cosmos.outputs.endpoint
   COSMOS_DATABASE: cosmos.outputs.databaseName
@@ -656,41 +631,6 @@ var runtimeSettings = {
   AI_GATEWAY: gatewaySettings.AI_GATEWAY
   AI_GATEWAY_URL: gatewaySettings.AI_GATEWAY_URL
 }
-
-module functions 'modules/functions.bicep' = {
-  name: 'functions'
-  params: {
-    planName: names.plan
-    name: names.func
-    location: location
-    tags: tags
-    operatorIp: operatorIp
-    identityId: identities.outputs.orchestratorId
-    identityClientId: identities.outputs.orchestratorClientId
-    subnetId: subnetId['snet-functions']
-    peSubnetId: subnetId['snet-pe']
-    zoneId: zoneId['privatelink.azurewebsites.net']
-    storageName: stFunc.outputs.name
-    storageBlobEndpoint: stFunc.outputs.blobEndpoint
-    appInsightsConnectionString: monitoring.outputs.appiConnectionString
-    extraSettings: union(runtimeSettings, {
-      OTEL_SERVICE_NAME: 'orchestrator'
-      // Cosmos 변경 피드 트리거(관리 ID). 이 엔드포인트가 있어야 pretranslate_* 트리거를 등록합니다.
-      CosmosDBConnection__accountEndpoint: cosmos.outputs.endpoint
-      CosmosDBConnection__credential: 'managedidentity'
-      CosmosDBConnection__clientId: identities.outputs.orchestratorClientId
-      // 동의 수명주기 예약(consent-lifecycle 큐). 오케스트레이터 ID가 함수 스토리지 큐 기여자입니다.
-      QUEUE_ENDPOINT: 'https://${names.stFunc}.queue.${storageSuffix}/'
-    }, serviceBusEnabled ? {
-      // Service Bus 트리거(관리 ID). pause 상태에서는 트리거를 등록하지 않으므로 두지 않습니다.
-      ServiceBusConnection__fullyQualifiedNamespace: '${names.sb}.servicebus.windows.net'
-      ServiceBusConnection__credential: 'managedidentity'
-      ServiceBusConnection__clientId: identities.outputs.orchestratorClientId
-    } : {})
-  }
-}
-
-output FUNCTION_APP_NAME string = functions.outputs.name
 
 // ── 심사역 콘솔 (P4b) ──────────────────────────────────────────────────
 // 내부 Container Apps 환경(cae-int)에서 돌고, 인터넷 진입은 App Gateway WAF v2 하나뿐입니다.
@@ -810,12 +750,9 @@ var smokePrivateHosts = concat([
   '${names.stAgents}.blob.${storageSuffix}'
   '${names.stData}.blob.${storageSuffix}'
   '${names.stFunc}.blob.${storageSuffix}'
-  '${names.stFunc}.queue.${storageSuffix}'
-  '${names.stFunc}.table.${storageSuffix}'
   '${names.cosmos}.documents.azure.com'
   '${names.kv}${environment().suffixes.keyvaultDns}'
   '${names.acr}${environment().suffixes.acrLoginServer}'
-  '${names.func}.azurewebsites.net'
   '${names.apim}.azure-api.net'
 ], serviceBusEnabled ? [ serviceBusFqdn ] : [])
 
@@ -948,7 +885,7 @@ module opsJob 'modules/eval-job.bicep' = {
 // 1분 피크가 162K·36.5K였습니다(ops/reports/load-20261128052837).
 // 인라인 재생은 13주(2026-11-30부터 26주) 조사를 몇 분 안에 연달아 돌려 429가 나기 쉽습니다(2026-11-08, gpt-5.4 1분 피크 85.9K).
 // 조기경보 조사는 429를 지수 백오프로 최대 5번 다시 보냅니다(src/agents/early_warning.py EW_THROTTLE_RETRIES).
-// gw-officer-chat 200K + gw-translator 50K(콘솔 즉시 번역·Functions 사전 번역 공유) = gpt-6-luna 배포 용량 250K(main.bicep).
+// gw-officer-chat 200K + gw-translator 50K(콘솔 즉시 번역·워커 사전 번역 공유) = gpt-6-luna 배포 용량 250K(main.bicep).
 // DataZoneStandard는 배포 용량이 100K라 APIM TPM보다 배포 한도가 먼저 걸립니다.
 // src/agents/gateway.py CONNECTIONS와 이름이 같아야 합니다(테스트가 교차 확인).
 var gateways = [
@@ -1025,7 +962,7 @@ output OPS_JOB_NAME string = opsJob.outputs.name
 
 // ── Service Bus 워커 런타임 ─────────────────────────────────────────────
 // 같은 런타임 이미지를 역할별 앱으로 띄웁니다(python -m runtime <role>). 실행 ID는 오케스트레이터 ID입니다
-// (Service Bus 송수신·Cosmos 데이터베이스 쓰기·Key Vault 가명 키·Foundry·Sandbox). Functions는 전환(T17)까지 함께 둡니다.
+// (Service Bus 송수신·Cosmos 데이터베이스 쓰기·Key Vault 가명 키·Foundry·Sandbox).
 var workerEnv = concat(map(items(runtimeSettings), s => { name: s.key, value: s.value }), [
   { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
   { name: 'SERVICEBUS_ENABLED', value: serviceBusEnabled ? 'true' : 'false' }

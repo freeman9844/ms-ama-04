@@ -6,7 +6,7 @@ param tags object
 var subnets = [
   { name: 'snet-agents', prefix: '192.168.0.0/24', delegation: 'Microsoft.App/environments', nsg: 'nsg-agents' }    // Foundry Agent Service 전용(위임, 단독)
   { name: 'snet-pe', prefix: '192.168.1.0/24', delegation: '', nsg: 'nsg-pe' }       // Private Endpoint
-  { name: 'snet-functions', prefix: '192.168.2.0/26', delegation: 'Microsoft.App/environments', nsg: 'nsg-functions' } // Flex Consumption VNet 통합
+  { name: 'snet-functions', prefix: '192.168.2.0/26', delegation: 'Microsoft.App/environments', nsg: 'nsg-functions' } // 옛 Functions VNet 통합. 기존 환경의 Function 앱을 지우기 전에 빼면 VNet PUT이 실패하므로 남겨 둡니다
   { name: 'snet-apps-int', prefix: '192.168.4.0/24', delegation: 'Microsoft.App/environments', nsg: 'nsg-apps-int' }  // internal Container Apps 환경(Policy, Mock API, 콘솔, smoke)
   { name: 'snet-appgw', prefix: '192.168.7.0/24', delegation: 'Microsoft.Network/applicationGateways', nsg: 'nsg-appgw' }    // Application Gateway WAF v2(콘솔 진입점, 전용). 위임은 App Gateway 네트워크 격리가 요구
   { name: 'snet-apim', prefix: '192.168.6.0/27', delegation: '', nsg: 'nsg-apim' }      // API Management 내부 모드(AI 게이트웨이)

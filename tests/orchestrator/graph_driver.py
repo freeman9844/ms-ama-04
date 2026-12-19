@@ -9,11 +9,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from journey.graph import Command, Event, Step, transition
-from journey.orchestration import FLAG_ASSESSMENT_UNAVAILABLE
+from journey.graph import FLAG_ASSESSMENT_UNAVAILABLE, Command, Event, Step, transition
 from shared.contracts import USD_V1
 
-# test_journey.py와 같은 상수.
+# 여정 테스트 공용 상수.
 NOW = datetime(2026, 11, 1, 15, 0, tzinfo=UTC)  # KST 2026-11-02 00:00
 USD = USD_V1.model_dump()
 START = {

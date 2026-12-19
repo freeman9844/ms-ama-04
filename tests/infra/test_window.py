@@ -12,7 +12,6 @@ OPERATOR_IP = "20.30.40.50"
 
 WINDOWED = [
     ("Microsoft.CognitiveServices/accounts", "ais-"),
-    ("Microsoft.Web/sites", "func-"),
 ]
 ALWAYS_PRIVATE: list[tuple[str, str]] = [
     ("Microsoft.KeyVault/vaults", "kv"),
@@ -35,8 +34,6 @@ def _allowed_ips(resource: dict) -> list[str]:
     kind = resource["type"].lower()
     if kind == "microsoft.documentdb/databaseaccounts":
         return [r["ipAddressOrRange"] for r in props.get("ipRules", [])]
-    if kind == "microsoft.web/sites":
-        return [r["ipAddress"].removesuffix("/32") for r in props["siteConfig"].get("ipSecurityRestrictions", [])]
     if kind == "microsoft.search/searchservices":
         return [r["value"] for r in props["networkRuleSet"].get("ipRules", [])]
     return [r["value"] for r in props["networkAcls"].get("ipRules", [])]
@@ -48,8 +45,6 @@ def _default_deny(resource: dict) -> bool:
     if kind == "microsoft.documentdb/databaseaccounts":
         # Cosmos는 기본 동작 설정이 없고 ipRules가 비면 전체 허용이므로 규칙이 반드시 있어야 합니다.
         return bool(props.get("ipRules"))
-    if kind == "microsoft.web/sites":
-        return props["siteConfig"].get("ipSecurityRestrictionsDefaultAction") == "Deny"
     return props["networkAcls"]["defaultAction"] == "Deny"
 
 

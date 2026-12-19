@@ -4,47 +4,29 @@
 명령은 inbox(`consent_commands`)와 `consent` 큐로 들어온다(스펙 5.5b).
 끝나면 원천 데이터(Blob), 목업 동의 레지스트리, Foundry 대화·컨테이너(와 분석가 Sandbox)를 지우고
 삭제 증명(deletion_proofs, id = consent_id)을 남긴다. 신청 문서(판단 기록)는 남긴다.
-
-`consent_lifecycle`·`handle_lifecycle_start`·`handle_consent_command`는 Function App(Durable) 진입점용으로만
-남아 있다. Durable 진입점을 지우는 작업(T17)에서 함께 지운다.
 """
 
 import hashlib
 import json
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
-
-from pydantic import ValidationError
 
 from agents.notices import RETAINED, consent_facts, write_notice
 from agents.sandbox import is_sandbox_target
 from journey.activities import ENDED_CONSENT, TOPIC_CONSENT, Deps, raw_container, retry_purpose_end, update_doc
-from journey.entry import _status, should_start
-from journey.models import (
-    WITHDRAWN_EVENT,
-    UsdConsentCommand,
-    UsdLifecycleStart,
-    lifecycle_instance,
-    next_wake,
-    renewal_at,
-)
-from journey.orchestration import Steps, _json, _now
 from shared.deletion import proof_is_current
 from shared.product_context import product_tags
 
 log = logging.getLogger("journey.consent")
-LIFECYCLE_ORCHESTRATOR = "consent_lifecycle"
 PROOFS_CONTAINER = "deletion_proofs"
 # sweep이 원천 쓰기 없이 끝난 동의의 삭제를 다시 시도하는 상한(증명 attempts 기준). 이후는 운영자 명령으로 처리한다.
 MAX_SWEEP_DELETION_ATTEMPTS = 20
 # 끝나지 않았다고 표시된 시도라도 이보다 오래되면 작업자가 죽은 것으로 보고 펜스를 푼다. 안전 조건이 아니라
-# "그 작업자가 끝났다"를 보장하는 여유다(Function 실행 한도 30분, sweep 시도 상한 안).
+# "그 작업자가 끝났다"를 보장하는 여유다(워커 메시지 잠금 갱신 상한 30분, sweep 시도 상한 안).
 FENCE_STALE_AFTER = timedelta(hours=1)
-COMMANDS = ("revoke", "expire_now", "remind_now", "purpose_end")
-ACTIVE = ("Running", "Pending")
 # 끝낸 동작 → (삭제 사유, 계기)
 _END = {"revoke": ("revoked", "revoke"), "expire_now": ("expired", "expire_now"), "timer": ("expired", "timer"),
         "purpose_end": ("purpose_ended", "purpose_end")}
@@ -488,180 +470,3 @@ def send_consent_notice(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
 CONSENT_ACTIVITIES: dict[str, Callable[[Deps, Any], Any]] = {
     f.__name__: f for f in (delete_consent_data, send_consent_notice)
 }
-
-
-def _aware(value: Any) -> datetime | None:
-    try:
-        parsed = datetime.fromisoformat(value)
-    except (TypeError, ValueError):
-        return None
-    return parsed if parsed.tzinfo is not None else None
-
-
-def consent_lifecycle(ctx: Any, retry: Any) -> Steps:
-    """만료(또는 철회·지금 만료)까지 기다린 뒤 삭제한다. 갱신 시점(만료 7일 전)에 안내를 한 번 보낸다.
-
-    목적 종료(purpose_end)는 만료를 delete_at으로 앞당기고(더 이른 값이 이긴다) 갱신 안내를 건너뛴다.
-    """
-    start = UsdLifecycleStart.model_validate(_json(ctx.get_input()))
-    tags = product_tags(start.model_dump())
-    consent_id, expires = start.consent_id, start.expires_at
-    renewal = renewal_at(expires)
-    action, by = start.initial, start.requested_by
-    delete_at = start.delete_at
-    reminded = purposed = False
-    purpose_by = "system"
-    # 외부 이벤트 태스크는 완료될 때까지 재사용한다(entry 오케스트레이션과 같은 이유).
-    events = {name: ctx.wait_for_external_event(name) for name in COMMANDS}
-    ctx.set_custom_status("waiting")
-    while True:
-        if action == "purpose_end":
-            if delete_at is not None:
-                expires = min(expires, delete_at)
-            reminded, purposed, purpose_by, action = True, True, by, None
-            ctx.set_custom_status("purpose_ended")
-        if action == "remind_now" and purposed:
-            # 목적 종료 뒤에는 갱신 안내를 이미 보낸 것으로 취급한다.
-            action = None
-        if action == "remind_now":
-            try:
-                yield ctx.call_activity("send_consent_notice", {**tags, "consent_id": consent_id, "kind": "renewal"})
-            except Exception:  # noqa: BLE001 - 안내 실패가 만료 처리를 막지 않는다
-                log.warning("갱신 안내 실패: %s", consent_id)
-            reminded, action = True, None
-            ctx.set_custom_status("reminded")
-        if action is not None:
-            break
-        now = _now(ctx)
-        if now >= expires:
-            action, by = ("purpose_end", purpose_by) if purposed else ("timer", "system")
-            break
-        if not reminded and now >= renewal:
-            action = "remind_now"
-            continue
-        timer = ctx.create_timer(next_wake(now, expires if reminded else renewal))
-        winner = yield ctx.task_any([*events.values(), timer])
-        if winner is timer:
-            continue
-        timer.cancel()
-        action = next(name for name, task in events.items() if task is winner)
-        payload = _json(winner.result)
-        by = str(payload.get("requested_by") or "unknown")[:64] if isinstance(payload, dict) else "unknown"
-        if action in ("remind_now", "purpose_end"):
-            events[action] = ctx.wait_for_external_event(action)
-        if action == "purpose_end":
-            delete_at = _aware(payload.get("delete_at")) if isinstance(payload, dict) else None
-
-    reason, trigger = _END[action]
-    ctx.set_custom_status("deleting")
-    try:
-        result = yield ctx.call_activity_with_retry(
-            "delete_consent_data",
-            retry,
-            {**tags, "consent_id": consent_id, "reason": reason, "trigger": trigger, "requested_by": by},
-        )
-    except Exception as e:  # noqa: BLE001 - 증명은 미완료로 남아 있다. 명령으로 다시 시작할 수 있다
-        ctx.set_custom_status("deletion_failed")
-        return {"consent_id": consent_id, "status": "deletion_failed", "reason": reason, "error": str(e)[:300]}
-    reason = result.get("reason", reason)
-    notice = "sent"
-    try:
-        yield ctx.call_activity("send_consent_notice", {**tags, "consent_id": consent_id, "kind": "deletion"})
-    except Exception:  # noqa: BLE001
-        notice = "failed"
-    ctx.set_custom_status("deleted")
-    return {"consent_id": consent_id, "status": "deleted", "reason": reason, "notice": notice}
-
-
-async def handle_lifecycle_start(client: Any, body: str, store: Any) -> str | None:
-    try:
-        msg = UsdLifecycleStart.model_validate_json(body)
-    except ValidationError as e:
-        log.warning("잘못된 수명주기 메시지 폐기: %s", e.errors(include_input=False)[:3])
-        return None
-    instance = lifecycle_instance(msg.consent_id)
-    grant = store.read("consents", msg.consent_id, msg.consent_id)
-    if not grant or product_tags(grant) != product_tags(msg.model_dump()) or datetime.fromisoformat(grant["expires_at"]) != msg.expires_at:
-        return None
-    status = _status(await client.get_status(instance))
-    if not should_start(status):
-        log.info("중복 수명주기 시작 무시: %s (%s)", instance, status)
-        return None
-    return await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, msg.model_dump(mode="json", exclude_none=True))
-
-
-def _record_purpose_end(store: Any, cmd: UsdConsentCommand) -> str:
-    """동의 문서에 목적 종료를 남기고 실제 삭제 시각을 돌려준다. 이미 같거나 더 이른 delete_at이면 그대로 둔다."""
-    wanted = cmd.delete_at.isoformat()
-
-    def mark(doc: dict[str, Any]) -> bool | None:
-        prior = doc.get("purpose_end")
-        if prior and datetime.fromisoformat(prior["delete_at"]) <= cmd.delete_at:
-            return False
-        doc["purpose_end"] = {"purpose": cmd.purpose, "at": datetime.now(UTC).isoformat(), "delete_at": wanted}
-        return None
-
-    doc = update_doc(store, "consents", cmd.consent_id, cmd.consent_id, mark)
-    return ((doc or {}).get("purpose_end") or {}).get("delete_at", wanted)
-
-
-async def handle_consent_command(client: Any, body: str, store: Any) -> str:
-    """invalid | raised | started(수명주기가 없던 동의) | retried(삭제 미완료로 끝난 수명주기) | unknown | ignored."""
-    try:
-        cmd = UsdConsentCommand.model_validate_json(body)
-    except ValidationError as e:
-        log.warning("잘못된 동의 명령 폐기: %s", e.errors(include_input=False)[:3])
-        return "invalid"
-    instance = lifecycle_instance(cmd.consent_id)
-    status = _status(await client.get_status(instance))
-    consent = store.read("consents", cmd.consent_id, cmd.consent_id)
-    if consent is None:
-        return "ignored" if status and status not in ACTIVE and not should_start(status) else "unknown"
-    tags = product_tags(consent)
-    if tags != product_tags(cmd.model_dump()) or cmd.application_id and cmd.application_id != consent.get("application_id"):
-        return "invalid"
-    delete_at = None
-    if cmd.action == "purpose_end" and (status in ACTIVE or should_start(status)):
-        delete_at = _record_purpose_end(store, cmd)
-    if status in ACTIVE:
-        payload = {**tags, "requested_by": cmd.requested_by}
-        if cmd.action == "purpose_end":
-            payload |= {"purpose": cmd.purpose, "delete_at": delete_at}
-        await client.raise_event(instance, cmd.action, payload)
-        outcome = "raised"
-    elif should_start(status):
-        start = UsdLifecycleStart(
-            **tags,
-            consent_id=cmd.consent_id,
-            expires_at=consent["expires_at"],
-            initial=cmd.action,
-            requested_by=cmd.requested_by,
-            delete_at=delete_at,
-        )
-        await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, start.model_dump(mode="json", exclude_none=True))
-        outcome = "started"
-    else:
-        if consent and consent.get("status") in ENDED_CONSENT and not consent.get("deletion_complete"):
-            # 삭제가 끝내 실패해 수명주기가 끝났다. 끝난 사유 그대로 다시 시작해 미완료 항목을 다시 지운다.
-            ended = consent["status"]
-            purpose_end = consent.get("purpose_end") if ended == "purpose_ended" else None
-            start = UsdLifecycleStart(
-                **tags,
-                consent_id=cmd.consent_id,
-                expires_at=consent["expires_at"],
-                initial="revoke" if ended == "revoked" else "purpose_end" if purpose_end else "expire_now",
-                requested_by=cmd.requested_by,
-                delete_at=purpose_end["delete_at"] if purpose_end else None,
-            )
-            await client.start_new(LIFECYCLE_ORCHESTRATOR, instance, start.model_dump(mode="json", exclude_none=True))
-            return "retried"
-        log.info("끝난 동의 수명주기 명령 무시: %s (%s)", instance, status)
-        return "ignored"
-    if cmd.action == "revoke" and cmd.application_id:
-        if _status(await client.get_status(cmd.application_id)) in ACTIVE:
-            await client.raise_event(
-                cmd.application_id,
-                WITHDRAWN_EVENT,
-                {**tags, "consent_id": cmd.consent_id, "requested_by": cmd.requested_by},
-            )
-    return outcome

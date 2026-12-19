@@ -5,13 +5,10 @@ EXPECTED_ZONES = {
     "privatelink.cognitiveservices.azure.com",
     "privatelink.search.windows.net",
     f"privatelink.blob.{STORAGE_SUFFIX}",
-    f"privatelink.queue.{STORAGE_SUFFIX}",
-    f"privatelink.table.{STORAGE_SUFFIX}",
     "privatelink.documents.azure.com",
     "privatelink.vaultcore.azure.net",
     "privatelink.servicebus.windows.net",
     "privatelink.azurecr.io",
-    "privatelink.azurewebsites.net",
 }
 # 태그를 받지 않는 확장 리소스 유형
 UNTAGGED = {"Microsoft.Authorization/roleAssignments", "Microsoft.Insights/diagnosticSettings"}

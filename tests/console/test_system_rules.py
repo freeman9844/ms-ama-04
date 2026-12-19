@@ -158,8 +158,8 @@ def test_active_model_configuration():
     def module(name):
         return resources.split(f"module {name} ", 1)[1].split("\n}", 1)[0]
 
-    # Functions와 Service Bus 워커는 공용 runtimeSettings 변수로 모델 설정을 받습니다.
-    runtime = resources.split("var runtimeSettings = ", 1)[1].split("\n}", 1)[0] + module("functions")
+    # Service Bus 워커는 공용 runtimeSettings 변수로 모델 설정을 받습니다.
+    runtime = resources.split("var runtimeSettings = ", 1)[1].split("\n}", 1)[0]
     function_settings = dict(re.findall(r"^\s*(\w+_MODEL|DECISION_DEPLOYMENT):\s*'?([^'\s]+)", runtime, re.M))
     bicep_vars = _bicep_literal_vars(resources)
     function_settings = {k: bicep_vars.get(v, v) for k, v in function_settings.items()}
@@ -209,7 +209,7 @@ def test_alert_target_covers_shared_alerts_with_known_nodes():
 
 def test_graph_is_consistent():
     keys = [n.key for n in NODES]
-    assert len(keys) == len(set(keys)) == 14
+    assert len(keys) == len(set(keys)) == 13
     assert {n.key for n in NODES if n.core} == {"console", "orchestrator", "apim", "foundry"}
     assert {n.key for n in NODES if n.pausable} == {"servicebus"}
     assert all(e.src in keys and e.dst in keys for e in EDGES)

@@ -38,13 +38,20 @@ class Node:
     roles: tuple[str, ...]  # AppRoleName 접두사
     core: bool = False
     pausable: bool = False
+    # 요청을 받지 않는 노드(Service Bus 워커)는 들어오는 화살표 대신 나가는 의존성 호출로 판정한다.
+    outgoing: bool = False
+
+
+# Orchestrator 런타임(Container Apps 워커 wk-*와 job-wake)의 AppRoleName 접두사. 워커는 AppRequests를 내지 않는다.
+RUNTIME_ROLES: tuple[str, ...] = ("wk-", "job-wake")
+_RT = ",".join(RUNTIME_ROLES)
 
 
 NODES: tuple[Node, ...] = (
     Node("appgw", "Application Gateway", ("microsoft.network/applicationgateways",), ("agw",), ()),
     Node("console", "Underwriter console", ("microsoft.app/containerapps",), ("ca-console",), ("console",), core=True),
-    Node("queues", "Work queues", ("microsoft.storage/storageaccounts",), ("stfn",), ()),
-    Node("orchestrator", "Orchestrator", ("microsoft.web/sites",), ("func-",), ("orchestrator", "func-"), core=True),
+    Node("orchestrator", "Orchestrator", ("microsoft.app/containerapps", "microsoft.app/jobs"), RUNTIME_ROLES, (),
+         core=True, outgoing=True),
     Node("cosmos", "Cosmos DB", ("microsoft.documentdb/databaseaccounts",), ("cosmos",), ()),
     Node("policy", "Policy engine", ("microsoft.app/containerapps",), ("ca-policy",), ("policy",)),
     Node("mockapi", "Mock API", ("microsoft.app/containerapps",), ("ca-mockapi",), ("mockapi",)),
@@ -63,7 +70,7 @@ class Edge:
     src: str
     dst: str
     source: str  # "dep" | "requests" | "gateway" | "appgw" | "none"
-    # dep: "<호출 역할 접두사>|<Target 부분 문자열>", requests: 역할 접두사, gateway: agents|decision|backend
+    # dep: "<호출 역할 접두사[,접두사...]>|<Target 부분 문자열>", requests: 역할 접두사, gateway: agents|decision|backend
     match: str
     dashed: bool = False
 
@@ -71,20 +78,19 @@ class Edge:
 EDGES: tuple[Edge, ...] = (
     Edge("appgw", "console", "appgw", ""),
     Edge("console", "cosmos", "dep", "console|documents.azure.com"),
-    Edge("console", "queues", "dep", "console|queue.core.windows.net"),
-    Edge("queues", "orchestrator", "requests", "func-"),
+    Edge("console", "servicebus", "dep", "console|servicebus.windows.net"),
+    Edge("servicebus", "orchestrator", "dep", f"{_RT}|servicebus.windows.net"),
     Edge("console", "foundry", "dep", "console|services.ai.azure.com"),
-    Edge("orchestrator", "foundry", "dep", "orchestrator|services.ai.azure.com"),
+    Edge("orchestrator", "foundry", "dep", f"{_RT}|services.ai.azure.com"),
     Edge("foundry", "apim", "gateway", "agents"),
     Edge("orchestrator", "apim", "gateway", "decision", dashed=True),
     Edge("apim", "models", "gateway", "backend"),
     Edge("foundry", "search", "none", "", dashed=True),
-    Edge("orchestrator", "policy", "dep", "orchestrator|ca-policy"),
-    Edge("orchestrator", "mockapi", "dep", "orchestrator|ca-mockapi"),
-    Edge("orchestrator", "cosmos", "dep", "orchestrator|documents.azure.com"),
-    Edge("orchestrator", "blob", "dep", "orchestrator|blob.core.windows.net"),
-    Edge("orchestrator", "keyvault", "dep", "orchestrator|vault.azure.net"),
-    Edge("orchestrator", "servicebus", "dep", "orchestrator|servicebus.windows.net", dashed=True),
+    Edge("orchestrator", "policy", "dep", f"{_RT}|ca-policy"),
+    Edge("orchestrator", "mockapi", "dep", f"{_RT}|ca-mockapi"),
+    Edge("orchestrator", "cosmos", "dep", f"{_RT}|documents.azure.com"),
+    Edge("orchestrator", "blob", "dep", f"{_RT}|blob.core.windows.net"),
+    Edge("orchestrator", "keyvault", "dep", f"{_RT}|vault.azure.net"),
 )
 
 
@@ -120,7 +126,7 @@ UNUSED_AGENTS: frozenset[str] = frozenset(AGENT_LANES[-1][1])
 DECISION_ROW = "txn-classifier (Decision-1.1)"
 
 ALERT_TARGET: dict[str, str] = {
-    "alert-function-failures": "orchestrator",
+    "alert-runtime-exceptions": "orchestrator",
     "alert-agent-step-failure": "orchestrator",
     "alert-policy-circuit-open": "policy",
     "alert-gateway-throttle": "apim",

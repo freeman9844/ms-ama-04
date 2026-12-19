@@ -36,7 +36,7 @@ flowchart LR
   mock -.->|운영 전환 시 대체| real
 ```
 
-고객(마켓플레이스 셀러)은 고객 콘솔에서 사업자를 고른 뒤(`/borrower`) 대출 신청 메뉴(`/apply?applicant_id=<사업자>`)에서 은행·세무·PG 데이터 3종에 모두 동의하고 금액($100\~$10,000)·기간(6\~12개월, 기본 6개월)을 넣어 신청한다(`src/console/customer.py`). 이 신청은 심사역 콘솔과 같은 접수 큐로 들어가 같은 흐름을 탄다. 심사역·운영자는 콘솔로 들어온다. 콘솔 앱은 internal 환경 `cae-int`에 있고, 인터넷에서는 공용 IP → Application Gateway WAF v2(`snet-appgw`)를 거쳐서만 닿는다. WAF 사용자 지정 규칙이 운영자 공인 IP(`CONSOLE_IP`)가 아닌 요청을 403으로 막는다([ADR-011](adr/ADR-011-appgw-waf-entry.md); 데모 모드는 Easy Auth 꺼짐, [ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원). 운영자 데이터 평면 작업(Foundry·ACR 빌드, 전환·되돌리기 때의 Functions)만 배포 창에서 잠시 열린다(아래 [네트워크](#네트워크)). 결정 탭의 심사 도우미 채팅은 콘솔이 가명 스냅샷을 만들어 콘솔 관리 ID로 Foundry 에이전트 `officer-assistant`를 부르고, 모델 호출은 APIM 연결 `gw-officer-chat`(gpt-6-luna)을 거친다([에이전트](agents.md#심사역-결정-채팅)). 데이터 기계 번역도 같은 방식으로 `console-translator`를 `gw-translator`로 부른다. 원문은 영어이고 대상 언어는 `TRANSLATION_TARGETS`(기본 `ko`)다([에이전트](agents.md#다국어-데이터-번역), [ADR-012](adr/ADR-012-usd-only-english-i18n.md)). 새 신청·대출·경보·이의 문서는 쓰는 쪽이 저장 직후 `pretranslate` 큐에 번역 요청(`pt:<source>:<id>:<_etag>`, `src/orchestrator/journey/publishing.py`)을 보내고, `wk-monitoring`이 가명처리한 문구를 미리 번역해 `translations` 컨테이너에 저장한다(원문은 저장하지 않음). 요청은 최선 노력이라 발송에 실패해도 쓰기는 실패하지 않고, job-wake가 2\~10분 전에 바뀐 문서의 요청을 같은 MessageId로 다시 보낸다(2026-12-19 전, Functions 시절에는 Cosmos 변경 피드 트리거 `pretranslate_<source>`), 콘솔은 한국어 렌더 때 이를 먼저 읽는다. 저장 번역이 없는 문구만 브라우저 즉시 번역이 맡는다.
+고객(마켓플레이스 셀러)은 고객 콘솔에서 사업자를 고른 뒤(`/borrower`) 대출 신청 메뉴(`/apply?applicant_id=<사업자>`)에서 은행·세무·PG 데이터 3종에 모두 동의하고 금액($100\~$10,000)·기간(6\~12개월, 기본 6개월)을 넣어 신청한다(`src/console/customer.py`). 이 신청은 심사역 콘솔과 같은 접수 큐로 들어가 같은 흐름을 탄다. 심사역·운영자는 콘솔로 들어온다. 콘솔 앱은 internal 환경 `cae-int`에 있고, 인터넷에서는 공용 IP → Application Gateway WAF v2(`snet-appgw`)를 거쳐서만 닿는다. WAF 사용자 지정 규칙이 운영자 공인 IP(`CONSOLE_IP`)가 아닌 요청을 403으로 막는다([ADR-011](adr/ADR-011-appgw-waf-entry.md); 데모 모드는 Easy Auth 꺼짐, [ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원). 운영자 데이터 평면 작업(Foundry·ACR 빌드)만 배포 창에서 잠시 열린다(아래 [네트워크](#네트워크)). 결정 탭의 심사 도우미 채팅은 콘솔이 가명 스냅샷을 만들어 콘솔 관리 ID로 Foundry 에이전트 `officer-assistant`를 부르고, 모델 호출은 APIM 연결 `gw-officer-chat`(gpt-6-luna)을 거친다([에이전트](agents.md#심사역-결정-채팅)). 데이터 기계 번역도 같은 방식으로 `console-translator`를 `gw-translator`로 부른다. 원문은 영어이고 대상 언어는 `TRANSLATION_TARGETS`(기본 `ko`)다([에이전트](agents.md#다국어-데이터-번역), [ADR-012](adr/ADR-012-usd-only-english-i18n.md)). 새 신청·대출·경보·이의 문서는 쓰는 쪽이 저장 직후 `pretranslate` 큐에 번역 요청(`pt:<source>:<id>:<_etag>`, `src/orchestrator/journey/publishing.py`)을 보내고, `wk-monitoring`이 가명처리한 문구를 미리 번역해 `translations` 컨테이너에 저장한다(원문은 저장하지 않음). 요청은 최선 노력이라 발송에 실패해도 쓰기는 실패하지 않고, job-wake가 2\~10분 전에 바뀐 문서의 요청을 같은 MessageId로 다시 보낸다(2026-12-19 전, Functions 시절에는 Cosmos 변경 피드 트리거 `pretranslate_<source>`), 콘솔은 한국어 렌더 때 이를 먼저 읽는다. 저장 번역이 없는 문구만 브라우저 즉시 번역이 맡는다.
 
 ## 컨테이너
 
@@ -51,7 +51,6 @@ flowchart TB
     mock["Mock API<br/>(외부 기관 대역, 복제본 1)"]
     smoke["smoke / eval / ops Job"]
   end
-  legacy["Azure Functions Flex + Storage Queues<br/>(정지, 되돌리기용)"]
   foundry["Foundry Agent Service<br/>프롬프트 에이전트 + 모델"]
   apim["API Management<br/>AI 게이트웨이 (내부 모드)"]
   search["AI Search"]
@@ -93,8 +92,7 @@ flowchart TB
 | Officer Console | Container Apps internal `cae-int`(진입은 Application Gateway WAF v2) | 고객 콘솔(`/borrower` 사업자 선택 뒤 그 사업자 기준: `/apply?applicant_id=` 대출 신청, `/borrower/<신청인>` 신청 현황·상환 플랜·받은 안내·동의 관리·이의제기(최신 신청·최신 대출 기준, 2026-12-03), Easy Auth 모드에서는 CreditOfficer·CreditManager만 대리 진입(그 외 403, 2026-12-04), 데모 고정 역할 모드에서는 진입 통제만 받음 — 데모 비밀번호가 설정돼 있으면 심사역과 같은 데모 로그인 세션 필요), 신청 목록·탭형 상세 근거 열람, 승인/거절, 사후 재생(대기 항목 추심 승인·고객 응답·플랜 변경 승인·재조정 결정이 있으면 정지, 끝나면 재개·종료)·추심 제안 승인/수정/반려·플랜 변경 승인/반려·고객 응답 없이 계속·4주 잔고 전망, 공정성·이의제기 화면(심사역 사이드바 하단 `고객 콘솔 열기`), 시스템 상태 화면 `/system`(흐름도·에이전트별 신호·경보 조건·최근 예외, [운영](runbook/operate.md#시스템-상태-화면)) | Cosmos(읽기, 동의 명령 inbox `consent_commands`만 쓰기), Service Bus(시작·결정·명령 전송, pause 중에는 동의 명령만 inbox로 받고 그 밖의 쓰기는 503), Log Analytics 쿼리, Resource Health 읽기(시스템 상태 화면, 60초 프로세스 메모리 캐시) | Easy Auth(Entra, 리디렉션 URI는 게이트웨이 이름). 운영자 IP 제한은 WAF 규칙. `consoleAuthEnabled=false`면 데모 고정 역할. 콘솔 관리 ID `id-console`에 리소스 그룹 Monitoring Reader(시스템 상태 화면 조회, 읽기 전용) | `src/console/app.py`, `src/console/auth.py`, `src/console/system_*.py` |
 | Application Gateway WAF v2 | `snet-appgw`, 공용 IP `pip-agw-*`(DNS 레이블), WAF_v2 자동 확장 0–2 | HTTPS 종단(Key Vault 자체 서명 인증서), HTTP→HTTPS 영구 리디렉션, WAF 정책(Prevention, OWASP DRS 2.1, `allowOperatorOnly`), 백엔드 HTTPS·`/healthz` 프로브 | 없음 | 사용자 할당 ID `id-appgw-*`(Key Vault Secrets User) | `infra/modules/appgw.bicep`, `src/ops/appgw_cert.py` |
 | Journey Orchestrator(Service Bus 워커) | Container Apps internal `cae-int`, 앱 5개 `wk-journey`·`wk-agent-assemble`·`wk-agent-assess`(최대 4, R21)·`wk-consent`·`wk-monitoring`, KEDA Service Bus 스케일러로 0→N. 이미지 하나(`src/runtime/Dockerfile`)를 역할 인수로 나눔 | 신청 건별 상태 그래프([상태 그래프](#상태-그래프)), HITL 대기, 재시도·보상, 단계 계약 검증, 계량, 동의 수명주기, 사후 모니터링 핸들러 | Cosmos(상태의 원천, ETag 조건부 저장), Blob, Service Bus | Managed Identity(`id-orch`), KEDA는 `id-keda` | `src/runtime/worker.py`, `src/orchestrator/journey/graph.py`, `src/orchestrator/journey/driver.py`, `src/orchestrator/journey/consent_graph.py` |
-| job-wake | Container Apps Job internal `cae-int`(cron 1분) | 만기 타이머 발송, 발행 대기(outbox) 재전송, 낡은 실행 표시(30분) 재전송, 동의 inbox·동의 타이머 처리(버스와 무관), 사전 번역 요청 보충, 삭제 복구. 운영 작업 `outbox-pending`·`cutover`도 인수만 바꿔 실행 | Cosmos, Blob, Service Bus | Managed Identity(`id-orch`) | `src/orchestrator/journey/wake.py`, `infra/modules/wake-job.bicep` |
-| Functions(되돌리기용) | Azure Functions Flex Consumption `FC1`(`snet-functions`), 2026-12-19부터 정지 | 옛 Durable 오케스트레이터와 Storage 큐 트리거. 되돌리기 때만 다시 켠다([ADR-014](adr/ADR-014-servicebus-aca-runtime.md)) | Cosmos, Blob, Storage 큐 | Managed Identity(`id-orch`) | `src/orchestrator/function_app.py`, `infra/modules/functions.bicep` |
+| job-wake | Container Apps Job internal `cae-int`(cron 1분) | 만기 타이머 발송, 발행 대기(outbox) 재전송, 낡은 실행 표시(30분) 재전송, 동의 inbox·동의 타이머 처리(버스와 무관), 사전 번역 요청 보충, 삭제 복구. 운영 작업 `outbox-pending`도 인수만 바꿔 실행 | Cosmos, Blob, Service Bus | Managed Identity(`id-orch`) | `src/orchestrator/journey/wake.py`, `infra/modules/wake-job.bicep` |
 | Sandbox Group(선택) | ACA Sandboxes `sbx-amalend`(공개 프리뷰, 환경 미연결) | 분석가 `run_python` 계산(`ANALYST_CODE_RUNTIME=sandbox`일 때만, 기본 `foundry`) | 없음(egress Deny·Full·Enforced) | Managed Identity(`id-orch`, Sandbox Data Owner) | `src/agents/sandbox.py`, `infra/modules/sandbox-group.bicep` |
 | Policy Engine | Container Apps internal `cae-int` | 버전드 YAML 규칙으로 자격·한도·금리 구간 판정, reason code 반환(순수 함수) | 없음 | Managed Identity(`id-apps`), 환경 내부 ingress(`internal: true`) | `src/policy/app.py`, `src/policy/engine.py`, `src/policy/rules.py` |
 | Mock API | Container Apps internal `cae-int`(복제본 1) | 합성 원천 데이터 제공, 동의 발급·철회, 토큰 범위·만료·활성 상태 확인, 대출 후 흐름 재생과 장애 주입(`FAULT_MODE`) | 합성 데이터(시드로 생성), Blob `consent-authority`(ID별 상태) | Managed Identity(`id-mockapi`), 환경 내부 ingress, `MOCK_CONSENT_SECRET` | `src/mockapis/app.py`, `src/mockapis/consent.py`, `src/mockapis/postloan.py` |
@@ -133,32 +131,31 @@ flowchart TB
   subgraph vnet["Spoke VNet 192.168.0.0/16 (Korea Central)"]
     agents["snet-agents 192.168.0.0/24<br/>Foundry Agent"]
     pe["snet-pe 192.168.1.0/24<br/>Private Endpoint"]
-    fn["snet-functions 192.168.2.0/26<br/>Functions Flex (정지, 되돌리기용)"]
+    fn["snet-functions 192.168.2.0/26<br/>비어 있음(옛 Functions, 정리 대기)"]
     appsint["snet-apps-int 192.168.4.0/24<br/>cae-int (internal, 콘솔·워커 포함)"]
     appgwnet["snet-appgw 192.168.7.0/24<br/>Application Gateway WAF v2"]
     apimnet["snet-apim 192.168.6.0/27<br/>APIM (internal)"]
   end
   operator["운영자 IP"]
-  pe -->|Private DNS| data["Foundry·Cosmos·Storage·Search·KV·Service Bus·ACR·Functions"]
+  pe -->|Private DNS| data["Foundry·Cosmos·Storage·Search·KV·Service Bus·ACR"]
   operator -->|상시: HTTPS, WAF가 운영자 IP만 통과, 데모는 Easy Auth 꺼짐| appgwnet
-  operator -.->|배포 창: public 허용| fn
+  operator -.->|배포 창: Foundry·ACR public 허용| data
   appgwnet --> appsint
-  fn --> appsint
   agents --> apimnet
 ```
 
-평상시 모든 PaaS 리소스의 public network access는 꺼져 있고 Private Endpoint로만 접근한다. 운영자 데이터 평면 작업(배포·시드)에는 `operatorIp` 파라미터로 Functions·Foundry의 public access를 잠시 켜고 기본 거부 + 운영자 IP 허용을 적용한 뒤 작업이 끝나면 다시 끈다(`infra/modules/functions.bicep`: `publicNetworkAccess`는 `operatorIp`가 있을 때만 `Enabled`). ACR는 `az acr build` 에이전트가 IP 규칙 밖이라 빌드 창(`window open --acr`) 동안 IP 제한 없이 전체 공개(`defaultAction: Allow`)했다가 `window close`로 닫는다([ADR-004](adr/ADR-004-private-network-deploy-window.md)). 콘솔은 internal 환경 `cae-int`에 있어 VNet 밖에서 직접 닿지 않는다. 인터넷 진입은 공용 IP의 Application Gateway WAF v2 하나뿐이고(상시, 배포 창 토글과 무관), WAF 사용자 지정 규칙 `allowOperatorOnly`가 `CONSOLE_IP`(`window open`이 비어 있을 때만 설정) 밖의 요청을 막는다. Bicep(`infra/modules/appgw.bicep`의 `allowedIp`)은 IP를 하나만 받아, 손으로 더한 허용 IP는 다음 `azd provision`에서 사라진다. 비어 있으면 `192.0.2.0/32`만 허용해 fail-closed다. 게이트웨이는 Key Vault의 자체 서명 인증서(비밀 `appgw-console`)를 사용자 할당 ID로 읽고, 백엔드는 콘솔 FQDN으로 HTTPS 연결한다([ADR-011](adr/ADR-011-appgw-waf-entry.md); 데모 모드는 Easy Auth 꺼짐, [ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원). 진입·WAF 로그(`AGWAccessLogs`, `AGWFirewallLogs`)는 Log Analytics로 간다.
+평상시 모든 PaaS 리소스의 public network access는 꺼져 있고 Private Endpoint로만 접근한다. 운영자 데이터 평면 작업(배포·시드)에는 `operatorIp` 파라미터로 Foundry 계정의 public access를 잠시 켜고 기본 거부 + 운영자 IP 허용을 적용한 뒤 작업이 끝나면 다시 끈다(`infra/modules/foundry/account.bicep`: `publicNetworkAccess`는 `operatorIp`가 있을 때만 `Enabled`). ACR는 `az acr build` 에이전트가 IP 규칙 밖이라 빌드 창(`window open --acr`) 동안 IP 제한 없이 전체 공개(`defaultAction: Allow`)했다가 `window close`로 닫는다([ADR-004](adr/ADR-004-private-network-deploy-window.md)). 콘솔은 internal 환경 `cae-int`에 있어 VNet 밖에서 직접 닿지 않는다. 인터넷 진입은 공용 IP의 Application Gateway WAF v2 하나뿐이고(상시, 배포 창 토글과 무관), WAF 사용자 지정 규칙 `allowOperatorOnly`가 `CONSOLE_IP`(`window open`이 비어 있을 때만 설정) 밖의 요청을 막는다. Bicep(`infra/modules/appgw.bicep`의 `allowedIp`)은 IP를 하나만 받아, 손으로 더한 허용 IP는 다음 `azd provision`에서 사라진다. 비어 있으면 `192.0.2.0/32`만 허용해 fail-closed다. 게이트웨이는 Key Vault의 자체 서명 인증서(비밀 `appgw-console`)를 사용자 할당 ID로 읽고, 백엔드는 콘솔 FQDN으로 HTTPS 연결한다([ADR-011](adr/ADR-011-appgw-waf-entry.md); 데모 모드는 Easy Auth 꺼짐, [ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원). 진입·WAF 로그(`AGWAccessLogs`, `AGWFirewallLogs`)는 Log Analytics로 간다.
 
 | 서브넷 | 주소 | 위임 | 용도 |
 |---|---|---|---|
 | `snet-agents` | `192.168.0.0/24` | 예 | Foundry Agent Service 전용 |
 | `snet-pe` | `192.168.1.0/24` | 아니오 | Private Endpoint |
-| `snet-functions` | `192.168.2.0/26` | 예 | Functions Flex Consumption VNet 통합(2026-12-19부터 앱 정지, 되돌리기용) |
+| `snet-functions` | `192.168.2.0/26` | 예 | 비어 있음. 옛 Functions Flex Consumption VNet 통합 자리로, 운영 환경의 Function 앱을 지우기 전에 빼면 VNet 갱신이 실패해 남겨 둔다([Functions 제거 뒤 정리](runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)) |
 | `snet-apps-int` | `192.168.4.0/24` | 예 | internal Container Apps 환경(콘솔·Policy·Mock·Service Bus 워커·job-wake·Job) |
 | `snet-appgw` | `192.168.7.0/24` | 예 | Application Gateway WAF v2(`Microsoft.Network/applicationGateways` 위임(네트워크 격리 필수), `nsg-appgw`(GatewayManager·AzureLoadBalancer·Internet 80/443 허용; IP 제한은 WAF 사용자 지정 규칙)) |
 | `snet-apim` | `192.168.6.0/27` | 아니오 | APIM 내부 모드(게이트웨이 사설 IP, 공인 IP 없음) |
 
-주소·프리픽스는 `infra/modules/network.bicep`의 템플릿 값이다. 서브넷마다 Bicep이 소유한 NSG가 붙는다: `snet-appgw`는 `nsg-appgw`, `snet-apim`은 `nsg-apim`(APIM 관리·LB·VNet 443과 Storage·SQL·Key Vault·Monitor 아웃바운드), 나머지 네 서브넷은 `nsg-agents`·`nsg-pe`·`nsg-functions`·`nsg-apps-int`(사용자 규칙 없이 Azure 기본 규칙만: VNet·AzureLoadBalancer 인바운드 허용, 인터넷 인바운드 거부). 테넌트 정책이 NSG 없는 서브넷에 빈 NSG를 붙이지만 Bicep이 소유하지 않으면 프로비저닝마다 연결이 풀려 "NSG 없는 서브넷" 경고가 뜨므로 직접 둔다(2026-11-10). Private Endpoint·DNS zone은 `infra/modules/pe.bicep`와 `infra/modules/dns.bicep`로 리소스별(`infra/resources.bicep` 호출부)에 붙는다: Key Vault, Storage(blob/queue/table), Cosmos, AI Search, Foundry 계정, Service Bus, ACR, Functions.
+주소·프리픽스는 `infra/modules/network.bicep`의 템플릿 값이다. 서브넷마다 Bicep이 소유한 NSG가 붙는다: `snet-appgw`는 `nsg-appgw`, `snet-apim`은 `nsg-apim`(APIM 관리·LB·VNet 443과 Storage·SQL·Key Vault·Monitor 아웃바운드), 나머지 네 서브넷은 `nsg-agents`·`nsg-pe`·`nsg-functions`·`nsg-apps-int`(사용자 규칙 없이 Azure 기본 규칙만: VNet·AzureLoadBalancer 인바운드 허용, 인터넷 인바운드 거부). 테넌트 정책이 NSG 없는 서브넷에 빈 NSG를 붙이지만 Bicep이 소유하지 않으면 프로비저닝마다 연결이 풀려 "NSG 없는 서브넷" 경고가 뜨므로 직접 둔다(2026-11-10). Private Endpoint·DNS zone은 `infra/modules/pe.bicep`와 `infra/modules/dns.bicep`로 리소스별(`infra/resources.bicep` 호출부)에 붙는다: Key Vault, Storage(blob), Cosmos, AI Search, Foundry 계정, Service Bus, ACR.
 
 ## AI 게이트웨이
 

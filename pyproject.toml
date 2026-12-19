@@ -19,8 +19,6 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
   "pytest>=8.2",
-  "azure-functions==1.26.0",
-  "azure-functions-durable==1.7.0",
   "azure-identity==1.27.1",
   # Service Bus 런타임(src/runtime/bus.py) 테스트는 운영 이미지(requirements-runtime.txt)와 같은 배포판을 쓴다.
   "azure-servicebus==7.15.0",

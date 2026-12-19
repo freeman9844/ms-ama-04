@@ -34,6 +34,7 @@ from mockapis.demo import FlowStore
 from policy.app import create_app as create_policy_app
 from shared.consent_inbox import INBOX_CONTAINER
 from shared.contracts import USD_V1
+from tests.orchestrator.graph_driver import drive
 
 AS_OF = date(2026, 11, 2)
 SECRET = b"s" * 32
@@ -429,30 +430,32 @@ START = {
 }
 
 
-def test_full_journey_approved_end_to_end(deps, run_journey):
+def test_full_journey_approved_end_to_end(deps):
     approve = {**USD, "decision": "approve", "officer_id": "officer-1", "amount_cents": 500_000}
-    result, ctx = run_journey(START, journey_activities(with_deps(deps, agents=UnderwritingRunner())),
-                              [("event", approve)])
-    assert result == {"application_id": "app-1", "status": "approved"}
-    called = {c.name for c in ctx.calls}
-    # 승인은 동의 목적을 끝내지 않는다(대출 상환 때 끝낸다).
-    assert called == set(ACTIVITIES) - {"end_consent_purpose"}
-    final = ctx.saved[-1]
+    acts = journey_activities(with_deps(deps, agents=UnderwritingRunner()))
+    result, trace = drive(START, acts, [("event", approve)],
+                          on_save=lambda doc: acts["save_document"]({"container": "applications", "document": doc}))
+    assert (result["application_id"], result["status"]) == ("app-1", "approved")
+    called = {c.step for c in trace.calls}
+    # 승인은 동의 목적을 끝내지 않는다(대출 상환 때 끝낸다). 문서 저장은 단계가 아니라 드라이버 몫이다.
+    assert called == set(ACTIVITIES) - {"end_consent_purpose", "save_document"}
+    final = trace.saved[-1]
     assert final["policy"]["decision"] == "eligible"
     assert final["assembly"]["status"] == "complete"
     assert final["consent"]["consent_id"] in {doc["consent_id"] for (c, _), doc in deps.store.docs.items() if c == "consents"}
-    assert '"token":' not in json.dumps(ctx.saved)
+    token = trace.called("assemble_data")[0].payload["token"]
+    assert token and token not in json.dumps(trace.saved)
 
 
-def test_full_journey_sources_down_goes_incomplete(deps, mock_client, run_journey):
+def test_full_journey_sources_down_goes_incomplete(deps, mock_client):
     mock_client.post("/admin/faults", json={"mode": "unavailable"})
     decline = {**USD, "decision": "decline", "officer_id": "officer-1", "reason": "자료 미비"}
-    result, ctx = run_journey(START, journey_activities(deps), [("event", decline)])
+    result, trace = drive(START, journey_activities(deps), [("event", decline)])
     assert result["status"] == "declined"
-    final = ctx.saved[-1]
+    final = trace.saved[-1]
     assert final["assembly"]["status"] == "incomplete"
     assert "data_incomplete" in final["flags"]
-    assert not ctx.called("underwrite")
+    assert not trace.called("underwrite")
     (command,) = [d["command"] for (c, _), d in deps.store.docs.items() if c == INBOX_CONTAINER]
     assert (command["consent_id"], command["action"], command["purpose"]) == (
         final["consent"]["consent_id"], "purpose_end", "declined")

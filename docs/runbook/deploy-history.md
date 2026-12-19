@@ -1687,3 +1687,38 @@ python -m ops smoke
   - R21의 효과는 직전 회차 수준으로 대기 큐가 쌓여도 동시 실행을 8건 이하로 묶는 최악 상한입니다. 근거는 Durable 12-09 회차(`load-20261209004615`)입니다. 동시 8건에서 429는 60건이었고 `analyst_unavailable`은 0건이었습니다.
   - 상한에서 직접 검증하려면 복제본 목표가 4를 넘는 부하가 필요합니다. 아직 하지 않았습니다.
 - **끝 상태:** 창 닫힘. `SERVICEBUS_ENABLED=true`, `SERVICEBUS_DRAINING=false`. pause는 하지 않았습니다. App Gateway `agw-amalend`는 실행 중(`Running`)으로, 손대지 않았습니다.
+
+## 2026-12-19 main 배포와 fence 포함 pause·resume 리허설(PR #132 병합본, `4e6e154`)
+
+시각은 KST입니다. Functions 제거(T17) 전 마지막 배포입니다.
+
+- **배포:**
+  - 19:51 `ops window open --acr`.
+  - 19:52 `ops deploy runtime --provision`(provision 6분 19초, `runtime:20261219105231`). FENCED 플래그와 wake 환경 변수가 반영됐습니다.
+  - 이미지 재빌드(base 이미지 CVE 대응 `tdnf -y upgrade` 포함): `console:20261219110140`, `eval:20261219110450`, `mockapi:20261219110915`, `policy:20261219111149`.
+  - 20:14 `ops window close`.
+  - 20:14 `ops smoke` 성공(`job-smoke-60gfa8r`).
+- **T15 신청 정리:** job-smoke를 명령 재정의로 실행했습니다(`job-smoke-0j630dh`, Succeeded). 심사역 대기 중인 신청에 거절 결정(`officer_id` `ops-cleanup`)을 `journey` 큐로 보냈습니다.
+  - `t15-pause-a`: 이미 타이머로 `closed_no_decision` 상태였습니다.
+  - `t15-pause-b`: `withdrawn`.
+  - `t15-pause-c`: `awaiting_officer`에서 `declined`로 바뀌었습니다.
+  - 세 건 모두 `phase=done`입니다.
+- **pause(fence 포함):** 20:24:23 `ops pause` 시작, 1,856초 걸려 성공했습니다.
+  - DRAINING provision(20:25\~20:31, 5분 39초)
+  - 드레인: `job-wake-iyddfif`가 20:34:18에 `OUTBOX_PENDING 0`을 기록했습니다.
+  - FENCED provision(20:37\~20:44, 6분 51초)
+  - fence 대기 후 재확인
+  - 최종 provision(20:49\~20:55, 5분 38초)
+  - 20:55:18 네임스페이스 삭제
+  - DLQ 확인: 0건이라 거부 없이 진행됐습니다.
+  - fence 검증(`job-wake` 실행 템플릿 기준):
+    - 20:36\~20:42 실행은 `SERVICEBUS_ENABLED=true`와 FQDN을 가졌고, fence 전 마지막 실행은 20:42:21에 끝났습니다.
+    - 20:43부터 실행은 `SERVICEBUS_ENABLED=false`, FQDN 빈 값이었습니다.
+    - 모두 오류 없이 Succeeded였습니다.
+  - T15 회차(907초)보다 길어진 것은 FENCED provision과 fence 대기가 더해졌기 때문입니다.
+- **resume:** 20:57:47 `ops resume`(444초, provision 7분 12초) → 21:05 `ops smoke` 성공(`job-smoke-f4t63wf`, 277초).
+- **끝 상태:**
+  - 창 닫힘. `SERVICEBUS_ENABLED=true`, `SERVICEBUS_DRAINING=false`, `SERVICEBUS_FENCED=false`.
+  - 네임스페이스 `sb-gaz7yh2zic7zc`는 Premium·Active입니다.
+  - 함수 앱은 `Stopped`입니다.
+  - App Gateway `agw-amalend`는 실행 중(`Running`)입니다.

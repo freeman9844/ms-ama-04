@@ -47,7 +47,7 @@ def test_ops_identity_is_least_privilege():
         if found:
             grants[module["name"]] = {a or b for a, b in found}
     # 신청 제출(Service Bus·큐 보내기)·Cosmos 읽기·이미지 pull·텔레메트리 게시뿐이다. 모델·Key Vault·쓰기 권한 없음.
-    assert grants == {"storage-functions": {"queueSender"}, "servicebus": {"sbSender"}, "cosmos": {COSMOS_READER}, "acr": {"acrPull"},
+    assert grants == {"servicebus": {"sbSender"}, "cosmos": {COSMOS_READER}, "acr": {"acrPull"},
                       "monitoring": {"metricsPublisher"}}
 
 
@@ -76,12 +76,6 @@ def test_apps_and_jobs_export_otel(variant, kind, name, service, fastapi):
     assert (env.get("OTEL_PYTHON_FASTAPI_EXCLUDED_URLS") == "healthz") is fastapi
 
 
-def test_functions_service_name(variant):
-    site = variant.one("Microsoft.Web/sites", "func-")
-    settings = {s["name"]: s["value"] for s in site["properties"]["siteConfig"]["appSettings"]}
-    assert settings["OTEL_SERVICE_NAME"] == "orchestrator"
-
-
 def _shared_rules(exp) -> list[dict]:
     return [r for r in exp.of_type("Microsoft.Insights/scheduledQueryRules") if r["name"] != CAP_ALERT]
 
@@ -103,7 +97,7 @@ def test_alerts_and_workbook(variant):
     assert any("journey.step" in q for q in queries.values())
     assert any("policy.circuit" in q for q in queries.values())
     assert 'ResultCode == "429"' in queries["alert-gateway-throttle"]
-    assert "Success == false" in queries["alert-function-failures"]
+    assert queries["alert-runtime-exceptions"].startswith("AppExceptions") and "func-" not in queries["alert-runtime-exceptions"]
     windows = sorted(r["properties"]["windowSize"] for r in rules)
     assert windows == ["PT15M", "PT1H", "PT1H", "PT1H"]
     wb = variant.one("Microsoft.Insights/workbooks")
