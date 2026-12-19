@@ -253,3 +253,82 @@ def test_removed_slide_facts_kept():
 def test_no_bridge_to_removed_slide():
     main, _ = split(load()["slides"])
     assert [s["id"] for s in main if "다른 길" in notes_body(s)] == []
+
+
+TECH_DIFF_EVIDENCE = {
+    "LLM이 점수나 판정을 냄": "policy-engine",
+    "AI 의견을 그대로 노출": "grounded-opinion",
+    "모델이 경보를 마음대로 정함": "post-loan-monitoring",
+    "SaaS로 데이터가 밖으로 나감": "architecture",
+    "장애가 나면 블랙박스": "ops",
+}
+# 평가 기준: (본편, 부록) — closing은 둘을 이어 붙인 순서
+RUBRIC = {
+    "C1 사업 가치·문제 정의": ([("thesis", "why-now"), "solution", ("lender-value", "three-parties")], ["ap-scenes"]),
+    "B3 데모·실화면": ([("video-snackbox", "video-toyland"), "demo", ("console-cashflow", "console-evidence-decision"),
+                     ("video-postloan", "post-loan-watch"), "ops"], []),
+    "A1 아키텍처·확장성": (["architecture"], ["ap-network", "ap-components", ("ap-orchestration", "ap-orchestration-2")]),
+    "A2 기술 선택·트레이드오프": (["principles", "tech-diff", "ms-tech-summary"], [("ap-ms-compute", "ap-ms-foundry")]),
+    "A3 보안·책임 AI": (["policy-engine", "responsible-ai", "adoption"],
+                    ["ap-network", "ap-keyless", "ap-consent", "ap-limits"]),
+    "A4 구현 완성도": (["journey", "agents", ("demo", "console-evidence-decision")], ["ap-dev-process", "ap-iac"]),
+    "A5 운영·비용": (["ops", "lender-value"], ["ap-cost", "ap-iac"]),
+    "A6 AI 설계·평가": (["grounded-opinion", "post-loan-monitoring", "poc"], [("ap-quality", "ap-quality-2")]),
+    "A7 자율·오케스트레이션": (["principles", "journey", "agents"], [("ap-orchestration", "ap-orchestration-2")]),
+    "B6 · B7 · D 가치 요약·실전 원칙": (["summary", "ms-tech-summary", "closing"],
+                                  [("ap-dev-process", "ap-quality-2"), "ap-section-d"]),
+}
+TABLE_REFS = {  # (장 id, 첫 칸, 열 번호): 가리키는 장
+    ("summary", "1 · 문제와 기회", 1): [("video-intro", "why-now")],
+    ("summary", "2 · AMALend 해법", 1): [("solution", "before-after")],
+    ("summary", "3 · 실제로 돌아갑니다", 1): [("video-snackbox", "post-loan-watch")],
+    ("summary", "4 · 기술", 1): [("architecture", "ms-tech-summary")],
+    ("summary", "5 · 가치와 제안", 1): [("lender-value", "closing")],
+    ("why-hard", "성장 담당", 2): ["thesis", "market-gap", "lender-value"],
+    ("why-hard", "신용 위험 담당", 2): ["journey", "policy-engine", "responsible-ai"],
+    ("why-hard", "심사역", 2): [("demo", "console-evidence-decision"), "grounded-opinion"],
+    ("why-hard", "감사·규제", 2): ["console-evidence-decision", "responsible-ai"],
+    **{("tech-diff", row, 2): [sid] for row, sid in TECH_DIFF_EVIDENCE.items()},
+    **{("ap-rubric", c, 1): m for c, (m, _) in RUBRIC.items()},
+    **{("ap-rubric", c, 2): a for c, (_, a) in RUBRIC.items()},
+}
+INLINE_REFS = {"장면별 판정·사유 코드는 부록 ": "ap-scenes", "정책 서킷 브레이커는 프로세스 단위(한계 ": "ap-limits"}
+REF = re.compile(r"(?:부록\s*)?(A?\d+(?:–A?\d+)?)(?![\d%.,])")
+
+
+def pages(slides: list) -> dict[str, str]:
+    main, appendix = split(slides)
+    return {s["id"]: str(i) for i, s in enumerate(main, 1)} | {s["id"]: f"A{i}" for i, s in enumerate(appendix, 1)}
+
+
+def expect(tokens: list, pg: dict) -> list[str]:
+    return [f"{pg[t[0]]}–{pg[t[1]]}" if isinstance(t, tuple) else pg[t] for t in tokens]
+
+
+def refs(cell: str) -> list[str]:
+    return [m.group(1) for seg in cell.split("·") if (m := REF.match(seg.strip()))]
+
+
+def test_table_page_refs():
+    slides = load()["slides"]
+    pg, by_id = pages(slides), {s["id"]: s for s in slides}
+    rows = {(sid, r[0]): r for sid in {k[0] for k in TABLE_REFS}
+            for p in parts(by_id[sid]["body"]) if p["type"] == "table" for r in p["rows"]}
+    found = {k: refs(rows[k[:2]][k[2]]) for k in TABLE_REFS}
+    assert found == {k: expect(v, pg) for k, v in TABLE_REFS.items()}
+
+
+def test_closing_rubric_refs():
+    slides = load()["slides"]
+    pg = pages(slides)
+    closing = {s["id"]: s for s in slides}["closing"]
+    want = {c.replace("B6 · B7 · D", "B6·B7·D"): expect(m + a, pg) for c, (m, a) in RUBRIC.items()}
+    assert {r["criterion"]: refs(r["where"]) for r in closing["rubric"]} == want
+
+
+def test_appendix_inline_refs():
+    slides = load()["slides"]
+    pg, by_id = pages(slides), {s["id"]: s for s in slides}
+    assert f"대응표는 {pg['ap-rubric']}" in by_id["ap-divider"]["subtitle"]
+    text = "\n".join(t for s in slides for t in surface(s))
+    assert [p for p, sid in INLINE_REFS.items() if not re.search(re.escape(p + pg[sid]) + r"(?!\d)", text)] == []
