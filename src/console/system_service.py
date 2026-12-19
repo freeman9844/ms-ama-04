@@ -432,9 +432,10 @@ class SystemHealth:
         retried = 0
         match edge.source:
             case "dep":
-                role, _, target = edge.match.partition("|")
+                roles, _, target = edge.match.partition("|")
+                prefixes = tuple(roles.split(","))
                 picked = [r for r in rows["dependencies"]
-                          if _text(r.get("role")).lower().startswith(role) and target in _text(r.get("target")).lower()]
+                          if _text(r.get("role")).lower().startswith(prefixes) and target in _text(r.get("target")).lower()]
                 total, bad, p95 = _sum(picked)
                 retried = sum(_int(r.get("retried")) for r in picked)
             case "requests":
@@ -481,6 +482,11 @@ class SystemHealth:
                 picked = [r for r in rows["requests"] if _text(r.get("role")).lower().startswith(node.roles)]
                 total, bad, _ = _sum(picked)
                 needs = {"requests"}
+            elif node.outgoing:
+                # 이 노드가 한쪽 끝인 dep 화살표(호출자는 모두 워커 역할: Service Bus 수신·Cosmos·Foundry 등)를 센다.
+                related = [e for e in edges if e["source"] == "dependencies" and node.key in (e["src"], e["dst"])]
+                total, bad = sum(e["total"] for e in related), sum(e["failed"] for e in related)
+                needs = {"dependencies"}
             else:
                 related = [e for e in edges if e["source"] and (e["dst"] == node.key or (e["source"] == "appgw" and e["src"] == node.key))]
                 total, bad = sum(e["total"] for e in related), sum(e["failed"] for e in related)

@@ -209,7 +209,7 @@ def test_alert_target_covers_shared_alerts_with_known_nodes():
 
 def test_graph_is_consistent():
     keys = [n.key for n in NODES]
-    assert len(keys) == len(set(keys)) == 14
+    assert len(keys) == len(set(keys)) == 13
     assert {n.key for n in NODES if n.core} == {"console", "orchestrator", "apim", "foundry"}
     assert {n.key for n in NODES if n.pausable} == {"servicebus"}
     assert all(e.src in keys and e.dst in keys for e in EDGES)

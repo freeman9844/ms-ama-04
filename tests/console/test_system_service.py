@@ -15,11 +15,42 @@ def test_quiet_hour_is_no_data_not_ok():
     assert s.summary(1).data["badge"] is Level.GRAY
 
 def test_alert_met_raises_node_to_bad():
-    src = FakeSource(logs={"alert-function-failures": [{"failed": 3}],
-                           "requests": [{"role": "func-ama", "total": 100, "failed": 3}]})
+    src = FakeSource(logs={"alert-runtime-exceptions": [{"failed": 3}],
+                           "dependencies": [{"role": "wk-journey", "target": "cosmos-x.documents.azure.com", "total": 100, "failed": 0}]})
     s = SystemHealth(src, Links(None, None, None))
     assert s.flow(1).data["nodes"]["orchestrator"]["level"] is Level.BAD
     assert s.summary(1).data["alerts_met"] == 1 and s.summary(1).data["badge"] is Level.BAD
+
+
+def _runtime_resources(availability="Available"):
+    def res(kind, name):
+        return {"id": f"/x/{name}", "name": name, "type": kind, "availability": availability}
+    return [res("Microsoft.App/containerApps", "ca-console"), res("Microsoft.App/containerApps", "wk-journey"),
+            res("Microsoft.App/containerApps", "wk-agent-assess"), res("Microsoft.App/jobs", "job-wake"),
+            res("Microsoft.ServiceBus/namespaces", "sb-x"), res("Microsoft.CognitiveServices/accounts", "ais-x"),
+            res("Microsoft.ApiManagement/service", "apim-x")]
+
+
+def test_badge_is_ok_without_functions_app():
+    # Functions 앱(microsoft.web/sites func-*)이 없어도 Orchestrator(워커·job-wake)가 핵심 노드로 초록이 된다.
+    dep = [{"role": "wk-journey", "target": "sb-x.servicebus.windows.net", "total": 50, "failed": 0},
+           {"role": "job-wake", "target": "cosmos-x.documents.azure.com", "total": 60, "failed": 0}]
+    src = FakeSource(resources=_runtime_resources(),
+                     logs={"requests": [{"role": "console", "total": 100, "failed": 0}], "dependencies": dep})
+    s = SystemHealth(src, NONE)
+    node = s.flow(1).data["nodes"]["orchestrator"]
+    assert (node["level"], node["health"], node["total"]) == (Level.OK, "Available", 110)
+    assert s.summary(1).data["badge"] is Level.OK
+
+
+def test_orchestrator_level_follows_worker_dependencies():
+    # 리소스 상태를 모르면(Unknown) 워커가 부른 의존성 건수·실패율로 판정한다. 콘솔 호출은 세지 않는다.
+    dep = [{"role": "wk-agent-assess", "target": "ais-x.services.ai.azure.com", "total": 100, "failed": 3},
+           {"role": "console", "target": "cosmos-x.documents.azure.com", "total": 900, "failed": 0}]
+    nodes = SystemHealth(FakeSource(resources=_runtime_resources("Unknown"), logs={"dependencies": dep}),
+                         NONE).flow(1).data["nodes"]
+    assert (nodes["orchestrator"]["level"], nodes["orchestrator"]["total"]) == (Level.WARN, 100)
+    assert SystemHealth(FakeSource(resources=_runtime_resources("Unknown")), NONE).flow(1).data["nodes"]["orchestrator"]["level"] is Level.GRAY
 
 def test_slow_section_fails_alone():
     src = FakeSource(gates={"gateway": threading.Event()})
@@ -339,7 +370,7 @@ def test_dependencies_query_counts_retried_429_apart_from_final_failures():
 
 
 def test_dependency_edge_reports_retried_429_without_counting_them_as_failed():
-    dep = [{"role": "orchestrator", "target": "ais-x.services.ai.azure.com", "total": 4517, "failed": 20,
+    dep = [{"role": "wk-agent-assess", "target": "ais-x.services.ai.azure.com", "total": 4517, "failed": 20,
             "retried": 77, "p95_ms": 9000}]
     flow = SystemHealth(FakeSource(logs={"dependencies": dep}), NONE).flow(1).data
     edge = next(e for e in flow["edges"] if (e["src"], e["dst"]) == ("orchestrator", "foundry"))
@@ -376,8 +407,9 @@ def test_deployed_resource_names_match_exactly_one_node():
         "microsoft.network/applicationgateways": "agw-amalend",
         "microsoft.cognitiveservices/accounts": "ais-abc123def4567",
         "microsoft.keyvault/vaults": "kvabc123def4567",
+        "microsoft.app/jobs": "job-wake",
     }
-    storage = {"stfnabc123def4567": "queues", "stdatabc123def4567": "blob", "stagtabc123def4567": None}
+    storage = {"stdatabc123def4567": "blob", "stagtabc123def4567": None}
     for rtype, name in deployed.items():
         assert sum(1 for n in NODES if rtype in n.resource_types and name.startswith(n.name_prefixes)) == 1, name
     for name, key in storage.items():

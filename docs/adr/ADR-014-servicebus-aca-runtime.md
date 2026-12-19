@@ -91,7 +91,7 @@ pause 중에는 버스가 없어도 동의 철회·만료가 멈추면 안 된�
 
 ### 장점과 대가
 - 장점: 단계별 독립 확장(0→N→0 실측), 상태 그래프가 데이터·코드 상수로 드러남, Durable 재생 분기 제거, pause 중에도 동의 철회·만료가 계속된다.
-- 대가: 타이머·멱등·동시성을 직접 구현했다. 운영 절차가 늘었다(드레인·펜스 pause, resume 직후 콘솔 배포, 전환·되돌리기). 서킷 브레이커는 여전히 프로세스(워커 복제본) 단위다. `wk-monitoring`은 상태 기계 없이 옛 핸들러를 옮겼고, 콘솔 `/system` 흐름도는 아직 Orchestrator(`func-*`) 기준이다. 남은 공백은 [한계](../limitations.md#service-bus--aca-런타임-전환2026-12-19)에 있다.
+- 대가: 타이머·멱등·동시성을 직접 구현했다. 운영 절차가 늘었다(드레인·펜스 pause, resume 직후 콘솔 배포, 전환·되돌리기). 서킷 브레이커는 여전히 프로세스(워커 복제본) 단위다. `wk-monitoring`은 상태 기계 없이 옛 핸들러를 옮겼다. 콘솔 `/system` 흐름도의 Orchestrator 노드는 워커가 `AppRequests`를 내지 않아 워커·`job-wake`의 리소스 상태와 의존성 호출로 판정한다. 남은 공백은 [한계](../limitations.md#service-bus--aca-런타임-전환2026-12-19)에 있다.
 - Functions·Durable·Storage 큐 코드·Bicep과 `ops deploy orchestrator`·`ops cutover`는 T17에서 지웠다. `azd provision`은 증분 배포라 Azure의 Function 앱·Storage 큐·DNS zone 등은 따로 지운다([배포 런북](../runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)). `snet-functions`는 그 정리 뒤 Bicep에서 뺀다.
 
 ## 재검토 조건

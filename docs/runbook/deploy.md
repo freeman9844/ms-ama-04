@@ -185,6 +185,7 @@ Durable로 되돌리는 길은 T17에서 없앴습니다. Functions 앱 선언·
 | `pe-stfn<sfx>-queue`, `pe-stfn<sfx>-table` | `Microsoft.Network/privateEndpoints` |
 | Cosmos 컨테이너 `leases`(옛 변경 피드 트리거 리스) | `Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers` |
 | `privatelink.queue.core.windows.net`, `privatelink.table.core.windows.net`, `privatelink.azurewebsites.net`와 각 VNet 링크 `link-vnet` | `Microsoft.Network/privateDnsZones`, `.../virtualNetworkLinks` |
+| 경보 `alert-function-failures`(옛 `func-*` 실패 경보, `alert-runtime-exceptions`로 바뀜) | `Microsoft.Insights/scheduledQueryRules` |
 
 ```powershell
 $rg = '<rg>'; $st = 'stfn<sfx>'
@@ -213,6 +214,8 @@ foreach ($z in 'privatelink.queue.core.windows.net', 'privatelink.table.core.win
   az network private-dns link vnet delete -g $rg -z $z -n link-vnet --yes
   az network private-dns zone delete -g $rg -n $z --yes
 }
+
+az monitor scheduled-query delete -g $rg -n alert-function-failures --yes
 ```
 
 - `stfn<sfx>` 계정 자체는 남깁니다. 모의 제공기관 원장 컨테이너 `consent-authority`가 있습니다.

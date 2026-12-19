@@ -97,7 +97,7 @@ def test_alerts_and_workbook(variant):
     assert any("journey.step" in q for q in queries.values())
     assert any("policy.circuit" in q for q in queries.values())
     assert 'ResultCode == "429"' in queries["alert-gateway-throttle"]
-    assert "Success == false" in queries["alert-function-failures"]
+    assert queries["alert-runtime-exceptions"].startswith("AppExceptions") and "func-" not in queries["alert-runtime-exceptions"]
     windows = sorted(r["properties"]["windowSize"] for r in rules)
     assert windows == ["PT15M", "PT1H", "PT1H", "PT1H"]
     wb = variant.one("Microsoft.Insights/workbooks")
