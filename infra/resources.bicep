@@ -1029,7 +1029,7 @@ var workerEnv = concat(map(items(runtimeSettings), s => { name: s.key, value: s.
 var workers = [
   { name: names.wkJourney, role: 'journey', messageCount: 20, maxReplicas: 10, cpu: '0.5', memory: '1Gi', sources: [ { queue: 'journey' } ] }
   { name: names.wkAssemble, role: 'agent-assemble', messageCount: 2, maxReplicas: 10, cpu: '1', memory: '2Gi', sources: [ { queue: 'agent-assemble' } ] }
-  { name: names.wkAssess, role: 'agent-assess', messageCount: 2, maxReplicas: 20, cpu: '1', memory: '2Gi', sources: [ { queue: 'agent-assess' } ] }
+  { name: names.wkAssess, role: 'agent-assess', messageCount: 2, maxReplicas: 4, cpu: '1', memory: '2Gi', sources: [ { queue: 'agent-assess' } ] }
   { name: names.wkConsent, role: 'consent', messageCount: 10, maxReplicas: 3, cpu: '0.5', memory: '1Gi', sources: [ { queue: 'consent' } ] }
   { name: names.wkMonitoring, role: 'monitoring', messageCount: 5, maxReplicas: 5, cpu: '1', memory: '2Gi', sources: [
     { queue: 'grievances' }

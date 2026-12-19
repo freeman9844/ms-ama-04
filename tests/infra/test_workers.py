@@ -21,7 +21,8 @@ RUNTIME_COMMAND = ["/opt/venv/bin/python", "-m", "runtime"]
 WORKERS = [
     ("wk-journey", "journey", 20, 10, 0.5, "1Gi", [("journey", None)]),
     ("wk-agent-assemble", "agent-assemble", 2, 10, 1, "2Gi", [("agent-assemble", None)]),
-    ("wk-agent-assess", "agent-assess", 2, 20, 1, "2Gi", [("agent-assess", None)]),
+    # 복제본당 동시 2건 × 4 = 8건: Durable 동시성과 같고 APIM TPM 한도 안이다(R21).
+    ("wk-agent-assess", "agent-assess", 2, 4, 1, "2Gi", [("agent-assess", None)]),
     ("wk-consent", "consent", 10, 3, 0.5, "1Gi", [("consent", None)]),
     ("wk-monitoring", "monitoring", 5, 5, 1, "2Gi", [
         ("grievances", None), ("grievance-decisions", None), ("monitoring-replay", None),

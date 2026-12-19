@@ -459,7 +459,7 @@
     |---|---|---|---|
     | `wk-journey` | 20 | 10 | 0.5/1Gi |
     | `wk-agent-assemble` | 2 | 10 | 1/2Gi |
-    | `wk-agent-assess` | 2 | 20 | 1/2Gi |
+    | `wk-agent-assess` | 2 | 4(R21, 2026-12-19에 20에서 낮춤: 복제본당 2건 × 4 = 동시 8건) | 1/2Gi |
     | `wk-consent` | 10 | 3 | 0.5/1Gi |
     | `wk-monitoring` | 5 | 5 | 1/2Gi |
   - DLQ 경보(스펙 5.4): `servicebus.bicep`에 `Microsoft.Insights/metricAlerts` — 지표 `DeadletteredMessages`, 집계 Maximum, 임계 `> 0`, 5분 창, 기존 경보 action group(`monitoring.outputs`의 것) 연결. 네임스페이스와 함께 만들어지고 지워진다.
