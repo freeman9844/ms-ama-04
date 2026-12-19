@@ -108,6 +108,9 @@ def test_eval_model_overrides(fake_runner, monkeypatch):
     assert main(["eval", "--full-model", "MAI-Thinking-1"], runner=fake_runner(ENV), out=io.StringIO()) == 0
     assert seen["overrides"] == {"EVAL_FULL_MODEL": "MAI-Thinking-1"}
 
+    assert main(["eval", "--code-runtime", "sandbox"], runner=fake_runner(ENV), out=io.StringIO()) == 0
+    assert seen["overrides"] == {"ANALYST_CODE_RUNTIME": "sandbox"}
+
 
 def test_eval_without_models_keeps_suite_override(fake_runner, monkeypatch):
     seen = _capture_eval(monkeypatch)
