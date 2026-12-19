@@ -55,7 +55,8 @@ def render_content(sl, slide: dict, ctx: dict) -> None:
     _frame(sl, ctx["label"], ctx["page"], slide["title"], ctx["footer"], where)
     if slide.get("lead"):
         fitted_text(sl, 48, 106, 1184, 29, [slide["lead"]], 12, where=f"{where} 요지", color=C["gray"], pad=2)
-    for part, rect in layout_body(slide.get("body"), where=where):
+    bottom = S.BODY_BOTTOM if slide.get("value") else S.BAND_BOTTOM
+    for part, rect in layout_body(slide.get("body"), where=where, bottom=bottom):
         render_part(sl, part, rect, assets=ctx["assets"], where=f"{where} {part.get('type')}")
     if slide.get("value"):
         default = S.APPENDIX_VALUE_LABEL if ctx["appendix"] else S.ACT_VALUE_LABEL.get(slide.get("act"), "기술 가치")

@@ -134,9 +134,9 @@ DEFAULT_H = {"heading": 24, "tiles": 60, "steps": 96}
 MIN_PART_H = 24
 
 
-def _stack(parts: list, x: float, w: float, where: str) -> list:
+def _stack(parts: list, x: float, w: float, where: str, bottom: float) -> list:
     fixed = [p.get("h", DEFAULT_H.get(p.get("type"))) for p in parts]
-    room = S.BODY_BOTTOM - S.BODY_TOP - S.GAP * (len(parts) - 1)
+    room = bottom - S.BODY_TOP - S.GAP * (len(parts) - 1)
     free = [i for i, h in enumerate(fixed) if h is None]
     left = room - sum(h for h in fixed if h is not None)
     share = left / len(free) if free else 0
@@ -155,12 +155,12 @@ def _stack(parts: list, x: float, w: float, where: str) -> list:
     return out
 
 
-def layout_body(body, *, where: str) -> list:
+def layout_body(body, *, where: str, bottom: float = S.BODY_BOTTOM) -> list:
     if isinstance(body, dict):
         right_x = S.LEFT + S.COL_LEFT_W + S.COL_GAP
-        return (_stack(body.get("left", []), S.LEFT, S.COL_LEFT_W, where)
-                + _stack(body.get("right", []), right_x, S.COL_RIGHT_W, where))
-    return _stack(body or [], S.LEFT, S.WIDTH, where)
+        return (_stack(body.get("left", []), S.LEFT, S.COL_LEFT_W, where, bottom)
+                + _stack(body.get("right", []), right_x, S.COL_RIGHT_W, where, bottom))
+    return _stack(body or [], S.LEFT, S.WIDTH, where, bottom)
 
 
 def fit_image(img_w: int, img_h: int, box: tuple) -> tuple:

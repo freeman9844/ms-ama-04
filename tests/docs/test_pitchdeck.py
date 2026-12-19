@@ -87,6 +87,14 @@ def test_table_fills_assigned_height(tmp_path):
     assert heights[1] == heights[2] > heights[0]
 
 
+def test_body_extends_when_no_value_band(tmp_path):
+    slide = {**CONTENT, "body": [{"type": "table", "rows": [["a", "b"], ["1", "2"]]}]}
+    del slide["value"]
+    s = spec(tmp_path, [slide]).slides[0]
+    table = next(sh for sh in s.shapes if sh.has_table)
+    assert abs(table.top + sum(r.height for r in table.table.rows) - 672 * 9525) <= 3
+
+
 def test_parts_render_editable(tmp_path):
     body = {"left": [{"type": "steps", "items": [{"text": "분류", "role": "ai"}, {"text": "판정", "role": "code"},
                                                  {"text": "결정", "role": "human"}], "h": 96},
