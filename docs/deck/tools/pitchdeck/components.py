@@ -1,6 +1,7 @@
 """글 넘침 추정과 편집 가능한 텍스트·도형 기본 함수."""
 import math
 import unicodedata
+from pathlib import Path
 
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
@@ -127,3 +128,182 @@ def fitted_text(slide, x, y, w, h, paragraphs: list[str], size: float, *, where:
     shown = [f"• {p}" for p in paragraphs] if bullets else paragraphs
     s = fit_size(shown, w, h, size, where=where, pad=pad)
     return add_text(slide, x, y, w, h, paragraphs, s, bullets=bullets, pad=pad, **kw)
+
+# ── body 배치 ─────────────────────────────────────────────
+DEFAULT_H = {"heading": 24, "tiles": 60, "steps": 96}
+MIN_PART_H = 24
+
+
+def _stack(parts: list, x: float, w: float, where: str) -> list:
+    fixed = [p.get("h", DEFAULT_H.get(p.get("type"))) for p in parts]
+    room = S.BODY_BOTTOM - S.BODY_TOP - S.GAP * (len(parts) - 1)
+    free = [i for i, h in enumerate(fixed) if h is None]
+    left = room - sum(h for h in fixed if h is not None)
+    share = left / len(free) if free else 0
+    if left < 0 or (free and share < MIN_PART_H):
+        raise DeckBuildError(f"{where}: 몸통 높이가 모자랍니다")
+    out, y = [], S.BODY_TOP
+    for part, h in zip(parts, fixed):
+        h = share if h is None else h
+        if part.get("type") == "row":
+            kids = part["parts"]
+            kw = (w - S.ROW_GAP * (len(kids) - 1)) / len(kids)
+            out += [(kid, (x + i * (kw + S.ROW_GAP), y, kw, h)) for i, kid in enumerate(kids)]
+        else:
+            out.append((part, (x, y, w, h)))
+        y += h + S.GAP
+    return out
+
+
+def layout_body(body, *, where: str) -> list:
+    if isinstance(body, dict):
+        right_x = S.LEFT + S.COL_LEFT_W + S.COL_GAP
+        return (_stack(body.get("left", []), S.LEFT, S.COL_LEFT_W, where)
+                + _stack(body.get("right", []), right_x, S.COL_RIGHT_W, where))
+    return _stack(body or [], S.LEFT, S.WIDTH, where)
+
+
+def fit_image(img_w: int, img_h: int, box: tuple) -> tuple:
+    bx, by, bw, bh = box
+    k = min(bw / img_w, bh / img_h)
+    w, h = img_w * k, img_h * k
+    return (bx + (bw - w) / 2, by + (bh - h) / 2, w, h)
+
+
+# ── 부품 ──────────────────────────────────────────────────
+BOX_STYLE = {"plain": ("pale", "line", "dark"), "value": ("mint", "teal", "teal"), "warn": ("cream", "amber", "brown")}
+STEP_ROLE = {"ai": ("mint", "teal"), "code": ("dark", "white"), "human": ("cream", "brown"), "neutral": ("pale", "ink")}
+TILE_STYLE = {"cream": ("cream", "amber"), "mint": ("mint", "teal")}
+CELL_PAD = 4
+TABLE_PT = 9.8
+
+
+def _c(name: str) -> str:
+    return S.C[name]
+
+
+def _picture(slide, path: Path, box: tuple, where: str) -> None:
+    if not path.is_file():
+        raise DeckBuildError(f"{where}: 그림 파일이 없습니다 {path.name}")
+    from pptx.parts.image import Image
+    x, y, w, h = fit_image(*Image.from_file(str(path)).size, box)
+    slide.shapes.add_picture(str(path), px(x), px(y), px(w), px(h))
+
+
+def _heading(slide, part, rect, where, assets):
+    x, y, w, h = rect
+    fitted_text(slide, x, y, w, h, [part["text"]], 12, where=where, color=_c("dark"), bold=True, pad=2)
+
+
+def _box(slide, part, rect, where, assets):
+    x, y, w, h = rect
+    fill, line, title_c = (_c(k) for k in BOX_STYLE[part.get("style", "plain")])
+    add_box(slide, x, y, w, h, fill=fill, line=line, shape=MSO_SHAPE.ROUNDED_RECTANGLE).adjustments[0] = 0.04
+    top = y
+    if part.get("title"):
+        fitted_text(slide, x, y + 2, w, 34, [part["title"]], 12, where=f"{where} 제목", color=title_c,
+                    bold=True, pad=6)
+        top = y + 32
+    items = part.get("items")
+    paras = items if items else ([part["text"]] if part.get("text") else [])
+    if paras:
+        fitted_text(slide, x, top, w, y + h - top, paras, 10, where=where, color=_c("ink"), bullets=bool(items))
+
+
+def _cell_border(cell, color: str) -> None:
+    tc_pr = cell._tc.get_or_add_tcPr()
+    for tag in ("a:lnL", "a:lnR", "a:lnT", "a:lnB"):
+        ln = tc_pr.makeelement(qn(tag), {"w": "9525"})
+        fill = ln.makeelement(qn("a:solidFill"), {})
+        fill.append(fill.makeelement(qn("a:srgbClr"), {"val": color}))
+        ln.append(fill)
+        tc_pr.append(ln)
+
+
+def _row_heights(rows: list, widths: list, size: float) -> list:
+    return [max(count_lines(str(c), cw - 2 * CELL_PAD, size) for c, cw in zip(r, widths))
+            * em_px(size) * S.LINE + 2 * CELL_PAD for r in rows]
+
+
+def _table(slide, part, rect, where, assets):
+    x, y, w, h = rect
+    rows = part["rows"]
+    ratio = part.get("widths") or [1] * len(rows[0])
+    widths = [w * r / sum(ratio) for r in ratio]
+    size = TABLE_PT
+    while sum(_row_heights(rows, widths, size)) > h:
+        if size <= S.MIN_PT:
+            raise DeckBuildError(f"{where}: 표가 넘칩니다")
+        size = max(S.MIN_PT, round(size - S.STEP_PT, 2))
+    heights = _row_heights(rows, widths, size)
+    shape = slide.shapes.add_table(len(rows), len(widths), px(x), px(y), px(w), px(sum(heights)))
+    table = shape.table
+    table.first_row = True
+    table.horz_banding = False
+    for j, cw in enumerate(widths):
+        table.columns[j].width = px(cw)
+    for i, (row, rh) in enumerate(zip(rows, heights)):
+        table.rows[i].height = px(rh)
+        for j, value in enumerate(row):
+            cell = table.cell(i, j)
+            cell.margin_left = cell.margin_right = cell.margin_top = cell.margin_bottom = px(CELL_PAD)
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = RGBColor.from_string(
+                _c("dark") if i == 0 else (_c("white") if i % 2 else _c("pale")))
+            tf = cell.text_frame
+            tf.word_wrap = True
+            run = tf.paragraphs[0].add_run()
+            run.text = str(value)
+            set_font(run, size, _c("white") if i == 0 else _c("ink"), bold=i == 0)
+            _cell_border(cell, _c("line"))
+
+
+def _steps(slide, part, rect, where, assets):
+    x, y, w, h = rect
+    items, arrow = part["items"], 24
+    bw = (w - arrow * (len(items) - 1)) / len(items)
+    for i, item in enumerate(items):
+        fill, color = (_c(k) for k in STEP_ROLE[item.get("role", "neutral")])
+        bx = x + i * (bw + arrow)
+        fitted_text(slide, bx, y, bw, h, [item["text"]], 10.5, where=f"{where} {i + 1}단계", color=color,
+                    bold=True, align="c", anchor="m", fill=fill, pad=6, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
+        if i:
+            add_text(slide, bx - arrow, y, arrow, h, ["→"], 14, color=_c("gray"), bold=True, align="c",
+                     anchor="m", pad=0)
+
+
+def _screen(slide, part, rect, where, assets):
+    x, y, w, h = rect
+    fitted_text(slide, x, y, w, 31, [part.get("caption", "")], 10, where=f"{where} 캡션", color=_c("white"),
+                bold=True, fill=_c("dark"), anchor="m", pad=6)
+    add_box(slide, x, y + 31, w, h - 31, fill=_c("white"), line=_c("line"))
+    _picture(slide, assets / part["file"], (x + 4, y + 35, w - 8, h - 39), where)
+
+
+def _tiles(slide, part, rect, where, assets):
+    x, y, w, h = rect
+    items = part["items"]
+    fill, line = (_c(k) for k in TILE_STYLE[part.get("style", "cream")])
+    tw = (w - S.GAP * (len(items) - 1)) / len(items)
+    for i, item in enumerate(items):
+        tx = x + i * (tw + S.GAP)
+        add_box(slide, tx, y, tw, h, fill=fill, line=line)
+        fitted_text(slide, tx, y + 2, tw, 32, [item["value"]], 14, where=f"{where} {i + 1}값", color=_c("dark"),
+                    bold=True, align="c", pad=4)
+        fitted_text(slide, tx, y + 30, tw, h - 30, [item["label"]], 10, where=f"{where} {i + 1}설명",
+                    color=_c("gray"), align="c", pad=4)
+
+
+def _image(slide, part, rect, where, assets):
+    _picture(slide, assets / part["file"], rect, where)
+
+
+PARTS = {"heading": _heading, "box": _box, "table": _table, "steps": _steps, "screen": _screen,
+         "tiles": _tiles, "image": _image}
+
+
+def render_part(slide, part: dict, rect: tuple, *, assets: Path, where: str) -> None:
+    kind = part.get("type")
+    if kind not in PARTS:
+        raise DeckBuildError(f"{where}: 알 수 없는 부품 {kind!r}")
+    PARTS[kind](slide, part, rect, where, assets)

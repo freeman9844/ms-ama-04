@@ -4,9 +4,10 @@ from pathlib import Path
 import pytest
 import yaml
 from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from pitchdeck import DeckBuildError, build
-from pitchdeck.components import count_lines, fit_size
+from pitchdeck.components import count_lines, fit_image, fit_size, layout_body
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "docs" / "deck" / "assets"
@@ -55,3 +56,36 @@ def test_fit_shrinks_then_fails():
 def test_fit_wraps_on_spaces():
     # 폭 6em에 4em 어절: 글자 폭 합(17.65em)으로는 3줄이지만 어절 단위로는 4줄
     assert count_lines("가나다라 마바사아 자차카타 파하가나", 6 * 16, 12) == 4
+
+
+def test_layout_two_columns_split_free_height():
+    body = {"left": [{"type": "heading", "text": "a", "h": 24}, {"type": "box", "title": "b", "text": "c"}],
+            "right": [{"type": "row", "parts": [{"type": "box", "title": "x", "text": "y"}] * 2}]}
+    rects = [r for _, r in layout_body(body, where="t")]
+    assert rects[0] == (48, 150, 470, 24) and rects[1] == (48, 186, 470, 414)
+    assert rects[2] == (538, 150, 339, 450) and rects[3] == (893, 150, 339, 450)
+
+
+def test_fit_image_keeps_aspect():
+    assert fit_image(2000, 500, (0, 0, 400, 400)) == (0, 150, 400, 100)
+    assert fit_image(500, 2000, (0, 0, 400, 400)) == (150, 0, 100, 400)
+
+
+def test_table_overflow_names_slide(tmp_path):
+    rows = [["장면", "설명"]] + [["O1", "정산 대사 0.98 이상 · 현금 전환 10일 이내 " * 3]] * 20
+    bad = {**CONTENT, "id": "tbl", "body": [{"type": "table", "rows": rows, "h": 200}]}
+    with pytest.raises(DeckBuildError, match="2장 tbl table"):
+        spec(tmp_path, [CONTENT, bad])
+
+
+def test_parts_render_editable(tmp_path):
+    body = {"left": [{"type": "steps", "items": [{"text": "분류", "role": "ai"}, {"text": "판정", "role": "code"},
+                                                 {"text": "결정", "role": "human"}], "h": 96},
+                     {"type": "tiles", "style": "cream", "items": [{"value": "약 2.9분", "label": "p95"}] * 2}],
+            "right": [{"type": "screen", "file": "console-tab-policy.png", "caption": "정책 탭"}]}
+    s = spec(tmp_path, [{**CONTENT, "body": body}]).slides[0]
+    kinds = {sh.shape_type for sh in s.shapes}
+    assert MSO_SHAPE_TYPE.PICTURE in kinds
+    code = next(sh for sh in s.shapes if sh.has_text_frame and sh.text_frame.text == "판정")
+    assert str(code.fill.fore_color.rgb) == "0B3C49"
+    assert any(sh.has_text_frame and sh.text_frame.text == "정책 탭" for sh in s.shapes)
