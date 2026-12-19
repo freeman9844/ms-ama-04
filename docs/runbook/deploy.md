@@ -174,7 +174,7 @@ Durable로 되돌리는 길은 T17에서 없앴습니다. Functions 앱 선언·
 
 ### Functions 제거 뒤 남은 리소스 정리
 
-`azd provision`은 증분 배포라 Bicep에서 뺀 리소스를 Azure에서 지우지 않습니다. T17 뒤 처음 프로비저닝하고 `ops smoke`가 통과하면 아래 리소스를 직접 지웁니다. `<sfx>`는 리소스 이름 접미사(예: `stfn<sfx>`), `<rg>`는 `AZURE_RESOURCE_GROUP`입니다. Storage 데이터 평면은 운영자 PC에서 닿지 않으므로 큐·테이블·컨테이너는 ARM(관리 평면)으로 지웁니다. 이 절차는 아직 실행하지 않았습니다.
+`azd provision`은 증분 배포라 Bicep에서 뺀 리소스를 Azure에서 지우지 않습니다. T17 뒤 처음 프로비저닝하고 `ops smoke`가 통과하면 아래 리소스를 직접 지웁니다. `<sfx>`는 리소스 이름 접미사(예: `stfn<sfx>`), `<rg>`는 `AZURE_RESOURCE_GROUP`입니다. Storage 데이터 평면은 운영자 PC에서 닿지 않으므로 큐·테이블·컨테이너는 ARM(관리 평면)으로 지웁니다. 2026-12-19에 실행했습니다([실행 기록](deploy-history.md)).
 
 | 리소스 | 종류 |
 |--------|------|
@@ -215,7 +215,7 @@ foreach ($z in 'privatelink.queue.core.windows.net', 'privatelink.table.core.win
   az network private-dns zone delete -g $rg -n $z --yes
 }
 
-az monitor scheduled-query delete -g $rg -n alert-function-failures --yes
+az resource delete -g $rg -n alert-function-failures --resource-type Microsoft.Insights/scheduledQueryRules
 ```
 
 - `stfn<sfx>` 계정 자체는 남깁니다. 모의 제공기관 원장 컨테이너 `consent-authority`가 있습니다.
