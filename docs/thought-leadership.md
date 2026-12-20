@@ -5,17 +5,17 @@ English: [thought-leadership.en.md](thought-leadership.en.md)
 ## Azure에서 현금흐름 대출 에이전트를 구축하며 얻은 7가지 설계 원칙
 
 > **저자:** 이정운
-> **최종 수정일:** 2026-12-09
-> **상태:** 발행본(v1.3, 2026-12-09 부하 수치 갱신·업종 공정성 통제 측정 반영) · 웹 게시: <https://freeman9844.github.io/ms-ama-04/ko/white-paper/>
+> **최종 수정일:** 2026-12-20
+> **상태:** 발행본(v1.4, 2026-12-19 Service Bus·Container Apps 런타임 전환 반영) · 웹 게시: <https://freeman9844.github.io/ms-ama-04/ko/white-paper/>
 > **형식:** 아키텍처 지침(백서)
 > **대상 독자:** 금융권 고객과 에이전트 시스템을 설계하는 클라우드·솔루션 아키텍트, 그 설계를 검토하는 리스크·엔지니어링 책임자
-> **v1.3 변경:** 지연·건당 비용·고정비를 2026-12-09 USD 부하(`ops/reports/load-20261209004615/report.md`)로 갱신하고 11/30 → 12/09 비용 변화(건당 AI는 `gpt-5.6-sol` 입력 증가, 고정비는 Service Bus Premium 재개)를 적었으며, 원칙 7에 업종 공정성 경보의 통제 측정(`ops/reports/fairness-mediation-20261209/report.md`)을 반영했다. 이전 v1.2 변경: 원칙 1과 결정 경로 다이어그램을 실제 fail-closed 구현(`src/agents/underwriting.py`, `src/orchestrator/journey/graph.py`)과 일치시켰고, 원칙 2에 사전 동의(`aa-v1`) 일정 자동 조정([ADR-013](adr/ADR-013-agent-autonomy-mapping.md))을 반영했으며, 원칙 5의 건당 AI 비용 상승 원인을 부하 원시 지표 기준 모델·재시도 분해로 채웠다. v1.1 변경: 2026-11-29 USD 단일 상품 전환 및 원화(KRW) 데이터 삭제([ADR-012](adr/ADR-012-usd-only-english-i18n.md)).
+> **v1.4 변경:** 2026-12-19 오케스트레이션을 Durable Functions(Flex Consumption)에서 Service Bus Premium 큐·토픽 + Container Apps 워커 + Cosmos DB 상태 기계로 옮긴 것([ADR-014](adr/ADR-014-servicebus-aca-runtime.md))을 2장 구성표와 원칙 6에 반영했다. 원칙 6에는 전환 뒤 자동 확장이 게이트웨이 토큰 한도를 넘긴 사례와 그 상한(R21)을 더했다. 지연·건당 비용은 전환 뒤 USD 부하(`ops/reports/load-20261219022222/report.md`)로 갱신했다. 이전 v1.3 변경: 지연·비용을 2026-12-09 USD 부하로 갱신하고 원칙 7에 업종 공정성 경보의 통제 측정(`ops/reports/fairness-mediation-20261209/report.md`)을 반영했다. v1.2 변경: 원칙 1·결정 경로 다이어그램을 실제 fail-closed 구현(`src/agents/underwriting.py`, `src/orchestrator/journey/graph.py`)과 맞추고, 원칙 2에 사전 동의(`aa-v1`) 일정 자동 조정([ADR-013](adr/ADR-013-agent-autonomy-mapping.md)), 원칙 5에 건당 AI 비용 상승의 모델·재시도 분해를 더했다. v1.1 변경: 2026-11-29 USD 단일 상품 전환 및 원화(KRW) 데이터 삭제([ADR-012](adr/ADR-012-usd-only-english-i18n.md)).
 
 ## 요약
 
 소상공인 운전자금 대출은 재무제표 대신 은행 거래·세금 신고·결제 플랫폼 정산 흐름으로 심사할 수 있다. 어려운 것은 모델이 아니다. "에이전트가 심사한다"를 신용 통제, 공정 추심 규칙, 감사인의 질문과 양립시키는 일이다.
 
-우리는 Case Study 18 "Agentic Cash-Flow Lending"의 참조 구현을 Azure Korea Central에 배포했다. 현재 구성은 Microsoft Foundry 프롬프트 에이전트 9개와 결정적 데이터 수집 단계다. Durable Functions가 대출 여정을 조율하고, 콘솔에서도 심사역 질의와 번역에 에이전트를 쓴다. 아래 실측은 각 보고서 작성 당시의 구성과 합성 표본을 기준으로 한다. 현행 심사·조기경보·분류 품질은 USD 평가에서, 지연·건당 비용은 2026-12-09 USD 부하 시험(48건)에서, 공정성은 12월 USD 부하 세 회차와 그 매개 분석에서 인용한다. 처음 설계의 여러 결정이 측정을 통과하지 못했고, 이 글은 그 변경에서 7가지 원칙을 뽑았다. 원칙마다 근거 산출물과 적용하지 말아야 할 때를 함께 적는다.
+우리는 Case Study 18 "Agentic Cash-Flow Lending"의 참조 구현을 Azure Korea Central에 배포했다. 현재 구성은 Microsoft Foundry 프롬프트 에이전트 9개와 결정적 데이터 수집 단계다. 대출 여정은 Azure Service Bus Premium 큐·토픽과 Azure Container Apps 워커가 단계별로 나눠 처리하고, 신청별 상태 기계는 Cosmos DB에 둔다(2026-12-19 Durable Functions에서 전환, [ADR-014](adr/ADR-014-servicebus-aca-runtime.md)). 콘솔에서도 심사역 질의와 번역에 에이전트를 쓴다. 아래 실측은 각 보고서 작성 당시의 구성과 합성 표본을 기준으로 한다. 현행 심사·조기경보·분류 품질은 USD 평가에서, 지연·건당 비용은 전환 뒤 2026-12-19 USD 부하 시험(48건, Durable 마지막 회차 2026-12-09와 비교)에서, 공정성은 12월 USD 부하 세 회차와 그 매개 분석에서 인용한다. 처음 설계의 여러 결정이 측정을 통과하지 못했고, 이 글은 그 변경에서 7가지 원칙을 뽑았다. 원칙마다 근거 산출물과 적용하지 말아야 할 때를 함께 적는다.
 
 | # | 원칙 | 한 줄 근거 |
 |---|---|---|
@@ -24,7 +24,7 @@ English: [thought-leadership.en.md](thought-leadership.en.md)
 | 3 | 가드레일은 프롬프트가 아니라 도구와 코드에 둔다 | 연락 횟수·연락 시간·스크립트 enum·숫자 근거를 도구 핸들러가 강제한다 |
 | 4 | 에이전트 보고와 코드 판정의 불일치를 계측한다 | 트레이스 161건 중 `complete` 보고는 17건이었고, 원인은 모델이 아니라 우리 입력이었다 |
 | 5 | AI 게이트웨이는 실제 경로의 건당 비용으로 평가한다 | 별도 부하 시험에서 신청당 추정 AI 비용은 직접 호출 $0.0589, 게이트웨이 경유 $0.0939였다 |
-| 6 | 비동기 경로는 IaC가 아니라 배포된 라우팅까지 검증한다 | Bicep 배포는 성공했지만 두 구독의 규칙이 0개가 되어 재생 메시지가 모두 버려졌다 |
+| 6 | 비동기 경로는 IaC가 아니라 배포된 라우팅까지 검증한다 | Bicep 배포는 성공했지만 두 구독의 규칙이 0개가 되어 재생 메시지가 모두 버려졌다. 런타임 전환 뒤에는 자동 확장이 신용 평가를 동시 14건으로 늘려 게이트웨이 토큰 한도에 걸렸다 |
 | 7 | 수치 옆에 "증명하지 못한 것"을 같이 쓴다 | USD 조기경보 평균 리드 67.9일은 합성 900경로·결정적 탐지기 값이고 시나리오 구성에 따라 14.2\~89.2일로 갈린다. 같은 기준의 정밀도는 0.354, 무충격 경로 오경보율은 0.396이었다 |
 
 **근거 범위.** 이 글의 수치는 모두 이 저장소의 참조 구현을 Azure Korea Central에 배포해 잰 값이다. 데이터는 Mock API(마이데이터·홈택스·PG 대역)와 합성 셀러 데이터이므로 실제 고객 성과가 아니다. 수치마다 원 보고서 경로를 적었고, USD 전환 전에 잰 값은 그렇게 표시했다.
@@ -37,12 +37,12 @@ English: [thought-leadership.en.md](thought-leadership.en.md)
 
 | 과제 목표 | 데모가 잰 값(합성 데이터) | 판단 |
 |---|---|---|
-| 취급 비용 60% 절감 | 월 1,000건 기준 기술 비용 약 $1.48/건(USD 48건, 2026-12-09: 건당 AI $0.2804 + 월 고정비 $1,195.40 ÷ 1,000). 고정비에는 켜 둔 Service Bus Premium이 들어 있다. 이력: 11/30 $1.04/건 | 기술 비용은 작다. 심사역 인건비를 재지 않아 60% 절감은 미검증 |
-| 심사 2주 → 48시간 | 접수 → 심사역 대기열 p95 2.9분(USD 48건, 48/48 도달, 2026-12-09). 이력: 11/30 3.5분(도달 46건, 2건은 독립 검토를 두 번 다 통과하지 못해 `failed`로 멈췄다(fail-closed)) | 자동화 구간이 예산을 막지 않는다는 근거일 뿐, 전체 처리 시간은 미검증 |
+| 취급 비용 60% 절감 | 월 1,000건 기준 기술 비용 약 $1.50/건(USD 48건, 2026-12-19 전환 뒤: 건당 AI $0.2430 + 월 고정비 $1,253.15 ÷ 1,000). 고정비는 전환 전 창(2026-12-11\~17)이라 Functions always ready가 들어 있고 워커 비용은 빠져 있다. 이력: 12/09 Durable $1.48/건, 11/30 $1.04/건 | 기술 비용은 작다. 심사역 인건비를 재지 않아 60% 절감은 미검증 |
+| 심사 2주 → 48시간 | 접수 → 심사역 대기열 p95 2.7분(USD 48건, 48/48 도달, 2026-12-19 전환 뒤 재측정). 이력: 12/09 Durable 2.9분, 11/30 3.5분(도달 46건, 2건은 독립 검토를 두 번 다 통과하지 못해 `failed`로 멈췄다(fail-closed)) | 자동화 구간이 예산을 막지 않는다는 근거일 뿐, 전체 처리 시간은 미검증 |
 | 채무불이행 60\~90일 전 경보 | USD 결정적 탐지기 백테스트(합성 900경로, 첫 미납 258건): watch 이상 258/258 탐지·평균 리드 67.9일(중앙값 67일)·정밀도 0.354, high 이상 246/258·30.0일·0.891. USD 단계 평가(장면 10개): 두 모델 모두 단계 일치 100% | 평균은 범위 안이지만 시나리오와 충격 시점에 좌우된다(충격 시점 0·28·56일 늦춤별 75.1·64.1·64.7일). 일찍 잡을수록 오경보가 많다(무충격 오경보율 watch 0.396, high 0.0). 탐지기만 쟀고 에이전트 조정과 실제 부도 이력은 재지 않았다 |
 | 신용비용 100bp 절감 | 직접 측정 불가 | 간접 근거만 있음 |
 
-출처: [비즈니스 케이스](business-case.md), `ops/reports/load-20261209004615/report.md`(이력 `ops/reports/load-20261130104720/report.md`), `eval/reports/usd-lead-20261202113554/report.md`, `eval/reports/job-eval-5qk0rop/report.md`.
+출처: [비즈니스 케이스](business-case.md), [비용 모델](cost-model.md), `ops/reports/load-20261219022222/report.md`(이력 `ops/reports/load-20261209004615/report.md`·`ops/reports/load-20261130104720/report.md`), `eval/reports/usd-lead-20261202113554/report.md`, `eval/reports/job-eval-5qk0rop/report.md`.
 
 에이전트 아키텍처의 공개 지침은 대부분 오케스트레이션 패턴을 다룬다. 에이전트 출력이 규제 대상 결정 경로에 놓일 때 누가 피해를 입고, 누가 서명하며, 감사인에게 무엇을 증명할 수 있는지는 덜 쓰였다. 이 글은 그 빈자리를 다룬다.
 
@@ -56,11 +56,11 @@ English: [thought-leadership.en.md](thought-leadership.en.md)
 
 | 관심사 | Azure 서비스 | 역할 |
 |---|---|---|
-| 오케스트레이션 | Azure Functions(Flex Consumption) + Durable Functions | 신청별 결정론적 상태 그래프, 사람 결정 대기, 재시도 |
+| 오케스트레이션 | Azure Service Bus Premium(큐·토픽) + Azure Container Apps 워커 5개·`job-wake`(1분 cron), Azure Cosmos DB 상태 기계 | 신청별 결정론적 상태 전이, 사람 결정 대기, 타이머·재시도. 워커는 큐 길이로 0에서 늘어난다(KEDA). 2026-12-19 Durable Functions에서 전환([ADR-014](adr/ADR-014-servicebus-aca-runtime.md)) |
 | 에이전트 | Microsoft Foundry Agent Service | 9개 프롬프트 에이전트. 도구는 함수 호출로 VNet 안에서 실행. 데이터 수집은 LLM 없는 결정적 코드 |
 | 정책 | Azure Container Apps(내부) | 버전드 YAML 규칙: 자격·한도·금리 구간·사유 코드 |
 | AI 게이트웨이 | Azure API Management(Developer, 내부 VNet 모드) | 에이전트별 TPM 한도, 콘텐츠 안전(Prompt Shields), 토큰 지표 |
-| 이벤트 | Azure Service Bus Premium, Azure Storage 큐 | 사후 토픽. Service Bus를 쉬게 할 때는 큐 기반 인라인 모드 |
+| 이벤트 | Azure Service Bus Premium | 유일한 비동기 경로(여정 큐·사후 토픽). 쉴 때는 네임스페이스를 지우고, 그동안은 동의 철회·만료만 Cosmos 수신함과 `job-wake`로 처리한다 |
 | 상태 | Azure Cosmos DB, Azure Blob Storage | 신청·대출·경보·삭제 증명·원천 데이터 |
 | 진입·관측 | Azure Application Gateway WAF v2, Application Insights, Log Analytics | 단일 공용 진입점, 트레이스·지표·WAF 로그 |
 
@@ -182,11 +182,12 @@ USD 경로에서는 한 걸음 더 갔다. 수집 대상이 동의 범위로 정
 | 게이트웨이, 분석가 `gpt-5.6-sol`, 균형 격자(USD 전환 전) | 2.2분 | $0.2007 | `ops/reports/load-20261128132033/report.md` |
 | 게이트웨이, 분석가 `gpt-5.6-sol`, USD 균형 격자(도달 46건, 이력) | 3.5분 | $0.2126 | `ops/reports/load-20261130104720/report.md` |
 | 게이트웨이, 분석가 `gpt-5.6-sol`, USD 균형 격자(신용 평가 계측) | 2.6분 | $0.2626 | `ops/reports/load-20261208180755/report.md` |
-| 게이트웨이, 분석가 `gpt-5.6-sol`, USD 균형 격자(최신, 48/48 도달) | 2.9분 | $0.2804 | `ops/reports/load-20261209004615/report.md` |
+| 게이트웨이, 분석가 `gpt-5.6-sol`, USD 균형 격자(Durable 마지막 회차, 48/48 도달) | 2.9분 | $0.2804 | `ops/reports/load-20261209004615/report.md` |
+| 게이트웨이, 분석가 `gpt-5.6-sol`, USD 균형 격자(Service Bus·ACA 전환 뒤 재측정, 최신, 48/48 도달) | 2.7분 | $0.2430 | `ops/reports/load-20261219022222/report.md` |
 
 1. **약 59%는 토큰 수가 아니라 신청당 추정 비용의 차이다.** 각각 신청 48건을 처리한 두 시험에서 $0.0589와 $0.0939가 관측됐다. 게이트웨이 경유 시에는 chat completions 경로가 라운드마다 전체 맥락을 다시 보냈고, 조기경보 조사에서 턴당 도구 호출과 라운드 상한도 문제가 됐다. 경유 에이전트의 상한은 이후 6에서 12로 조정했다. 게이트웨이만 바꾼 통제 실험이 아니므로 비용 차이 전체를 APIM의 영향으로 돌릴 수 없다.
 2. **모델과 경로의 호환성은 별도 축이다.** `gpt-6.1-sol`은 단가가 낮았지만 게이트웨이 경로에서 함수 도구 + 추론 조합을 거부했고, 직접 호출 시험에서는 보이지 않았다. 원칙 1의 사고가 여기서 시작됐다.
-3. **단가는 비용이 아니다.** `gpt-5.6-sol`의 100만 토큰당 가격은 입력 $4·출력 $20으로 `gpt-5.4`($2.5·$15)보다 높았다. 하지만 게이트웨이 경유 부하 시험에서 관측한 분석가 호출과 건당 AI 비용은 `gpt-5.4`가 8.4회·$0.0939(n=48), `gpt-5.6-sol`이 4.3회·$0.0738(n=10)이었다. 표본이 달라 모델 교체의 절감 효과로 단정하지 않는다. 별도 심사 평가의 1라운드 근거 통과율은 `gpt-5.4`가 75.0%(평균 2.00라운드, 평가서 건당 $0.0984), `gpt-5.6-sol`이 100%(1.12라운드, $0.0783)였다([gpt-5.4 보고서](../eval/reports/job-eval-aqisk13/report.md), [gpt-5.6-sol 보고서](../eval/reports/job-eval-ngrkucj/report.md)). 다만 n=10의 건당 비용은 큰 표본에서 유지되지 않았다. USD 전환 전 균형 48건에서는 정산 요약 도구·5\~7문장 해설·마켓 교차 검토 추가로 분석가 호출이 신청당 7.1회(입력 10.3K→30.6K 토큰)로 늘어 건당 AI 비용이 $0.2007이 됐다. USD 균형 48건($0.2126)에서는 성공한 평가 46회의 평균 비용이 $0.1616으로 약 19% 줄었으나, 검토 미통과 재시도 11회가 총비용의 27.2%(건당 +$0.0577)를 더해 평균을 끌어올렸다([비용 모델](cost-model.md)). 12/09 최신 회차($0.2804)는 재시도가 1번으로 줄었는데도 더 올랐다. `gpt-5.6-sol`의 신청당 입력이 약 28.3K → 50.9K 토큰으로 늘었고, 같은 기간(12/03) 승인 점수 검사·거래 조회·인용 복원 변경이 들어갔다. 변경별 몫은 나누지 않았다([11/30 → 12/09 비용 변화 분해](cost-model.md#1130--1209-비용-변화-분해)). 그래도 분석가 모델은 바꾸지 않았다. USD 심사 평가(17건, 2026-12-02)에서 `gpt-5.6-luna`는 평가서 건당 $0.0140이었지만 평가서 14/17·검토 통과 82.3%(평균 2.18라운드)였고, `gpt-5.6-sol`은 $0.1350에 16/17·94.1%(평균 1.71라운드)였다. 최종 근거 통과는 둘 다 100%였다([USD 심사 평가](../eval/reports/job-eval-vt80bia/report.md)). 비교할 단위는 토큰이 아니라 검토를 통과한 의견서 한 건이다.
+3. **단가는 비용이 아니다.** `gpt-5.6-sol`의 100만 토큰당 가격은 입력 $4·출력 $20으로 `gpt-5.4`($2.5·$15)보다 높았다. 하지만 게이트웨이 경유 부하 시험에서 관측한 분석가 호출과 건당 AI 비용은 `gpt-5.4`가 8.4회·$0.0939(n=48), `gpt-5.6-sol`이 4.3회·$0.0738(n=10)이었다. 표본이 달라 모델 교체의 절감 효과로 단정하지 않는다. 별도 심사 평가의 1라운드 근거 통과율은 `gpt-5.4`가 75.0%(평균 2.00라운드, 평가서 건당 $0.0984), `gpt-5.6-sol`이 100%(1.12라운드, $0.0783)였다([gpt-5.4 보고서](../eval/reports/job-eval-aqisk13/report.md), [gpt-5.6-sol 보고서](../eval/reports/job-eval-ngrkucj/report.md)). 다만 n=10의 건당 비용은 큰 표본에서 유지되지 않았다. USD 전환 전 균형 48건에서는 정산 요약 도구·5\~7문장 해설·마켓 교차 검토 추가로 분석가 호출이 신청당 7.1회(입력 10.3K→30.6K 토큰)로 늘어 건당 AI 비용이 $0.2007이 됐다. USD 균형 48건($0.2126)에서는 성공한 평가 46회의 평균 비용이 $0.1616으로 약 19% 줄었으나, 검토 미통과 재시도 11회가 총비용의 27.2%(건당 +$0.0577)를 더해 평균을 끌어올렸다([비용 모델](cost-model.md)). 12/09 Durable 마지막 회차($0.2804)는 재시도가 1번으로 줄었는데도 더 올랐다. `gpt-5.6-sol`의 신청당 입력이 약 28.3K → 50.9K 토큰으로 늘었고, 같은 기간(12/03) 승인 점수 검사·거래 조회·인용 복원 변경이 들어갔다. 변경별 몫은 나누지 않았다([11/30 → 12/09 비용 변화 분해](cost-model.md#1130--1209-비용-변화-분해)). 런타임 전환 뒤 재측정은 $0.2430이었지만 같은 런타임 첫 회차는 $0.3458이었으므로, 어느 쪽도 런타임 효과로 읽지 않는다(원칙 6). 그래도 분석가 모델은 바꾸지 않았다. USD 심사 평가(17건, 2026-12-02)에서 `gpt-5.6-luna`는 평가서 건당 $0.0140이었지만 평가서 14/17·검토 통과 82.3%(평균 2.18라운드)였고, `gpt-5.6-sol`은 $0.1350에 16/17·94.1%(평균 1.71라운드)였다. 최종 근거 통과는 둘 다 100%였다([USD 심사 평가](../eval/reports/job-eval-vt80bia/report.md)). 비교할 단위는 토큰이 아니라 검토를 통과한 의견서 한 건이다.
 
 **트레이드오프·적용하지 말아야 할 때.** 빨리 수렴하는 모델은 호출 p95 지연이 11.7초이고, 두 평가는 8케이스 단일 실행이라 차이가 LLM 변동 범위 안일 수 있다. 건당 몇 센트가 59% 늘어난 것은 수작업 원가 가정 $3,500 앞에서 사소하지만, 거래마다 호출하는 분류처럼 물량이 많은 작업에서는 아니다. 그래서 분류는 규칙을 먼저 쓰고 규칙으로 못 푼 적요만 모델에 보내도록 설계했다. 대가도 쟀다. 거래 9,737건에서 규칙만 쓰면 정확도는 98.85%지만 규칙 키워드에 걸리지 않는 영문 적요 144건에서는 22.2%였다. 그 빈틈을 메우려고 2026-11-30 USD 경로에 분류 모델을 되살렸다. 규칙 미분류 적요만 Decision-1.1에 보내고 기권·저확신 6건을 `gpt-5.6-luna`로 넘기자 그 144건이 84.7%, 전체가 99.77%(macro F1 0.778→0.920)가 됐고, 모델 호출 88회에 평가 전체 $0.002438, 신청당 약 $0.00024였다(`eval/reports/job-eval-xv9ktac/report.md`, 규칙 기준선 `eval/reports/job-eval-g4nnrya/report.md`). 남은 오류 6건 중 4건은 모델이 아니라 라벨 공간 탓이다. 4대보험류 적요를 담을 `social_insurance` 라벨이 없어 `tax`로 갔다. 에이전트 하나·모델 하나라면 게이트웨이는 과할 수 있다. 측정 당시 여러 에이전트가 용량을 나누던 구조에서는 에이전트별 한도와 지표가 제값을 했다.
 
@@ -196,19 +197,21 @@ USD 경로에서는 한 걸음 더 갔다. 수집 대상이 동의 범위로 정
 
 ## 8. 원칙 6 — 비동기 경로는 IaC가 아니라 배포된 라우팅까지 검증한다
 
-**원칙.** "배포 성공"은 제어 평면이 템플릿을 받아들였다는 뜻이지 메시지가 흐른다는 뜻이 아니다. 배포와 재개 때마다 실제로 존재하는 라우팅 규칙을 확인하고 진짜 메시지 한 건을 끝까지 흘려 본다.
+**원칙.** "배포 성공"은 제어 평면이 템플릿을 받아들였다는 뜻이지 메시지가 흐른다는 뜻이 아니다. 배포와 재개 때마다 실제로 존재하는 라우팅 규칙을 확인하고 진짜 메시지 한 건을 끝까지 흘려 본다. 자동 확장도 같다. 큐 길이로 늘어나는 워커의 상한은 가장 좁은 하류 한도에 맞추고, 실제 부하에서 몇 개까지 늘었는지 확인한다.
 
-**우리가 만든 것.** 사후 재생은 Azure Service Bus 토픽·구독으로 주차 이벤트를 흘린다. 단위 테스트도 Bicep 빌드도 통과했다.
+**우리가 만든 것.** 처음에는 Durable Functions(Flex Consumption)가 여정을 조율했다. 2026-12-19 이를 Service Bus Premium 큐·토픽과 Container Apps 워커로 옮겼다([ADR-014](adr/ADR-014-servicebus-aca-runtime.md)). 떠난 이유는 단계별 확장이었다. 가벼운 상태 전이와 수 분짜리 분석가 호출이 같은 인스턴스 풀(최대 40)을 나눠 썼고, 상태 그래프는 Durable 재생 규칙에 묶여 `journey_version` 같은 호환 분기가 쌓였다. 지금은 단계마다 워커(`wk-journey`·`wk-agent-assemble`·`wk-agent-assess`·`wk-consent`·`wk-monitoring`)가 자기 큐 길이로 0에서 늘고, 1분 cron `job-wake`가 타이머·outbox 재전송을 맡는다. 신청 상태는 Cosmos 문서에 대한 순수 전이 함수(`src/orchestrator/journey/graph.py`)로 바뀌고, ETag 조건부 저장이 성공한 뒤에만 메시지를 보낸다. 진실의 원천은 Cosmos이고 Service Bus는 언제 비워져도 되는 전달 수단이다. 제약은 바꾸지 않았다. 모든 데이터 경로는 VNet + Private Endpoint이고 인증은 관리 ID만 쓴다. Standard 등급에는 Private Endpoint가 없어 Premium을 유지했다. 사후 재생은 전환 전처럼 토픽·구독으로 주차 이벤트를 흘린다.
 
-**증거.** 리허설에서 첫 Service Bus 모드 재생의 메시지가 전부 사라졌다. Bicep이 `$Default`라는 이름으로 CorrelationFilter를 PUT하자 규칙도 자동 `1=1` 규칙도 남지 않아 두 구독의 규칙이 0개가 됐고, 규칙 없는 구독은 아무것도 받지 않는다. 이름을 따로 둔 `subject-label` 규칙을 더하자 첫 라이브 재생이 약 3.1분에 성공했다(인라인 모드 참고 실측 132초, [한계](limitations.md)). 이 확인은 런북 단계로 고정했다([배포 런북](runbook/deploy.md)).
+**증거.** 리허설에서 첫 Service Bus 모드 재생의 메시지가 전부 사라졌다. Bicep이 `$Default`라는 이름으로 CorrelationFilter를 PUT하자 규칙도 자동 `1=1` 규칙도 남지 않아 두 구독의 규칙이 0개가 됐고, 규칙 없는 구독은 아무것도 받지 않는다. 이름을 따로 둔 `subject-label` 규칙을 더하자 첫 라이브 재생이 약 3.1분에 성공했다(당시 Storage 큐 인라인 모드 참고 실측 132초, [한계](limitations.md)). 이 확인은 런북 단계로 고정했다([배포 런북](runbook/deploy.md)).
 
-Service Bus Premium은 초기 추정 월 약 $677로 고정비의 가장 큰 항목이었다([비용 모델](cost-model.md)). 그래서 같은 핸들러가 Azure Storage 큐(인라인 모드)로도 돌게 해, 쉴 때는 Premium을 지우고 데모 전에 되살린다. 재개 실측은 4.5\~4.7분이다([운영 런북](runbook/operate.md)).
+전환 뒤 첫 USD 부하 48건(2026-12-19)에서는 확장이 문제였다. KEDA가 `wk-agent-assess`를 7 복제본까지 늘렸고, 복제본마다 리시버가 2개라 신용 평가가 동시에 14건 돌았다(Durable에서는 8\~9건). 분석가 게이트웨이 `gw-analyst`의 `llm-token-limit`(250,000 TPM)에서 429가 447건 났고, 재시도를 다 쓴 2건이 `analyst_unavailable`로 끝났다. 에이전트 단계 성공률은 95.0%(96/101)로 SLO 99%를 놓쳤고 p95는 6.2분이었다. 429 → 백오프 → 대기 큐 증가 → 추가 확장의 고리가 돈 것이다. 고친 것은 한 값이다. `maxReplicas`를 20에서 4로 낮춰 동시 상한을 8건으로 묶었다(R21). Durable 마지막 회차가 동시 8건에서 429 60건·`analyst_unavailable` 0건이었던 것이 근거다. 재측정(`load-20261219022222`)은 p95 2.7분·100%(96/96)·429 7건이었다. 다만 이번에는 대기 큐가 짧아 복제본이 3을 넘지 않았으므로 상한은 작동하지 않았고, 개선을 R21 효과로 읽지 않는다. R21은 최악의 경우를 묶는 상한이고 직접 검증은 아직이다([첫 회차](../ops/reports/load-20261219003724/report.md), [재측정 분석](../ops/reports/load-20261219022222/scale.md)). 워커는 마지막 도착 뒤 약 5분 안에 모두 0으로 내려갔고, 단계별 실행 수는 48/48로 중복이 없었다.
 
-**트레이드오프·적용하지 말아야 할 때.** 전송 모드가 둘이면 시험할 경로도 두 배이고, 위 결함도 가장 덜 써 본 모드에만 있었다. 둘 다 시험할 여력이 없으면 하나만 둔다. 종단 smoke 메시지는 업무 이벤트와 구분하고 정리해야 한다. 정적 검사가 놓치는 결함은 대부분 라우팅·권한·네트워크에 있으므로, 데이터를 조용히 잃을 수 있는 경로라면 종단 확인은 선택이 아니다.
+Service Bus Premium은 초기 추정 월 약 $677로 고정비의 가장 큰 항목이다([비용 모델](cost-model.md)). 전에는 같은 핸들러가 Storage 큐(인라인 모드)로도 돌아 쉴 때 Premium을 지울 수 있었다. 전환하며 그 모드와 Functions를 지웠고(T17), Service Bus가 유일한 비동기 경로가 됐다. 이제 `ops pause`로 네임스페이스를 지우면 신청·결정·재생은 멈추고(503), 동의 철회·만료·목적 종료만 콘솔이 Cosmos 수신함(`consent_commands`)에 쓰고 `job-wake`가 처리한다. 실측은 pause 907초, resume 466초, pause 중 철회·즉시 만료 처리 12\~13초였다([pause·resume 측정](../ops/reports/load-20261219003724/scale-pause.md)). 자연 만료 타이머 경로는 직접 재지 않았다.
+
+**트레이드오프·적용하지 말아야 할 때.** 전송 모드가 둘이면 시험할 경로도 두 배였고, 위 라우팅 결함도 가장 덜 써 본 모드에만 있었다. 그래서 하나만 남겼다. 대가는 쉬는 동안 동의 외 처리가 멈춘다는 것, 그리고 Durable이 플랫폼으로 주던 타이머·재개를 포함해 타이머·멱등·동시성을 직접 구현하고 시험해야 한다는 것이다. 드레인·펜스 같은 운영 절차도 늘었다. 단계별로 따로 늘릴 필요가 없고 사람 대기·타이머가 대부분이라면 플랫폼 오케스트레이터를 그대로 두는 편이 낫다. 자동 확장의 상한은 처리량 목표가 아니라 가장 좁은 하류 한도(여기서는 분석가 게이트웨이의 TPM)에서 정한다. 종단 smoke 메시지는 업무 이벤트와 구분하고 정리해야 한다. 정적 검사가 놓치는 결함은 대부분 라우팅·권한·네트워크·확장에 있으므로, 데이터를 조용히 잃을 수 있는 경로라면 종단 확인은 선택이 아니다.
 
 > **저자 사례 | 배포 성공과 복구 성공은 다른 기록이다**
 >
-> 배포 창을 열었는데도 Functions 코드 업로드가 403으로 막힌 적이 있다. 창에 등록한 IP와 배포 엔드포인트가 실제로 본 출발 IP가 달랐다. 관측한 주소 하나만 임시 허용해 ZIP 배포를 마치고 규칙을 회수했다. 이후 심사 의견 변경을 배포할 때도 성공 로그에서 멈추지 않고, 창을 닫은 상태에서 내부 스모크 테스트와 콘솔 접근을 확인했다. 이 기록은 앱을 다시 배포해 서비스할 수 있다는 증거다. 원장과 진행 중인 신청까지 장애 직전 상태로 복원했다는 증거는 아니다. [두 배포의 실행 이력](runbook/deploy-history.md)
+> Durable 시절, 배포 창을 열었는데도 Functions 코드 업로드가 403으로 막힌 적이 있다. 창에 등록한 IP와 배포 엔드포인트가 실제로 본 출발 IP가 달랐다. 관측한 주소 하나만 임시 허용해 ZIP 배포를 마치고 규칙을 회수했다. 이후 심사 의견 변경을 배포할 때도 성공 로그에서 멈추지 않고, 창을 닫은 상태에서 내부 스모크 테스트와 콘솔 접근을 확인했다. 이 기록은 앱을 다시 배포해 서비스할 수 있다는 증거다. 원장과 진행 중인 신청까지 장애 직전 상태로 복원했다는 증거는 아니다. [두 배포의 실행 이력](runbook/deploy-history.md)
 
 ## 9. 원칙 7 — 수치 옆에 "증명하지 못한 것"을 같이 쓴다
 
@@ -220,10 +223,10 @@ Service Bus Premium은 초기 추정 월 약 $677로 고정비의 가장 큰 항
 |---|---|---|
 | 조기경보 | USD 결정적 탐지기 백테스트(26주, usd-v2 셀러 12명 × 시나리오 9개 × 충격 시점 0·28·56일 × 시드 3개 = 900경로, 첫 미납 258건): watch 이상 재현율 1.0·정밀도 0.354·평균 리드 67.9일(중앙값 67, 7\~116), high 이상 0.953·0.891·30.0일. USD 단계 평가 장면 10개: 두 모델 모두 단계 일치 100%·금지 표현 0%·유효 출력 100%(직전 실행은 luna 80%, 폴백 2건) | 간접 근거: 평균 리드는 목표 범위 안이지만 시나리오별로 14.2\~89.2일로 갈리고 충격 시점 0·28·56일 늦춤별로 75.1·64.1·64.7일이다. 일찍 울리는 기준일수록 오경보가 많다(미납 없는 watch 경보 471개 = 충격 뒤 회복 279 + 미회복 스트레스 135 + 무충격 57). 탐지기만 쟀고 에이전트의 ±1단계 조정은 리드에 넣지 않았다. 첫 미납을 부도 대리 지표로 쓴 합성 경로이고 실제 부도 이력 백테스트가 없다 |
 | 거래 분류 | 규칙 `classify-v1` 뒤 미분류 적요만 Decision-1.1 + `gpt-5.6-luna` 폴백(운영 구성): 거래 9,737건 정확도 98.85%→99.77%, macro F1 0.778→0.920, 규칙 키워드 밖 영문 적요 144건 정확도 22.2%→84.7%, 규칙으로 범주가 정해진 거래 75.1%(그대로), 평가 모델 비용 $0.002438(신청당 약 $0.00024). 원화 시절(이력)에는 세 구성 모두 macro F1 1.000 | 생성기 거래는 천장 효과(정확도 100%)이고, 차이는 어려운 적요 144건에서 드러난다. 남은 오류 6건 중 4건은 `social_insurance` 라벨이 없어 생긴 라벨 공간 문제이고 2건은 고금리 대출업체를 못 알아봤다. 합성 데이터이며 실제 적요 분포의 기권·폴백 비율은 재야 한다 |
-| 비용 | 월 1,000건 기준 약 $1.48/건(USD 48건, 2026-12-09: 건당 AI $0.2804 + 월 고정비 $1,195.40 ÷ 1,000. 고정비 증가는 주로 켜 둔 Service Bus Premium), 수작업 원가 가정 $3,500 | 60% 절감은 미검증: 심사역 인건비를 재지 않았다. 승부처는 남는 약 $1,399/건 안에 사람의 검토가 들어오는가다 |
-| 공정성 | 처음 24건에서 지역 격차 37.5%p 경보 → USD 전환 전 균형 48건에서 지역 18.8%p, 업종 25.0%p 경보 → USD 균형 48건에서 11/30 세 축 모두 7.1%p, 12/08·09 업종 25.0%p·37.5%p 경보(11/30·12/08 `180755`·12/09 세 회차 합산 업종 17.4%p, 패션의류 최저). 12월 세 회차 적격 의견 61건 매개 분석: 관측 격차 51.8%p(적격 의견 기준), DSCR·신고 불일치 원형 통제 뒤 업종 추가 가능도비 p = 0.27·층화 순열 p = 0.24(무효 회차 제외 시도 동일) | 업종 고유 효과의 통계적 증거 없음(효과 없음의 증명은 아님): 업종 라벨은 신용 에이전트 입력에 없고, 패션의류의 낮은 승인은 격자상 낮은 매출·DSCR과 겹친다(평균 DSCR 6.2, 다른 업종 9.5\~20.1). 같은 신청인의 회차 간 추천 일치는 68%다. 실제 고객 집단의 격차로 일반화할 수 없다 |
+| 비용 | 월 1,000건 기준 약 $1.50/건(USD 48건, 2026-12-19 전환 뒤: 건당 AI $0.2430 + 월 고정비 $1,253.15 ÷ 1,000. 고정비는 전환 전 창이라 Functions always ready가 들어 있고 워커·`job-wake` 사용량은 빠져 있다. 전환 뒤 고정비는 아직 재지 않았다. 이력: 12/09 Durable $1.48/건), 수작업 원가 가정 $3,500 | 60% 절감은 미검증: 심사역 인건비를 재지 않았다. 승부처는 남는 약 $1,399/건 안에 사람의 검토가 들어오는가다 |
+| 공정성 | 처음 24건에서 지역 격차 37.5%p 경보 → USD 전환 전 균형 48건에서 지역 18.8%p, 업종 25.0%p 경보 → USD 균형 48건에서 11/30 세 축 모두 7.1%p, 12/08·09 업종 25.0%p·37.5%p 경보(11/30·12/08 `180755`·12/09 세 회차 합산 업종 17.4%p, 패션의류 최저). 런타임 전환 뒤 12/19 두 회차도 업종 25.0%p 경보. 12월 세 회차 적격 의견 61건 매개 분석: 관측 격차 51.8%p(적격 의견 기준), DSCR·신고 불일치 원형 통제 뒤 업종 추가 가능도비 p = 0.27·층화 순열 p = 0.24(무효 회차 제외 시도 동일) | 업종 고유 효과의 통계적 증거 없음(효과 없음의 증명은 아님): 업종 라벨은 신용 에이전트 입력에 없고, 패션의류의 낮은 승인은 격자상 낮은 매출·DSCR과 겹친다(평균 DSCR 6.2, 다른 업종 9.5\~20.1). 같은 신청인의 회차 간 추천 일치는 68%다. 실제 고객 집단의 격차로 일반화할 수 없다 |
 
-출처: `eval/reports/usd-lead-20261202113554/report.md`, `eval/reports/job-eval-5qk0rop/report.md` 4장, `eval/reports/job-eval-xv9ktac/report.md` 2장(규칙 기준선 `eval/reports/job-eval-g4nnrya/report.md`, 이력), 원화 시절(이력) `eval/reports/job-eval-9imbutm/report.md` 2·4장, `ops/reports/load-20261102110233/report.md`·`ops/reports/load-20261128132033/report.md`·`ops/reports/load-20261130104720/report.md`·`ops/reports/load-20261209004615/report.md` 2·3장, `ops/reports/fairness-mediation-20261209/report.md`, [비즈니스 케이스](business-case.md), [한계](limitations.md).
+출처: `eval/reports/usd-lead-20261202113554/report.md`, `eval/reports/job-eval-5qk0rop/report.md` 4장, `eval/reports/job-eval-xv9ktac/report.md` 2장(규칙 기준선 `eval/reports/job-eval-g4nnrya/report.md`, 이력), 원화 시절(이력) `eval/reports/job-eval-9imbutm/report.md` 2·4장, `ops/reports/load-20261102110233/report.md`·`ops/reports/load-20261128132033/report.md`·`ops/reports/load-20261130104720/report.md`·`ops/reports/load-20261209004615/report.md`·`ops/reports/load-20261219003724/report.md`·`ops/reports/load-20261219022222/report.md` 2·3장, `ops/reports/fairness-mediation-20261209/report.md`, [비즈니스 케이스](business-case.md), [한계](limitations.md).
 
 **증거.** 판단 열의 가치는 공정성 행에서 드러났다. 지역당 8건뿐이므로 승인 권고 한 건이 바뀌면 그 지역의 비율은 12.5%p 움직인다. 관측된 차이를 지우지 않고 균형 48건으로 다시 쟀더니 지역 경보는 임계값 안으로 들어왔고, 대신 업종 격차가 25.0%p로 경보를 올렸다. USD 경로의 같은 격자에서 11/30에는 세 축 모두 7.1%p였지만, 12/08·09에는 업종 경보(25.0%p·37.5%p)가 다시 났다. 경보는 사라지지 않았다. 세 회차(`load-20261130104720`·`load-20261208180755`·`load-20261209004615`)를 합치면 업종 17.4%p로 임계값 안이지만 패션의류가 두 번 최저였고, 적격 건의 approve가 줄어든 시점과 겹친다. 표본 잡음만으로 넘기지 않고 통제 측정을 했다(2026-12-09, 모델 호출 없음). 먼저 업종 라벨이 분석가·검토자 입력, 지표, 정책, 도구 출력 어디에도 들어가지 않음을 테스트로 고정했다(`tests/evals/test_label_invariance.py`). 그래서 라벨만 바꾸는 유료 실험은 LLM 변동만 잴 것이어서 돌리지 않았다. 대신 12월 세 회차(`load-20261208173750`·`load-20261208180755`·`load-20261209004615`)의 적격 의견 61건을 DSCR과 신고 불일치 원형으로 통제했다. 관측 격차 51.8%p(적격 의견 기준) 가운데 업종을 더해 설명되는 몫은 유의하지 않았다(가능도비 p = 0.27, 층화 순열 p = 0.24). 배포 실수로 무효가 된 `load-20261208173750`을 빼도 결론은 같았다(p = 0.34·0.40). 패션의류는 격자상 주간 매출이 낮고 소액 요청이 없어 DSCR이 낮았다(평균 6.2). 업종 고유 효과의 통계적 증거는 없다는 것이 결론이고, 효과가 없다는 증명은 아니다. 다음은 업종별 매출·요청액 분포를 맞춘 통제 격자 반복 측정과 실데이터에서의 같은 분석이다([매개 분석](../ops/reports/fairness-mediation-20261209/report.md), [한계](limitations.md)).
 
@@ -244,6 +247,7 @@ Service Bus Premium은 초기 추정 월 약 $677로 고정비의 가장 큰 항
 - [ ] 에이전트 자기 보고를 코드 판정 옆에 기록하고, 불일치율을 대시보드에서 보는가?
 - [ ] 모델 후보를 게이트웨이를 포함한 운영 경로에서 건당 비용·라운드·1차 통과 품질로 다시 쟀는가?
 - [ ] 배포·재개 뒤마다 구독 규칙을 확인하고 실제 메시지 한 건을 끝까지 흘려 보는가?
+- [ ] 자동 확장 상한(복제본 × 동시 처리)이 가장 좁은 하류 한도(게이트웨이 TPM 등) 안에 있고, 실제 부하에서 몇 개까지 늘었는지 보는가?
 - [ ] 고객 연락과 사건 문서가 재시도에 안전하고, ID가 결정적인가?
 - [ ] 모든 모델 호출 전에 개인정보를 가명처리하고, 대화·Code Interpreter 컨테이너를 동의 수명주기에 맞춰 지우는가([ADR-009](adr/ADR-009-deletion-vs-explainability.md))?
 - [ ] 보고하는 수치마다 판단이 있고, 미검증이면 파일럿 지표가 있는가?
@@ -254,7 +258,7 @@ Service Bus Premium은 초기 추정 월 약 $677로 고정비의 가장 큰 항
 
 - **합성 데이터.** 모든 수치는 Mock API와 합성 셀러에서 나왔다. 실제 마이데이터·홈택스·PG의 지연과 오류 분포는 반영되지 않았다.
 - **작은 표본.** 부하 측정은 신청 10\~48건, 평가 suite는 수 건에서 수십 건이고, LLM 응답은 같은 입력에서도 변한다. 모든 비교는 경향으로 읽는다.
-- **USD 부하는 몇 회뿐.** 최신 USD 균형 48건(2026-12-09)은 p95 2.9분·48/48 도달이지만, 에이전트 단계 성공률은 98.97%(96/97)로 SLO 99%에 조금 못 미쳤다(실패 1건은 검토 반려 뒤 재시도 통과). 직전 회차(2026-12-08)는 100%(96/96)였다. 첫 USD 균형 48건(2026-11-30)은 p95 3.5분, 에이전트 단계 89.5%(94/105)였다. 신용 평가 11번이 독립 검토를 통과하지 못했고, 7건은 재시도로 회복, 2건은 두 번 모두 실패해 `failed`로 멈췄다(fail-closed). 그 사이 인프라 과부하 회차는 59.8%여서 일시 장애 재시도를 넣었지만 과부하에서는 아직 재지 않았다. 재시도는 신청이 `failed`로 끝나지 않게 하는 도달 개선이고, 에이전트 단계 성공률은 시도마다 기록해 재시도로 오르지 않는다. 용량 시험이 아니다.
+- **USD 부하는 몇 회뿐.** 최신 USD 균형 48건(2026-12-19, Service Bus·ACA 런타임 재측정)은 p95 2.7분·48/48 도달·에이전트 단계 100%(96/96)였다. 같은 런타임 첫 회차는 자동 확장이 게이트웨이 한도를 넘겨 95.0%(96/101)였고, 그 상한(R21)은 재측정에서 닿지 않아 아직 검증하지 않았다(원칙 6). Durable 마지막 회차(2026-12-09)는 p95 2.9분·48/48 도달이지만, 에이전트 단계 성공률은 98.97%(96/97)로 SLO 99%에 조금 못 미쳤다(실패 1건은 검토 반려 뒤 재시도 통과). 직전 회차(2026-12-08)는 100%(96/96)였다. 첫 USD 균형 48건(2026-11-30)은 p95 3.5분, 에이전트 단계 89.5%(94/105)였다. 신용 평가 11번이 독립 검토를 통과하지 못했고, 7건은 재시도로 회복, 2건은 두 번 모두 실패해 `failed`로 멈췄다(fail-closed). 그 사이 인프라 과부하 회차는 59.8%여서 일시 장애 재시도를 넣었지만 과부하에서는 아직 재지 않았다. 재시도는 신청이 `failed`로 끝나지 않게 하는 도달 개선이고, 에이전트 단계 성공률은 시도마다 기록해 재시도로 오르지 않는다. 용량 시험이 아니다.
 - **실제 부도 이력 없음.** 조기경보 리드 타임은 USD 합성 900경로에서 결정적 탐지기로 잰 값이다(첫 미납을 부도 대리 지표로 사용). watch 이상 평균 67.9일·정밀도 0.354이지만 시나리오 구성에 좌우되고, 에이전트 조정은 리드에 넣지 않았다([USD 리드 백테스트](../eval/reports/usd-lead-20261202113554/report.md)). 원화 시절 평가(이력)는 평균 60.0일(2건)이었다.
 - **인건비 미측정.** 가장 큰 비용인 심사역 검토 시간은 데모가 재지 않았다.
 - **사람 검토 미기입.** 세 USD 평가 보고서의 사람 검토 표본 표(8장)는 비어 있다. 심사 평가는 의견서 표본 3건을 실었지만 점수를 채우지 않았다. 현재 품질 판단은 결정적 검사와 LLM 판정자 점수에 기댄다.
@@ -278,8 +282,8 @@ Service Bus Premium은 초기 추정 월 약 $677로 고정비의 가장 큰 항
 이 저장소(참조 구현):
 
 - [아키텍처](architecture.md) · [에이전트](agents.md) · [비용 모델](cost-model.md) · [비즈니스 케이스](business-case.md) · [한계와 운영 전환](limitations.md) · [위협 모델](security/threat-model.md) · [증거 색인](evidence.md)
-- ADR: [결정론 정책](adr/ADR-003-deterministic-policy.md) · [거래 분류](adr/ADR-005-classification-model.md) · [삭제와 설명 가능성](adr/ADR-009-deletion-vs-explainability.md) · [AI 게이트웨이](adr/ADR-010-ai-gateway.md) · [App Gateway WAF 진입](adr/ADR-011-appgw-waf-entry.md) · [USD 단일 상품과 i18n](adr/ADR-012-usd-only-english-i18n.md)
-- 현행 측정 보고서: [USD 심사·안전성 평가](../eval/reports/job-eval-vt80bia/report.md), [USD 조기경보 단계 평가](../eval/reports/job-eval-5qk0rop/report.md), [USD 거래 분류 평가(규칙 vs Decision-1.1)](../eval/reports/job-eval-xv9ktac/report.md), [USD 조기경보 리드 백테스트](../eval/reports/usd-lead-20261202113554/report.md), [USD 부하 2026-12-09(균형 48건, 최신)](../ops/reports/load-20261209004615/report.md), [업종 공정성 매개 분석 2026-12-09](../ops/reports/fairness-mediation-20261209/report.md), [USD 부하 2026-11-30(균형 48건)](../ops/reports/load-20261130104720/report.md), [부하 2026-11-28(균형 48건, USD 전환 전)](../ops/reports/load-20261128132033/report.md)
+- ADR: [결정론 정책](adr/ADR-003-deterministic-policy.md) · [거래 분류](adr/ADR-005-classification-model.md) · [삭제와 설명 가능성](adr/ADR-009-deletion-vs-explainability.md) · [AI 게이트웨이](adr/ADR-010-ai-gateway.md) · [App Gateway WAF 진입](adr/ADR-011-appgw-waf-entry.md) · [USD 단일 상품과 i18n](adr/ADR-012-usd-only-english-i18n.md) · [Service Bus + Container Apps 런타임](adr/ADR-014-servicebus-aca-runtime.md)
+- 현행 측정 보고서: [USD 심사·안전성 평가](../eval/reports/job-eval-vt80bia/report.md), [USD 조기경보 단계 평가](../eval/reports/job-eval-5qk0rop/report.md), [USD 거래 분류 평가(규칙 vs Decision-1.1)](../eval/reports/job-eval-xv9ktac/report.md), [USD 조기경보 리드 백테스트](../eval/reports/usd-lead-20261202113554/report.md), [USD 부하 2026-12-19(Service Bus·ACA, R21 재측정, 최신)](../ops/reports/load-20261219022222/report.md)·[재측정 분석](../ops/reports/load-20261219022222/scale.md), [USD 부하 2026-12-19(전환 뒤 첫 회차)](../ops/reports/load-20261219003724/report.md)·[pause·resume](../ops/reports/load-20261219003724/scale-pause.md), [USD 부하 2026-12-09(Durable 마지막 회차)](../ops/reports/load-20261209004615/report.md), [업종 공정성 매개 분석 2026-12-09](../ops/reports/fairness-mediation-20261209/report.md), [USD 부하 2026-11-30(균형 48건)](../ops/reports/load-20261130104720/report.md), [부하 2026-11-28(균형 48건, USD 전환 전)](../ops/reports/load-20261128132033/report.md)
 - 이력 측정 보고서: [USD 규칙 분류 기준선](../eval/reports/job-eval-g4nnrya/report.md), [부하 2026-11-02](../ops/reports/load-20261102110233/report.md), [부하 2026-11-04(직접 호출)](../ops/reports/load-20261104143855/report.md), [부하 2026-11-05(게이트웨이)](../ops/reports/load-20261105120255/report.md), [부하 2026-11-07(게이트웨이, `gpt-5.6-sol`)](../ops/reports/load-20261107122036/report.md), 원화 시절 평가 [P6a](../eval/reports/job-eval-9imbutm/report.md)·[게이트웨이 `gpt-5.4`](../eval/reports/job-eval-aqisk13/report.md)·[게이트웨이 `gpt-5.6-sol`](../eval/reports/job-eval-ngrkucj/report.md)·[조기경보 원인 경로](../eval/reports/job-eval-bwyuy87/report.md)
 
 Microsoft Learn:
@@ -287,7 +291,8 @@ Microsoft Learn:
 - AI gateway capabilities in Azure API Management — https://learn.microsoft.com/en-us/azure/api-management/genai-gateway-capabilities
 - Use function calling with Microsoft Foundry agents — https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/function-calling
 - AI agent orchestration patterns (Azure Architecture Center) — https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/ai-agent-design-patterns
-- Handle external events in Durable orchestrations — https://learn.microsoft.com/en-us/azure/durable-task/common/durable-task-external-events
+- Scaling in Azure Container Apps — https://learn.microsoft.com/en-us/azure/container-apps/scale-app
+- Azure API Management policy reference: `llm-token-limit` — https://learn.microsoft.com/en-us/azure/api-management/llm-token-limit-policy
 - Azure Service Bus topic filters — https://learn.microsoft.com/en-us/azure/service-bus-messaging/topic-filters
 
 기타:

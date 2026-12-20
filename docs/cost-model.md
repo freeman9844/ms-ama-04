@@ -128,13 +128,13 @@
 | Service Bus Premium 1 MU | 약 $677 | 쓰지 않을 때 `ops pause`로 절감 |
 | AI Search Basic | 약 $74 | Foundry 벡터 저장소 |
 | ACR Premium | 약 $50 | Private Endpoint 필요 |
-| API Management Developer | 약 $51 | AI 게이트웨이, SLA 없음([ADR-010](adr/ADR-010-ai-gateway.md)). 이전 측정 고정비($304.73)는 도입 전 값이라 빠져 있고, 현행 $1,195.40에는 들어 있다 |
+| API Management Developer | 약 $51 | AI 게이트웨이, SLA 없음([ADR-010](adr/ADR-010-ai-gateway.md)). 이전 측정 고정비($304.73)는 도입 전 값이라 빠져 있고, $1,195.40·최신 $1,253.15에는 들어 있다 |
 | Private Endpoint 약 17개 | 약 $125 | 개당 약 $7.3 |
-| Functions Flex always ready 3개 | 약 $62 | `durable`·`officer_decision`·`start_application` 그룹 각 1개(2GB × $0.000004/GB-s 대기 단가). 심사역 결정·신청 접수의 콜드 스타트를 없앤다. 이전 측정 고정비($304.73)에는 없고 $1,195.40·$1,253.15에는 들어 있다. 2026-12-19에 앱을 정지했고 T17에서 Bicep·코드를 지웠다 |
+| Functions Flex always ready 3개(제거됨, 이력) | 약 $62(전환 전) | `durable`·`officer_decision`·`start_application` 그룹 각 1개(2GB × $0.000004/GB-s 대기 단가). 심사역 결정·신청 접수의 콜드 스타트를 없앤다. 이전 측정 고정비($304.73)에는 없고 $1,195.40·$1,253.15에는 들어 있다. 2026-12-19에 앱을 정지했고 T17에서 Bicep·코드를 지웠다. 현행 고정비 항목이 아니며, 과금이 멈췄는지는 아직 Cost Management로 확인하지 않았다 |
 | Service Bus 워커 5개·job-wake | 사용량 기반 | Container Apps Consumption. 워커는 최소 0이라 유휴 시 0(부하 뒤 약 5분 안에 0으로 내려감, 실측), job-wake는 1분마다 짧게 돈다. 전환 뒤 실측 비용은 아직 없다 |
 | ACA Sandboxes(선택) | 사용량 기반 | `ANALYST_CODE_RUNTIME=sandbox`일 때만 실행마다 sandbox 하나(open 약 0.8초·delete 약 0.5초). 기본값 `foundry`라 운영 비용은 0이다 |
 | 모델·Container Apps(위 외)·Cosmos serverless | 사용량 기반 | 유휴 시 거의 0 |
-| Application Gateway WAF v2 | 약 $370 | 콘솔 진입점, 상시(고정 게이트웨이 시간 + 용량 단위). 이전 측정 고정비($304.73)에는 없고 현행 $1,195.40에는 들어 있다([ADR-011](adr/ADR-011-appgw-waf-entry.md)) |
+| Application Gateway WAF v2 | 약 $370 | 콘솔 진입점, 상시(고정 게이트웨이 시간 + 용량 단위). 이전 측정 고정비($304.73)에는 없고 $1,195.40·최신 $1,253.15에는 들어 있다([ADR-011](adr/ADR-011-appgw-waf-entry.md)) |
 | Azure SRE Agent(선택) | 상시 약 $292 + 사용량 | 상시 4 AAU/시간 × $0.10 = 시간당 $0.40. 사용량(조사·채팅)은 월 상한 500 AAU($50)로 묶는다. 중지해도 상시 비용은 나가므로 쓰지 않으면 `ops sre down`으로 지운다([운영](runbook/operate.md#azure-sre-agent선택)). 측정 고정비($1,195.40)에는 없다 |
 
 ## 물량별 단가
