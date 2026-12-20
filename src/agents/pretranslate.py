@@ -3,7 +3,7 @@
 - 어떤 문서의 어떤 경로가 번역 대상인지(ALLOWLIST)와 대상 언어로 옮길 문구를 뽑는 규칙(extract).
 - 문구를 가명처리할 원천(프로필·거래)을 문서에서 찾아 읽는 규칙(load_case_raw).
 - 번역 문서의 키·모양(translation_id·translation_doc, 대상 언어별 한 문서)과 토큰 보존 검사(tokens_kept), 배치 분할(batches).
-`console`·`journey`는 가져오지 않는다. 두 이미지(콘솔·Functions)에 함께 실린다.
+`console`·`journey`는 가져오지 않는다. 두 이미지(콘솔·런타임 워커)에 함께 실린다.
 """
 
 import hashlib

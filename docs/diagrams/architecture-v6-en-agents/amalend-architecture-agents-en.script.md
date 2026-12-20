@@ -3,7 +3,7 @@
 1장 · L300 · 예상 2분 28초
 
 ## 1. (제목 없음)
-_2분 28초 · 1143자_
+_2분 28초 · 1150자_
 
 AMALend의 Azure 구축 완료(As-Built) 아키텍처 v6입니다(2026-12-20 기준). Korea Central 단일 리전의 스포크 VNet(192.168.0.0/16) 위에 모든 PaaS의 공용 접근을 끄고 9개 Private Endpoint와 14개 사용자 할당 관리 ID로 무키 인증을 적용했습니다. 워커는 역할마다 ID를 따로 쓰고, Service Bus 권한은 그 역할이 쓰는 큐·토픽에만 줍니다.
 상단 외부 진입은 Application Gateway WAF v2 하나로 단일화했고 운영자 IP 규칙이 fail-closed로 동작합니다. 중단 왼쪽의 내부 Container Apps 환경에는 심사역 콘솔(영문 기본 UI + 한국어 번역, Cosmos 읽기 전용), 결정적 YAML 정책 엔진(usd-v2, fail-closed), 동의 토큰 기반 Mock Data API, 잡 4종(smoke·eval·ops·wake 1분 cron)이 배치됩니다.

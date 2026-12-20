@@ -1,4 +1,4 @@
-"""AMALend 피치 장표 스펙 검사: 덱 설정, 장 순서·막, 현행 40장 대응, 합성·run ID 노출, 콘솔 화면, 수치 출처, 시간."""
+"""AMALend 피치 장표 스펙 검사: 덱 설정, 장 순서·막, 옛 40장 대응, 합성·run ID 노출, 콘솔 화면, 수치 출처, 시간."""
 import re
 from pathlib import Path
 
@@ -9,7 +9,7 @@ from pitchdeck.build import timing
 ROOT = Path(__file__).resolve().parents[2]
 DECK = ROOT / "docs" / "deck"
 SPEC = DECK / "capstone-pitch.yaml"
-# 현행 capstone-1215.pptx 장 번호 → 그 내용을 담는 새 장 id
+# 옛 capstone-1215.pptx(12-15 발표, 지금은 git 이력에만 있음) 장 번호 → 그 내용을 담는 새 장 id(내용 누락 방지용 대응표)
 COVERAGE = {
     1: "cover", 2: "summary", 3: "thesis", 4: "market-gap", 5: "why-hard",
     7: "principles", 8: "journey", 9: "agents", 10: "before-after", 11: "demo",
@@ -206,25 +206,33 @@ def _norm(text: str) -> str:
     return re.sub(r"[\s,]", "", text)
 
 
-def _shape_texts(shapes):
-    for shape in shapes:
-        if hasattr(shape, "shapes"):
-            yield from _shape_texts(shape.shapes)
-        if getattr(shape, "has_text_frame", False) and shape.has_text_frame:
-            yield shape.text_frame.text
-        if getattr(shape, "has_table", False) and shape.has_table:
-            yield from (c.text for r in shape.table.rows for c in r.cells)
+# 본편 수치의 정본: 현행 비용·증거·사업·아키텍처 문서, 최신 부하 보고서, 콘솔 화면 수치를 담은 현행 발표 대본
+FIGURE_SOURCES = [
+    ROOT / "docs" / "cost-model.md",
+    ROOT / "docs" / "evidence.md",
+    ROOT / "docs" / "business-case.md",
+    ROOT / "docs" / "architecture.md",
+    ROOT / "ops" / "reports" / "load-20261219022222" / "report.md",
+    DECK / "capstone.script.md",
+]
 
 
 def test_main_figures_come_from_sources():
-    pptx = pytest.importorskip("pptx")
-    source = [(DECK / "capstone.script.md").read_text(encoding="utf-8")]
-    for slide in pptx.Presentation(str(DECK / "capstone-1215.pptx")).slides:
-        source.extend(_shape_texts(slide.shapes))
-    corpus = _norm("\n".join(source))
+    text = "\n".join(p.read_text(encoding="utf-8") for p in FIGURE_SOURCES)
+    corpus = _norm(text + "\n" + re.sub(r"(\d[\d,.]*)달러", r"$\1", text))  # 대본의 "N달러"도 "$N"으로 대조
     main, _ = split(load()["slides"])
     unknown = sorted({f for s in main for t in surface(s) for f in FIGURE.findall(t) if _norm(f) not in corpus})
     assert unknown == []
+
+
+# 12-09 Durable 시기 값: 출처 문서에 이력으로 남아 있어 위 검사로는 잡히지 않는다
+STALE_MAIN = ("$1.48", "$0.2804", "$1,195", "2.9분", "98.97%", "Durable", "Functions")
+
+
+def test_main_has_no_pre_servicebus_values():
+    main, _ = split(load()["slides"])
+    hits = sorted({(s["id"], v) for s in main for t in surface(s) for v in STALE_MAIN if v in t})
+    assert hits == []
 
 
 def test_approval_expansion_counts_only_changed_opportunity_scenes():
@@ -257,7 +265,7 @@ def test_no_qa_lines_in_notes():
 
 def test_architecture_notes_cover_removed_boxes():
     body = notes_body({s["id"]: s for s in load()["slides"]}["architecture"])
-    assert all(k in body for k in ("WAF", "Container Apps", "Private Endpoint", "Durable Functions",
+    assert all(k in body for k in ("WAF", "Container Apps", "Private Endpoint", "Service Bus",
                                    "API Management", "Prompt Shields", "관리 ID"))
 
 
@@ -275,9 +283,9 @@ TECH_DIFF_EVIDENCE = {
 }
 ARCH_EVIDENCE = {
     "단일 진입 WAF·PE 전용": ["ap-network", "ap-keyless"],
-    "Durable Functions 흐름 소유": ["ap-orchestration"],
+    "Service Bus 워커가 흐름 소유": ["ap-orchestration"],
     "APIM AI 게이트웨이": ["ap-ms-foundry"],
-    "서버리스·Container Apps": ["ap-cost"],
+    "KEDA 0→N 워커": ["ap-cost"],
     "Bicep IaC + 관리 ID": ["ap-keyless", "ap-iac"],
 }
 # 평가 기준: (본편, 부록) — closing은 둘을 이어 붙인 순서
@@ -311,7 +319,7 @@ TABLE_REFS = {  # (장 id, 첫 칸, 열 번호): 가리키는 장
     **{("ap-rubric", c, 1): m for c, (m, _) in RUBRIC.items()},
     **{("ap-rubric", c, 2): a for c, (_, a) in RUBRIC.items()},
 }
-INLINE_REFS = {"장면별 판정은 부록 ": "ap-scenes", "정책 서킷 브레이커는 프로세스 단위(한계 ": "ap-limits"}
+INLINE_REFS = {"장면별 판정은 부록 ": "ap-scenes", "정책 서킷 브레이커는 워커 복제본 단위(한계 ": "ap-limits"}
 REF = re.compile(r"(?:부록\s*)?(A?\d+(?:–A?\d+)?)(?![\d%.,])")
 
 
