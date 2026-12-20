@@ -56,14 +56,16 @@ def unit_economics(
     volumes: tuple[int, ...] = VOLUMES,
     manual_usd: float = MANUAL_USD,
     ticket_usd: float = TICKET_USD,
+    addon_per_app: float | None = None,
 ) -> list[dict[str, Any]]:
     rows = []
     for v in volumes:
         fixed = fixed_monthly_usd / v if fixed_monthly_usd is not None else None
-        total = None if ai_per_app is None or fixed is None else round(ai_per_app + fixed, 6)
+        total = None if ai_per_app is None or fixed is None else round(ai_per_app + (addon_per_app or 0.0) + fixed, 6)
         rows.append({
             "volume": v,
             "ai_usd": ai_per_app,
+            "addon_usd": addon_per_app,
             "fixed_usd": fixed,
             "total_usd": total,
             "vs_manual": total / manual_usd if total is not None else None,

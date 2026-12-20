@@ -156,7 +156,7 @@ def _overload_section(az: Runner, env: dict[str, str], run_id: str, docs: list[d
 def metrics(runner: Runner, run_id: str, *, fault_runs: Sequence[str] = (), fixed_monthly_usd: float | None = None,
             fx_krw_per_usd: float | None = None, recollect: bool = False, out_root: Path | None = None,
             now: datetime | None = None, sleep: Callable[[float], None] | None = None,
-            cost_fn: Callable[..., tuple[float, str]] = costs.monthly_fixed_usd,
+            cost_fn: Callable[..., tuple[float, str, float | None]] = costs.monthly_fixed_usd,
             kql_fn: Callable[..., dict] = kql.dependency_counts, **job_kw: Any) -> Path:
     root, now, sleep = out_root or REPORTS, now or _now(), sleep or time.sleep
     runs = [run_id, *fault_runs]
@@ -170,11 +170,12 @@ def metrics(runner: Runner, run_id: str, *, fault_runs: Sequence[str] = (), fixe
 
     env = get_env(runner)
     az = subscription_runner(runner, env)
+    ratio = None
     if fixed_monthly_usd is not None:
         fixed, source = fixed_monthly_usd, "수동 입력"
     else:
         try:
-            fixed, source = cost_fn(az, env, now.date(), fx_krw_per_usd=fx_krw_per_usd, sleep=sleep)
+            fixed, source, ratio = cost_fn(az, env, now.date(), fx_krw_per_usd=fx_krw_per_usd, sleep=sleep)
         except OpsError as err:
             fixed, source = None, f"측정 불가({str(err).splitlines()[0]})"
 
@@ -184,7 +185,7 @@ def metrics(runner: Runner, run_id: str, *, fault_runs: Sequence[str] = (), fixe
         "run_id": run_id,
         "generated_at": now.isoformat(),
         "load": _read(load_summary) if load_summary.exists() else None,
-        "summary": summarize(docs[run_id], load_prices(), fixed, source, gap_pp=gap_pp_from_env()),
+        "summary": summarize(docs[run_id], load_prices(), fixed, source, gap_pp=gap_pp_from_env(), addon_ratio=ratio),
         "faults": [_fault_section(az, env, r, docs[r], root, kql_fn, sleep) for r in fault_runs],
     }
     overload = _overload_section(az, env, run_id, docs[run_id], root, kql_fn, sleep)
