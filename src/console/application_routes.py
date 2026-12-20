@@ -25,7 +25,7 @@ from console.officer_chat import (
 )
 from console.opinion import opinion_panel, review_history
 from console.route_context import (
-    DECISION_ERRORS, DEMO_APPLICANTS, WATCH_LIMIT, BadBody, Posted, RouteContext, json_body, read_raw,
+    DECISION_ERRORS, DEMO_APPLICANTS, STATUS_LIMIT, WATCH_LIMIT, BadBody, Posted, RouteContext, json_body, read_raw,
     retry_url, state_tag, usd_or_404, watch_url,
 )
 from console.statuses import TERMINAL
@@ -100,8 +100,10 @@ def register(app: FastAPI, ctx: RouteContext) -> None:
     def index(request: Request) -> HTMLResponse:
         user = ctx.viewer(request)
         rows = deps.store.list_recent(HOME_LIST_LIMIT)
-        ui = home_summary(deps.store.list_status_rows())
-        return render("list.html", user, rows=rows, ui=ui, limit=HOME_LIST_LIMIT)
+        status_rows = deps.store.list_status_rows()
+        ui = home_summary(status_rows)
+        return render("list.html", user, rows=rows, ui=ui, limit=HOME_LIST_LIMIT,
+                      status_capped=len(status_rows) >= STATUS_LIMIT, status_limit=STATUS_LIMIT)
 
     @app.get("/applications/rows", response_class=HTMLResponse)
     def rows(request: Request) -> HTMLResponse:

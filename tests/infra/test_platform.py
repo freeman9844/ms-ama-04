@@ -20,29 +20,37 @@ def test_key_vault_is_rbac_only_with_private_endpoint(closed):
 
 
 def test_key_vault_roles_for_identities_and_operator(closed):
-    assert closed.roles_on("kv") == {ROLE_KV_VALUE_READER, ROLE_KV_VALUE_ADMIN, ROLE_KV_READER}
+    # 비밀 값 읽기(Secrets User)는 볼트 범위가 아니라 비밀 범위에만 있습니다(아래 최소 권한 테스트).
+    assert closed.roles_on("kv") == {ROLE_KV_VALUE_ADMIN, ROLE_KV_READER}
     operator = [r for r in closed.role_assignments_on("kv") if r["properties"]["principalId"] == OPERATOR]
     assert [r["properties"]["principalType"] for r in operator] == ["User"]
 
 
-def test_key_vault_value_access_is_least_privilege(closed):
-    # 볼트 범위 비밀 값은 TLS 인증서를 읽는 App Gateway만, smoke는 목록(메타데이터)만 받습니다.
-    # 가명 키는 역할별 워커 ID·콘솔이 그 비밀 범위로만 읽습니다. apps(mockapi·policy)는 없습니다.
+def test_key_vault_value_access_is_least_privilege(closed, opened):
+    # 볼트 범위에는 비밀 값 읽기가 없고, smoke만 목록(메타데이터)을 받습니다.
+    # 가명 키는 역할별 워커 ID·콘솔이, TLS 인증서는 App Gateway가 그 비밀 범위로만 읽습니다. apps(mockapi·policy)는 없습니다.
     [kv] = [m for m in _resources(_compile(INFRA / "resources.bicep")) if m.get("name") == "keyvault"]
     pattern = r"outputs\.(\w+)PrincipalId\.value.{0,80}?role'\)\.(\w+)"
     vault = re.findall(pattern, json.dumps(kv["properties"]["parameters"]["roleAssignments"]))
-    assert sorted(vault) == [("appgw", "kvValueReader"), ("smoke", "kvReader")]
+    assert sorted(vault) == [("smoke", "kvReader")]
     secret = kv["properties"]["parameters"]["secretRoleAssignments"]
     assert re.findall(pattern, _fold_workers(json.dumps(secret))) == [("workers", "kvValueReader"),
-                                                                  ("console", "kvValueReader")]
+                                                                  ("console", "kvValueReader"),
+                                                                  ("appgw", "kvValueReader")]
     # 펼치기는 관리 ID principalId를 모두 같은 자리표시 값으로 채워 두 할당이 하나로 합쳐지므로 범위·역할만 봅니다.
     scoped = [r for r in closed.of_type("Microsoft.Authorization/roleAssignments")
               if r.get("scope", "").endswith("/secrets/pseudonym-key")]
     assert scoped and {r["properties"]["roleDefinitionId"].rsplit("/", 1)[-1] for r in scoped} == {ROLE_KV_VALUE_READER}
+    # 인증서 비밀 ID가 비어 있는 첫 provision에는 인증서 비밀 범위 할당이 없고, ID가 있으면 그 비밀에만 줍니다.
+    def cert_scoped(exp):
+        return [r for r in exp.of_type("Microsoft.Authorization/roleAssignments")
+                if r.get("scope", "").endswith("/secrets/appgw-console")]
+    assert cert_scoped(closed) == []
+    assert {r["properties"]["roleDefinitionId"].rsplit("/", 1)[-1] for r in cert_scoped(opened)} == {ROLE_KV_VALUE_READER}
 
 
 def test_no_operator_roles_without_operator_principal(variant):
-    assert variant.roles_on("kv") == {ROLE_KV_VALUE_READER, ROLE_KV_READER}
+    assert variant.roles_on("kv") == {ROLE_KV_READER}
 
 
 def test_app_insights_is_workspace_based_and_entra_only(closed):

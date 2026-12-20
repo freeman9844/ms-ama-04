@@ -131,7 +131,6 @@ flowchart TB
   subgraph vnet["Spoke VNet 192.168.0.0/16 (Korea Central)"]
     agents["snet-agents 192.168.0.0/24<br/>Foundry Agent"]
     pe["snet-pe 192.168.1.0/24<br/>Private Endpoint"]
-    fn["snet-functions 192.168.2.0/26<br/>비어 있음(옛 Functions, 정리 대기)"]
     appsint["snet-apps-int 192.168.4.0/24<br/>cae-int (internal, 콘솔·워커 포함)"]
     appgwnet["snet-appgw 192.168.7.0/24<br/>Application Gateway WAF v2"]
     apimnet["snet-apim 192.168.6.0/27<br/>APIM (internal)"]
@@ -150,12 +149,11 @@ flowchart TB
 |---|---|---|---|
 | `snet-agents` | `192.168.0.0/24` | 예 | Foundry Agent Service 전용 |
 | `snet-pe` | `192.168.1.0/24` | 아니오 | Private Endpoint |
-| `snet-functions` | `192.168.2.0/26` | 예 | 비어 있음. 옛 Functions Flex Consumption VNet 통합 자리다. Function 앱은 2026-12-19에 지웠고([정리 기록](runbook/deploy-history.md#2026-12-19-functionsdurable-제거-배포와-남은-리소스-정리pr-136-082640b)), 서브넷과 `nsg-functions`는 다음 Bicep 변경에서 뺀다([Functions 제거 뒤 정리](runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)) |
 | `snet-apps-int` | `192.168.4.0/24` | 예 | internal Container Apps 환경(콘솔·Policy·Mock·Service Bus 워커·job-wake·Job) |
 | `snet-appgw` | `192.168.7.0/24` | 예 | Application Gateway WAF v2(`Microsoft.Network/applicationGateways` 위임(네트워크 격리 필수), `nsg-appgw`(GatewayManager·AzureLoadBalancer·Internet 80/443 허용; IP 제한은 WAF 사용자 지정 규칙)) |
 | `snet-apim` | `192.168.6.0/27` | 아니오 | APIM 내부 모드(게이트웨이 사설 IP, 공인 IP 없음) |
 
-주소·프리픽스는 `infra/modules/network.bicep`의 템플릿 값이다. 서브넷마다 Bicep이 소유한 NSG가 붙는다: `snet-appgw`는 `nsg-appgw`, `snet-apim`은 `nsg-apim`(APIM 관리·LB·VNet 443과 Storage·SQL·Key Vault·Monitor 아웃바운드), 나머지 네 서브넷은 `nsg-agents`·`nsg-pe`·`nsg-functions`·`nsg-apps-int`(사용자 규칙 없이 Azure 기본 규칙만: VNet·AzureLoadBalancer 인바운드 허용, 인터넷 인바운드 거부). 테넌트 정책이 NSG 없는 서브넷에 빈 NSG를 붙이지만 Bicep이 소유하지 않으면 프로비저닝마다 연결이 풀려 "NSG 없는 서브넷" 경고가 뜨므로 직접 둔다(2026-11-10). Private Endpoint·DNS zone은 `infra/modules/pe.bicep`와 `infra/modules/dns.bicep`로 리소스별(`infra/resources.bicep` 호출부)에 붙는다: Key Vault, Storage(blob), Cosmos, AI Search, Foundry 계정, Service Bus, ACR.
+주소·프리픽스는 `infra/modules/network.bicep`의 템플릿 값이다. 서브넷마다 Bicep이 소유한 NSG가 붙는다: `snet-appgw`는 `nsg-appgw`, `snet-apim`은 `nsg-apim`(APIM 관리·LB·VNet 443과 Storage·SQL·Key Vault·Monitor 아웃바운드), 나머지 세 서브넷은 `nsg-agents`·`nsg-pe`·`nsg-apps-int`(사용자 규칙 없이 Azure 기본 규칙만: VNet·AzureLoadBalancer 인바운드 허용, 인터넷 인바운드 거부). 테넌트 정책이 NSG 없는 서브넷에 빈 NSG를 붙이지만 Bicep이 소유하지 않으면 프로비저닝마다 연결이 풀려 "NSG 없는 서브넷" 경고가 뜨므로 직접 둔다(2026-11-10). 옛 Functions VNet 통합 서브넷 `snet-functions`(`192.168.2.0/26`)와 `nsg-functions`는 2026-12-20에 Bicep과 Azure에서 뺐다([Functions 제거 뒤 정리](runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)). Private Endpoint·DNS zone은 `infra/modules/pe.bicep`와 `infra/modules/dns.bicep`로 리소스별(`infra/resources.bicep` 호출부)에 붙는다: Key Vault, Storage(blob), Cosmos, AI Search, Foundry 계정, Service Bus, ACR.
 
 ## AI 게이트웨이
 
