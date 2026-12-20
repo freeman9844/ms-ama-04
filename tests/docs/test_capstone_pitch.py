@@ -278,7 +278,7 @@ ARCH_EVIDENCE = {
     "Durable Functions 흐름 소유": ["ap-orchestration"],
     "APIM AI 게이트웨이": ["ap-ms-foundry"],
     "서버리스·Container Apps": ["ap-cost"],
-    "Bicep IaC + 관리 ID": ["ap-iac"],
+    "Bicep IaC + 관리 ID": ["ap-keyless", "ap-iac"],
 }
 # 평가 기준: (본편, 부록) — closing은 둘을 이어 붙인 순서
 RUBRIC = {
