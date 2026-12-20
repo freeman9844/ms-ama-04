@@ -56,7 +56,7 @@ slides:
           - {kind: text, name: reg-lbl, x: 10, y: 105, w: 326, h: 16, text: "Azure Region · Korea Central · rg-amalend", size: 9.2, bold: true, color: "C2410C", align: left}
 
           - {kind: round, name: vnet-frame, x: 10, y: 123, w: 1228, h: 485, fill: "FAFCFF", line: "1D4ED8", line_w: 1.5, radius: 7}
-          - {kind: text, name: vnet-lbl, x: 20, y: 126, w: 320, h: 16, text: "vnet-amalend · 192.168.0.0/16 · 6 subnets", size: 9.2, bold: true, color: "1E40AF", align: left}
+          - {kind: text, name: vnet-lbl, x: 20, y: 126, w: 320, h: 16, text: "vnet-amalend · 192.168.0.0/16 · 5 subnets", size: 9.2, bold: true, color: "1E40AF", align: left}
           - {kind: text, name: vnet-lbl-r, x: 940, y: 126, w: 288, h: 16, text: "All PaaS public access disabled · Keyless RBAC", size: 8.8, bold: true, color: "1E40AF", align: right}
 
           # ================= TIER 1: ENTRY & MANAGEMENT (y=146..210) =================
@@ -82,7 +82,7 @@ slides:
 
           - {kind: round, name: m-nsg, x: 774, y: 164, w: 120, h: 40, fill: "FFFFFF", line: "94A3B8", radius: 4}
           - {kind: icon, name: ic-nsg, x: 780, y: 172, w: 22, h: 22, icon: "azure:network-security-groups"}
-          - {kind: text, name: t-nsg, x: 806, y: 166, w: 84, h: 16, text: "NSGs ×6", size: 9.2, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: t-nsg, x: 806, y: 166, w: 84, h: 16, text: "NSGs ×5", size: 9.2, bold: true, color: "0F172A", align: left}
           - {kind: text, name: s-nsg, x: 806, y: 183, w: 84, h: 15, text: "1 per subnet", size: 8.5, color: "475569", align: left}
 
           - {kind: round, name: m-acr, x: 902, y: 164, w: 150, h: 40, fill: "FFFFFF", line: "94A3B8", radius: 4}
@@ -346,7 +346,7 @@ slides:
       상단 외부 진입은 Application Gateway WAF v2 하나로 단일화했고 운영자 IP 규칙이 fail-closed로 동작합니다. 중단 왼쪽의 내부 Container Apps 환경에는 심사역 콘솔(영문 기본 UI + 한국어 번역, Cosmos 읽기 전용), 결정적 YAML 정책 엔진(usd-v2, fail-closed), 동의 토큰 기반 Mock Data API, 잡 4종(smoke·eval·ops·wake 1분 cron)이 배치됩니다.
       v5의 Durable Functions 오케스트레이터는 Service Bus Premium + Container Apps 작업자 5종(wk-journey, wk-agent-assemble, wk-agent-assess, wk-consent, wk-monitoring)으로 바뀌었습니다(ADR-014). 작업자는 같은 ACA 환경(snet-apps-int)에서 KEDA로 큐 길이에 맞춰 0→N으로 늘어나고, 상태 그래프와 에이전트 도구 실행은 코드가 VNet 안에서 소유합니다. journey·consent 큐는 세션 큐로 신청·동의 단위 순서를 지키고, 중복 감지 1시간과 DLQ 알림을 둡니다. 모든 LLM 호출은 내부 모드 APIM AI Gateway(Prompt Shields, 에이전트별 TPM 한도, 토큰 지표)와 Decision-1.1 API를 경유합니다.
       오른쪽 Microsoft Foundry 영역은 이 아키텍처의 핵심으로, 실제 호출하는 9종 프롬프트 에이전트와 LLM 없는 결정적 USD 자료 수집(data-collection)을 여신 심사·사후 감시·콘솔 보조 3개 레인으로 구분했습니다. 심사 분석가(gpt-5.6-sol)와 독립 검토자(gpt-5.6-luna)는 최대 3라운드 비평 루프를 거치며, 추심 에이전트는 저위험 첫 연체만 자동 발송하고 고위험 건은 심사역 승인을 요구합니다. 2·3단계 상환일 이동 및 50:50 분할 자동 적용은 신청 시 선택 약관(aa-v1)에 사전 동의한 대출에만 실행됩니다.
-      스토리지 stfn에는 이제 consent-authority blob만 남았고 Queue·Table Private Endpoint와 Cosmos leases 컨테이너는 제거했습니다. 빈 snet-functions 서브넷은 Bicep 정리 대상으로 남아 있습니다.
+      스토리지 stfn에는 이제 consent-authority blob만 남았고 Queue·Table Private Endpoint와 Cosmos leases 컨테이너는 제거했습니다. 빈 snet-functions 서브넷은 2026-12-20에 Bicep에서 제거했습니다.
     source: |
       docs/architecture.md
       docs/agents.md

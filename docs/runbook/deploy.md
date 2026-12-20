@@ -52,7 +52,7 @@ Service Bus 이벤트까지 보려면 앞에 `python -m ops resume`을, 비용�
 - 콘솔이 새 메시지 필드를 보내는 변경(P9의 고객 신청 `source="customer"`처럼)은 메시지를 받는 쪽을 먼저 배포합니다. `ops deploy runtime` 뒤 `ops deploy console`을 합니다. 순서를 바꾸면 그 사이 새 콘솔의 메시지를 이전 워커가 거절할 수 있습니다.
 - `usd-v2` 정책 규칙을 올릴 때는 오케스트레이터(`runtime`) → 콘솔 → 모의 API → 정책을 연이어 배포하고, 넷이 모두 끝나기 전에는 USD 신청을 넣지 않으며 `ops smoke`도 그 뒤에 합니다. 새 오케스트레이터는 정책이 모르는 필드를 보내고 옛 오케스트레이터는 `usd-v2` 판정을 거절하므로, 어긋난 동안 들어온 신청은 `policy_unavailable`로 실패합니다.
 - 롤백은 오케스트레이터와 정책을 한 쌍으로 함께 되돌립니다.
-- 가명 키 권한을 비밀 범위로 좁힌 변경(2026-12-04) 뒤 처음 프로비저닝할 때는, 증분 배포가 옛 볼트 범위 할당을 지우지 않으므로 프로비저닝과 `ops smoke` 성공을 확인한 뒤 `id-orch-*`·`id-console-*`의 볼트 범위 Key Vault Secrets User 할당을 지웁니다. 관리 ID는 `principalName`이 이름이 아니라 GUID로 보일 수 있으므로 `principalId`를 `az identity show --query principalId`와 대조합니다.
+- 가명 키 권한을 비밀 범위로 좁힌 변경(2026-12-04) 뒤 처음 프로비저닝할 때는, 증분 배포가 옛 볼트 범위 할당을 지우지 않으므로 프로비저닝과 `ops smoke` 성공을 확인한 뒤 `id-orch-*`·`id-console-*`의 볼트 범위 Key Vault Secrets User 할당을 지웁니다. 관리 ID는 `principalName`이 이름이 아니라 GUID로 보일 수 있으므로 `principalId`를 `az identity show --query principalId`와 대조합니다. (`rg-amalend`에서는 2026-12-04에 마쳤고, `id-orch`는 2026-12-20 [워커 ID 분리 뒤 정리](#워커-id-분리-뒤-정리)에서 ID째 지웠습니다. 지금 Bicep으로 새로 만든 환경에는 옛 볼트 범위 할당이 없습니다.)
 - 게이트웨이 인증서 권한을 비밀 범위로 좁힌 변경(2026-12-20) 뒤 처음 프로비저닝할 때도 같은 방식으로, smoke와 콘솔 HTTPS 접속을 확인한 뒤 `id-appgw-*`의 볼트 범위 Key Vault Secrets User 할당을 지웁니다. 그다음 게이트웨이를 다시 PUT(`az network application-gateway update -g <rg> -n <게이트웨이>`)해 `provisioningState`가 `Succeeded`인지 보면 비밀 범위 권한만으로 인증서를 읽는 것이 확인됩니다. 실패하면 지운 할당을 다시 만듭니다.
   ```powershell
   $kv = azd env get-value KEYVAULT_NAME

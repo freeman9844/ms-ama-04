@@ -1,6 +1,6 @@
 # Agentic Cash-Flow Lending
 
-Case Study 18 캡스톤 데모다. **은행·카드 기록만으로는 대출이 어려운 소규모 마켓 셀러를, 동의받은 4종 데이터(은행·세무 + PG 정산 원장·마켓 판매 성과)로 심사하는** 에이전트 시스템을 Azure Korea Central에 실제로 구축했다. 심사 2주 → 48시간 단축은 소액($6,000) 심사를 성립시키는 수단으로 둔 사업 목표다. 합성 데이터로는 접수부터 심사역 대기열까지 p95 2.9분(USD 균형 격자 48건, 48/48 도달, 2026-12-09)이 걸렸지만, 심사역 검토 시간과 실제 기관 API 지연이 빠져 있어 사업 목표 달성을 뜻하지 않는다([비즈니스 케이스](docs/business-case.md)). 의견서가 독립 검토를 두 번 다 통과하지 못하면 심사역에게 넘기지 않고 `failed`로 멈춘다(fail-closed, 2026-11-30 회차 2건). 에이전트는 데이터를 모으고 근거 있는 추천을 만들 뿐이고, 자격·한도·금리는 결정론적 정책 엔진이, 최종 결정은 심사역이 내린다. 실제 마이데이터·홈택스·PG·마켓 대신 Mock API와 합성 데이터를 쓴다.
+Case Study 18 캡스톤 데모다. **은행·카드 기록만으로는 대출이 어려운 소규모 마켓 셀러를, 동의받은 4종 데이터(은행·세무 + PG 정산 원장·마켓 판매 성과)로 심사하는** 에이전트 시스템을 Azure Korea Central에 실제로 구축했다. 심사 2주 → 48시간 단축은 소액($6,000) 심사를 성립시키는 수단으로 둔 사업 목표다. 합성 데이터로는 접수부터 심사역 대기열까지 p95 2.7분(USD 균형 격자 48건, 48/48 도달, 2026-12-19 Service Bus·ACA 런타임 재측정)이 걸렸지만, 심사역 검토 시간과 실제 기관 API 지연이 빠져 있어 사업 목표 달성을 뜻하지 않는다([비즈니스 케이스](docs/business-case.md)). 의견서가 독립 검토를 두 번 다 통과하지 못하면 심사역에게 넘기지 않고 `failed`로 멈춘다(fail-closed, 2026-11-30 회차 2건). 에이전트는 데이터를 모으고 근거 있는 추천을 만들 뿐이고, 자격·한도·금리는 결정론적 정책 엔진이, 최종 결정은 심사역이 내린다. 실제 마이데이터·홈택스·PG·마켓 대신 Mock API와 합성 데이터를 쓴다.
 
 **심사 의견 데모(2026-11-19, USD 재평가 2026-12-02):** 새 신청의 의견서는 마켓 판매 성과와 계좌 현금흐름을 대조하고, 심사역이 다음에 확인할 자료를 제시한다. USD [합성 평가 보고서](eval/reports/job-eval-vt80bia/report.md)에서 운영 모델 조합(분석가 `gpt-5.6-sol`, 검토자 `gpt-5.6-luna`)은 17건 중 16건에서 최종 근거 검사와 독립 검토를 통과한 의견서를 냈다(검토 통과 94.1%)(KRW 기준(이력) [`job-eval-x9w9ghx`](eval/reports/job-eval-x9w9ghx/report.md) 11건). 실제 고객에 대한 정확도나 변경 전 대비 개선 폭을 측정한 결과는 아니다.
 
@@ -57,11 +57,11 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 
 ## 문서 지도
 
-> **처음이라면 [개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/)부터 읽기를 권한다.** 과제 해석부터 배포·측정·발표 준비까지 에이전트와 함께 만든 33일(2026-10-26\~12-06)을 영문·한글 33편으로 기록했다. 아래 문서들이 왜 이런 모양이 됐는지가 거기 있다.
+> **처음이라면 [개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/)부터 읽기를 권한다.** 과제 해석부터 배포·측정·발표 준비, Service Bus·ACA 런타임 전환까지 에이전트와 함께 만든 과정(2026-10-26\~12-19)을 영문·한글 각 45편으로 기록했다. 아래 문서들이 왜 이런 모양이 됐는지가 거기 있다.
 
 | 문서 | 내용 |
 |---|---|
-| ⭐ **[개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/)** · [English](https://freeman9844.github.io/ms-ama-04/en/) · [한국어](https://freeman9844.github.io/ms-ama-04/ko/) | **먼저 읽을 문서.** 에이전트와 함께 만든 과정을 날짜별로 기록한 영문·한글 글 33편(day-01\~33), 백서 웹판 포함([원본](blog/README.md)) |
+| ⭐ **[개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/)** · [English](https://freeman9844.github.io/ms-ama-04/en/) · [한국어](https://freeman9844.github.io/ms-ama-04/ko/) | **먼저 읽을 문서.** 에이전트와 함께 만든 과정을 날짜별로 기록한 영문·한글 글 각 45편(day-01\~45), 백서 웹판 포함([원본](blog/README.md)) |
 | [비즈니스 케이스](docs/business-case.md) | 마켓 셀러 데이터 논지·네 가지 한계와 요구사항, 이해관계자·사업 목표와 데모 측정값 대조, 단위 경제, 미추진 비용, 사업 대안, 세 주체 가치, 파일럿 지표 |
 | [아키텍처](docs/architecture.md) | 컨테이너·네트워크·신청 흐름·사후 흐름·계약·장애 도메인·확장 경로 |
 | [에이전트](docs/agents.md) | 에이전트별 역할·도구·가드레일과 공통 런타임 |
@@ -71,8 +71,8 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [한계와 운영 전환](docs/limitations.md) | as-built 한계, 상위 Spec 위험 현황, 운영 전환 체크리스트 |
 | [증거 색인](docs/evidence.md) | 평가 루브릭 기준별 주장과 증거, 실측 보고서 목록 |
 | [사고 리더십](docs/thought-leadership.md) · [English](docs/thought-leadership.en.md) | 구축·측정에서 얻은 7가지 설계 원칙과 체크리스트(발행본 v1.4, USD 전환·비용 분해·ADR-013·업종 공정성 통제 측정·Service Bus·ACA 런타임 전환(ADR-014) 반영, 영역 D). 웹: [국문](https://freeman9844.github.io/ms-ama-04/ko/white-paper/) · [English](https://freeman9844.github.io/ms-ama-04/en/white-paper/) |
-| [발표 장표](docs/deck/capstone.pptx) · [English](docs/deck/capstone.en.pptx) · [대본](docs/deck/capstone.script.md) | 캡스톤 발표 40장과 장별 발표 대본(약 64분). 영문 장표는 같은 레이아웃에 화면·발표자 노트를 영어로 옮긴 판 |
-| [피치 장표](docs/deck/capstone-pitch.pptx) · [대본](docs/deck/capstone-pitch.script.md) | 1219 청록 스타일로 다시 만든 AMALend 피치 장표(본편 36장 · 부록 19장, 총 55장, 내용 글씨 12pt 이상)와 50분 목표 발표 대본(예상 약 49분 40초)(말 약 41분 30초 + 영상 4편 약 8분, 영상은 PowerPoint에서 영상 자리에 직접 삽입). 다시 만들기: `python -m pitchdeck docs/deck/capstone-pitch.yaml`(`PYTHONPATH=docs/deck/tools`) |
+| [발표 장표](docs/deck/capstone.pptx) · [English](docs/deck/capstone.en.pptx) · [대본](docs/deck/capstone.script.md) | 캡스톤 발표 40장과 장별 발표 대본(본편 27장 약 64분 · 부록 13장 약 19분, 전체 약 83분). 영문 장표는 같은 레이아웃에 화면·발표자 노트를 영어로 옮긴 판 |
+| [피치 장표](docs/deck/capstone-pitch.pptx) · [대본](docs/deck/capstone-pitch.script.md) | 1219 청록 스타일로 다시 만든 AMALend 피치 장표(본편 36장 · 부록 19장, 총 55장, 내용 글씨 12pt 이상)와 50분 목표 발표 대본(예상 약 49분 48초)(말 약 41분 43초 + 영상 4편 약 8분 05초, 영상은 PowerPoint에서 영상 자리에 직접 삽입). 다시 만들기: `python -m pitchdeck docs/deck/capstone-pitch.yaml`(`PYTHONPATH=docs/deck/tools`) |
 | [데모 대본](docs/demo/demo-script.md) · [폴백](docs/demo/fallback.md) · [리허설 체크리스트](docs/demo/rehearsal-checklist.md) · [예상 질문](docs/demo/qa-bank.md) · [영상 녹화 플레이북](docs/demo/postloan-video-spec.md) | USD·영문 콘솔 기준 2분 라이브 데모 장면, 장애 시 대체 경로, 리허설 시간·판정 기준, 심사 질의응답 대비, 사후 26주 에이전트 자동 녹화·편집 명세 |
 | [다국어(i18n)](src/console/locales/README.md) | 영어 원문·한국어 카탈로그 구조, 번역 규칙, 새 언어 추가 방법 |
 | [환경 준비](docs/runbook/setup.md) | 로컬 개발, Azure 준비, 최초 배포, 데모 모드 |
@@ -87,7 +87,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 
 - 실데이터·실사용자 대신 모의 API와 합성 데이터로 전 구간을 돌린 데모다(마이데이터·홈택스·PG·마켓은 Mock API).
 - 콘솔 인증은 데모 모드(Easy Auth 꺼짐, WAF 운영자 IP 규칙 + 데모 비밀번호 로그인)이고 심사역 ID가 고정 값이라 감사 추적에 실제 신원이 없다. 로그인(`/login`)은 공유 비밀번호 한 개를 확인할 뿐 사용자 인증이 아니며, 시도 제한은 클라이언트별 10분 10회 실패(프로세스 메모리, `X-Forwarded-For` 첫 주소는 App Gateway 재작성 규칙이 덮어씀)뿐이다([ADR-007](docs/adr/ADR-007-demo-auth-mode.md)).
-- 측정 표본이 작아(부하 48건, USD 심사 평가 17건) 수치는 경향으로만 읽는다. 최신 USD 부하(`load-20261209004615`)에서 에이전트 단계 성공률은 98.97%(96/97)로 SLO 99%에 조금 못 미쳤고(실패 1건은 검토 반려 뒤 재시도 통과), 직전 `load-20261208180755`는 100%(96/96)라 SLO 경계에 있다. 이력: USD 첫 회(`load-20261130104720`)는 89.5%(94/105)였다. 신용 평가가 독립 검토를 11번 통과하지 못했고 7건은 재시도로 회복했다(2건은 두 번 모두 실패).
+- 측정 표본이 작아(부하 48건, USD 심사 평가 17건) 수치는 경향으로만 읽는다. 최신 USD 부하(`load-20261219022222`, Service Bus·ACA 런타임 R21 재측정)에서 에이전트 단계 성공률은 100.0%(96/96)였지만, 같은 날 첫 회차(`load-20261219003724`)는 자동 확장이 분석가 게이트웨이 토큰 한도를 넘겨 95.0%(96/101)로 SLO 99%에 못 미쳤다. 회차마다 SLO 경계를 오간다. 이력: Durable 마지막 회차(`load-20261209004615`) 98.97%(96/97, 실패 1건은 검토 반려 뒤 재시도 통과), USD 첫 회(`load-20261130104720`)는 89.5%(94/105)였다. 신용 평가가 독립 검토를 11번 통과하지 못했고 7건은 재시도로 회복했다(2건은 두 번 모두 실패).
 - 대출 기간은 6\~12개월(기본 6개월)이고, 사후 재생은 26주(상환 6회차까지, 12개월 대출의 7회차 이후는 예정으로 남음)다. 조기경보 리드 타임은 USD 합성 900경로 백테스트(셀러 12 × 시나리오 9 × 충격 시점 0·28·56일 × 시드 3, 첫 미납 258건, 2026-12-02 eBay·Qoo10 채널과 플랫폼별 반품·취소율 반영 재실행)에서 watch 이상 평균 67.9일(중앙값 67일, 정밀도 0.354)이다. 평균은 목표 60\~90일 안이지만 시나리오 구성에 좌우되고(시나리오별 14.2\~89.2일, 충격 시점 0·28·56일별 75.1·64.1·64.7일), 무충격 경로의 watch 오경보율은 0.396(57건 모두 market_blip, high 0.0)이다. 결정적 탐지기만 쟀고 실제 부도 이력은 없다([`usd-lead-20261202113554`](eval/reports/usd-lead-20261202113554/report.md)).
 - USD 거래 분류는 규칙 `classify-v1`으로 먼저 나누고, 규칙이 못 푼 적요만 Decision-1.1 + luna 폴백으로 분류한다(2026-11-30 복원). 규칙 키워드 밖 영문 은행 적요 144건 정확도는 규칙만 쓸 때 22.2%에서 84.7%가 됐지만, 4대보험류 적요 4건이 `tax`로 가는 라벨 공백과 고금리 대출 적요 2건 누락이 남았다([ADR-005](docs/adr/ADR-005-classification-model.md), [`job-eval-xv9ktac`](eval/reports/job-eval-xv9ktac/report.md)).
 - 동의·삭제·이의제기 수명주기는 구현했으나 갱신·재조정·회신은 기록·시뮬레이션에 그치고, 데모 시나리오에 동의 철회 장면은 없다.

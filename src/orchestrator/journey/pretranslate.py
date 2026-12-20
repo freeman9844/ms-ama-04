@@ -26,7 +26,7 @@ DEFAULT_TARGETS = "ko"
 
 
 def translation_targets() -> tuple[str, ...]:
-    """Functions 설정 TRANSLATION_TARGETS(쉼표 구분, 예: "ko,ja"). 비어 있으면 아무것도 번역하지 않는다."""
+    """런타임 설정 TRANSLATION_TARGETS(쉼표 구분, 예: "ko,ja"). 비어 있으면 아무것도 번역하지 않는다."""
     value = os.environ.get("TRANSLATION_TARGETS", DEFAULT_TARGETS)
     return tuple(dict.fromkeys(t.strip().lower() for t in value.split(",") if t.strip()))
 

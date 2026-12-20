@@ -68,7 +68,7 @@
 - **1순위 녹화본:** USD 화면 리허설 때 발표자가 대본대로 녹화한 파일. 저장소에 넣지 않고 발표 PC에 둡니다(합성 데이터 화면만). 재생에 맞춰 대본의 "말"을 읽습니다.
 - **저장소 영상(사후 감시 장면):** `docs/demo/postloan-two-case-demo-en.mp4`(2026-12-14 라이브 재녹화, 2분 51초, 영문 나레이션·자막 `docs/demo/postloan-two-case-demo-en.en.srt`, 합성 데이터). 정상 대출 Gapyeong Camp Gear의 26주 자율 완주와 상환 곤란 신호 건 Seongsu Daily Look의 심사역 승인·발송을 보여 주므로 1순위 녹화본이 없을 때 17·30장 장면을 대신합니다.
 - **2순위 렌더 슬라이드:** 덱 렌더 `docs/deck/capstone_render/contact_sheet.png`와 같은 폴더의 `slide_NN.png`(없으면 덱 PPTX `docs/deck/capstone.pptx`를 직접 넘김). 장면별로 11장(콘솔 구성), 12\~16장(경계 사례 Boseong Tea House의 탭별 화면 — 현금흐름·마켓·정책 판정·에이전트 의견·근거·동의·결정), 27장(양방향 8장면), 17·30장(사후 감시), 23장(동의·삭제·증거)을 차례로 보여 줍니다.
-- **3순위 정적 증거:** 평가 리포트 `eval/reports/job-eval-xv9ktac/report.md`(거래 분류), `eval/reports/job-eval-vt80bia/report.md`, `eval/reports/job-eval-5qk0rop/report.md`와 운영 부하 리포트 `ops/reports/load-20261209004615/report.md`(USD 최신 회차, 덱 10·33장의 p95·건당 비용·단계 성공률 98.97%)·`ops/reports/load-20261130104720/report.md`(이력), 조기경보 리드 `eval/reports/usd-lead-20261202113554/report.md`. 숫자를 말로 짚습니다(덱 10·33장).
+- **3순위 정적 증거:** 평가 리포트 `eval/reports/job-eval-xv9ktac/report.md`(거래 분류), `eval/reports/job-eval-vt80bia/report.md`, `eval/reports/job-eval-5qk0rop/report.md`와 운영 부하 리포트 `ops/reports/load-20261209004615/report.md`(Durable 런타임 마지막 회차, 덱 10·33장의 p95·건당 비용·단계 성공률 98.97%의 출처)·`ops/reports/load-20261219022222/report.md`(최신 회차, Service Bus·ACA 런타임 p95 2.7분·단계 성공률 100%(96/96)·AI $0.2430/건)·`ops/reports/load-20261130104720/report.md`(이력), 조기경보 리드 `eval/reports/usd-lead-20261202113554/report.md`. 숫자를 말로 짚습니다(덱 10·33장).
 - 장애 원인 확인은 데모 뒤에 [troubleshooting](../runbook/troubleshooting.md)으로 합니다.
 
 ## 이력
