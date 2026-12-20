@@ -135,7 +135,7 @@ def test_mock_authority_is_one_private_container(closed):
             grants[module["name"]] = roles
         if module["name"] == "mock-authority-access":
             assert params["containerName"]["value"] == "consent-authority"
-            assert "storage-functions" in params["storageName"]["value"]
+            assert "storage-authority" in params["storageName"]["value"]
     assert grants == {"mock-authority-access": ["blobContributor"], "acr": ["acrPull"], "monitoring": ["metricsPublisher"]}
 
 

@@ -44,7 +44,7 @@
   ```
 - **`journey`가 `awaiting_officer`에 도달하지 못함:** `journey` 큐가 비었는지, `wk-journey`·`wk-agent-assemble`·`wk-agent-assess`가 KEDA로 깨어났는지(`ContainerAppSystemLogs_CL`의 `KEDAScaleTargetActivated`) 봅니다. 처리 중 멈춘 단계는 `job-wake`가 30분 뒤 다시 보냅니다(`stale`).
 - **`ScaledObjectCheckFailed`("Target resource doesn't exist"):** 배포·resume 중 리비전 교체 때 잠깐 나고 사라집니다(2026-12-19 관측). 계속 남으면 워커 리비전 상태를 봅니다.
-- **resume 직후 `job-wake`의 `ServiceBusConnectionError`·`ServiceBusAuthenticationError`:** 네임스페이스·권한이 준비되기 전 1\~2분 동안 납니다. 보낼 일은 문서(outbox·inbox·타이머)에 남아 다음 주기에 다시 보내므로 기다립니다. 5분 넘게 계속되면 Private Endpoint와 `id-orch`의 Service Bus 역할을 확인합니다.
+- **resume 직후 `job-wake`의 `ServiceBusConnectionError`·`ServiceBusAuthenticationError`:** 네임스페이스·권한이 준비되기 전 1\~2분 동안 납니다. 보낼 일은 문서(outbox·inbox·타이머)에 남아 다음 주기에 다시 보내므로 기다립니다. 5분 넘게 계속되면 Private Endpoint와 `id-wake`의 엔터티 범위 Service Bus 역할(`az role assignment list --assignee <principalId> --all`)을 확인합니다.
 - **콘솔 새 리비전이 `KeyError: 'QUEUE_ENDPOINT'`로 뜨지 않음(`Deployment Progress Deadline Exceeded`):** 콘솔 이미지가 환경 변수보다 옛것입니다. 창을 열고 `python -m ops deploy console`을 합니다(2026-12-19 08:22\~08:45 KST 사례).
 - **콘솔 쓰기가 503(Paused):** Service Bus가 pause됐거나 `SERVICEBUS_DRAINING=true`가 남았습니다(`azd env get-value SERVICEBUS_DRAINING`). pause 중이면 정상입니다(동의 철회·만료만 받음). pause가 삭제 단계에서 끊겼거나 되돌리기에 실패했다면(`SERVICEBUS_FENCED`도 true일 수 있음) `python -m ops resume`으로 풉니다.
 - **"pause 거부: 남은 메시지 …":** 15분 안에 큐·outbox가 비지 않았습니다. 명령이 DRAINING·FENCED를 이미 되돌렸으니 남은 큐와 DLQ를 위 명령으로 확인하고, 처리가 끝난 뒤 다시 `ops pause`를 합니다.

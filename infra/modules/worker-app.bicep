@@ -6,7 +6,7 @@ param name string
 param location string
 param tags object
 param environmentId string
-@description('워커 실행 ID(오케스트레이터 ID). ACR pull·Service Bus·Cosmos·Sandbox 권한을 가집니다.')
+@description('역할별 워커 실행 ID. ACR pull·Cosmos·Sandbox 권한과 역할이 쓰는 Service Bus 엔터티 권한만 가집니다.')
 param identityId string
 param identityClientId string
 @description('KEDA 스케일러 전용 ID(Service Bus Data Owner). 스케일 규칙에만 씁니다.')

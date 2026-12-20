@@ -412,6 +412,16 @@ def test_mock_fetch_maps_errors(mock_client):
     assert down.value.status == 503
 
 
+def test_source_error_omits_response_body():
+    body = "seller-x 계좌 110-123 잔액"
+    client = httpx.Client(base_url="http://mock", transport=httpx.MockTransport(lambda _: httpx.Response(422, text=body)))
+    api = HttpMockApi(client=client)
+    for call in (lambda: api.fetch("profile", "t"), lambda: api.reissue_token("c-1", ["profile"])):
+        with pytest.raises(SourceError) as err:
+            call()
+        assert err.value.status == 422 and str(err.value) == "HTTP 422"
+
+
 def test_policy_rejects_invalid_features(deps):
     with pytest.raises(PolicyUnavailable):
         deps.policy.decide({"application_id": "app-1"})

@@ -19,6 +19,8 @@ PRINCIPAL_HEADER = "x-ms-client-principal"
 DEMO_LOGIN_ID = "demo.officer"
 DEMO_SESSION_COOKIE = "ama_demo_session"
 DEMO_SESSION_TTL_S = 28800
+LOGIN_CSRF_COOKIE = "ama_login_csrf"
+LOGIN_CSRF_TTL_S = 3600
 LOGIN_FAILURE_LIMIT = 10
 LOGIN_FAILURE_WINDOW_S = 600
 LOGIN_THROTTLE_MAX_CLIENTS = 4096
@@ -81,6 +83,16 @@ def verify_csrf(key: bytes, user_id: str, token: str | None) -> bool:
     return bool(token) and hmac.compare_digest(csrf_token(key, user_id), token)
 
 
+def login_csrf_token(key: bytes, nonce: str) -> str:
+    """로그인 폼 토큰. 로그인 전이라 사용자가 없으므로, 로그인 화면이 심은 쿠키 값(nonce)에 묶는다(이중 제출).
+    다른 사이트는 이 쿠키를 심을 수 없어 로그인 CSRF(공격자가 고른 세션으로 로그인시키기)를 막는다."""
+    return csrf_token(key, f"login:{nonce}")
+
+
+def verify_login_csrf(key: bytes, nonce: str | None, token: str | None) -> bool:
+    return bool(nonce) and verify_csrf(key, f"login:{nonce}", token)
+
+
 def _demo_signature(key: bytes, issued_at: int) -> str:
     return hmac.new(key, f"demo-login:{issued_at}".encode(), hashlib.sha256).hexdigest()
 
@@ -108,7 +120,8 @@ def demo_login_key(pseudonym_key: bytes, demo_password: str | None) -> bytes:
 
 
 def client_address(forwarded_for: str | None, peer: str | None) -> str:
-    """로그인 시도 제한에 쓰는 클라이언트 주소. App Gateway 뒤에서는 X-Forwarded-For 첫 주소(포트 제외), 없으면 직접 연결한 주소."""
+    """로그인 시도 제한에 쓰는 클라이언트 주소. App Gateway 뒤에서는 X-Forwarded-For 첫 주소(포트 제외), 없으면 직접 연결한 주소.
+    App Gateway 재작성 규칙(client-ip)이 이 머리글을 게이트웨이가 본 주소로 덮어쓰므로 클라이언트가 첫 주소를 고를 수 없다."""
     first = (forwarded_for or "").split(",", 1)[0].strip()
     if first.startswith("["):
         first = first[1:].split("]", 1)[0]

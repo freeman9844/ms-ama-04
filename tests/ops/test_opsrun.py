@@ -114,6 +114,18 @@ def test_metrics_manual_fixed_cost_skips_query(fake_runner, tmp_path):
     summary = json.loads((out / "metrics.json").read_text(encoding="utf-8"))["summary"]
     assert summary["fixed"] == {"monthly_usd": 100.0, "source": "수동 입력"}
     assert summary["unit_economics"][0]["fixed_usd"] == 1.0
+    assert summary["ai_addon"]["ratio"] is None
+    assert "AI 부대비용: 미측정" in (out / "report.md").read_text(encoding="utf-8")
+
+
+def test_metrics_reports_usage_addon_ratio(fake_runner, tmp_path):
+    _save(tmp_path, "load-1", [doc("load-1", 1)])
+    out = metrics(fake_runner(ENV), "load-1", out_root=tmp_path, now=T0,
+                  cost_fn=lambda *a, **k: (200.0, "실측", 0.5))
+    summary = json.loads((out / "metrics.json").read_text(encoding="utf-8"))["summary"]
+    assert summary["ai_addon"]["ratio"] == 0.5
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "모델 사용료의 50%" in report and "| 부대비용/건 |" in report
 
 
 def test_metrics_reads_fairness_gap_override(fake_runner, tmp_path, monkeypatch):

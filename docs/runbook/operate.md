@@ -225,7 +225,7 @@ python -m ops sre down --confirm rg-amalend-sre   # 본 그룹의 역할 할당 
 | 모델, Container Apps(Service Bus 워커 5개 최소 0·`job-wake`), Cosmos serverless | 사용량 기반 | 유휴 시 거의 0. Functions 앱은 2026-12-19 정지 뒤 제거(T17) |
 | Application Gateway WAF v2 | 약 $370 | 콘솔 진입점, 상시([ADR-011](../adr/ADR-011-appgw-waf-entry.md)) |
 
-월 고정비의 실측 추정은 최신 `ops/reports/load-20261219022222/report.md`(Cost Management 2026-12-11\~12-17 일평균 × 30, 월 $1,253.15, 전환 전 창이라 Service Bus 워커 비용은 들어 있지 않음)를 봅니다. 그 전 값은 `ops/reports/load-20261209004615/report.md`(12-01\~12-07, 월 $1,195.40, 2026-12-03 재개 뒤 켜 둔 Service Bus Premium 포함), 직전 값은 `ops/reports/load-20261130104720/report.md`(11-22\~11-28, 월 $822.74)입니다. 위 표와 집계 방식이 달라 직접 비교하지 않습니다([비용 모델](../cost-model.md#월-고정비)).
+월 고정비의 실측 추정은 [비용 모델](../cost-model.md#월-고정비)의 2026-12-20 재계산(Cost Management 2026-12-11\~12-17 일평균 × 30, 월 $1,206.97, Foundry Models와 사용량 비례 미터 제외, 전환 전 창이라 Service Bus 워커 비용은 들어 있지 않음)을 봅니다. 같은 창의 옛 정의 값은 최신 `ops/reports/load-20261219022222/report.md`의 월 $1,253.15입니다. 그 전 값은 `ops/reports/load-20261209004615/report.md`(12-01\~12-07, 월 $1,195.40, 2026-12-03 재개 뒤 켜 둔 Service Bus Premium 포함), 직전 값은 `ops/reports/load-20261130104720/report.md`(11-22\~11-28, 월 $822.74)입니다. 위 표와 집계 방식이 달라 직접 비교하지 않습니다. `ops metrics` 보고서 2장은 Content Safety·Defender for AI 토큰을 고정비가 아니라 "부대비용/건"으로 따로 보여 줍니다.
 
 ### 심사 뒤 절감 순서
 

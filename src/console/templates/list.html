@@ -11,7 +11,7 @@
 </div>
 <p class="note">{{ _("Statistics cover every application, including smoke and load-test runs.") }}</p>
 <div class="grid-4">
-  {{ ch.kpi(_("All applications"), _("%(n)s", n=ui.total), _("All channels"), "blue") }}
+  {{ ch.kpi(_("All applications"), _("%(n)s", n=ui.total), _("Latest %(n)s", n=status_limit) if status_capped else _("All channels"), "blue") }}
   {{ ch.kpi(_("Awaiting officer"), _("%(n)s", n=ui.awaiting), _("%(n)s past SLA", n=ui.escalated), "amber" if ui.awaiting else "neutral") }}
   {{ ch.kpi(_("In progress"), _("%(n)s", n=ui.in_progress), _("Agent pipeline"), "blue") }}
   {{ ch.kpi(_("Approval rate"), "-" if ui.approval_rate is none else "%.0f%%"|format(ui.approval_rate * 100),

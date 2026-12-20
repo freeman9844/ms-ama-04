@@ -53,6 +53,7 @@ Service Bus 이벤트까지 보려면 앞에 `python -m ops resume`을, 비용�
 - `usd-v2` 정책 규칙을 올릴 때는 오케스트레이터(`runtime`) → 콘솔 → 모의 API → 정책을 연이어 배포하고, 넷이 모두 끝나기 전에는 USD 신청을 넣지 않으며 `ops smoke`도 그 뒤에 합니다. 새 오케스트레이터는 정책이 모르는 필드를 보내고 옛 오케스트레이터는 `usd-v2` 판정을 거절하므로, 어긋난 동안 들어온 신청은 `policy_unavailable`로 실패합니다.
 - 롤백은 오케스트레이터와 정책을 한 쌍으로 함께 되돌립니다.
 - 가명 키 권한을 비밀 범위로 좁힌 변경(2026-12-04) 뒤 처음 프로비저닝할 때는, 증분 배포가 옛 볼트 범위 할당을 지우지 않으므로 프로비저닝과 `ops smoke` 성공을 확인한 뒤 `id-orch-*`·`id-console-*`의 볼트 범위 Key Vault Secrets User 할당을 지웁니다. 관리 ID는 `principalName`이 이름이 아니라 GUID로 보일 수 있으므로 `principalId`를 `az identity show --query principalId`와 대조합니다.
+- 게이트웨이 인증서 권한을 비밀 범위로 좁힌 변경(2026-12-20) 뒤 처음 프로비저닝할 때도 같은 방식으로, smoke와 콘솔 HTTPS 접속을 확인한 뒤 `id-appgw-*`의 볼트 범위 Key Vault Secrets User 할당을 지웁니다. 그다음 게이트웨이를 다시 PUT(`az network application-gateway update -g <rg> -n <게이트웨이>`)해 `provisioningState`가 `Succeeded`인지 보면 비밀 범위 권한만으로 인증서를 읽는 것이 확인됩니다. 실패하면 지운 할당을 다시 만듭니다.
   ```powershell
   $kv = azd env get-value KEYVAULT_NAME
   $scope = az keyvault show -n $kv --query id -o tsv
@@ -60,6 +61,22 @@ Service Bus 이벤트까지 보려면 앞에 `python -m ops resume`을, 비용�
   az identity show -g rg-amalend -n id-orch-amalend --query principalId -o tsv   # id-console-amalend도 같은 방법
   az role assignment delete --ids <id-orch·id-console 할당 id>   # id-appgw 할당은 남깁니다
   ```
+
+### 워커 ID 분리 뒤 정리
+
+워커 역할별 관리 ID(2026-12-20, [ADR-014](../adr/ADR-014-servicebus-aca-runtime.md#결정))를 처음 프로비저닝하면 워커 앱·job-wake가 새 ID로 바뀌지만, 증분 배포는 옛 공유 ID `id-orch-<env>`와 그 역할 할당(네임스페이스 범위 Service Bus Sender·Receiver, Cosmos SQL 기여자, Blob, Key Vault 가명 키, Foundry, ACR, Sandbox)을 지우지 않습니다. 새 ID의 RBAC 전파에 몇 분이 걸려 직후 job-wake·워커에 `ServiceBusAuthenticationError`·Cosmos 403이 잠깐 날 수 있습니다. outbox·재전송이 메우므로 기다립니다.
+
+1. `azd provision` 뒤 `python -m ops smoke`가 통과하는지 봅니다(신청 여정·동의 점검이 새 ID로 버스·Cosmos·APIM을 지납니다).
+2. 옛 ID의 할당을 지우고 ID를 지웁니다. Cosmos 데이터 평면 할당은 ARM 역할 할당과 따로 있습니다.
+   ```powershell
+   $orch = az identity show -g rg-amalend -n id-orch-amalend --query principalId -o tsv
+   az role assignment list --assignee $orch --all --query "[].id" -o tsv | ForEach-Object { az role assignment delete --ids $_ }
+   $cosmos = az cosmosdb list -g rg-amalend --query "[0].name" -o tsv
+   az cosmosdb sql role assignment list -g rg-amalend -a $cosmos --query "[?principalId=='$orch'].id" -o tsv |
+     ForEach-Object { az cosmosdb sql role assignment delete -g rg-amalend -a $cosmos --role-assignment-id $_ --yes }
+   az identity delete -g rg-amalend -n id-orch-amalend
+   ```
+3. 다시 `python -m ops smoke`로 확인합니다.
 
 ## AI 게이트웨이 켜기/끄기
 
@@ -174,7 +191,7 @@ Durable로 되돌리는 길은 T17에서 없앴습니다. Functions 앱 선언·
 
 ### Functions 제거 뒤 남은 리소스 정리
 
-`azd provision`은 증분 배포라 Bicep에서 뺀 리소스를 Azure에서 지우지 않습니다. T17 뒤 처음 프로비저닝하고 `ops smoke`가 통과하면 아래 리소스를 직접 지웁니다. `<sfx>`는 리소스 이름 접미사(예: `stfn<sfx>`), `<rg>`는 `AZURE_RESOURCE_GROUP`입니다. Storage 데이터 평면은 운영자 PC에서 닿지 않으므로 큐·테이블·컨테이너는 ARM(관리 평면)으로 지웁니다. 이 절차는 아직 실행하지 않았습니다.
+`azd provision`은 증분 배포라 Bicep에서 뺀 리소스를 Azure에서 지우지 않습니다. T17 뒤 처음 프로비저닝하고 `ops smoke`가 통과하면 아래 리소스를 직접 지웁니다. `<sfx>`는 리소스 이름 접미사(예: `stfn<sfx>`), `<rg>`는 `AZURE_RESOURCE_GROUP`입니다. Storage 데이터 평면은 운영자 PC에서 닿지 않으므로 큐·테이블·컨테이너는 ARM(관리 평면)으로 지웁니다. 2026-12-19에 실행했습니다([실행 기록](deploy-history.md)).
 
 | 리소스 | 종류 |
 |--------|------|
@@ -215,12 +232,12 @@ foreach ($z in 'privatelink.queue.core.windows.net', 'privatelink.table.core.win
   az network private-dns zone delete -g $rg -n $z --yes
 }
 
-az monitor scheduled-query delete -g $rg -n alert-function-failures --yes
+az resource delete -g $rg -n alert-function-failures --resource-type Microsoft.Insights/scheduledQueryRules
 ```
 
 - `stfn<sfx>` 계정 자체는 남깁니다. 모의 제공기관 원장 컨테이너 `consent-authority`가 있습니다.
-- `snet-functions`·`nsg-functions`는 아직 Bicep에 남아 있습니다. Function 앱을 지우기 전에 Bicep에서 빼면 VNet 갱신이 서브넷 사용 중으로 실패하므로, 위 정리 뒤 별도 변경으로 뺍니다.
-- App Insights는 워커가 계속 씁니다. `id-orch`도 워커 ID라 남깁니다.
+- `snet-functions`는 2026-12-20에 Bicep(`infra/modules/network.bicep`)에서 뺐습니다. VNet PUT이 서브넷을 지우지만 증분 배포는 `nsg-functions`를 지우지 않으므로 그 provision 뒤 `az network nsg delete -g $rg -n nsg-functions`로 지웁니다. Function 앱을 지우기 전에 서브넷을 빼면 VNet 갱신이 서브넷 사용 중으로 실패하므로 순서를 지킵니다.
+- App Insights는 워커가 계속 씁니다. 옛 공유 워커 ID `id-orch`는 아래 [워커 ID 분리 뒤 정리](#워커-id-분리-뒤-정리)에서 지웁니다.
 
 ### Sandbox 격리 확인
 

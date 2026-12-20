@@ -25,7 +25,7 @@
   <div class="who">
     <span class="who-name">{{ _(user.name) if demo else user.name }}</span>
     <span class="who-roles">{{ user.roles|sort|join(", ") }}</span>
-    {% if demo_login %}<a href="/logout">{{ _("Sign out") }}</a>{% elif not demo %}<a href="/.auth/logout">{{ _("Sign out") }}</a>{% endif %}
+    {% if demo_login %}<form class="signout" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="link-button">{{ _("Sign out") }}</button></form>{% elif not demo %}<a href="/.auth/logout">{{ _("Sign out") }}</a>{% endif %}
     <a class="customer-link" href="/borrower">{{ _("Open customer console") }}</a>
     {% include "_lang.html" %}
   </div>

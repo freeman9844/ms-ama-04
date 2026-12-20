@@ -5,12 +5,15 @@ import pytest
 
 from console.adapters import (
     ALERTS_QUERY,
+    APPLICANT_APPLICATIONS_QUERY,
+    APPLICANT_LIMIT,
     LIST_QUERY,
     CONSENTS_BY_APPLICANT,
     CONSENTS_BY_APPLICATION,
     GRIEVANCES_BY_APPLICANT,
     GRIEVANCES_QUERY,
     LOANS_QUERY,
+    STATUS_LIMIT,
     STATUS_QUERY,
     ConsoleBusSender,
     CosmosApplications,
@@ -72,8 +75,18 @@ def test_list_status_rows_reads_every_application_with_minimal_projection():
     container = FakeContainer([{"status": "approved", "opinion": {"recommendation": "approve"}}])
     assert CosmosApplications(container).list_status_rows() == [{"status": "approved", "recommendation": "legacy"}]
     kind, query, params, cross = container.calls[0]
-    assert (kind, query, params, cross) == ("query", STATUS_QUERY, None, True)
+    assert (kind, query, params, cross) == ("query", STATUS_QUERY, [{"name": "@limit", "value": STATUS_LIMIT}], True)
     assert "c.assessment.schema_version" in query and "c.assessment.review.passed" in query
+    assert query.startswith("SELECT TOP @limit ") and query.endswith("ORDER BY c.updated_at DESC")
+
+
+def test_for_applicant_reads_newest_applications_up_to_cap():
+    container = FakeContainer([{"id": "app-1"}])
+    assert CosmosApplications(container).for_applicant("seller-1") == [{"id": "app-1"}]
+    assert container.calls[0] == ("query", APPLICANT_APPLICATIONS_QUERY,
+                                  [{"name": "@applicant", "value": "seller-1"}, {"name": "@limit", "value": APPLICANT_LIMIT}],
+                                  True)
+    assert APPLICANT_APPLICATIONS_QUERY.startswith("SELECT TOP @limit ")
 
 
 def test_get_reads_by_application_partition_and_maps_missing_to_none():
@@ -105,8 +118,9 @@ def test_privacy_store_reads_consents_proofs_and_grievances():
     store = CosmosPrivacy(consents, proofs, grievances)
     assert store.consents_for_applicant("seller-dailylook-01") == [{"id": "c-1"}]
     assert store.consents_for_application("app-1") == [{"id": "c-1"}]
+    applicant = [{"name": "@applicant", "value": "seller-dailylook-01"}, {"name": "@limit", "value": APPLICANT_LIMIT}]
     assert consents.calls == [
-        ("query", CONSENTS_BY_APPLICANT, [{"name": "@applicant", "value": "seller-dailylook-01"}], True),
+        ("query", CONSENTS_BY_APPLICANT, applicant, True),
         ("query", CONSENTS_BY_APPLICATION, [{"name": "@application", "value": "app-1"}], True),
     ]
     assert store.get_consent("c-1") == {"id": "c-1"} and consents.calls[-1] == ("read", "c-1", "c-1")
@@ -116,8 +130,9 @@ def test_privacy_store_reads_consents_proofs_and_grievances():
     assert store.grievances_for_applicant("seller-dailylook-01") == [{"id": "grv-1"}]
     assert grievances.calls == [
         ("query", GRIEVANCES_QUERY, [{"name": "@limit", "value": 50}], True),
-        ("query", GRIEVANCES_BY_APPLICANT, [{"name": "@applicant", "value": "seller-dailylook-01"}], True),
+        ("query", GRIEVANCES_BY_APPLICANT, applicant, True),
     ]
+    assert all(q.startswith("SELECT TOP @limit ") for q in (CONSENTS_BY_APPLICANT, GRIEVANCES_BY_APPLICANT))
     # 이의제기는 신청 파티션(/application_id)에 있다.
     assert store.get_grievance("app-1", "grv-1") == {"id": "grv-1"}
     assert grievances.calls[-1] == ("read", "grv-1", "app-1")

@@ -1722,3 +1722,110 @@ python -m ops smoke
   - 네임스페이스 `sb-gaz7yh2zic7zc`는 Premium·Active입니다.
   - 함수 앱은 `Stopped`입니다.
   - App Gateway `agw-amalend`는 실행 중(`Running`)입니다.
+
+## 2026-12-19 Functions·Durable 제거 배포와 남은 리소스 정리(PR #136, `082640b`)
+
+시각은 KST입니다.
+
+- **배포:**
+  - 22:04 `ops window open --acr`(26초).
+  - 22:04 `ops deploy runtime --provision`(439초, provision 5분 25초, `runtime:20261219130447`).
+  - 22:12 `ops deploy console`(125초, `console:20261219131206`). 시스템 상태 화면의 Orchestrator 노드가 `wk-*`·`job-wake`를 봅니다.
+  - 22:14 `ops window close`(12초).
+  - 22:14 `ops smoke` 성공(`job-smoke-gvpeseh`, 298초).
+- **남은 리소스 정리(22:19\~22:29, [런북](deploy.md#functions-제거-뒤-남은-리소스-정리) 순서):**
+  - `func-gaz7yh2zic7zc`, `pe-func-gaz7yh2zic7zc-sites`, `plan-amalend`
+  - `pe-stfngaz7yh2zic7zc-queue`·`-table`
+  - `stfn` 큐 14개(옛 큐 9개, `lending-control-00`\~`03`, `lending-workitems`)
+  - 작업 허브 테이블 3개(`lendingHistory`·`lendingInstances`·`lendingPartitions`)
+  - 컨테이너 4개(`azure-webjobs-hosts`·`azure-webjobs-secrets`·`deploymentpackage`·`lending-applease`)
+  - `stfn` 계정 범위 역할 할당 6개: `id-orch` 3개, `id-smoke`·`id-console`·`id-ops` 각 1개
+  - Cosmos `leases`
+  - Private DNS `privatelink.queue`·`privatelink.table`·`privatelink.azurewebsites`와 각 `link-vnet`
+  - 경보 `alert-function-failures`
+- **경보 삭제 실패와 대체:** `az monitor scheduled-query delete --yes`가 확인 입력을 기다리다 `EOFError`로 실패했습니다. `az resource delete --resource-type Microsoft.Insights/scheduledQueryRules`로 지웠고, 런북 명령도 이것으로 바꿨습니다.
+- **남긴 것:** `pe-stfngaz7yh2zic7zc-blob`, `consent-authority` 컨테이너와 mockapi 컨테이너 범위 역할, 새 경보 `alert-runtime-exceptions`, `nsg-functions`·`snet-functions`. 서브넷 제거는 다음 Bicep 변경에서 합니다.
+- **정리 뒤 확인:** 22:30 `ops smoke` 성공(`job-smoke-2ufb2ei`, 348초).
+- **끝 상태:**
+  - 창 닫힘. `SERVICEBUS_ENABLED=true`.
+  - Functions 앱·플랜은 없습니다.
+  - App Gateway `agw-amalend`는 실행 중(`Running`)입니다.
+
+## 2026-12-19 대표 케이스 콘솔 e2e 확인
+
+시각은 KST입니다. Functions 제거 뒤 Service Bus·Container Apps 런타임에서 사용자 경로가 정상인지 확인했습니다. 콘솔(App Gateway, `demo.officer` 데모 로그인)에서 HTTP로 고객 신청 → 심사역 결정 → 사후 26주 재생을 차례로 실행했습니다. 대기 시간은 10초 간격, 결정 반영은 5초 간격으로 폴링해 쟀으므로 그 단위의 근사값입니다.
+
+| 셀러 | 신청 | 접수 → 심사역 대기 | 정책 코드 | 심사역 결정 | 26주 재생 |
+|---|---|---|---|---|---|
+| `seller-snackbox-22`(기회) | `app-20261219-e844d4` | 165초 | R103·R107·R108·S003 | 승인, HTTP 202, 5초 안 `approved` | 206초, 26/26주 `completed`, 경보 1건(7주차 전후), 미납 없음 |
+| `seller-vitamin-27`(숨은 위험) | `app-20261219-036e08` | 72초 | R107·R108·R112 | 사유 포함 거절, HTTP 202, 5초 안 `declined` | 해당 없음 |
+| `seller-bakery-20`(일반 적격) | `app-20261219-79cab4` | 154초 | R107·R108 | 승인, HTTP 202, 5초 안 `approved` | 92초, 26/26주 `completed`, 경보·미납 없음 |
+
+- 22:58 첫 신청부터 23:10 마지막 재생 완료까지 오류나 수동 개입은 없었습니다. snackbox 재생은 경보가 났지만 심사역 대기로 멈추지 않고 끝까지 진행됐습니다.
+- 세 건은 콘솔 신청·대출 목록에 남겨 두었습니다.
+## 2026-12-20 워커 역할별 관리 ID·엔터티 범위 Service Bus RBAC 배포(PR #141·#142, `7f7df3d`)
+
+시각은 KST입니다. 공용 `id-orch`를 워커 역할별 ID 5개(`id-wk-journey`·`-assemble`·`-assess`·`-consent`·`-monitoring`)와 `id-wake`로 나누고, 워커 Service Bus 권한을 네임스페이스에서 큐·토픽·구독 범위로 옮긴 배포입니다. Service Bus 추적 전파(PR #142)도 같은 이미지에 들어갔습니다.
+
+- **배포:**
+  - 15:04 `ops deploy runtime --provision`(646초, provision 8분 50초, `runtime:20261220060428`). 직전 `ops window open --acr`.
+  - 15:15 `ops smoke` 성공(`job-smoke-zhzum6q`). App Gateway가 멈춰 있어 smoke가 다시 시작했습니다.
+  - `ops window close` 뒤 `window status` 닫힘 확인.
+- **배포 뒤 확인:**
+  - `wk-*` 5개는 각 역할 ID + `id-keda`, `job-wake`는 `id-wake`만 씁니다.
+  - Service Bus 역할 할당: 큐 범위 30개(Receiver 9·Sender 21), 토픽·구독 범위 9개(Receiver 2·Sender 7).
+- **`id-orch` 정리([런북](deploy.md#워커-id-분리-뒤-정리) 순서):**
+  - 앱·Job에서 쓰지 않는 것을 먼저 확인했습니다.
+  - Azure 역할 할당 9개(Monitoring Metrics Publisher, Storage Blob Data Contributor, Cognitive Services OpenAI User, Foundry User, Service Bus Data Receiver·Sender, `pseudonym-key` Key Vault Secrets User, AcrPull, SandboxGroup Data Owner), Cosmos SQL 역할 할당 1개, ID 자체를 지웠습니다.
+  - 남은 사용자 할당 관리 ID는 14개입니다. 네임스페이스 범위는 Sender 4개·Owner 1개(`id-keda`)만 남았습니다.
+- **정리 뒤 확인:** 15:29 `ops smoke` 성공(`job-smoke-1g6jez2`, 288초).
+- **추적 전파 확인(App Insights, 배포 뒤 1시간):**
+  - `ServiceBus.process` 스팬 33개가 모두 부모(`operation_ParentId`)를 가졌습니다. 26개는 부모가 다른 워커의 `ServiceBus.message` 송신 스팬으로 App Insights에서 찾아졌습니다(journey → assemble·assess, assemble·assess → journey·pretranslate).
+  - 부모를 찾지 못한 7개(journey 4, consent 2, pretranslate 1)는 송신 측 스팬이 수집되지 않는 경로로 보입니다(스모크 Job 송신 등, 추정).
+  - 한 추적이 워커 4종·mockapi·policy·APIM·Foundry `responsesapi`까지 8개 역할에 걸쳐 이어진 것을 확인했습니다.
+- **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 실행 중.
+
+## 2026-12-20 콘솔 CSRF·조회 상한·App Gateway 인증서 범위 축소 배포(PR #146, `58fae80a`)
+
+시각은 KST입니다. 리뷰 B(인프라)·D(콘솔)·F(정리) 묶음입니다. 로그인 CSRF(이중 제출 쿠키), `POST /logout`, 조회 상한, App Gateway `X-Forwarded-For` 재작성, App Gateway의 Key Vault 권한을 vault 범위에서 `appgw-console` 비밀 범위로 줄이는 변경, `snet-functions` 제거를 반영했습니다.
+
+- **배포:**
+  - 17:25 `ops window open --acr`.
+  - 첫 `ops deploy runtime --provision`: ACR 빌드 로그인이 IP 거부로 실패했습니다. 방화벽 변경이 아직 퍼지지 않은 것이라 1분쯤 뒤 다시 실행했습니다.
+  - 두 번째: 이미지는 빌드됐지만 `azd provision`이 APIM `ServiceLocked`로 실패했습니다. VNet PUT(`snet-functions` 제거)으로 APIM이 전환 상태였습니다. APIM `provisioningState`가 `Succeeded`로 돌아온 뒤 다시 실행했습니다.
+  - 17:34 세 번째 성공(provision 5분 6초, `runtime:20261220083443`).
+  - 17:41 `ops deploy console`(ACR 빌드 1분 31초, `console:20261220084137`), 17:44 끝.
+  - `ops window close` 뒤 `window status` 닫힘 확인. `ops smoke` 성공(`job-smoke-q19eed6`).
+- **배포 뒤 정리([런북](deploy.md) 순서):**
+  - `appgw-console` 비밀 범위에 `id-appgw` Key Vault Secrets User 할당이 생긴 것을 먼저 확인했습니다.
+  - vault 범위 `id-appgw` Key Vault Secrets User 할당을 지웠습니다. vault 범위에는 운영자 Secrets Officer와 smoke Reader만 남았습니다.
+  - `nsg-functions`를 지웠습니다(서브넷 연결 없음). 남은 NSG는 5개입니다.
+  - `az network application-gateway update`로 App Gateway를 다시 PUT했습니다. `Succeeded`·`Running`, 인증서 `console-tls` `Succeeded`.
+  - 로컬 azd env에서 쓰지 않는 `FUNC_STORAGE_NAME`을 지웠습니다(`AUTHORITY_STORAGE_NAME`과 같은 값).
+- **정리 뒤 확인:**
+  - `ops smoke` 성공(`job-smoke-g551sg0`). App Gateway를 거친 콘솔 관문도 통과했습니다.
+  - 운영자 IP에서 직접 확인: `GET /login`이 `ama_login_csrf` 쿠키(`HttpOnly; Secure; SameSite=strict; Path=/login; Max-Age=3600`)를 줍니다. 토큰 없는 `POST /login`은 403, `GET /logout`은 405입니다.
+- **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 실행 중.
+
+## 2026-12-20 에이전트 단계 결과 선기록 유지·원천 오류 본문 제거 배포(PR #148, `22477734`)
+
+시각은 KST입니다. 2차 재검토 반영입니다. 30분을 넘겨 표시를 넘겨준 이전 워커가 늦게 끝나도 교대 워커가 먼저 남긴 `run.result`를 덮어쓰지 않고(`src/orchestrator/journey/agent_steps.py` `_record`), Mock API 오류의 `SourceError`에는 응답 본문 대신 `HTTP <status>`만 남깁니다. 운영 워크북 머리말도 바꿨습니다.
+
+- **배포:**
+  - 19:25 `ops window open --acr`. 75초 기다린 뒤 다음 단계로 넘어가 ACR 로그인 거부(방화벽 전파 지연)를 피했습니다.
+  - 19:27 `ops deploy runtime --provision`(약 7분, provision 5분 16초, `runtime:20261220102729`). 콘솔 이미지는 바뀌지 않아 배포하지 않았습니다.
+  - `ops window close` 뒤 `window status` 닫힘 확인.
+  - 19:35 `ops smoke` 성공(`job-smoke-o0p61fq`, 약 4분).
+- **배포 뒤 확인:**
+  - `wk-journey`·`wk-agent-assemble`·`wk-agent-assess`가 `runtime:20261220102729`를 씁니다.
+  - 운영 워크북 본문에 새 머리말(`traceparent`)이 있고 옛 "Durable 오케스트레이터" 문구는 없습니다.
+- **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 실행 중.
+
+## 2026-12-20 고정비 산출 방식 변경·App Gateway 정지(PR #150, `91973468`)
+
+배포 없는 운영 변경입니다. `ops metrics`가 Cost Management를 MeterCategory·Meter로 묶어 Content Safety Text Records·Defender for AI Tokens를 고정비에서 빼고 "AI 부대비용"(같은 창 모델 사용료 대비 비율 → 신청당 금액)으로 보고합니다. 런타임·콘솔 이미지는 바뀌지 않았습니다.
+
+- **재계산(실측 창 2026-12-11\~12-17, 전환 전):** 고정비 월 $1,206.97(옛 정의 $1,253.15), 부대비용 비율 1.5733 → 신청당 $0.3823, 월 1,000건 $1.83/건. 12-13\~12-19 창은 $1,207.00·1.7018이었습니다.
+- **전환 뒤 확인(2026-12-19 하루):** Functions 과금 $0(전환 전 하루 $2.68). 부하가 없는 날의 워커·`job-wake`는 하루 약 $1.5(부분일 추정)입니다. 유휴 예비 추정은 월 약 $1,150(계산값)이고 정식 7일 측정은 2026-12-27 이후입니다.
+- **App Gateway:** 데모 사이 대기 비용을 줄이려고 `agw-amalend`를 정지했습니다(`Stopped`). 콘솔 URL은 쓸 수 없고, `ops smoke`가 다시 시작합니다.
+- **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 정지.
