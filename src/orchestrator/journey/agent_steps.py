@@ -59,7 +59,7 @@ def run_agent_step(
     except Exception as e:  # noqa: BLE001 - 활동 실패는 step_failed가 된다(재시도 없음)
         log.warning("에이전트 단계 실패: %s %s reason=%s", application_id, step, type(e).__name__)
         result = {"token": token, "error": _failure(e)}
-    doc = _record(deps, application_id, token, generation, result)
+    doc, result = _record(deps, application_id, token, generation, result)
     if doc is None:
         log.info("늦은 단계 결과 버림: %s %s", application_id, token)
         return
@@ -121,22 +121,30 @@ def _claim(
 
 
 def _record(deps: Deps, application_id: str, token: str, generation: int,
-            result: dict[str, Any]) -> dict[str, Any] | None:
-    """결과를 run.result에 남긴다. 그사이 단계·세대가 바뀌었으면 None."""
+            result: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """결과를 run.result에 남긴다. (문서, 보낼 결과). 그사이 단계·세대가 바뀌었으면 문서는 None.
+
+    실행 중 표시를 넘겨받은 다른 복제본이 먼저 결과를 남겼으면 덮어쓰지 않고 그 결과를 다시 보낸다.
+    """
     recorded: dict[str, Any] | None = None
+    final = result
 
     def mutate(doc: dict[str, Any]) -> bool | None:
-        nonlocal recorded
-        recorded = None
+        nonlocal recorded, final
+        recorded, final = None, result
         run = _current(doc, token, generation)
         if run is None:
+            return False
+        existing = run.get("result")
+        if isinstance(existing, dict) and existing.get("token") == token:
+            recorded, final = doc, existing
             return False
         run["result"] = result
         recorded = doc
         return None
 
     update_doc(deps.store, CONTAINER, application_id, application_id, mutate, SAVE_ATTEMPTS)
-    return recorded
+    return recorded, final
 
 
 def _is_stale(running: dict[str, Any], now: datetime) -> bool:

@@ -106,7 +106,7 @@ class HttpMockApi:
         except httpx.HTTPError as e:
             raise SourceError(None, type(e).__name__) from e
         if r.status_code >= 400:
-            raise SourceError(r.status_code, r.text[:200])
+            raise SourceError(r.status_code, f"HTTP {r.status_code}")
         return r.json()
 
     def revoke(self, consent_id: str) -> str:
@@ -127,7 +127,7 @@ class HttpMockApi:
         except httpx.HTTPError as e:
             raise SourceError(None, type(e).__name__) from e
         if r.status_code >= 400:
-            raise SourceError(r.status_code, r.text[:200])
+            raise SourceError(r.status_code, f"HTTP {r.status_code}")
         return r.json()
 
 

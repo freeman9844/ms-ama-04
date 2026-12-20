@@ -1,7 +1,7 @@
 {
   "version": "Notebook/1.0",
   "items": [
-    {"type": 1, "content": {"json": "## 대출 여정 운영 지표\n합성 데이터 기준. 신청 단위 연결은 `application_id`로 합니다(Durable 오케스트레이터 → 활동 트레이스 미연결)."}},
+    {"type": 1, "content": {"json": "## 대출 여정 운영 지표\n합성 데이터 기준. 신청 단위 연결은 `application_id`로 합니다(워커는 메시지 `traceparent`로 추적을 잇지만 job-wake 재전송은 새 추적으로 시작)."}},
     {"type": 9, "content": {"version": "KqlParameterItem/1.0", "parameters": [
       {"name": "TimeRange", "type": 4, "value": {"durationMs": 86400000}, "typeSettings": {"allowCustom": true}},
       {"name": "ApplicationId", "type": 1, "value": ""}
