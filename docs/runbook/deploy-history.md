@@ -1829,3 +1829,14 @@ python -m ops smoke
 - **전환 뒤 확인(2026-12-19 하루):** Functions 과금 $0(전환 전 하루 $2.68). 부하가 없는 날의 워커·`job-wake`는 하루 약 $1.5(부분일 추정)입니다. 유휴 예비 추정은 월 약 $1,150(계산값)이고 정식 7일 측정은 2026-12-27 이후입니다.
 - **App Gateway:** 데모 사이 대기 비용을 줄이려고 `agw-amalend`를 정지했습니다(`Stopped`). 콘솔 URL은 쓸 수 없고, `ops smoke`가 다시 시작합니다.
 - **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 정지.
+## 2026-12-21 의존성 업데이트 반영 재배포(PR #137·#153, `5d3afc8d`)
+
+시각은 KST입니다. 코드 변경 없이 Dependabot 의존성 업데이트(#137 PyYAML 등, #153 `fastapi` 0.168.2·`azure-cosmos`)를 라이브 이미지에 반영했습니다.
+
+- **배포:**
+  - 00:49 `ops window open --acr`.
+  - `ops deploy` 순서: `runtime`(00:50, `runtime:20261220155034`) → `console`(00:55, `console:20261220155555`) → `mockapi`(00:58, `mockapi:20261220155814`) → `policy`(01:00, `policy:20261220160022`) → `eval`(01:02, `eval:20261220160232`). ACR 빌드는 각각 약 1분 10\~25초입니다.
+  - `ops window close`.
+  - `ops smoke` 성공(`job-smoke-57rib5l`). 정지 상태였던 App Gateway를 smoke가 다시 시작했습니다.
+- **배포 뒤 확인:** 워커 5개·`job-wake`가 `runtime:20261220155034`를, `job-eval`·`job-ops`가 `eval:20261220160232`를 씁니다.
+- **끝 상태:** 창 닫힘. 대기 비용을 줄이려고 01:20 App Gateway `agw-amalend`를 다시 정지했습니다(`Stopped`).
