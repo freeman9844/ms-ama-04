@@ -97,6 +97,12 @@ def _assess(s: dict[str, Any]) -> list[str]:
 
 def _cost(s: dict[str, Any]) -> list[str]:
     cost, fixed = s["ai_cost"], s["fixed"]
+    addon = s.get("ai_addon") or {}
+    if addon.get("ratio") is None:
+        addon_line = "AI 부대비용: 미측정(수동 고정비 입력이거나 같은 창에 모델 사용료가 없음). 합계/건에 넣지 않았습니다."
+    else:
+        addon_line = (f"AI 부대비용(Content Safety·Defender for AI 토큰): 같은 창 모델 사용료의 {addon['ratio']:.0%}, "
+                      f"신청당 {_usd(addon['per_application_usd'])}.")
     lines = ["", "## 2. 비용", "", "| 모델 | 호출 | 입력 토큰 | 출력 토큰 | 비용 |", "|---|---|---|---|---|"]
     for model, m in sorted(cost["by_model"].items()):
         lines.append(f"| {model} | {m['calls']} | {m['input_tokens']:,} | {m['output_tokens']:,} | {_usd(m['cost_usd'])} |")
@@ -104,13 +110,14 @@ def _cost(s: dict[str, Any]) -> list[str]:
         "",
         f"AI 비용 합계 {_usd(cost['total_usd'])}, 신청당 {_usd(cost['per_application_usd'])} "
         f"(캐시 할인 미반영 상한, 단가 미확인 호출 {cost['unpriced_calls']}건).",
+        addon_line,
         f"고정비(월): {_usd(fixed['monthly_usd'])} — {fixed['source']}.",
-        "", "| 월 물량 | AI/건 | 고정비/건 | 합계/건 | 수작업 대비 | 대출 1건(USD 6,000) 대비 |",
-        "|---|---|---|---|---|---|",
+        "", "| 월 물량 | AI/건 | 부대비용/건 | 고정비/건 | 합계/건 | 수작업 대비 | 대출 1건(USD 6,000) 대비 |",
+        "|---|---|---|---|---|---|---|",
     ]
     for r in s["unit_economics"]:
-        lines.append(f"| {r['volume']:,} | {_usd(r['ai_usd'])} | {_usd(r['fixed_usd'])} | {_usd(r['total_usd'])} | "
-                     f"{_pct(r['vs_manual'])} | {_pct(r['vs_ticket'])} |")
+        lines.append(f"| {r['volume']:,} | {_usd(r['ai_usd'])} | {_usd(r.get('addon_usd'))} | {_usd(r['fixed_usd'])} | "
+                     f"{_usd(r['total_usd'])} | {_pct(r['vs_manual'])} | {_pct(r['vs_ticket'])} |")
     lines.append("")
     lines.append("수작업 처리 원가 $3,500/건 가정: Mills & McCarthy, HBS Working Paper 15-004 "
                  "(소상공인 대출 1건 처리 원가 $3,000~4,000의 중간값).")
