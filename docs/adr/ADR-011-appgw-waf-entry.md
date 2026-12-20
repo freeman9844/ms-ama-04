@@ -9,7 +9,7 @@
 ## 결정
 - 공용 IP(`pip-agw-*`, DNS 레이블) → Application Gateway WAF_v2(`agw-*`, `snet-appgw` 192.168.7.0/24, 자동 확장 0–2) → HTTPS → 내부 환경 `cae-int`의 `ca-console`. `cae-web`과 `snet-apps-web`은 지운다.
 - WAF 정책(`waf-*`): Prevention, OWASP DRS 2.1, 사용자 지정 규칙 `allowOperatorOnly`(운영자 IP가 아니면 차단, 비면 TEST-NET만 허용해 fail-closed). 운영자 IP는 `CONSOLE_IP`(`window open`이 설정)에서 온다.
-- TLS: 자체 서명 인증서. MCAPS 정책이 Key Vault 공용 접근을 막으므로 ops가 PFX를 메모리에서 만들어 제어면 ARM PUT으로 Key Vault 비밀 `appgw-console`에 쓰고(`src/ops/appgw_cert.py`), 게이트웨이는 사용자 할당 ID `id-appgw-*`(Key Vault Secrets User)로 Private Endpoint를 거쳐 읽는다.
+- TLS: 자체 서명 인증서. MCAPS 정책이 Key Vault 공용 접근을 막으므로 ops가 PFX를 메모리에서 만들어 제어면 ARM PUT으로 Key Vault 비밀 `appgw-console`에 쓰고(`src/ops/appgw_cert.py`), 게이트웨이는 사용자 할당 ID `id-appgw-*`(그 비밀 범위의 Key Vault Secrets User, 2026-12-20부터 볼트 범위 아님)로 Private Endpoint를 거쳐 읽는다.
 - 인증서 비밀 ID(`APPGW_CERT_SECRET_ID`)가 없으면 공용 IP만 만든다. 첫 `window open`은 프로비저닝 → 인증서 → 두 번째 프로비저닝으로 게이트웨이를 만든다.
 - Easy Auth는 리디렉션 URI를 게이트웨이 이름으로 두고, `forwardProxy`(Custom, `X-Original-Host`)로 원래 호스트를 읽는다. HTTP는 HTTPS로 영구 리디렉션한다. 진입·WAF 로그는 Log Analytics(`AGWAccessLogs`, `AGWFirewallLogs`)로 보낸다.
 

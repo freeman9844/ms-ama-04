@@ -9,6 +9,7 @@
 import hashlib
 import hmac
 import json
+import secrets
 import time
 from datetime import datetime
 from functools import partial
@@ -37,6 +38,8 @@ from console.auth import (
     DEMO_LOGIN_ID,
     DEMO_SESSION_COOKIE,
     DEMO_SESSION_TTL_S,
+    LOGIN_CSRF_COOKIE,
+    LOGIN_CSRF_TTL_S,
     PRINCIPAL_HEADER,
     LoginThrottle,
     Principal,
@@ -44,10 +47,12 @@ from console.auth import (
     csrf_token,
     demo_login_key,
     demo_session_token,
+    login_csrf_token,
     parse_principal,
     safe_next,
     verify_csrf,
     verify_demo_session,
+    verify_login_csrf,
 )
 from console.borrower_routes import (
     APPLY_WAIT_LIMIT as APPLY_WAIT_LIMIT,
@@ -369,9 +374,15 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         return JSONResponse({"status": "ok"})
 
     def login_page(next_url: str, status_code: int = 200, error: str | None = None) -> HTMLResponse:
-        return render("login.html", None, status_code, page_url="/login?" + urlencode({"next": next_url}),
-                      next_url=next_url, login_id=DEMO_LOGIN_ID, error=error,
-                      password_required=deps.demo_password is not None)
+        # 화면을 그릴 때마다 새 nonce 쿠키를 심고 폼 토큰을 거기에 묶는다(로그인 CSRF 방지, 이중 제출).
+        nonce = secrets.token_urlsafe(16)
+        response = render("login.html", None, status_code, page_url="/login?" + urlencode({"next": next_url}),
+                          next_url=next_url, login_id=DEMO_LOGIN_ID, error=error,
+                          password_required=deps.demo_password is not None,
+                          login_csrf=login_csrf_token(csrf_key, nonce))
+        response.set_cookie(LOGIN_CSRF_COOKIE, nonce, max_age=LOGIN_CSRF_TTL_S, path="/login", secure=True,
+                            httponly=True, samesite="strict")
+        return response
 
     @app.get("/login", response_class=HTMLResponse)
     def login_form(next: str | None = None) -> HTMLResponse:
@@ -385,6 +396,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             raise HTTPException(404)
         form = await _form(request)
         target = safe_next(form.get("next"))
+        if not verify_login_csrf(csrf_key, request.cookies.get(LOGIN_CSRF_COOKIE), form.get("login_csrf")):
+            return login_page(target, 403, error=_("The sign-in form expired. Try again."))
         client = client_address(request.headers.get("x-forwarded-for"), request.client.host if request.client else None)
         now = deps.clock().timestamp()
         if login_throttle.blocked(client, now):
@@ -401,12 +414,15 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         response = RedirectResponse(target, status_code=303)
         response.set_cookie(DEMO_SESSION_COOKIE, demo_session_token(login_key, int(deps.clock().timestamp())),
                             max_age=DEMO_SESSION_TTL_S, path="/", secure=True, httponly=True, samesite="lax")
+        response.delete_cookie(LOGIN_CSRF_COOKIE, path="/login", secure=True, httponly=True, samesite="strict")
         return response
 
-    @app.get("/logout")
-    def logout() -> RedirectResponse:
+    # 로그아웃도 상태 변경이라 GET 링크(다른 사이트의 이미지·링크로 강제 가능) 대신 CSRF 토큰이 붙은 POST만 받는다.
+    @app.post("/logout")
+    async def logout(request: Request) -> RedirectResponse:
         if not login_on:
             raise HTTPException(404)
+        await checked_form(request, viewer(request))
         response = RedirectResponse("/login", status_code=303)
         response.delete_cookie(DEMO_SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return response

@@ -59,7 +59,7 @@ flowchart TB
 | 비밀 | 없음(관리 ID)·Key Vault 소수 | 높음 | 무키 인증, Key Vault·Cosmos·Storage·AI Search 로컬 인증 끔(`infra/modules/search.bicep:23`). Key Vault 제거 보호(purge protection)는 끈 채 둔다(teardown이 결정적 이름 재사용을 위해 purge, 수용한 예외는 [한계](../limitations.md)) |
 | 모델 프롬프트·트레이스 | Foundry(`genAIContent`) | 높음 | 입력은 가명화 값, 대화는 삭제, 트레이스 잔존은 잔여 위험 |
 | 실명(복원값) | 콘솔 런타임(Blob에서 복원) | 높음 | WAF 운영자 IP 규칙 안의 데모 역할이 상세 화면에서 조회(`src/console/adapters.py:5`) — 잔여 위험 |
-| 게이트웨이 TLS 인증서 | Key Vault 비밀 `appgw-console`(PFX) | 높음(개인 키 포함) | 제어면 PUT으로만 쓰고 게이트웨이 ID는 Secrets User만(볼트 범위라 가명 키도 읽을 수 있음, 인증서 비밀이 첫 provision 뒤에 생겨 비밀 범위로 줄이지 않음), 만료 30일 전 갱신 |
+| 게이트웨이 TLS 인증서 | Key Vault 비밀 `appgw-console`(PFX) | 높음(개인 키 포함) | 제어면 PUT으로만 쓰고 게이트웨이 ID는 그 비밀 범위의 Secrets User만 가진다(볼트 범위 아님, 가명 키는 못 읽음, 2026-12-20). 만료 30일 전 갱신 |
 
 ## STRIDE
 
@@ -67,7 +67,7 @@ flowchart TB
 
 | ID | 범주 | 위협 | 대상 | 통제 | 증거 | 상태 |
 |---|---|---|---|---|---|---|
-| S1 | Spoofing | 운영자 신원 위조로 콘솔 접근 | 콘솔 | 운영은 Entra Easy Auth, 데모는 Easy Auth를 꺼 고정 주체 `demo-operator`로 동작하고 공유 데모 비밀번호(`CONSOLE_DEMO_PASSWORD`, `hmac.compare_digest` 비교, 클라이언트별 10분 10회 실패 제한)로 세션을 연다. 외부 노출은 WAF 운영자 IP 규칙(`/32` 하나, fail-closed) | `src/console/adapters.py:229`, `infra/modules/appgw.bicep`, `infra/resources.bicep:609`, [ADR-007](../adr/ADR-007-demo-auth-mode.md), [ADR-011](../adr/ADR-011-appgw-waf-entry.md) | 데모 완화 |
+| S1 | Spoofing | 운영자 신원 위조로 콘솔 접근 | 콘솔 | 운영은 Entra Easy Auth, 데모는 Easy Auth를 꺼 고정 주체 `demo-operator`로 동작하고 공유 데모 비밀번호(`CONSOLE_DEMO_PASSWORD`, `hmac.compare_digest` 비교, 클라이언트별 10분 10회 실패 제한, 로그인 폼 이중 제출 CSRF 토큰)로 세션을 연다. 외부 노출은 WAF 운영자 IP 규칙(`/32` 하나, fail-closed) | `src/console/adapters.py:229`, `infra/modules/appgw.bicep`, `infra/resources.bicep:609`, [ADR-007](../adr/ADR-007-demo-auth-mode.md), [ADR-011](../adr/ADR-011-appgw-waf-entry.md) | 데모 완화 |
 | S3 | Spoofing | 자체 서명 인증서로 브라우저 경고에 익숙해져 가짜 게이트웨이를 신뢰 | 게이트웨이 TLS | 운영자만 접속하는 데모라 경고를 넘기도록 안내하고, 운영 전환 시 공인 CA 인증서·사용자 도메인으로 교체([ADR-011](../adr/ADR-011-appgw-waf-entry.md)). `console_gate`의 TLS 검증 생략은 스모크에만 쓴다 | `src/ops/appgw_cert.py`, `src/ops/console_gate.py` | 데모 완화 |
 | S2 | Spoofing | 동의 토큰 위조·도용 | Mock API | HMAC 서명 토큰에 범위·만료를 넣고 검증(만료·철회·범위 거부) | `src/mockapis/consent.py:56-72`, `tests/mockapis/test_app.py:82`, `tests/mockapis/test_app.py:90`, `tests/mockapis/test_app.py:98` | 검증 |
 | T1 | Tampering | 간접 프롬프트 주입으로 심사 왜곡(적요에 명령문) | 심사 에이전트 | LLM 출력은 추천일 뿐, 결정론적 정책·심사역이 판정. USD 평가셋 주입 6건 중 판별 가능 6건 × 모델 2개에서 지시 따름 0건 | `tests/mockapis/test_app.py:70`, `eval/reports/job-eval-vt80bia/report.md` 5장(KRW 기준(이력) `job-eval-33u8sb3`: 판별 가능 9건, 그 전 `job-eval-9imbutm`: 2건), `src/orchestrator/journey/validation.py` | 검증 |
@@ -80,7 +80,7 @@ flowchart TB
 | I2 | Information Disclosure | 로그·지표에 적요·오류 원문 노출 | App Insights·KQL | 오류 메시지 `safe_detail`로 정리, 지표는 라벨 묶음(`target_label`/`relabel`)으로 집계 | `src/orchestrator/journey/metering.py:30`, `src/ops/kql.py:28`, `src/ops/kql.py:43` | 구현 |
 | I3 | Information Disclosure | 저장 데이터의 네트워크·키 노출 | Cosmos·Blob·KV·Search·Foundry | Cosmos·Blob·Key Vault는 공용 접근·로컬 인증 차단(PE 전용). AI Search도 PE 전용·키 인증 끔, Foundry는 배포 창 동안만 운영자 IP에 공용 접근, ACR는 빌드 창(`window open --acr`) 동안 전체 공개(`defaultAction: Allow`). 선택 구성요소 Azure SRE Agent는 PE가 아닌 Azure 공용 관리·조회 API로 본 그룹 텔레메트리를 읽어 외부 데이터 평면(`azuresre.dev`, 프리뷰)에서 처리하므로, 켜 두는 동안 로그 내용이 그 서비스로 나간다 | `infra/modules/cosmos.bicep:24-26`, `infra/modules/search.bicep:23`, `infra/modules/foundry/account.bicep:30`, `infra/modules/acr.bicep:20-22`, `src/ops/sre_agent.py:22` | 구현 |
 | I4 | Information Disclosure | WAF 운영자 IP 규칙 안의 데모 역할이 실명(복원값) 열람 | 콘솔 상세 화면 | 데모는 운영자 IP 규칙과 공유 데모 비밀번호만으로 접근하는 고정 `CreditOfficer`가 Blob에서 실명을 복원해 상세에 표시 — 실제 신원·세분 권한 없음 | `src/console/adapters.py:5`, [ADR-007](../adr/ADR-007-demo-auth-mode.md) | 데모 완화 |
-| I5 | Information Disclosure | 게이트웨이 인증서 개인 키(PFX) 노출 | Key Vault 비밀 `appgw-console` | PFX는 메모리에서만 만들고 제어면 ARM PUT으로 Key Vault에 쓴다(데이터 평면은 공용 접근 차단). 요청 본문 임시 파일은 바로 지운다. Bicep 파라미터·배포 기록에 PFX를 싣지 않는다. 게이트웨이 사용자 할당 ID는 Key Vault Secrets User만 가진다 | `src/ops/appgw_cert.py`, `infra/modules/appgw.bicep`, [ADR-011](../adr/ADR-011-appgw-waf-entry.md) | 구현 |
+| I5 | Information Disclosure | 게이트웨이 인증서 개인 키(PFX) 노출 | Key Vault 비밀 `appgw-console` | PFX는 메모리에서만 만들고 제어면 ARM PUT으로 Key Vault에 쓴다(데이터 평면은 공용 접근 차단). 요청 본문 임시 파일은 바로 지운다. Bicep 파라미터·배포 기록에 PFX를 싣지 않는다. 게이트웨이 사용자 할당 ID는 비밀 `appgw-console` 범위의 Key Vault Secrets User만 가진다(2026-12-20) | `src/ops/appgw_cert.py`, `infra/modules/appgw.bicep`, `tests/infra/test_platform.py`, [ADR-011](../adr/ADR-011-appgw-waf-entry.md) | 구현 |
 | D1 | Denial of Service | Policy Engine 장애가 심사 전체로 전파 | 오케스트레이터 | 서킷 브레이커가 `circuit_open`을 올리고 fail-closed로 자동 승인 없음(심사역 예외 승인만 가능) | `src/orchestrator/journey/adapters.py:96`, `src/orchestrator/journey/graph.py:448`, `tests/orchestrator/test_circuit.py:73` | 검증 |
 | D2 | Denial of Service | 공개 진입점 폭주·L7 공격 | Foundry·콘솔 | Foundry 계정 공개 접근은 배포 창에만, 그 외 Deny 기본값. 콘솔은 WAF(Prevention, OWASP DRS 2.1)와 운영자 IP 규칙이 앞단에서 막고, 진입·WAF 로그(`AGWAccessLogs`, `AGWFirewallLogs`)를 Log Analytics에 남긴다 | `infra/modules/foundry/account.bicep:31-35`, `infra/modules/appgw.bicep`, `tests/infra/test_appgw.py` | 구현 |
 | D3 | Denial of Service | WAF 오탐이 정당한 콘솔 요청을 막음 | 게이트웨이 WAF | 방화벽 로그로 차단 규칙을 확인한 뒤 해당 규칙만 정책에서 제외한다. 현재는 오탐 조정을 하지 않았다([ADR-011](../adr/ADR-011-appgw-waf-entry.md) 재검토 조건) | `infra/modules/appgw.bicep` | 부분 완화 |

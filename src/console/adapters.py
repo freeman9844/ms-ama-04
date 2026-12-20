@@ -19,7 +19,7 @@ from uuid import uuid4
 
 from console.app import ConsoleDeps
 from console.auth import AUDITOR, CREDIT_MANAGER, CREDIT_OFFICER, Principal
-from console.route_context import Paused
+from console.route_context import STATUS_LIMIT, Paused
 from runtime.bus import BusSender, Envelope, is_bus_enabled
 from shared.consent_inbox import INBOX_CONTAINER, envelope_for, inbox_doc
 from shared.portfolio import portfolio_sql
@@ -52,10 +52,15 @@ _LIST_QUERY = (
     f"WHERE {{scope}} AND {REAL_ONLY} "
     "ORDER BY c.updated_at DESC"
 )
-# 홈 통계는 모든 신청(테스트 포함)을 집계한다. 상태·권고만 읽는다.
-_STATUS_QUERY = f"SELECT c.status, {_OPINION} FROM c WHERE {{scope}}"
+# 홈 통계는 모든 신청(테스트 포함)을 집계한다. 상태·권고만 읽고, 문서가 아주 많아져도 화면 하나가 RU·메모리를
+# 끝없이 쓰지 않게 최신 STATUS_LIMIT건(route_context)에서 멈춘다.
+# 고객 콘솔의 셀러별 신청·동의·이의제기 목록 상한. 데모 셀러 한 명이 수백 건을 넘을 일은 없지만 무제한 조회는 막는다.
+APPLICANT_LIMIT = 100
+_STATUS_QUERY = f"SELECT TOP @limit c.status, {_OPINION} FROM c WHERE {{scope}} ORDER BY c.updated_at DESC"
 LIST_QUERY = _LIST_QUERY.replace("{scope}", APPLICATION_SCOPE)
 STATUS_QUERY = _STATUS_QUERY.replace("{scope}", APPLICATION_SCOPE)
+APPLICANT_APPLICATIONS_QUERY = (f"SELECT TOP @limit * FROM c WHERE c.applicant_id = @applicant AND {APPLICATION_SCOPE} "
+                                "ORDER BY c.updated_at DESC")
 
 
 def _opinion_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -76,12 +81,17 @@ class CosmosApplications:
         return [_opinion_row(row) for row in items]
 
     def list_status_rows(self) -> list[dict[str, Any]]:
-        return [_opinion_row(row) for row in self._container.query_items(query=STATUS_QUERY, enable_cross_partition_query=True)]
+        items = self._container.query_items(
+            query=STATUS_QUERY, parameters=[{"name": "@limit", "value": STATUS_LIMIT}],
+            enable_cross_partition_query=True
+        )
+        return [_opinion_row(row) for row in items]
 
     def for_applicant(self, applicant_id: str) -> list[dict[str, Any]]:
         return list(self._container.query_items(
-            query=f"SELECT * FROM c WHERE c.applicant_id = @applicant AND {APPLICATION_SCOPE}",
-            parameters=[{"name": "@applicant", "value": applicant_id}], enable_cross_partition_query=True))
+            query=APPLICANT_APPLICATIONS_QUERY,
+            parameters=[{"name": "@applicant", "value": applicant_id}, {"name": "@limit", "value": APPLICANT_LIMIT}],
+            enable_cross_partition_query=True))
 
     def get(self, application_id: str) -> dict[str, Any] | None:
         try:
@@ -136,8 +146,8 @@ class CosmosMonitoring:
         return _read_or_none(self._alerts, f"contacts-{replay_id}", loan_id)
 
 
-_CONSENTS_BY_APPLICANT = ("SELECT * FROM c WHERE {scope} AND IS_STRING(c.consent_id) AND IS_STRING(c.application_id) "
-                         "AND c.applicant_id = @applicant ORDER BY c.granted_at DESC")
+_CONSENTS_BY_APPLICANT = ("SELECT TOP @limit * FROM c WHERE {scope} AND IS_STRING(c.consent_id) "
+                          "AND IS_STRING(c.application_id) AND c.applicant_id = @applicant ORDER BY c.granted_at DESC")
 CONSENTS_BY_APPLICANT = _CONSENTS_BY_APPLICANT.format(scope=portfolio_sql())
 CONSENTS_BY_APPLICATION = "SELECT * FROM c WHERE c.application_id = @application ORDER BY c.granted_at DESC"
 # 목록에는 차주가 쓴 이의 내용(text)을 싣지 않는다.
@@ -146,8 +156,8 @@ _GRIEVANCES_QUERY = (
     "c.resolved_at FROM c WHERE {scope} AND IS_STRING(c.grievance_id) AND IS_STRING(c.application_id) "
     "ORDER BY c.submitted_at DESC"
 )
-_GRIEVANCES_BY_APPLICANT = ("SELECT * FROM c WHERE {scope} AND IS_STRING(c.grievance_id) AND IS_STRING(c.application_id) "
-                           "AND c.applicant_id = @applicant ORDER BY c.submitted_at DESC")
+_GRIEVANCES_BY_APPLICANT = ("SELECT TOP @limit * FROM c WHERE {scope} AND IS_STRING(c.grievance_id) "
+                            "AND IS_STRING(c.application_id) AND c.applicant_id = @applicant ORDER BY c.submitted_at DESC")
 GRIEVANCES_QUERY = _GRIEVANCES_QUERY.format(scope=portfolio_sql())
 GRIEVANCES_BY_APPLICANT = _GRIEVANCES_BY_APPLICANT.format(scope=portfolio_sql())
 
@@ -170,14 +180,15 @@ class CosmosPrivacy:
         self._grievances = grievances
 
     @staticmethod
-    def _query(container: Any, query: str, name: str, value: Any) -> list[dict[str, Any]]:
-        items = container.query_items(
-            query=query, parameters=[{"name": name, "value": value}], enable_cross_partition_query=True
-        )
+    def _query(container: Any, query: str, name: str, value: Any, limit: int | None = None) -> list[dict[str, Any]]:
+        parameters = [{"name": name, "value": value}]
+        if limit is not None:
+            parameters.append({"name": "@limit", "value": limit})
+        items = container.query_items(query=query, parameters=parameters, enable_cross_partition_query=True)
         return list(items)
 
     def consents_for_applicant(self, applicant_id: str) -> list[dict[str, Any]]:
-        return self._query(self._consents, CONSENTS_BY_APPLICANT, "@applicant", applicant_id)
+        return self._query(self._consents, CONSENTS_BY_APPLICANT, "@applicant", applicant_id, APPLICANT_LIMIT)
 
     def consents_for_application(self, application_id: str) -> list[dict[str, Any]]:
         return self._query(self._consents, CONSENTS_BY_APPLICATION, "@application", application_id)
@@ -197,7 +208,7 @@ class CosmosPrivacy:
         return self._query(self._grievances, GRIEVANCES_QUERY, "@limit", limit)
 
     def grievances_for_applicant(self, applicant_id: str) -> list[dict[str, Any]]:
-        return self._query(self._grievances, GRIEVANCES_BY_APPLICANT, "@applicant", applicant_id)
+        return self._query(self._grievances, GRIEVANCES_BY_APPLICANT, "@applicant", applicant_id, APPLICANT_LIMIT)
 
     def get_grievance(self, application_id: str, grievance_id: str) -> dict[str, Any] | None:
         return _read_or_none(self._grievances, grievance_id, application_id)

@@ -84,6 +84,12 @@ def test_gateway_routes_https_to_console_and_redirects_http(opened):
     assert rules["https-console"]["httpListener"]["id"].endswith("/httpListeners/https")
     assert rules["https-console"]["backendAddressPool"]["id"].endswith("/backendAddressPools/console")
     assert rules["https-console"]["backendHttpSettings"]["id"].endswith("/backendHttpSettingsCollection/console-https")
+    assert rules["https-console"]["rewriteRuleSet"]["id"].endswith("/rewriteRuleSets/client-ip")
+    # 콘솔 로그인 시도 제한이 믿는 X-Forwarded-For 첫 주소를 클라이언트가 바꾸지 못하게 게이트웨이가 덮어씁니다.
+    [rewrite] = _by_name(props["rewriteRuleSets"])["client-ip"]["rewriteRules"]
+    assert rewrite["conditions"] == []
+    assert rewrite["actionSet"]["requestHeaderConfigurations"] == [
+        {"headerName": "X-Forwarded-For", "headerValue": "{var_client_ip}"}]
     assert rules["http-redirect"]["priority"] == 200
     assert rules["http-redirect"]["httpListener"]["id"].endswith("/httpListeners/http")
     assert rules["http-redirect"]["redirectConfiguration"]["id"].endswith("/redirectConfigurations/http-to-https")

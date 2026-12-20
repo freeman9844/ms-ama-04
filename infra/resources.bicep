@@ -56,7 +56,7 @@ var names = {
   kv: 'kv${sfx}'
   stAgents: 'stagt${sfx}'
   stData: 'stdat${sfx}'
-  stFunc: 'stfn${sfx}'
+  stAuthority: 'stfn${sfx}' // 옛 Functions 계정 이름 유지(스토리지 계정 이름은 바꿀 수 없음)
   cosmos: 'cosmos-${sfx}'
   search: 'srch-${sfx}'
   ais: 'ais-${sfx}'
@@ -241,12 +241,14 @@ module keyVault 'modules/keyvault.bicep' = {
     // 가명 키는 워커·콘솔만 읽으므로 그 비밀 하나로 범위를 좁힙니다(ops provision이 PSEUDONYM_KEY를 늘 채웁니다).
     secretRoleAssignments: concat(map(workerPrincipalIds, p => { secretName: 'pseudonym-key', principalId: p, roleId: role.kvValueReader, principalType: sp }), [
       { secretName: 'pseudonym-key', principalId: identities.outputs.consolePrincipalId, roleId: role.kvValueReader, principalType: sp }
+    ], empty(appGwCertSecretId) ? [] : [
+      // App Gateway는 TLS 인증서 비밀 하나만 읽습니다. 비밀은 첫 provision 뒤 ops가 만들고 그때 ID가 채워지므로,
+      // ID가 비어 있는 첫 provision(게이트웨이 없이 공용 IP만)에서는 할당하지 않습니다.
+      { secretName: split(appGwCertSecretId, '/')[4], principalId: identities.outputs.appgwPrincipalId, roleId: role.kvValueReader, principalType: sp }
     ])
     roleAssignments: concat([
-      // TLS 인증서(App Gateway)는 볼트 범위로 읽습니다. smoke는 목록 확인만 합니다.
-      // App Gateway 인증서 비밀(appgw-console)은 첫 provision 뒤 ops가 만들어 비밀 범위로 줄 수 없으므로 볼트 범위입니다.
+      // smoke는 목록(메타데이터)만 확인합니다.
       { principalId: identities.outputs.smokePrincipalId, roleId: role.kvReader, principalType: sp }
-      { principalId: identities.outputs.appgwPrincipalId, roleId: role.kvValueReader, principalType: sp }
     ], hasOperator ? [
       { principalId: operatorPrincipalId, roleId: role.kvValueAdmin, principalType: 'User' }
     ] : [])
@@ -297,11 +299,11 @@ module stData 'modules/storage.bicep' = {
 }
 
 // 옛 Functions 스토리지 계정(이름 stfn* 유지). 지금은 목업 동의 기관 blob(consent-authority)만 씁니다.
-module stFunc 'modules/storage.bicep' = {
-  name: 'storage-functions'
+module stAuthority 'modules/storage.bicep' = {
+  name: 'storage-authority'
   params: {
     lawId: monitoring.outputs.lawId
-    name: names.stFunc
+    name: names.stAuthority
     location: location
     tags: tags
     peSubnetId: subnetId['snet-pe']
@@ -359,7 +361,7 @@ module search 'modules/search.bicep' = {
 }
 
 output DATA_STORAGE_NAME string = stData.outputs.name
-output FUNC_STORAGE_NAME string = stFunc.outputs.name
+output AUTHORITY_STORAGE_NAME string = stAuthority.outputs.name
 output COSMOS_ENDPOINT string = cosmos.outputs.endpoint
 output COSMOS_DATABASE string = cosmos.outputs.databaseName
 output SEARCH_NAME string = search.outputs.name
@@ -642,7 +644,7 @@ module mockSecretGuard 'modules/require-secret.bicep' = if (!empty(mockapiImage)
 module mockAuthorityAccess 'modules/blob-container-role.bicep' = {
   name: 'mock-authority-access'
   params: {
-    storageName: stFunc.outputs.name
+    storageName: stAuthority.outputs.name
     containerName: 'consent-authority'
     roleAssignments: [ { principalId: identities.outputs.mockapiPrincipalId, roleId: role.blobContributor, principalType: sp } ]
   }
@@ -662,7 +664,7 @@ module caMockapi 'modules/container-app.bicep' = {
     image: mockapiImage
     healthPath: '/healthz'
     envVars: [
-      { name: 'MOCK_AUTHORITY_URL', value: 'https://${names.stFunc}.blob.${storageSuffix}/consent-authority' }
+      { name: 'MOCK_AUTHORITY_URL', value: 'https://${names.stAuthority}.blob.${storageSuffix}/consent-authority' }
       { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
       { name: 'OTEL_SERVICE_NAME', value: 'mockapi' }
       { name: 'OTEL_PYTHON_FASTAPI_EXCLUDED_URLS', value: 'healthz' }
@@ -820,7 +822,7 @@ var smokePrivateHosts = concat([
   '${names.search}.search.windows.net'
   '${names.stAgents}.blob.${storageSuffix}'
   '${names.stData}.blob.${storageSuffix}'
-  '${names.stFunc}.blob.${storageSuffix}'
+  '${names.stAuthority}.blob.${storageSuffix}'
   '${names.cosmos}.documents.azure.com'
   '${names.kv}${environment().suffixes.keyvaultDns}'
   '${names.acr}${environment().suffixes.acrLoginServer}'

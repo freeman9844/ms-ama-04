@@ -12,6 +12,7 @@
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   <form class="login-form" method="post" action="/login">
     <input type="hidden" name="next" value="{{ next_url }}">
+    <input type="hidden" name="login_csrf" value="{{ login_csrf }}">
     <label>{{ _("User ID") }} <input name="username" autocomplete="username" required value="{{ login_id }}"></label>
     <label>{{ _("Password") }} <input name="password" type="password" autocomplete="current-password" required{% if not password_required %} value="demo"{% endif %}></label>
     <button type="submit">{{ _("Sign in") }}</button>

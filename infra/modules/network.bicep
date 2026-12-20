@@ -1,4 +1,5 @@
-// Spoke VNet 하나와 서브넷 6개. Korea Central에서는 Foundry 샘플 안내대로 class B/C 대역을 씁니다.
+// Spoke VNet 하나와 서브넷 5개. Korea Central에서는 Foundry 샘플 안내대로 class B/C 대역을 씁니다.
+// 192.168.2.0/26은 옛 Functions VNet 통합 서브넷(snet-functions) 자리였고 2026-12-20에 뺐습니다.
 param name string
 param location string
 param tags object
@@ -6,7 +7,6 @@ param tags object
 var subnets = [
   { name: 'snet-agents', prefix: '192.168.0.0/24', delegation: 'Microsoft.App/environments', nsg: 'nsg-agents' }    // Foundry Agent Service 전용(위임, 단독)
   { name: 'snet-pe', prefix: '192.168.1.0/24', delegation: '', nsg: 'nsg-pe' }       // Private Endpoint
-  { name: 'snet-functions', prefix: '192.168.2.0/26', delegation: 'Microsoft.App/environments', nsg: 'nsg-functions' } // 옛 Functions VNet 통합. 기존 환경의 Function 앱을 지우기 전에 빼면 VNet PUT이 실패하므로 남겨 둡니다
   { name: 'snet-apps-int', prefix: '192.168.4.0/24', delegation: 'Microsoft.App/environments', nsg: 'nsg-apps-int' }  // internal Container Apps 환경(Policy, Mock API, 콘솔, smoke)
   { name: 'snet-appgw', prefix: '192.168.7.0/24', delegation: 'Microsoft.Network/applicationGateways', nsg: 'nsg-appgw' }    // Application Gateway WAF v2(콘솔 진입점, 전용). 위임은 App Gateway 네트워크 격리가 요구
   { name: 'snet-apim', prefix: '192.168.6.0/27', delegation: '', nsg: 'nsg-apim' }      // API Management 내부 모드(AI 게이트웨이)
@@ -15,7 +15,7 @@ var subnets = [
 // 내부 서브넷 NSG. 테넌트 정책이 NSG 없는 서브넷에 빈 NSG를 붙이지만 Bicep이 소유하지 않으면 프로비저닝마다 연결이 풀려
 // "NSG 없는 서브넷" 경고가 뜹니다. 그래서 직접 둡니다. 규칙은 Azure 기본 규칙(VNet·AzureLoadBalancer 인바운드 허용,
 // 인터넷 인바운드 거부, 아웃바운드 허용)만 써서 정책 NSG와 동작이 같습니다. 인터넷 인바운드는 App Gateway 서브넷만 받습니다.
-var internalNsgs = [ 'nsg-agents', 'nsg-pe', 'nsg-functions', 'nsg-apps-int' ]
+var internalNsgs = [ 'nsg-agents', 'nsg-pe', 'nsg-apps-int' ]
 
 resource nsgInternal 'Microsoft.Network/networkSecurityGroups@2024-05-01' = [for n in internalNsgs: {
   name: n

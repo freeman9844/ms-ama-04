@@ -53,6 +53,7 @@ Service Bus 이벤트까지 보려면 앞에 `python -m ops resume`을, 비용�
 - `usd-v2` 정책 규칙을 올릴 때는 오케스트레이터(`runtime`) → 콘솔 → 모의 API → 정책을 연이어 배포하고, 넷이 모두 끝나기 전에는 USD 신청을 넣지 않으며 `ops smoke`도 그 뒤에 합니다. 새 오케스트레이터는 정책이 모르는 필드를 보내고 옛 오케스트레이터는 `usd-v2` 판정을 거절하므로, 어긋난 동안 들어온 신청은 `policy_unavailable`로 실패합니다.
 - 롤백은 오케스트레이터와 정책을 한 쌍으로 함께 되돌립니다.
 - 가명 키 권한을 비밀 범위로 좁힌 변경(2026-12-04) 뒤 처음 프로비저닝할 때는, 증분 배포가 옛 볼트 범위 할당을 지우지 않으므로 프로비저닝과 `ops smoke` 성공을 확인한 뒤 `id-orch-*`·`id-console-*`의 볼트 범위 Key Vault Secrets User 할당을 지웁니다. 관리 ID는 `principalName`이 이름이 아니라 GUID로 보일 수 있으므로 `principalId`를 `az identity show --query principalId`와 대조합니다.
+- 게이트웨이 인증서 권한을 비밀 범위로 좁힌 변경(2026-12-20) 뒤 처음 프로비저닝할 때도 같은 방식으로, smoke와 콘솔 HTTPS 접속을 확인한 뒤 `id-appgw-*`의 볼트 범위 Key Vault Secrets User 할당을 지웁니다. 그다음 게이트웨이를 다시 PUT(`az network application-gateway update -g <rg> -n <게이트웨이>`)해 `provisioningState`가 `Succeeded`인지 보면 비밀 범위 권한만으로 인증서를 읽는 것이 확인됩니다. 실패하면 지운 할당을 다시 만듭니다.
   ```powershell
   $kv = azd env get-value KEYVAULT_NAME
   $scope = az keyvault show -n $kv --query id -o tsv
@@ -235,7 +236,7 @@ az resource delete -g $rg -n alert-function-failures --resource-type Microsoft.I
 ```
 
 - `stfn<sfx>` 계정 자체는 남깁니다. 모의 제공기관 원장 컨테이너 `consent-authority`가 있습니다.
-- `snet-functions`·`nsg-functions`는 아직 Bicep에 남아 있습니다. Function 앱을 지우기 전에 Bicep에서 빼면 VNet 갱신이 서브넷 사용 중으로 실패하므로, 위 정리 뒤 별도 변경으로 뺍니다.
+- `snet-functions`는 2026-12-20에 Bicep(`infra/modules/network.bicep`)에서 뺐습니다. VNet PUT이 서브넷을 지우지만 증분 배포는 `nsg-functions`를 지우지 않으므로 그 provision 뒤 `az network nsg delete -g $rg -n nsg-functions`로 지웁니다. Function 앱을 지우기 전에 서브넷을 빼면 VNet 갱신이 서브넷 사용 중으로 실패하므로 순서를 지킵니다.
 - App Insights는 워커가 계속 씁니다. 옛 공유 워커 ID `id-orch`는 아래 [워커 ID 분리 뒤 정리](#워커-id-분리-뒤-정리)에서 지웁니다.
 
 ### Sandbox 격리 확인
