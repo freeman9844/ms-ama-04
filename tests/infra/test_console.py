@@ -30,6 +30,19 @@ def _resources(template: dict) -> list[dict]:
     return list(res.values()) if isinstance(res, dict) else res
 
 
+WORKER_IDENTITIES = ["wkJourney", "wkAssemble", "wkAssess", "wkConsent", "wkMonitoring", "wake"]
+_WORKER_MAP = re.compile(r"map\(createArray\((.*?)\), lambda\('p', createObject\(.*?"
+                         r"lambdaVariables\('p'\), 'roleId', variables\('role'\)\.(\w+)")
+
+
+def _fold_workers(text: str) -> str:
+    """역할별 워커 ID 6개에 같은 권한을 주는 map(...)을 `workers` 주체 하나로 접습니다."""
+    def fold(m: re.Match) -> str:
+        assert re.findall(r"outputs\.(\w+)PrincipalId\.value", m[1]) == WORKER_IDENTITIES
+        return f"outputs.workersPrincipalId.value, 'roleId', variables('role').{m[2]}"
+    return _WORKER_MAP.sub(fold, text)
+
+
 def test_console_runs_in_internal_environment_with_own_identity(closed):
     app = closed.one(CA, "ca-console")
     assert app["properties"]["environmentId"].endswith("/managedEnvironments/cae-int-amatest")

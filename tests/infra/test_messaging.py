@@ -1,7 +1,6 @@
 SB = "Microsoft.ServiceBus/namespaces"
 DIAG = "Microsoft.Insights/diagnosticSettings"
 ROLE_SB_SENDER = "69a216fc-b8fb-44d8-bc22-1f3c2cd27a39"
-ROLE_SB_RECEIVER = "4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0"
 ROLE_SB_OWNER = "090c5cfd-751d-490a-894a-3ce6f1109419"
 
 
@@ -43,7 +42,8 @@ def test_service_bus_topics(closed):
 
 
 def test_service_bus_roles(closed):
-    assert closed.roles_on("sb-") == {ROLE_SB_SENDER, ROLE_SB_RECEIVER, ROLE_SB_OWNER}
+    # 네임스페이스 범위: 생산자(콘솔·apps·smoke·ops) Sender와 KEDA Owner뿐. 워커 Receiver는 엔터티 범위다(test_workers).
+    assert closed.roles_on("sb-") == {ROLE_SB_SENDER, ROLE_SB_OWNER}
     # Data Owner는 KEDA 스케일 규칙 전용 ID(id-keda) 하나뿐이다(큐 런타임 지표 조회에 Manage 권한 필요).
     owners = [a for a in closed.role_assignments_on("sb-") if a["properties"]["roleDefinitionId"].endswith(ROLE_SB_OWNER)]
     assert len(owners) == 1

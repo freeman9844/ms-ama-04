@@ -9,8 +9,10 @@ param topics array
 param queues array = []
 @description('[{ topic, name }] 세션 구독. subject(label)가 토픽 이름과 같은 메시지만 받습니다.')
 param subscriptions array = []
-@description('[{ principalId, roleId, principalType }]')
+@description('[{ principalId, roleId, principalType }] 네임스페이스 범위')
 param roleAssignments array = []
+@description('[{ principalId, roleId, principalType, queue } | { ..., topic } | { ..., topic, subscription }] 엔터티 범위')
+param entityRoleAssignments array = []
 param lawId string
 @description('DLQ 경보를 보낼 Action Group ID. 비면 포털 경보만 남깁니다.')
 param actionGroupId string = ''
@@ -131,6 +133,58 @@ resource ra 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for a in rol
     principalType: a.principalType
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', a.roleId)
   }
+}]
+
+// 엔터티 범위 권한. 워커 역할이 쓰는 큐·토픽·구독에만 줍니다.
+var queueGrants = filter(entityRoleAssignments, a => contains(a, 'queue'))
+var topicGrants = filter(entityRoleAssignments, a => contains(a, 'topic') && !contains(a, 'subscription'))
+var subscriptionGrants = filter(entityRoleAssignments, a => contains(a, 'subscription'))
+
+resource grantQueues 'Microsoft.ServiceBus/namespaces/queues@2024-01-01' existing = [for a in queueGrants: {
+  parent: sb
+  name: a.queue
+}]
+
+resource queueRa 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for (a, i) in queueGrants: {
+  scope: grantQueues[i]
+  name: guid(sb.id, 'queues', a.queue, a.principalId, a.roleId)
+  properties: {
+    principalId: a.principalId
+    principalType: a.principalType
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', a.roleId)
+  }
+  dependsOn: [ queueResources ]
+}]
+
+resource grantTopics 'Microsoft.ServiceBus/namespaces/topics@2024-01-01' existing = [for a in topicGrants: {
+  parent: sb
+  name: a.topic
+}]
+
+resource topicRa 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for (a, i) in topicGrants: {
+  scope: grantTopics[i]
+  name: guid(sb.id, 'topics', a.topic, a.principalId, a.roleId)
+  properties: {
+    principalId: a.principalId
+    principalType: a.principalType
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', a.roleId)
+  }
+  dependsOn: [ topicResources ]
+}]
+
+resource grantSubscriptions 'Microsoft.ServiceBus/namespaces/topics/subscriptions@2024-01-01' existing = [for a in subscriptionGrants: {
+  name: '${name}/${a.topic}/${a.subscription}'
+}]
+
+resource subscriptionRa 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for (a, i) in subscriptionGrants: {
+  scope: grantSubscriptions[i]
+  name: guid(sb.id, 'subscriptions', a.topic, a.subscription, a.principalId, a.roleId)
+  properties: {
+    principalId: a.principalId
+    principalType: a.principalType
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', a.roleId)
+  }
+  dependsOn: [ subscriptionResources ]
 }]
 
 // DLQ에 메시지가 하나라도 쌓이면 경보합니다(네임스페이스 전체 최대값). pause가 네임스페이스와 함께 지웁니다.

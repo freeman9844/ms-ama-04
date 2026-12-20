@@ -61,6 +61,22 @@ Service Bus 이벤트까지 보려면 앞에 `python -m ops resume`을, 비용�
   az role assignment delete --ids <id-orch·id-console 할당 id>   # id-appgw 할당은 남깁니다
   ```
 
+### 워커 ID 분리 뒤 정리
+
+워커 역할별 관리 ID(2026-12-20, [ADR-014](../adr/ADR-014-servicebus-aca-runtime.md#결정))를 처음 프로비저닝하면 워커 앱·job-wake가 새 ID로 바뀌지만, 증분 배포는 옛 공유 ID `id-orch-<env>`와 그 역할 할당(네임스페이스 범위 Service Bus Sender·Receiver, Cosmos SQL 기여자, Blob, Key Vault 가명 키, Foundry, ACR, Sandbox)을 지우지 않습니다. 새 ID의 RBAC 전파에 몇 분이 걸려 직후 job-wake·워커에 `ServiceBusAuthenticationError`·Cosmos 403이 잠깐 날 수 있습니다. outbox·재전송이 메우므로 기다립니다.
+
+1. `azd provision` 뒤 `python -m ops smoke`가 통과하는지 봅니다(신청 여정·동의 점검이 새 ID로 버스·Cosmos·APIM을 지납니다).
+2. 옛 ID의 할당을 지우고 ID를 지웁니다. Cosmos 데이터 평면 할당은 ARM 역할 할당과 따로 있습니다.
+   ```powershell
+   $orch = az identity show -g rg-amalend -n id-orch-amalend --query principalId -o tsv
+   az role assignment list --assignee $orch --all --query "[].id" -o tsv | ForEach-Object { az role assignment delete --ids $_ }
+   $cosmos = az cosmosdb list -g rg-amalend --query "[0].name" -o tsv
+   az cosmosdb sql role assignment list -g rg-amalend -a $cosmos --query "[?principalId=='$orch'].id" -o tsv |
+     ForEach-Object { az cosmosdb sql role assignment delete -g rg-amalend -a $cosmos --role-assignment-id $_ --yes }
+   az identity delete -g rg-amalend -n id-orch-amalend
+   ```
+3. 다시 `python -m ops smoke`로 확인합니다.
+
 ## AI 게이트웨이 켜기/끄기
 
 모든 LLM 호출을 APIM AI 게이트웨이로 보낼지는 azd 환경 값 `AI_GATEWAY_ROUTING`이 정합니다([ADR-010](../adr/ADR-010-ai-gateway.md)). 에이전트별 연결(`gw-*`)·TPM·Foundry 연결은 Bicep이 선언하고, 앱 설정 `AI_GATEWAY`·`AI_GATEWAY_URL`이 라우팅을 켭니다.
@@ -220,7 +236,7 @@ az resource delete -g $rg -n alert-function-failures --resource-type Microsoft.I
 
 - `stfn<sfx>` 계정 자체는 남깁니다. 모의 제공기관 원장 컨테이너 `consent-authority`가 있습니다.
 - `snet-functions`·`nsg-functions`는 아직 Bicep에 남아 있습니다. Function 앱을 지우기 전에 Bicep에서 빼면 VNet 갱신이 서브넷 사용 중으로 실패하므로, 위 정리 뒤 별도 변경으로 뺍니다.
-- App Insights는 워커가 계속 씁니다. `id-orch`도 워커 ID라 남깁니다.
+- App Insights는 워커가 계속 씁니다. 옛 공유 워커 ID `id-orch`는 아래 [워커 ID 분리 뒤 정리](#워커-id-분리-뒤-정리)에서 지웁니다.
 
 ### Sandbox 격리 확인
 

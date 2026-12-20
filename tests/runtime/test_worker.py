@@ -160,6 +160,62 @@ def test_settlement_failure_is_logged_not_raised(caplog):
     assert outcome == "settle_failed" and "RuntimeError" in caplog.text
 
 
+TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
+PARENT_SPAN_ID = "00f067aa0ba902b7"
+
+
+@pytest.fixture
+def spans(monkeypatch):
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(worker, "_tracer", lambda: provider.get_tracer("test"))
+    return exporter
+
+
+def current_trace_id():
+    from opentelemetry import trace
+
+    return format(trace.get_current_span().get_span_context().trace_id, "032x")
+
+
+def test_message_span_continues_sender_trace(spans):
+    # SDK가 받은 메시지의 application_properties는 키·값이 bytes다.
+    msg = Msg({"a": 1}, session_id="app-1")
+    msg.application_properties = {b"traceparent": f"00-{TRACE_ID}-{PARENT_SPAN_ID}-01".encode()}
+    seen = []
+    outcome, _ = run(lambda deps, bus, body, m: seen.append(current_trace_id()), msg)
+    assert outcome == "completed" and seen == [TRACE_ID]
+    (span,) = spans.get_finished_spans()
+    assert span.name == "ServiceBus.process q"
+    assert format(span.context.trace_id, "032x") == TRACE_ID
+    assert format(span.parent.span_id, "016x") == PARENT_SPAN_ID
+    assert span.attributes["messaging.destination.name"] == "q"
+    assert span.attributes["messaging.operation"] == "process"
+    assert span.attributes["outcome"] == "completed"
+
+
+def test_message_without_trace_context_starts_new_trace(spans):
+    def boom(deps, bus, body, msg):
+        raise RuntimeError("x")
+
+    assert run(boom)[0] == "abandoned"
+    (span,) = spans.get_finished_spans()
+    assert span.parent is None and span.attributes["outcome"] == "abandoned"
+
+
+def test_tracing_failure_does_not_block_processing(monkeypatch):
+    def broken():
+        raise RuntimeError("tracer")
+
+    monkeypatch.setattr(worker, "_tracer", broken)
+    assert run(lambda *a: None) == ("completed", [("complete", "m-1")])
+
+
 def serve_in_thread(monkeypatch, role, sources, receivers, bus, stop):
     deps, _, _ = env()
     client, renewer = Client(receivers), Closing()

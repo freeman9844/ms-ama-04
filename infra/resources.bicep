@@ -65,7 +65,12 @@ var names = {
   sb: 'sb-${sfx}'
   acr: 'acr${sfx}'
   caeInt: 'cae-int-${environmentName}'
-  idOrchestrator: 'id-orch-${environmentName}'
+  idWkJourney: 'id-wk-journey-${environmentName}'
+  idWkAssemble: 'id-wk-assemble-${environmentName}'
+  idWkAssess: 'id-wk-assess-${environmentName}'
+  idWkConsent: 'id-wk-consent-${environmentName}'
+  idWkMonitoring: 'id-wk-monitoring-${environmentName}'
+  idWake: 'id-wake-${environmentName}'
   idApps: 'id-apps-${environmentName}'
   idSmoke: 'id-smoke-${environmentName}'
   idConsole: 'id-console-${environmentName}'
@@ -166,7 +171,12 @@ module identities 'modules/identities.bicep' = {
   name: 'identities'
   params: {
     names: {
-      orchestrator: names.idOrchestrator
+      wkJourney: names.idWkJourney
+      wkAssemble: names.idWkAssemble
+      wkAssess: names.idWkAssess
+      wkConsent: names.idWkConsent
+      wkMonitoring: names.idWkMonitoring
+      wake: names.idWake
       apps: names.idApps
       mockapi: 'id-mockapi-${environmentName}'
       smoke: names.idSmoke
@@ -181,6 +191,25 @@ module identities 'modules/identities.bicep' = {
   }
 }
 
+// Service Bus 워커·job-wake 실행 ID. 데이터 권한(Cosmos·Blob·Key Vault·Foundry·APIM·Sandbox·ACR)은 모두 같고,
+// Service Bus 권한만 아래 workerBusGrants로 역할마다 다릅니다.
+var workerPrincipalIds = [
+  identities.outputs.wkJourneyPrincipalId
+  identities.outputs.wkAssemblePrincipalId
+  identities.outputs.wkAssessPrincipalId
+  identities.outputs.wkConsentPrincipalId
+  identities.outputs.wkMonitoringPrincipalId
+  identities.outputs.wakePrincipalId
+]
+var workerPrincipalByRole = {
+  journey: identities.outputs.wkJourneyPrincipalId
+  'agent-assemble': identities.outputs.wkAssemblePrincipalId
+  'agent-assess': identities.outputs.wkAssessPrincipalId
+  consent: identities.outputs.wkConsentPrincipalId
+  monitoring: identities.outputs.wkMonitoringPrincipalId
+  wake: identities.outputs.wakePrincipalId
+}
+
 module monitoring 'modules/monitoring.bicep' = {
   name: 'monitoring'
   params: {
@@ -188,15 +217,14 @@ module monitoring 'modules/monitoring.bicep' = {
     appiName: names.appi
     location: location
     tags: tags
-    roleAssignments: [
-      { principalId: identities.outputs.orchestratorPrincipalId, roleId: role.metricsPublisher, principalType: sp }
+    roleAssignments: concat(map(workerPrincipalIds, p => { principalId: p, roleId: role.metricsPublisher, principalType: sp }), [
       { principalId: identities.outputs.appsPrincipalId, roleId: role.metricsPublisher, principalType: sp }
       // 콘솔·Mock API·평가·운영 Job도 OTel로 보냅니다(로컬 인증 끔 → Entra 토큰 + 이 역할).
       { principalId: identities.outputs.consolePrincipalId, roleId: role.metricsPublisher, principalType: sp }
       { principalId: identities.outputs.mockapiPrincipalId, roleId: role.metricsPublisher, principalType: sp }
       { principalId: identities.outputs.evalPrincipalId, roleId: role.metricsPublisher, principalType: sp }
       { principalId: identities.outputs.opsPrincipalId, roleId: role.metricsPublisher, principalType: sp }
-    ]
+    ])
   }
 }
 
@@ -210,11 +238,10 @@ module keyVault 'modules/keyvault.bicep' = {
     peSubnetId: subnetId['snet-pe']
     zoneId: zoneId['privatelink.vaultcore.azure.net']
     secrets: { 'pseudonym-key': pseudonymKey }
-    // 가명 키는 오케스트레이터·콘솔만 읽으므로 그 비밀 하나로 범위를 좁힙니다(ops provision이 PSEUDONYM_KEY를 늘 채웁니다).
-    secretRoleAssignments: [
-      { secretName: 'pseudonym-key', principalId: identities.outputs.orchestratorPrincipalId, roleId: role.kvValueReader, principalType: sp }
+    // 가명 키는 워커·콘솔만 읽으므로 그 비밀 하나로 범위를 좁힙니다(ops provision이 PSEUDONYM_KEY를 늘 채웁니다).
+    secretRoleAssignments: concat(map(workerPrincipalIds, p => { secretName: 'pseudonym-key', principalId: p, roleId: role.kvValueReader, principalType: sp }), [
       { secretName: 'pseudonym-key', principalId: identities.outputs.consolePrincipalId, roleId: role.kvValueReader, principalType: sp }
-    ]
+    ])
     roleAssignments: concat([
       // TLS 인증서(App Gateway)는 볼트 범위로 읽습니다. smoke는 목록 확인만 합니다.
       // App Gateway 인증서 비밀(appgw-console)은 첫 provision 뒤 ops가 만들어 비밀 범위로 줄 수 없으므로 볼트 범위입니다.
@@ -231,8 +258,6 @@ output KEYVAULT_URI string = keyVault.outputs.uri
 output LOG_ANALYTICS_CUSTOMER_ID string = monitoring.outputs.lawCustomerId
 output APPLICATIONINSIGHTS_CONNECTION_STRING string = monitoring.outputs.appiConnectionString
 output APPLICATIONINSIGHTS_RESOURCE_ID string = monitoring.outputs.appiId
-output ORCHESTRATOR_IDENTITY_ID string = identities.outputs.orchestratorId
-output ORCHESTRATOR_IDENTITY_CLIENT_ID string = identities.outputs.orchestratorClientId
 output APPS_IDENTITY_ID string = identities.outputs.appsId
 output APPS_IDENTITY_CLIENT_ID string = identities.outputs.appsClientId
 
@@ -261,8 +286,7 @@ module stData 'modules/storage.bicep' = {
     endpoints: [ { groupId: 'blob', zoneId: zoneId[blobZone] } ]
     softDeleteDays: 0
     containers: [ evalReportsContainer ]
-    roleAssignments: concat([
-      { principalId: identities.outputs.orchestratorPrincipalId, roleId: role.blobContributor, principalType: sp }
+    roleAssignments: concat(map(workerPrincipalIds, p => { principalId: p, roleId: role.blobContributor, principalType: sp }), [
       { principalId: identities.outputs.appsPrincipalId, roleId: role.blobContributor, principalType: sp }
       { principalId: identities.outputs.smokePrincipalId, roleId: role.blobReader, principalType: sp }
       { principalId: identities.outputs.consolePrincipalId, roleId: role.blobReader, principalType: sp }
@@ -310,8 +334,7 @@ module cosmos 'modules/cosmos.bicep' = {
       // 콘솔이 남기는 동의 명령(철회 등). job-wake가 처리합니다. 콘솔의 유일한 Cosmos 쓰기 권한입니다.
       { name: 'consent_commands', partitionKey: '/consent_id' }
     ]
-    sqlRoleAssignments: concat([
-      { principalId: identities.outputs.orchestratorPrincipalId, roleDefinitionGuid: '00000000-0000-0000-0000-000000000002', scope: 'database' }
+    sqlRoleAssignments: concat(map(workerPrincipalIds, p => { principalId: p, roleDefinitionGuid: '00000000-0000-0000-0000-000000000002', scope: 'database' }), [
       { principalId: identities.outputs.appsPrincipalId, roleDefinitionGuid: '00000000-0000-0000-0000-000000000002', scope: 'database' }
       { principalId: identities.outputs.smokePrincipalId, roleDefinitionGuid: '00000000-0000-0000-0000-000000000001', scope: 'account' }
       { principalId: identities.outputs.consolePrincipalId, roleDefinitionGuid: '00000000-0000-0000-0000-000000000001', scope: 'database' }
@@ -357,9 +380,8 @@ module aiAccount 'modules/foundry/account.bicep' = {
       zoneId['privatelink.cognitiveservices.azure.com']
     ]
     modelDeployments: modelDeployments
-    roleAssignments: concat([
-      { principalId: identities.outputs.orchestratorPrincipalId, roleId: role.foundryUser, principalType: sp }
-      { principalId: identities.outputs.orchestratorPrincipalId, roleId: role.openAiUser, principalType: sp }
+    roleAssignments: concat(map(workerPrincipalIds, p => { principalId: p, roleId: role.foundryUser, principalType: sp }),
+      map(workerPrincipalIds, p => { principalId: p, roleId: role.openAiUser, principalType: sp }), [
       { principalId: identities.outputs.smokePrincipalId, roleId: role.foundryUser, principalType: sp }
       { principalId: identities.outputs.smokePrincipalId, roleId: role.openAiUser, principalType: sp }
       { principalId: identities.outputs.evalPrincipalId, roleId: role.foundryUser, principalType: sp }
@@ -429,6 +451,52 @@ output AI_OPENAI_ENDPOINT string = 'https://${names.ais}.openai.azure.com/'
 output FOUNDRY_PROJECT_CAPHOST string = names.projectCapHost
 
 // ── Service Bus (T5) ────────────────────────────────────────────────────
+// 워커·job-wake의 Service Bus 권한(엔터티 범위). receive는 src/runtime/worker.py ROLES 원천과 같아야 합니다(테스트가 교차 확인).
+// send는 코드의 발행 지점에서 정했습니다. pretranslate는 번역 대상 문서를 쓰는 모든 역할이 보냅니다(PublishingStore).
+var workerBusGrants = [
+  { role: 'journey', right: 'receive', queue: 'journey' }
+  { role: 'journey', right: 'send', queue: 'journey' }
+  { role: 'journey', right: 'send', queue: 'agent-assemble' }
+  { role: 'journey', right: 'send', queue: 'agent-assess' }
+  { role: 'journey', right: 'send', queue: 'consent' }
+  { role: 'journey', right: 'send', queue: 'pretranslate' }
+  { role: 'journey', right: 'send', topic: 'consent.events' }
+  { role: 'agent-assemble', right: 'receive', queue: 'agent-assemble' }
+  { role: 'agent-assemble', right: 'send', queue: 'journey' }
+  { role: 'agent-assemble', right: 'send', queue: 'pretranslate' }
+  { role: 'agent-assess', right: 'receive', queue: 'agent-assess' }
+  { role: 'agent-assess', right: 'send', queue: 'journey' }
+  { role: 'agent-assess', right: 'send', queue: 'pretranslate' }
+  { role: 'consent', right: 'receive', queue: 'consent' }
+  // 철회는 신청 outbox를 통째로 비우므로(JourneyDriver.flush_outbox) 여정 outbox의 모든 대상 큐에 보낼 수 있어야 합니다.
+  { role: 'consent', right: 'send', queue: 'journey' }
+  { role: 'consent', right: 'send', queue: 'agent-assemble' }
+  { role: 'consent', right: 'send', queue: 'agent-assess' }
+  { role: 'consent', right: 'send', queue: 'consent' }
+  { role: 'consent', right: 'send', queue: 'pretranslate' }
+  { role: 'consent', right: 'send', topic: 'consent.events' }
+  { role: 'monitoring', right: 'receive', queue: 'grievances' }
+  { role: 'monitoring', right: 'receive', queue: 'grievance-decisions' }
+  { role: 'monitoring', right: 'receive', queue: 'monitoring-replay' }
+  { role: 'monitoring', right: 'receive', queue: 'restructure-decisions' }
+  { role: 'monitoring', right: 'receive', queue: 'pretranslate' }
+  { role: 'monitoring', right: 'receive', topic: 'flow.updated', subscription: 'early-warning' }
+  { role: 'monitoring', right: 'receive', topic: 'repayment.updated', subscription: 'collections' }
+  { role: 'monitoring', right: 'send', queue: 'consent' }
+  { role: 'monitoring', right: 'send', queue: 'pretranslate' }
+  { role: 'monitoring', right: 'send', topic: 'grievance' }
+  { role: 'monitoring', right: 'send', topic: 'alert.raised' }
+  { role: 'monitoring', right: 'send', topic: 'flow.updated' }
+  { role: 'monitoring', right: 'send', topic: 'repayment.updated' }
+  // job-wake: 여정 타이머·낡은 단계 재전송·outbox·번역 재발행, 동의 inbox·타이머 직접 처리(ConsentDriver).
+  { role: 'wake', right: 'send', queue: 'journey' }
+  { role: 'wake', right: 'send', queue: 'agent-assemble' }
+  { role: 'wake', right: 'send', queue: 'agent-assess' }
+  { role: 'wake', right: 'send', queue: 'consent' }
+  { role: 'wake', right: 'send', queue: 'pretranslate' }
+  { role: 'wake', right: 'send', topic: 'consent.events' }
+]
+
 module serviceBus 'modules/servicebus.bicep' = if (serviceBusEnabled) {
   name: 'servicebus'
   params: {
@@ -456,9 +524,13 @@ module serviceBus 'modules/servicebus.bicep' = if (serviceBusEnabled) {
       { topic: 'flow.updated', name: 'early-warning' }
       { topic: 'repayment.updated', name: 'collections' }
     ]
+    // 워커는 네임스페이스 범위 권한이 없고, 역할이 쓰는 큐·토픽·구독 범위로만 받습니다(workerBusGrants).
+    entityRoleAssignments: map(workerBusGrants, g => union(g, {
+      principalId: workerPrincipalByRole[g.role]
+      roleId: g.right == 'receive' ? role.sbReceiver : role.sbSender
+      principalType: sp
+    }))
     roleAssignments: [
-      { principalId: identities.outputs.orchestratorPrincipalId, roleId: role.sbSender, principalType: sp }
-      { principalId: identities.outputs.orchestratorPrincipalId, roleId: role.sbReceiver, principalType: sp }
       { principalId: identities.outputs.appsPrincipalId, roleId: role.sbSender, principalType: sp }
       { principalId: identities.outputs.smokePrincipalId, roleId: role.sbSender, principalType: sp }
       // 콘솔(결정·동의 명령)과 운영 지표 Job(합성 신청)은 생산자입니다.
@@ -498,9 +570,8 @@ module acr 'modules/acr.bicep' = {
       { principalId: identities.outputs.consolePrincipalId, roleId: role.acrPull, principalType: sp }
       { principalId: identities.outputs.evalPrincipalId, roleId: role.acrPull, principalType: sp }
       { principalId: identities.outputs.opsPrincipalId, roleId: role.acrPull, principalType: sp }
-      // 워커 앱·job-wake는 오케스트레이터 ID로 런타임 이미지를 받습니다.
-      { principalId: identities.outputs.orchestratorPrincipalId, roleId: role.acrPull, principalType: sp }
-    ], hasOperator ? [
+    // 워커 앱·job-wake는 각자의 실행 ID로 런타임 이미지를 받습니다.
+    ], map(workerPrincipalIds, p => { principalId: p, roleId: role.acrPull, principalType: sp }), hasOperator ? [
       { principalId: operatorPrincipalId, roleId: role.acrPush, principalType: 'User' }
     ] : [])
   }
@@ -916,7 +987,15 @@ module apim 'modules/apim.bicep' = {
     appiName: monitoring.outputs.appiName
     appiConnectionString: monitoring.outputs.appiConnectionString
     lawId: monitoring.outputs.lawId
-    allowedAppIds: [ identities.outputs.orchestratorClientId, identities.outputs.evalClientId ]
+    allowedAppIds: [
+      identities.outputs.wkJourneyClientId
+      identities.outputs.wkAssembleClientId
+      identities.outputs.wkAssessClientId
+      identities.outputs.wkConsentClientId
+      identities.outputs.wkMonitoringClientId
+      identities.outputs.wakeClientId
+      identities.outputs.evalClientId
+    ]
     gateways: gateways
   }
   // azure-api.net 영역(dns 모듈)은 aiAccount 출력 참조를 거쳐 먼저 만들어집니다.
@@ -961,8 +1040,8 @@ module opsInsights 'modules/ops-insights.bicep' = {
 output OPS_JOB_NAME string = opsJob.outputs.name
 
 // ── Service Bus 워커 런타임 ─────────────────────────────────────────────
-// 같은 런타임 이미지를 역할별 앱으로 띄웁니다(python -m runtime <role>). 실행 ID는 오케스트레이터 ID입니다
-// (Service Bus 송수신·Cosmos 데이터베이스 쓰기·Key Vault 가명 키·Foundry·Sandbox).
+// 같은 런타임 이미지를 역할별 앱으로 띄웁니다(python -m runtime <role>). 실행 ID는 역할마다 따로 둡니다
+// (공통: Cosmos 데이터베이스 쓰기·Key Vault 가명 키·Foundry·APIM·Sandbox. Service Bus는 workerBusGrants 범위만).
 var workerEnv = concat(map(items(runtimeSettings), s => { name: s.key, value: s.value }), [
   { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
   { name: 'SERVICEBUS_ENABLED', value: serviceBusEnabled ? 'true' : 'false' }
@@ -973,11 +1052,11 @@ var wakeEnv = concat(map(items(union(runtimeSettings, { SERVICEBUS_FQDN: wakeBus
 ], sandboxEnv)
 // (앱, 역할, messageCount, maxReplicas, cpu, memory, 원천). 원천 순서가 KEDA 규칙 순서입니다.
 var workers = [
-  { name: names.wkJourney, role: 'journey', messageCount: 20, maxReplicas: 10, cpu: '0.5', memory: '1Gi', sources: [ { queue: 'journey' } ] }
-  { name: names.wkAssemble, role: 'agent-assemble', messageCount: 2, maxReplicas: 10, cpu: '1', memory: '2Gi', sources: [ { queue: 'agent-assemble' } ] }
-  { name: names.wkAssess, role: 'agent-assess', messageCount: 2, maxReplicas: 4, cpu: '1', memory: '2Gi', sources: [ { queue: 'agent-assess' } ] }
-  { name: names.wkConsent, role: 'consent', messageCount: 10, maxReplicas: 3, cpu: '0.5', memory: '1Gi', sources: [ { queue: 'consent' } ] }
-  { name: names.wkMonitoring, role: 'monitoring', messageCount: 5, maxReplicas: 5, cpu: '1', memory: '2Gi', sources: [
+  { name: names.wkJourney, role: 'journey', identity: 'wkJourney', messageCount: 20, maxReplicas: 10, cpu: '0.5', memory: '1Gi', sources: [ { queue: 'journey' } ] }
+  { name: names.wkAssemble, role: 'agent-assemble', identity: 'wkAssemble', messageCount: 2, maxReplicas: 10, cpu: '1', memory: '2Gi', sources: [ { queue: 'agent-assemble' } ] }
+  { name: names.wkAssess, role: 'agent-assess', identity: 'wkAssess', messageCount: 2, maxReplicas: 4, cpu: '1', memory: '2Gi', sources: [ { queue: 'agent-assess' } ] }
+  { name: names.wkConsent, role: 'consent', identity: 'wkConsent', messageCount: 10, maxReplicas: 3, cpu: '0.5', memory: '1Gi', sources: [ { queue: 'consent' } ] }
+  { name: names.wkMonitoring, role: 'monitoring', identity: 'wkMonitoring', messageCount: 5, maxReplicas: 5, cpu: '1', memory: '2Gi', sources: [
     { queue: 'grievances' }
     { queue: 'grievance-decisions' }
     { queue: 'monitoring-replay' }
@@ -988,6 +1067,14 @@ var workers = [
   ] }
 ]
 
+var workerIdentity = {
+  wkJourney: { id: identities.outputs.wkJourneyId, clientId: identities.outputs.wkJourneyClientId }
+  wkAssemble: { id: identities.outputs.wkAssembleId, clientId: identities.outputs.wkAssembleClientId }
+  wkAssess: { id: identities.outputs.wkAssessId, clientId: identities.outputs.wkAssessClientId }
+  wkConsent: { id: identities.outputs.wkConsentId, clientId: identities.outputs.wkConsentClientId }
+  wkMonitoring: { id: identities.outputs.wkMonitoringId, clientId: identities.outputs.wkMonitoringClientId }
+}
+
 module workerApps 'modules/worker-app.bicep' = [for w in workers: {
   name: w.name
   params: {
@@ -995,8 +1082,8 @@ module workerApps 'modules/worker-app.bicep' = [for w in workers: {
     location: location
     tags: tags
     environmentId: acaInt.outputs.id
-    identityId: identities.outputs.orchestratorId
-    identityClientId: identities.outputs.orchestratorClientId
+    identityId: workerIdentity[w.identity].id
+    identityClientId: workerIdentity[w.identity].clientId
     kedaIdentityId: identities.outputs.kedaId
     registryServer: acr.outputs.loginServer
     image: runtimeImage
@@ -1022,8 +1109,8 @@ module wakeJob 'modules/wake-job.bicep' = {
     location: location
     tags: tags
     environmentId: acaInt.outputs.id
-    identityId: identities.outputs.orchestratorId
-    identityClientId: identities.outputs.orchestratorClientId
+    identityId: identities.outputs.wakeId
+    identityClientId: identities.outputs.wakeClientId
     registryServer: acr.outputs.loginServer
     image: runtimeImage
     envVars: concat(wakeEnv, [ { name: 'OTEL_SERVICE_NAME', value: names.wakeJob } ])
@@ -1037,10 +1124,9 @@ module sandboxGroup 'modules/sandbox-group.bicep' = {
     name: names.sandboxGroup
     location: location
     tags: tags
-    roleAssignments: [
-      { principalId: identities.outputs.orchestratorPrincipalId, roleId: role.sandboxDataOwner, principalType: sp }
+    roleAssignments: concat(map(workerPrincipalIds, p => { principalId: p, roleId: role.sandboxDataOwner, principalType: sp }), [
       { principalId: identities.outputs.evalPrincipalId, roleId: role.sandboxDataOwner, principalType: sp }
-    ]
+    ])
   }
 }
 
