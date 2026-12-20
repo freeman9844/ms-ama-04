@@ -5,13 +5,10 @@ EXPECTED_ZONES = {
     "privatelink.cognitiveservices.azure.com",
     "privatelink.search.windows.net",
     f"privatelink.blob.{STORAGE_SUFFIX}",
-    f"privatelink.queue.{STORAGE_SUFFIX}",
-    f"privatelink.table.{STORAGE_SUFFIX}",
     "privatelink.documents.azure.com",
     "privatelink.vaultcore.azure.net",
     "privatelink.servicebus.windows.net",
     "privatelink.azurecr.io",
-    "privatelink.azurewebsites.net",
 }
 # 태그를 받지 않는 확장 리소스 유형
 UNTAGGED = {"Microsoft.Authorization/roleAssignments", "Microsoft.Insights/diagnosticSettings"}
@@ -29,8 +26,9 @@ def test_vnet_uses_class_c_private_range(closed):
 
 def test_subnets_and_delegations(closed):
     subnets = _subnets(closed)
-    assert set(subnets) == {"snet-agents", "snet-pe", "snet-functions", "snet-apps-int", "snet-appgw", "snet-apim"}
-    for name in ("snet-agents", "snet-functions", "snet-apps-int"):
+    # 옛 Functions 서브넷(snet-functions, 192.168.2.0/26)은 2026-12-20에 뺐습니다.
+    assert set(subnets) == {"snet-agents", "snet-pe", "snet-apps-int", "snet-appgw", "snet-apim"}
+    for name in ("snet-agents", "snet-apps-int"):
         services = [d["properties"]["serviceName"] for d in subnets[name]["delegations"]]
         assert services == ["Microsoft.App/environments"], name
     assert subnets["snet-pe"]["delegations"] == []
@@ -40,7 +38,6 @@ def test_subnets_and_delegations(closed):
     assert "nsg-appgw" in subnets["snet-appgw"]["networkSecurityGroup"]["id"]
     assert "nsg-apim" in subnets["snet-apim"]["networkSecurityGroup"]["id"]
     assert subnets["snet-agents"]["addressPrefix"] == "192.168.0.0/24"
-    assert subnets["snet-functions"]["addressPrefix"] == "192.168.2.0/26"
     assert subnets["snet-apps-int"]["addressPrefix"] == "192.168.4.0/24"
     assert subnets["snet-appgw"]["addressPrefix"] == "192.168.7.0/24"
 
@@ -48,12 +45,12 @@ def test_subnets_and_delegations(closed):
 def test_every_subnet_has_owned_nsg(closed):
     # 정책이 붙이는 NSG에 맡기면 프로비저닝마다 연결이 풀려 "NSG 없는 서브넷" 경고가 뜹니다. 모두 직접 소유합니다.
     subnets = _subnets(closed)
-    expected = {"snet-agents": "nsg-agents", "snet-pe": "nsg-pe", "snet-functions": "nsg-functions",
+    expected = {"snet-agents": "nsg-agents", "snet-pe": "nsg-pe",
                 "snet-apps-int": "nsg-apps-int", "snet-appgw": "nsg-appgw", "snet-apim": "nsg-apim"}
     for subnet, nsg in expected.items():
         assert subnets[subnet]["networkSecurityGroup"]["id"].endswith(f"/networkSecurityGroups/{nsg}"), subnet
     # 내부 서브넷 NSG는 Azure 기본 규칙(VNet·LB 인바운드 허용, 인터넷 인바운드 거부)만 씁니다.
-    for name in ("nsg-agents", "nsg-pe", "nsg-functions", "nsg-apps-int"):
+    for name in ("nsg-agents", "nsg-pe", "nsg-apps-int"):
         assert closed.one("Microsoft.Network/networkSecurityGroups", name)["properties"]["securityRules"] == [], name
 
 

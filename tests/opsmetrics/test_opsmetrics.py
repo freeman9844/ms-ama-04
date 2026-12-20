@@ -212,9 +212,22 @@ def test_ai_cost_treats_usage_without_model_as_unpriced():
 
 def test_unit_economics():
     rows = unit_economics(0.05, 300.0, volumes=(100, 1000))
-    assert rows[0] == {"volume": 100, "ai_usd": 0.05, "fixed_usd": 3.0, "total_usd": 3.05,
+    assert rows[0] == {"volume": 100, "ai_usd": 0.05, "addon_usd": None, "fixed_usd": 3.0, "total_usd": 3.05,
                        "vs_manual": pytest.approx(3.05 / 3500), "vs_ticket": pytest.approx(3.05 / 6000)}
     assert unit_economics(0.05, None, volumes=(100,))[0]["fixed_usd"] is None
+
+
+def test_unit_economics_adds_usage_addon():
+    (row,) = unit_economics(0.2, 1000.0, addon_per_app=0.1, volumes=(1000,))
+    assert row["addon_usd"] == 0.1 and row["total_usd"] == pytest.approx(1.3)
+
+
+def test_summary_applies_addon_ratio_to_model_cost():
+    usage = [{"model": "m", "input_tokens": 1_000_000, "output_tokens": 0, "calls": 1}]
+    s = summarize([project(doc(1, steps=[step("assemble", usage=usage)]))], PRICES, 100.0, "x", addon_ratio=0.5)
+    assert s["ai_addon"] == {"ratio": 0.5, "per_application_usd": pytest.approx(0.5)}
+    assert s["unit_economics"][0]["total_usd"] == pytest.approx(1.0 + 0.5 + 1.0)
+    assert summarize([project(doc())], PRICES)["ai_addon"] == {"ratio": None, "per_application_usd": None}
 
 
 def _grid(rate_by_industry):

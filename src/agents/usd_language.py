@@ -19,6 +19,7 @@ _TOOLS = {
     "get_monthly_series": "Read complete months of cash flow in cents and monthly seasonal indices.",
     "get_settlement_summary": "Read aggregate settlement reconciliation, concentration and deduction metrics.",
     "query_transactions": "Read up to twenty masked transactions matching the category and period.",
+    "run_python": "Run a short Python 3 script in an isolated sandbox and read its stdout, stderr and exit code.",
     "get_weekly_series": "Read weekly metrics and forecasts up to the observation date.",
     "get_baseline": "Read baseline metrics, loan terms, triggers and possible causes.",
     "get_peer_cohort": "Read available peer metrics.",

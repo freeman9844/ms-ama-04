@@ -28,12 +28,13 @@ def test_smoke_job_runs_inline_script_in_internal_environment(closed):
 def test_smoke_config_covers_all_private_endpoints(closed):
     config = _config(closed)
     hosts = config["private_hosts"]
-    assert len(hosts) == 15
+    assert len(hosts) == 12
     for suffix in (".openai.azure.com", ".services.ai.azure.com", ".cognitiveservices.azure.com",
                    ".search.windows.net", ".documents.azure.com", ".vault.azure.net",
-                   ".servicebus.windows.net", ".azurecr.io", ".azurewebsites.net", ".azure-api.net"):
+                   ".servicebus.windows.net", ".azurecr.io", ".azure-api.net"):
         assert any(h.endswith(suffix) for h in hosts), suffix
-    assert sum(".core.windows.net" in h for h in hosts) == 5  # stagt/stdat/stfn blob + stfn queue/table
+    assert sum(".core.windows.net" in h for h in hosts) == 3  # stagt/stdat/stfn blob
+    assert not any(h.endswith(".azurewebsites.net") for h in hosts)
     assert config["chat_models"] == ["gpt-5.4", "gpt-5.6-luna", "gpt-6.1-sol", "gpt-5.6-sol", "gpt-6-luna",
                                     "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra", "gpt-6.1-terra"]
     assert config["servicebus_host"].endswith(".servicebus.windows.net")
@@ -43,4 +44,4 @@ def test_smoke_config_covers_all_private_endpoints(closed):
 def test_smoke_config_when_service_bus_paused(variant):
     config = _config(variant)
     assert config["servicebus_host"] == ""
-    assert len(config["private_hosts"]) == 14
+    assert len(config["private_hosts"]) == 11

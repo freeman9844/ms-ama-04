@@ -3,19 +3,25 @@
 - Cosmos `applications`·`loans`·`alerts`·`consents`·`deletion_proofs`·`grievances`·`translations`:
   읽기 전용(Built-in Data Reader, 데이터베이스 범위)
 - Blob 원천 데이터: 읽기 전용(실명 복원용)
-- Storage Queue: applications-start·officer-decisions·monitoring-replay·restructure-decisions·
-  consent-commands·grievances·grievance-decisions에 보내기만 한다
-  (Functions host.json messageEncoding=none)
+- Service Bus(Data Sender): 신청·심사역 결정은 `journey` 세션 큐(세션 = 신청 번호), 재생·재구조화·이의제기는
+  같은 이름의 큐에 보낸다. 동의 명령은 Cosmos `consent_commands` inbox에 먼저 쓰고 `consent` 큐에도 보낸다.
+  SERVICEBUS_ENABLED가 꺼져 있으면(ops pause) 동의 명령은 inbox에만 남기고 나머지 쓰기는 503(Paused)이다.
 - Foundry 에이전트(심사역 채팅·영문 화면 기계 번역): Azure AI User, 계정 범위(AI_PROJECT_ENDPOINT·CHAT_MODEL이 있을 때만)
 """
 
 import json
+import logging
 import os
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from typing import Any
+from uuid import uuid4
 
 from console.app import ConsoleDeps
 from console.auth import AUDITOR, CREDIT_MANAGER, CREDIT_OFFICER, Principal
+from console.route_context import STATUS_LIMIT, Paused
+from runtime.bus import BusSender, Envelope, is_bus_enabled
+from shared.consent_inbox import INBOX_CONTAINER, envelope_for, inbox_doc
 from shared.portfolio import portfolio_sql
 from opsmetrics.projection import project
 from shared.deletion import proof_is_current
@@ -46,10 +52,15 @@ _LIST_QUERY = (
     f"WHERE {{scope}} AND {REAL_ONLY} "
     "ORDER BY c.updated_at DESC"
 )
-# 홈 통계는 모든 신청(테스트 포함)을 집계한다. 상태·권고만 읽는다.
-_STATUS_QUERY = f"SELECT c.status, {_OPINION} FROM c WHERE {{scope}}"
+# 홈 통계는 모든 신청(테스트 포함)을 집계한다. 상태·권고만 읽고, 문서가 아주 많아져도 화면 하나가 RU·메모리를
+# 끝없이 쓰지 않게 최신 STATUS_LIMIT건(route_context)에서 멈춘다.
+# 고객 콘솔의 셀러별 신청·동의·이의제기 목록 상한. 데모 셀러 한 명이 수백 건을 넘을 일은 없지만 무제한 조회는 막는다.
+APPLICANT_LIMIT = 100
+_STATUS_QUERY = f"SELECT TOP @limit c.status, {_OPINION} FROM c WHERE {{scope}} ORDER BY c.updated_at DESC"
 LIST_QUERY = _LIST_QUERY.replace("{scope}", APPLICATION_SCOPE)
 STATUS_QUERY = _STATUS_QUERY.replace("{scope}", APPLICATION_SCOPE)
+APPLICANT_APPLICATIONS_QUERY = (f"SELECT TOP @limit * FROM c WHERE c.applicant_id = @applicant AND {APPLICATION_SCOPE} "
+                                "ORDER BY c.updated_at DESC")
 
 
 def _opinion_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -70,12 +81,17 @@ class CosmosApplications:
         return [_opinion_row(row) for row in items]
 
     def list_status_rows(self) -> list[dict[str, Any]]:
-        return [_opinion_row(row) for row in self._container.query_items(query=STATUS_QUERY, enable_cross_partition_query=True)]
+        items = self._container.query_items(
+            query=STATUS_QUERY, parameters=[{"name": "@limit", "value": STATUS_LIMIT}],
+            enable_cross_partition_query=True
+        )
+        return [_opinion_row(row) for row in items]
 
     def for_applicant(self, applicant_id: str) -> list[dict[str, Any]]:
         return list(self._container.query_items(
-            query=f"SELECT * FROM c WHERE c.applicant_id = @applicant AND {APPLICATION_SCOPE}",
-            parameters=[{"name": "@applicant", "value": applicant_id}], enable_cross_partition_query=True))
+            query=APPLICANT_APPLICATIONS_QUERY,
+            parameters=[{"name": "@applicant", "value": applicant_id}, {"name": "@limit", "value": APPLICANT_LIMIT}],
+            enable_cross_partition_query=True))
 
     def get(self, application_id: str) -> dict[str, Any] | None:
         try:
@@ -130,8 +146,8 @@ class CosmosMonitoring:
         return _read_or_none(self._alerts, f"contacts-{replay_id}", loan_id)
 
 
-_CONSENTS_BY_APPLICANT = ("SELECT * FROM c WHERE {scope} AND IS_STRING(c.consent_id) AND IS_STRING(c.application_id) "
-                         "AND c.applicant_id = @applicant ORDER BY c.granted_at DESC")
+_CONSENTS_BY_APPLICANT = ("SELECT TOP @limit * FROM c WHERE {scope} AND IS_STRING(c.consent_id) "
+                          "AND IS_STRING(c.application_id) AND c.applicant_id = @applicant ORDER BY c.granted_at DESC")
 CONSENTS_BY_APPLICANT = _CONSENTS_BY_APPLICANT.format(scope=portfolio_sql())
 CONSENTS_BY_APPLICATION = "SELECT * FROM c WHERE c.application_id = @application ORDER BY c.granted_at DESC"
 # 목록에는 차주가 쓴 이의 내용(text)을 싣지 않는다.
@@ -140,8 +156,8 @@ _GRIEVANCES_QUERY = (
     "c.resolved_at FROM c WHERE {scope} AND IS_STRING(c.grievance_id) AND IS_STRING(c.application_id) "
     "ORDER BY c.submitted_at DESC"
 )
-_GRIEVANCES_BY_APPLICANT = ("SELECT * FROM c WHERE {scope} AND IS_STRING(c.grievance_id) AND IS_STRING(c.application_id) "
-                           "AND c.applicant_id = @applicant ORDER BY c.submitted_at DESC")
+_GRIEVANCES_BY_APPLICANT = ("SELECT TOP @limit * FROM c WHERE {scope} AND IS_STRING(c.grievance_id) "
+                            "AND IS_STRING(c.application_id) AND c.applicant_id = @applicant ORDER BY c.submitted_at DESC")
 GRIEVANCES_QUERY = _GRIEVANCES_QUERY.format(scope=portfolio_sql())
 GRIEVANCES_BY_APPLICANT = _GRIEVANCES_BY_APPLICANT.format(scope=portfolio_sql())
 
@@ -164,14 +180,15 @@ class CosmosPrivacy:
         self._grievances = grievances
 
     @staticmethod
-    def _query(container: Any, query: str, name: str, value: Any) -> list[dict[str, Any]]:
-        items = container.query_items(
-            query=query, parameters=[{"name": name, "value": value}], enable_cross_partition_query=True
-        )
+    def _query(container: Any, query: str, name: str, value: Any, limit: int | None = None) -> list[dict[str, Any]]:
+        parameters = [{"name": name, "value": value}]
+        if limit is not None:
+            parameters.append({"name": "@limit", "value": limit})
+        items = container.query_items(query=query, parameters=parameters, enable_cross_partition_query=True)
         return list(items)
 
     def consents_for_applicant(self, applicant_id: str) -> list[dict[str, Any]]:
-        return self._query(self._consents, CONSENTS_BY_APPLICANT, "@applicant", applicant_id)
+        return self._query(self._consents, CONSENTS_BY_APPLICANT, "@applicant", applicant_id, APPLICANT_LIMIT)
 
     def consents_for_application(self, application_id: str) -> list[dict[str, Any]]:
         return self._query(self._consents, CONSENTS_BY_APPLICATION, "@application", application_id)
@@ -191,7 +208,7 @@ class CosmosPrivacy:
         return self._query(self._grievances, GRIEVANCES_QUERY, "@limit", limit)
 
     def grievances_for_applicant(self, applicant_id: str) -> list[dict[str, Any]]:
-        return self._query(self._grievances, GRIEVANCES_BY_APPLICANT, "@applicant", applicant_id)
+        return self._query(self._grievances, GRIEVANCES_BY_APPLICANT, "@applicant", applicant_id, APPLICANT_LIMIT)
 
     def get_grievance(self, application_id: str, grievance_id: str) -> dict[str, Any] | None:
         return _read_or_none(self._grievances, grievance_id, application_id)
@@ -263,13 +280,58 @@ class BlobRawStore:
         return json.loads(data)
 
 
-class StorageQueueSender:
-    def __init__(self, queue_client: Callable[[str], Any]) -> None:
-        self._queue_client = queue_client
+# 콘솔 이미지에는 journey 패키지가 없어 큐 이름을 여기 둔다(journey.wake.JOURNEY_QUEUE와 같은 값).
+JOURNEY_QUEUE = "journey"
+CONSENT_COMMANDS = "consent-commands"
+log = logging.getLogger(__name__)
+
+
+class ConsoleBusSender:
+    """경로의 `deps.queue.send(큐, 본문)`을 Service Bus 메시지로 옮긴다. 경로 코드는 큐 이름만 안다.
+
+    - applications-start → `journey`, MessageId `start:<신청>`(같은 신청 재전송은 중복 제거)
+    - officer-decisions → `journey`, MessageId `decision:<uuid>`(제출마다 새 ID, 세대 검사 예외)
+    - consent-commands → inbox 문서 먼저, 버스가 켜져 있으면 `consent` 큐에도
+    - 나머지 큐 → 같은 이름, MessageId `<큐>:<uuid>`(재생 워커는 이 ID를 명령 ID로 쓴다)
+    """
+
+    def __init__(self, bus: BusSender | None, inbox: Any,
+                 clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self._bus = bus
+        self.inbox = inbox
+        self._clock = clock
+
+    @property
+    def paused(self) -> bool:
+        return self._bus is None
 
     def send(self, queue: str, message: dict[str, Any]) -> None:
-        # base64 인코딩 없이 JSON 원문을 보낸다. SDK가 XML 본문에 넣을 때 이스케이프한다.
-        self._queue_client(queue).send_message(json.dumps(message, ensure_ascii=False))
+        if queue == CONSENT_COMMANDS:
+            self._consent(message)
+            return
+        if self._bus is None:
+            raise Paused()
+        self._bus.send(self._envelope(queue, message))
+
+    def _consent(self, command: dict[str, Any]) -> None:
+        # job-wake가 received_at을 UTC ISO 문자열로 비교하므로 UTC 시계를 쓴다.
+        doc = inbox_doc(command, self._clock())
+        self.inbox.create_item(body=doc)
+        if self._bus is None:
+            return
+        try:
+            self._bus.send(envelope_for(doc))
+        except Exception as exc:  # inbox가 원본이다. 못 보낸 명령은 job-wake가 유예 시간 뒤 집는다.
+            log.warning("동의 명령 버스 송신 실패, inbox로 처리: %s", type(exc).__name__)
+
+    @staticmethod
+    def _envelope(queue: str, message: dict[str, Any]) -> Envelope:
+        if queue == "applications-start":
+            application_id = message["application_id"]
+            return Envelope(JOURNEY_QUEUE, message, f"start:{application_id}", application_id)
+        if queue == "officer-decisions":
+            return Envelope(JOURNEY_QUEUE, message, f"decision:{uuid4()}", message["application_id"])
+        return Envelope(queue, message, f"{queue}:{uuid4()}")
 
 
 def _cosmos_database(endpoint: str, database: str, credential: Any) -> Any:
@@ -278,11 +340,10 @@ def _cosmos_database(endpoint: str, database: str, credential: Any) -> Any:
     return CosmosClient(endpoint, credential=credential).get_database_client(database)
 
 
-def _queue_factory(endpoint: str, credential: Any) -> Callable[[str], Any]:
-    from azure.storage.queue import QueueServiceClient
+def ServiceBusSender(fqdn: str, credential: Any) -> BusSender:  # noqa: N802 - 테스트에서 바꿔 끼우는 래퍼
+    from runtime.bus import ServiceBusSender as Sender
 
-    service = QueueServiceClient(endpoint, credential=credential)
-    return service.get_queue_client
+    return Sender(fqdn, credential)
 
 
 def load_pseudonym_key(env: Mapping[str, str], credential: Any) -> bytes:
@@ -334,7 +395,7 @@ def build_translator(env: Mapping[str, str], credential: Any) -> Any | None:
     return Translator(runner, model)
 
 
-REQUIRED_ENV = ("AZURE_CLIENT_ID", "COSMOS_ENDPOINT", "COSMOS_DATABASE", "DATA_BLOB_ENDPOINT", "QUEUE_ENDPOINT")
+REQUIRED_ENV = ("AZURE_CLIENT_ID", "COSMOS_ENDPOINT", "COSMOS_DATABASE", "DATA_BLOB_ENDPOINT")
 CONSOLE_ROLES = (CREDIT_OFFICER, CREDIT_MANAGER, AUDITOR)
 
 
@@ -358,12 +419,13 @@ def build_deps(env: Mapping[str, str] = os.environ) -> ConsoleDeps:
     demo = demo_principal(env)
     credential = ManagedIdentityCredential(client_id=cfg["AZURE_CLIENT_ID"])
     db = _cosmos_database(cfg["COSMOS_ENDPOINT"], cfg["COSMOS_DATABASE"], credential)
+    bus = ServiceBusSender(env["SERVICEBUS_FQDN"], credential) if is_bus_enabled(env) else None
     return ConsoleDeps(
         store=CosmosApplications(db.get_container_client(APPLICATIONS)),
         monitoring=CosmosMonitoring(db.get_container_client(LOANS), db.get_container_client(ALERTS)),
         privacy=CosmosPrivacy(*(db.get_container_client(name) for name in (CONSENTS, PROOFS, GRIEVANCES))),
         raw=BlobRawStore(cfg["DATA_BLOB_ENDPOINT"], credential),
-        queue=StorageQueueSender(_queue_factory(cfg["QUEUE_ENDPOINT"], credential)),
+        queue=ConsoleBusSender(bus, db.get_container_client(INBOX_CONTAINER)),
         pseudonym_key=load_pseudonym_key(env, credential),
         demo_principal=demo,
         demo_login=env.get("CONSOLE_DEMO_LOGIN") == "true",

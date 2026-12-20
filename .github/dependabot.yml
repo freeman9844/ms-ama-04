@@ -5,7 +5,6 @@ updates:
   - package-ecosystem: pip
     directories:
       - /
-      - /src/orchestrator
     schedule:
       interval: weekly
       day: monday
@@ -14,9 +13,6 @@ updates:
       pip:
         patterns: ["*"]
     ignore:
-      # Major bumps of the Functions binding library need a manual review against the Functions runtime.
-      - dependency-name: azure-functions
-        update-types: ["version-update:semver-major"]
       # azure-monitor-opentelemetry 1.8.13 pins these to <0.67b0; lift once it allows 0.67.
       - dependency-name: "opentelemetry-instrumentation-*"
         versions: [">=0.67b0"]
@@ -29,6 +25,7 @@ updates:
       - /src/mockapis
       - /src/ops
       - /src/policy
+      - /src/runtime
     schedule:
       interval: weekly
       day: monday

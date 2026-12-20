@@ -140,7 +140,7 @@ def test_open_window_reprovisions_after_new_cert(fake_runner, monkeypatch):
     assert len(runner.commands("azd", "provision")) == 2
 
 
-FAST = {**PROVISIONED, "AZURE_SUBSCRIPTION_ID": "sub-1", "FUNCTION_APP_NAME": "func-x", "ACR_NAME": "acrx",
+FAST = {**PROVISIONED, "AZURE_SUBSCRIPTION_ID": "sub-1", "ACR_NAME": "acrx",
         "APPGW_CERT_SECRET_ID": "https://kv/secrets/cert", "CONSOLE_IP": "1.2.3.4"}
 SUCCEEDED = '{"properties": {"provisioningState": "Succeeded"}}'
 
@@ -160,17 +160,10 @@ def test_open_window_fast_path_patches_only_window_resources(fake_runner, patche
     runner = fast_runner(fake_runner)
     open_window(runner, "20.30.40.50")
     assert runner.commands("azd", "provision") == []
-    urls = [url for url, _ in patches]
-    assert urls[0].endswith("/Microsoft.Web/sites/func-x/config/web?api-version=2024-04-01")
-    assert urls[1].endswith("/Microsoft.Web/sites/func-x?api-version=2024-04-01")
-    assert "/subscriptions/sub-1/resourceGroups/rg-amalend/" in urls[2]
-    assert urls[2].endswith("/Microsoft.CognitiveServices/accounts/ais-x?api-version=2025-04-01-preview")
-    web, site, account = (body["properties"] for _, body in patches)
-    assert web == {"ipSecurityRestrictionsDefaultAction": "Deny", "scmIpSecurityRestrictionsUseMain": True,
-                   "ipSecurityRestrictions": [{"name": "operator", "ipAddress": "20.30.40.50/32",
-                                               "action": "Allow", "priority": 100}]}
-    assert site == {"publicNetworkAccess": "Enabled"}
-    assert account == {"publicNetworkAccess": "Enabled", "networkAcls": {
+    [(url, body)] = patches
+    assert "/subscriptions/sub-1/resourceGroups/rg-amalend/" in url
+    assert url.endswith("/Microsoft.CognitiveServices/accounts/ais-x?api-version=2025-04-01-preview")
+    assert body["properties"] == {"publicNetworkAccess": "Enabled", "networkAcls": {
         "defaultAction": "Deny", "bypass": "AzureServices", "ipRules": [{"value": "20.30.40.50"}],
         "virtualNetworkRules": []}}
     [acr] = runner.commands("az", "acr", "update")
@@ -189,13 +182,11 @@ def test_open_window_fast_path_with_acr_build_window(fake_runner, patches):
     assert acr[acr.index("--default-action") + 1] == "Allow"
 
 
-def test_close_window_fast_path_goes_private_before_dropping_rules(fake_runner, patches):
+def test_close_window_fast_path_closes_acr_before_foundry(fake_runner, patches):
     runner = fast_runner(fake_runner, {**FAST, "OPERATOR_IP": "20.30.40.50", "ACR_PUBLIC": "true"})
     close_window(runner)
     assert runner.commands("azd", "provision") == []
-    (_, site), (_, web), (_, account) = patches
-    assert site["properties"] == {"publicNetworkAccess": "Disabled"}
-    assert web["properties"]["ipSecurityRestrictions"] == []
+    [(_, account)] = patches
     assert account["properties"]["publicNetworkAccess"] == "Disabled"
     assert account["properties"]["networkAcls"]["ipRules"] == []
     [acr] = runner.commands("az", "acr", "update")
@@ -234,5 +225,5 @@ def test_fast_path_runs_provision_when_console_cert_changes(fake_runner, patches
     monkeypatch.setattr("ops.window.ensure_console_cert", lambda r: True)
     runner = fast_runner(fake_runner)
     open_window(runner, "20.30.40.50")
-    assert len(patches) == 3
+    assert len(patches) == 1
     assert len(runner.commands("azd", "provision")) == 1

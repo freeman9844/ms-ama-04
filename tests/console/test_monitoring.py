@@ -139,11 +139,11 @@ class FakeQueue:
 
 @pytest.fixture
 def setup(fake_raw, raw_profile, key, mask):
-    def build(loan=None, alerts=None, monitoring=True):
+    def build(loan=None, alerts=None, monitoring=True, queue=None):
         txns = [t.model_dump(mode="json") for t in USD_TXNS]
         raw = fake_raw({("consent-c-1", "profile.json"): {**raw_profile, **USD}, ("consent-m-1", "flow.json"): txns})
         store = FakeMonitoring([loan or make_loan()], [make_alert(mask), make_case(mask)] if alerts is None else alerts)
-        queue = FakeQueue()
+        queue = queue or FakeQueue()
         deps = ConsoleDeps(store=None, raw=raw, queue=queue, pseudonym_key=key, clock=lambda: NOW,
                            monitoring=store if monitoring else None)
         return TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"}), queue, store, raw
@@ -236,6 +236,48 @@ def test_replay_sends_queue_message(setup):
     r = client.post("/loans/app-1/replay", data={"csrf": csrf(client)}, headers=OFFICER)
     assert r.status_code == 202
     assert queue.sent == [(REPLAY_QUEUE, {"loan_id": "app-1", **USD})]
+
+
+PAUSED_KO = {"detail": "시스템 일시정지 중입니다. 잠시 뒤 다시 시도하세요."}
+
+
+def paused_sender():
+    from console.adapters import ConsoleBusSender
+    from tests.console.test_adapters import FakeInbox
+
+    inbox = FakeInbox()
+    return ConsoleBusSender(None, inbox), inbox
+
+
+def test_replay_when_paused_returns_503_without_inline_run(setup):
+    sender, inbox = paused_sender()
+    client, _, store, _ = setup(queue=sender)
+    before = json.dumps(store.get_loan("app-1"), sort_keys=True)
+    r = client.post("/loans/app-1/replay", data={"csrf": csrf(client)}, headers=OFFICER)
+    assert r.status_code == 503 and r.json() == PAUSED_KO
+    # 버스가 꺼져도 콘솔이 재생을 직접 돌리지 않는다(스펙 5.6): 대출 문서와 inbox가 그대로다.
+    assert json.dumps(store.get_loan("app-1"), sort_keys=True) == before and inbox.docs == []
+
+
+def test_writes_when_paused_return_503(setup):
+    sender, inbox = paused_sender()
+    client, *_ = setup(queue=sender)
+    form = {"csrf": csrf(client), "decision": "approve", "reason": "3개월 유예"}
+    r = client.post("/loans/app-1/alerts/rc-rp-1-i1/restructure", data=form, headers=OFFICER)
+    assert r.status_code == 503 and r.json() == PAUSED_KO
+    offer, *_ = setup(loan=plan_loan(offer_status="open", change_status=None, holds=("customer_response",),
+                                     status="awaiting_customer"), alerts=[], queue=sender)
+    r = offer.post("/loans/app-1/offer/expire", data={"csrf": csrf(offer)}, headers=OFFICER)
+    assert r.status_code == 503 and r.json() == PAUSED_KO
+    assert inbox.docs == []
+
+
+def test_reads_when_paused_still_work(setup):
+    sender, _ = paused_sender()
+    client, *_ = setup(queue=sender)
+    assert client.get("/loans", headers=AUDITOR_H).status_code == 200
+    page = client.get("/loans/app-1", headers=OFFICER)
+    assert page.status_code == 200 and "김대표 개인이체와 고금리 상환이 겹쳤다" in page.text
 
 
 def test_replay_is_blocked_while_one_is_running(setup):

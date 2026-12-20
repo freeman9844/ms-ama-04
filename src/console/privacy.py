@@ -27,6 +27,7 @@ ITEM_LABELS = {
     "consent_registry": "Consent registry",
     "conversation": "Foundry conversation",
     "container": "Code execution container",
+    "sandbox": "Code execution sandbox",
 }
 # 콘솔이 보내는 데모 명령. 철회(revoke)는 고객 콘솔에서만 보낸다.
 DEMO_ACTIONS = {"expire_now": "Expire now (demo)", "remind_now": "Send renewal notice (demo)"}

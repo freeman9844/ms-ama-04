@@ -29,7 +29,8 @@ def test_ops_job_runs_opsjob_with_ops_identity(variant):
     assert container["command"] == ["/opt/venv/bin/python", "-m", "opsjob"]
     env = {e["name"]: e["value"] for e in container["env"]}
     assert env["COSMOS_DATABASE"] and env["COSMOS_ENDPOINT"].startswith("https://")
-    assert re.match(r"^https://st[a-z0-9]+\.queue\.core\.windows\.net/$", env["QUEUE_ENDPOINT"])
+    assert "QUEUE_ENDPOINT" not in env
+    assert env["SERVICEBUS_ENABLED"] == "false" and env["SERVICEBUS_FQDN"] == ""  # variant: pause
 
 
 def test_eval_job_unchanged_by_shared_module(variant):
@@ -45,8 +46,8 @@ def test_ops_identity_is_least_privilege():
         found = re.findall(r"opsPrincipalId\.value.{0,80}?(?:role'\)\.(\w+)|roleDefinitionGuid', '([0-9a-f-]+)')", text)
         if found:
             grants[module["name"]] = {a or b for a, b in found}
-    # 큐 보내기(신청 제출)·Cosmos 읽기·이미지 pull·텔레메트리 게시뿐이다. 모델·Key Vault·쓰기 권한 없음.
-    assert grants == {"storage-functions": {"queueSender"}, "cosmos": {COSMOS_READER}, "acr": {"acrPull"},
+    # 신청 제출(Service Bus·큐 보내기)·Cosmos 읽기·이미지 pull·텔레메트리 게시뿐이다. 모델·Key Vault·쓰기 권한 없음.
+    assert grants == {"servicebus": {"sbSender"}, "cosmos": {COSMOS_READER}, "acr": {"acrPull"},
                       "monitoring": {"metricsPublisher"}}
 
 
@@ -75,12 +76,6 @@ def test_apps_and_jobs_export_otel(variant, kind, name, service, fastapi):
     assert (env.get("OTEL_PYTHON_FASTAPI_EXCLUDED_URLS") == "healthz") is fastapi
 
 
-def test_functions_service_name(variant):
-    site = variant.one("Microsoft.Web/sites", "func-")
-    settings = {s["name"]: s["value"] for s in site["properties"]["siteConfig"]["appSettings"]}
-    assert settings["OTEL_SERVICE_NAME"] == "orchestrator"
-
-
 def _shared_rules(exp) -> list[dict]:
     return [r for r in exp.of_type("Microsoft.Insights/scheduledQueryRules") if r["name"] != CAP_ALERT]
 
@@ -102,7 +97,7 @@ def test_alerts_and_workbook(variant):
     assert any("journey.step" in q for q in queries.values())
     assert any("policy.circuit" in q for q in queries.values())
     assert 'ResultCode == "429"' in queries["alert-gateway-throttle"]
-    assert "Success == false" in queries["alert-function-failures"]
+    assert queries["alert-runtime-exceptions"].startswith("AppExceptions") and "func-" not in queries["alert-runtime-exceptions"]
     windows = sorted(r["properties"]["windowSize"] for r in rules)
     assert windows == ["PT15M", "PT1H", "PT1H", "PT1H"]
     wb = variant.one("Microsoft.Insights/workbooks")

@@ -9,7 +9,7 @@ from typing import Any
 
 from opsmetrics.slo import _reached_at
 
-# journey.orchestration._TRANSIENT와 같은 값(tests/opsmetrics/test_overload.py가 맞춰 본다).
+# journey.graph._TRANSIENT와 같은 값(tests/opsmetrics/test_overload.py가 맞춰 본다).
 TRANSIENT = frozenset({"analyst_unavailable", "reviewer_unavailable", "activity_failed"})
 
 

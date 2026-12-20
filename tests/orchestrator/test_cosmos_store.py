@@ -78,3 +78,35 @@ def test_batch_conflict_requires_reread_other_errors_propagate(cosmos, status):
             store.replace_batch("alerts", "loan", [doc])
     else:
         assert not store.replace_batch("alerts", "loan", [doc])
+
+
+def test_due_queries_compare_real_instants_across_offsets(cosmos):
+    # KST로 저장된 wake_at도 실제 시각으로 비교한다. 문자열 경계는 +14시간 넓혀 후보만 고른다.
+    store, container, _ = cosmos
+    now = "2026-12-19T01:00:00+00:00"
+    container.query_items.return_value = iter([
+        {"id": "due-kst", "at": "2026-12-19T09:59:00+09:00"},
+        {"id": "later-kst", "at": "2026-12-19T10:01:00+09:00"},
+        {"id": "due-utc", "at": "2026-12-19T01:00:00+00:00"},
+    ])
+    assert store.due_consents(now) == ["due-kst", "due-utc"]
+    sql, = container.query_items.call_args.args
+    assert "IN ('waiting', 'deleting')" in sql
+    assert container.query_items.call_args.kwargs["parameters"] == [{"name": "@bound", "value": "2026-12-19T15:01:00"}]
+
+
+def test_stale_runnings_treat_unreadable_started_at_as_stale(cosmos):
+    store, container, _ = cosmos
+    container.query_items.return_value = iter([
+        {"id": "old", "at": "2026-12-19T09:29:00+09:00"},
+        {"id": "fresh", "at": "2026-12-19T09:31:00+09:00"},
+        {"id": "broken"},
+    ])
+    assert store.stale_runnings("2026-12-19T00:30:00+00:00") == ["old", "broken"]
+
+
+def test_pending_outboxes_use_last_write_time(cosmos):
+    store, container, _ = cosmos
+    container.query_items.return_value = iter(["app-1"])
+    assert store.pending_outboxes("2026-12-19T01:00:00+00:00") == [("applications", "app-1")]
+    assert container.query_items.call_args.kwargs["parameters"] == [{"name": "@ts", "value": 1797642000}]

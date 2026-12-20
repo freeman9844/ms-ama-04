@@ -151,7 +151,8 @@ def test_decision_api_validates_entra_token(closed):
     policy = _by_leaf(closed, "Microsoft.ApiManagement/service/apis/policies", 2)["decision"]["properties"]["value"]
     assert "<validate-azure-ad-token" in policy and "__TENANT__" not in policy
     assert "<audience>https://cognitiveservices.azure.com</audience>" in policy
-    assert policy.count("<value>") == 2 and "__APPIDS__" not in policy
+    # 호출자: 역할별 워커 ID 6개(job-wake 포함) + 평가 Job.
+    assert policy.count("<value>") == 7 and "__APPIDS__" not in policy
     assert 'rate-limit-by-key calls="300" renewal-period="60"' in policy
     assert 'set-backend-service backend-id="foundry-decision"' in policy
     # Decision API는 구독 없이(Entra 토큰) 호출하므로 제품 검사를 두지 않습니다.
@@ -230,9 +231,9 @@ def test_no_secret_outputs():
         assert not [line for line in outputs if re.search(r"key|secret|listSecrets", line, re.IGNORECASE)], path
 
 
-def _func_settings(exp) -> dict[str, str]:
-    site = exp.one("Microsoft.Web/sites", "func-")
-    return {s["name"]: s["value"] for s in site["properties"]["siteConfig"]["appSettings"]}
+def _worker_env(exp) -> dict[str, str]:
+    container = exp.one("Microsoft.App/containerApps", "wk-journey")["properties"]["template"]["containers"][0]
+    return {e["name"]: e.get("value") for e in container["env"]}
 
 
 def _eval_env(exp) -> dict[str, str]:
@@ -241,10 +242,10 @@ def _eval_env(exp) -> dict[str, str]:
 
 
 def test_gateway_switch_in_app_settings(closed, variant):
-    on = _func_settings(closed)
+    on = _worker_env(closed)
     assert on["AI_GATEWAY"] == "apim"
     assert re.fullmatch(r"https://apim-[a-z0-9]+\.azure-api\.net", on["AI_GATEWAY_URL"])
-    assert _func_settings(variant)["AI_GATEWAY"] == "off"
+    assert _worker_env(variant)["AI_GATEWAY"] == "off"
     assert _eval_env(closed)["AI_GATEWAY"] == "apim"
     assert _eval_env(variant)["AI_GATEWAY"] == "off"
     assert _eval_env(closed)["AI_GATEWAY_URL"] == on["AI_GATEWAY_URL"]

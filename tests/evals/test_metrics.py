@@ -17,6 +17,12 @@ def test_unresolved_prediction_counts_against_recall_only():
     assert macro_f1(["rent", "rent", "payroll"], ["rent", None, "payroll"]) == round((0.6667 + 1) / 2, 4)
 
 
+def test_predicted_only_label_counts_in_macro_f1():
+    labels = per_label(["rent", "rent"], ["rent", "tax"])
+    assert labels["tax"] == {"support": 0, "precision": 0.0, "recall": 0.0, "f1": 0.0}
+    assert macro_f1(["rent", "rent"], ["rent", "tax"]) == round((0.6667 + 0) / 2, 4)
+
+
 def test_nearest_rank_percentile():
     assert percentile([5, 1, 4, 2, 3], 50) == 3
     assert percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 95) == 10

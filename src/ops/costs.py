@@ -1,4 +1,8 @@
-"""고정비: Cost Management 실측(리소스 그룹, 최근 완료 7일) 일평균 × 30. 모델 사용료는 실측 토큰으로 따로 계산하므로 뺀다."""
+"""고정비: Cost Management 실측(리소스 그룹, 최근 완료 7일) 일평균 × 30.
+
+모델 사용료는 실측 토큰으로 따로 계산하므로 뺀다. Content Safety(Foundry Tools)·Defender for AI 토큰처럼
+모델 호출에 비례하는 미터도 고정비가 아니므로 빼고, 같은 창의 모델 사용료 대비 비율로 돌려준다.
+"""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -7,7 +11,9 @@ from datetime import date, timedelta
 from ops.azcli import OpsError, Runner, rest_post
 
 API = "2023-11-01"
-EXCLUDED = frozenset({"Foundry Models"})
+MODELS = "Foundry Models"
+USAGE_CATEGORIES = frozenset({"Foundry Tools"})  # Content Safety 텍스트 레코드
+USAGE_METERS = frozenset({("Microsoft Defender for Cloud", "Standard Tokens")})  # Defender for AI 토큰
 # Azure 청구 통화(운영 비용). 대출 상품 통화가 아니다.
 BILLING_CURRENCY = "KRW"
 FX_FLAG = f"--fx-{BILLING_CURRENCY.lower()}-per-usd"
@@ -31,9 +37,18 @@ def _body(start: date, end: date) -> dict:
         "dataset": {
             "granularity": "Daily",
             "aggregation": {"totalCost": {"name": "Cost", "function": "Sum"}},
-            "grouping": [{"type": "Dimension", "name": "MeterCategory"}],
+            "grouping": [{"type": "Dimension", "name": "MeterCategory"}, {"type": "Dimension", "name": "Meter"}],
         },
     }
+
+
+def _kind(row: dict) -> str:
+    category = row.get("MeterCategory")
+    if category == MODELS:
+        return "model"
+    if category in USAGE_CATEGORIES or (category, row.get("Meter")) in USAGE_METERS:
+        return "usage"
+    return "fixed"
 
 
 def _query(az: Runner, url: str, body: dict, sleep: Callable[[float], None]) -> dict:
@@ -61,26 +76,29 @@ def _rows(response: dict) -> tuple[list[dict], str]:
 
 
 def monthly_fixed_usd(az: Runner, env: dict[str, str], today: date, *, fx_krw_per_usd: float | None = None,
-                      sleep: Callable[[float], None]) -> tuple[float, str]:
+                      sleep: Callable[[float], None]) -> tuple[float, str, float | None]:
+    """(월 고정비 USD, 출처, 사용량 비례 미터 ÷ 모델 사용료 비율 또는 None)."""
     start, end = period(today)
     url = (f"https://management.azure.com/subscriptions/{env['AZURE_SUBSCRIPTION_ID']}/resourceGroups/"
            f"{env['AZURE_RESOURCE_GROUP']}/providers/Microsoft.CostManagement/query?api-version={API}")
     try:
         rows, cost = _rows(_query(az, url, _body(start, end), sleep))
         days = {r["UsageDate"] for r in rows}
-        kept = [r for r in rows if r.get("MeterCategory") not in EXCLUDED]
-        total = sum(float(r[cost]) for r in kept)
+        sums = {"model": 0.0, "usage": 0.0, "fixed": 0.0}
+        for r in rows:
+            sums[_kind(r)] += float(r[cost])
     except (KeyError, ValueError, TypeError, IndexError) as err:
         raise OpsError(f"비용 응답 해석 실패({type(err).__name__}: {err})") from err
     if not days:
         raise OpsError(f"비용 데이터 없음({start}~{end})")
     currencies = {r.get("Currency") for r in rows} - {None}
-    note = ""
+    total, note = sums["fixed"], ""
     if currencies - {"USD"}:
         if currencies != {BILLING_CURRENCY} or not fx_krw_per_usd:
             raise OpsError(f"비용 통화 {sorted(currencies)}: {FX_FLAG}로 원/달러 환율을 주세요")
         total /= fx_krw_per_usd
         note = f", 환율 {fx_krw_per_usd:g}원/USD"
+    ratio = sums["usage"] / sums["model"] if sums["model"] > 0 else None
     monthly = round(total / len(days) * 30, 2)
-    return monthly, (f"Cost Management 실측 {start}~{end} 일평균({len(days)}일) × 30, "
-                     f"Foundry Models 제외{note}")
+    return monthly, (f"Cost Management 실측 {start}~{end} 일평균({len(days)}일) × 30, Foundry Models와 "
+                     f"사용량 비례 미터(Content Safety·Defender for AI 토큰) 제외{note}"), ratio

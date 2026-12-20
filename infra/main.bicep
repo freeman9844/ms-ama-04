@@ -22,6 +22,12 @@ param operatorPrincipalId string = ''
 @description('false면 Service Bus를 배포하지 않습니다(pause 상태).')
 param serviceBusEnabled bool = true
 
+@description('pause 1단계(azd env SERVICEBUS_DRAINING=true): 생산자(콘솔·운영·smoke Job)만 버스를 끄고 워커·job-wake가 남은 메시지를 처리합니다. 네임스페이스는 남습니다.')
+param serviceBusDraining bool = false
+
+@description('pause 펜스(azd env SERVICEBUS_FENCED=true, 판정 R22): job-wake도 버스를 끕니다. 철회·동의 타이머는 신청 outbox(Cosmos)에만 남고 resume 뒤 첫 job-wake가 보냅니다. 워커는 버스를 유지합니다.')
+param serviceBusFenced bool = false
+
 @description('false면 Foundry 프로젝트 capability host 배포를 건너뜁니다(최초 배포 이후).')
 param deployCapabilityHost bool = true
 
@@ -52,6 +58,12 @@ param consoleImage string = ''
 
 @description('평가 Job 이미지. 비면 자리표시 이미지(ops deploy eval 전).')
 param evalImage string = ''
+
+@description('Service Bus 워커·job-wake 런타임 이미지. 비면 자리표시 이미지(ops deploy runtime 전).')
+param runtimeImage string = ''
+
+@description('분석 코드 실행 Sandbox 디스크 리소스 ID(azd env SANDBOX_DISK_ID). python3가 있는 이미지여야 합니다. 비면 sandbox 기본 디스크를 씁니다.')
+param sandboxDiskId string = ''
 
 @description('심사역 콘솔 접속 허용 IPv4(App Gateway WAF 규칙, ops window open이 설정, close 후에도 유지). 비면 콘솔 진입을 막습니다.')
 param consoleIp string = ''
@@ -97,7 +109,7 @@ var tags = {
 // 2026-11-28 44건 부하에서 150K 한도에 호출의 29%가 429(1분 피크 162K)라 150 → 250으로 늘렸습니다(쿼터가 1000으로 늘어 이전 최대치 150 제약이 없어졌습니다).
 // gpt-5.4 200 = 평가 판정(EVAL_JUDGE_MODEL)·이전 분석 용량(쿼터 보유만).
 // gpt-6.1-sol 50 = 보유만. 게이트웨이 연결(chat completions)에서 함수 도구 + 추론을 거부해(400) 분석가로 쓰지 않습니다.
-// gpt-6-luna 250 = 심사역 채팅(gw-officer-chat 200K) + 콘솔 즉시 번역·Functions 사전 번역(gw-translator 50K 공유, 2026-11-09 쿼터 100/250에서 전량으로 증설).
+// gpt-6-luna 250 = 심사역 채팅(gw-officer-chat 200K) + 콘솔 즉시 번역·워커 사전 번역(gw-translator 50K 공유, 2026-11-09 쿼터 100/250에서 전량으로 증설).
 // 2026-12-17 분석 모델 후보(spec 2026-12-17-model-upgrade-resilience): gpt-6.2-sol·gpt-6.2-astra·gpt-6.3-astra·gpt-6.1-terra·MAI-Thinking-1을
 // 평가 비교용으로 250K로 배포합니다(용량을 나중에 올리면 반영이 늦으므로 처음부터 250). 선정 뒤 탈락 후보는 정리합니다.
 // MAI-Thinking-1(Preview)은 GlobalStandard만 지원해 DataZone 변형에서는 뺍니다. gateway: true로 분석 게이트웨이 연결 목록에 넣습니다.
@@ -141,6 +153,8 @@ module resources 'resources.bicep' = {
     acrPublic: acrPublic
     operatorPrincipalId: operatorPrincipalId
     serviceBusEnabled: serviceBusEnabled
+    serviceBusDraining: serviceBusDraining
+    serviceBusFenced: serviceBusFenced
     deployCapabilityHost: deployCapabilityHost
     modelDeployments: modelDeployments
     mockConsentSecret: mockConsentSecret
@@ -149,6 +163,8 @@ module resources 'resources.bicep' = {
     mockapiImage: mockapiImage
     consoleImage: consoleImage
     evalImage: evalImage
+    runtimeImage: runtimeImage
+    sandboxDiskId: sandboxDiskId
     consoleIp: consoleIp
     consoleIpFilter: consoleIpFilter
     consoleDemoPassword: consoleDemoPassword
@@ -168,12 +184,10 @@ output KEYVAULT_NAME string = resources.outputs.KEYVAULT_NAME
 output KEYVAULT_URI string = resources.outputs.KEYVAULT_URI
 output LOG_ANALYTICS_CUSTOMER_ID string = resources.outputs.LOG_ANALYTICS_CUSTOMER_ID
 output APPLICATIONINSIGHTS_CONNECTION_STRING string = resources.outputs.APPLICATIONINSIGHTS_CONNECTION_STRING
-output ORCHESTRATOR_IDENTITY_ID string = resources.outputs.ORCHESTRATOR_IDENTITY_ID
-output ORCHESTRATOR_IDENTITY_CLIENT_ID string = resources.outputs.ORCHESTRATOR_IDENTITY_CLIENT_ID
 output APPS_IDENTITY_ID string = resources.outputs.APPS_IDENTITY_ID
 output APPS_IDENTITY_CLIENT_ID string = resources.outputs.APPS_IDENTITY_CLIENT_ID
 output DATA_STORAGE_NAME string = resources.outputs.DATA_STORAGE_NAME
-output FUNC_STORAGE_NAME string = resources.outputs.FUNC_STORAGE_NAME
+output AUTHORITY_STORAGE_NAME string = resources.outputs.AUTHORITY_STORAGE_NAME
 output COSMOS_ENDPOINT string = resources.outputs.COSMOS_ENDPOINT
 output COSMOS_DATABASE string = resources.outputs.COSMOS_DATABASE
 output SEARCH_NAME string = resources.outputs.SEARCH_NAME
@@ -197,11 +211,17 @@ output POLICY_APP_NAME string = resources.outputs.POLICY_APP_NAME
 output MOCKAPI_APP_NAME string = resources.outputs.MOCKAPI_APP_NAME
 output POLICY_URL string = resources.outputs.POLICY_URL
 output MOCKAPI_URL string = resources.outputs.MOCKAPI_URL
-output FUNCTION_APP_NAME string = resources.outputs.FUNCTION_APP_NAME
 
 output SMOKE_JOB_NAME string = resources.outputs.SMOKE_JOB_NAME
 output EVAL_JOB_NAME string = resources.outputs.EVAL_JOB_NAME
 output OPS_JOB_NAME string = resources.outputs.OPS_JOB_NAME
+output WK_JOURNEY_APP_NAME string = resources.outputs.WK_JOURNEY_APP_NAME
+output WK_ASSEMBLE_APP_NAME string = resources.outputs.WK_ASSEMBLE_APP_NAME
+output WK_ASSESS_APP_NAME string = resources.outputs.WK_ASSESS_APP_NAME
+output WK_CONSENT_APP_NAME string = resources.outputs.WK_CONSENT_APP_NAME
+output WK_MONITORING_APP_NAME string = resources.outputs.WK_MONITORING_APP_NAME
+output WAKE_JOB_NAME string = resources.outputs.WAKE_JOB_NAME
+output SANDBOX_GROUP_NAME string = resources.outputs.SANDBOX_GROUP_NAME
 output APPLICATIONINSIGHTS_RESOURCE_ID string = resources.outputs.APPLICATIONINSIGHTS_RESOURCE_ID
 output EVAL_REPORTS_CONTAINER string = resources.outputs.EVAL_REPORTS_CONTAINER
 

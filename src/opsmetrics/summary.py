@@ -17,16 +17,20 @@ def summarize(
     fixed_monthly_usd: float | None = None,
     fixed_source: str | None = None,
     gap_pp: float = DEFAULT_GAP_PP,
+    addon_ratio: float | None = None,
 ) -> dict[str, Any]:
     cost = ai_cost(docs, prices)
+    per_app = cost["per_application_usd"]
+    addon = per_app * addon_ratio if per_app is not None and addon_ratio is not None else None
     return {
         "basis": BASIS,
         "applications": len(docs),
         "latency": latency(docs),
         "agent_success": agent_success(docs),
         "ai_cost": cost,
+        "ai_addon": {"ratio": addon_ratio, "per_application_usd": addon},
         "fixed": {"monthly_usd": fixed_monthly_usd, "source": fixed_source},
-        "unit_economics": unit_economics(cost["per_application_usd"], fixed_monthly_usd),
+        "unit_economics": unit_economics(per_app, fixed_monthly_usd, addon_per_app=addon),
         "fairness": fairness(docs, gap_pp=gap_pp),
         "funnel": decision_funnel(docs),
         "step_latency": step_latency(docs),

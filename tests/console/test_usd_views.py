@@ -1,10 +1,8 @@
-import asyncio
 import json
 import re
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,7 +14,7 @@ from console.app import create_app, state_tag
 from console.auth import AUDITOR, Principal
 from console.monitoring import load_monitoring_raw, loan_view, signal_metrics
 from consolepreview import fixtures
-from journey.entry import handle_decision, handle_start
+from journey.driver import parse_decision, parse_start, start_payload
 from journey.validation import validate_officer_decision
 from shared.contracts import USD_V1
 from opsmetrics.insights import decision_funnel
@@ -348,10 +346,11 @@ def test_usd_origination_gate(monkeypatch, setting, expected):
     messages = []
     monkeypatch.setattr(adapters, "_cosmos_database", lambda *a: SimpleNamespace(get_container_client=lambda _: None))
     monkeypatch.setattr(adapters, "BlobRawStore", lambda *a: None)
-    monkeypatch.setattr(adapters, "_queue_factory", lambda *a: lambda name: SimpleNamespace(
-        send_message=lambda body: messages.append((name, json.loads(body)))))
+    monkeypatch.setattr(adapters, "ServiceBusSender", lambda *a: SimpleNamespace(
+        send=lambda envelope: messages.append((envelope.queue, envelope.body))))
     env = dict.fromkeys(adapters.REQUIRED_ENV, "offline")
-    env.update(PSEUDONYM_KEY="k" * 32, CONSOLE_AUTH_MODE="demo")
+    env.update(PSEUDONYM_KEY="k" * 32, CONSOLE_AUTH_MODE="demo", SERVICEBUS_ENABLED="true",
+               SERVICEBUS_FQDN="sb-x.servicebus.windows.net")
     if setting is not None:
         env["USD_ORIGINATION_ENABLED"] = setting
     client = TestClient(create_app(adapters.build_deps(env)), follow_redirects=False)
@@ -366,7 +365,7 @@ def test_usd_origination_gate(monkeypatch, setting, expected):
         assert client.post(endpoint, data=form | {"requested_amount_usd": "5000"}).status_code == expected
     assert len(messages) == (2 if expected == 303 else 0)
     for name, message in messages:
-        assert name == "applications-start" and message["requested_amount_cents"] == 500000
+        assert name == "journey" and message["requested_amount_cents"] == 500000
         assert "requested_amount_krw" not in message and all(message[k] == v for k, v in USD.items())
 
 
@@ -385,10 +384,7 @@ def test_usd_form_to_real_start_consumer(page, endpoint, source):
     assert client.post(endpoint, data={**form, "requested_amount_usd": "5000.001"}).status_code == 422
     assert client.post(endpoint, data=form).status_code == 303
     queue, msg = deps.queue.sent[-1]
-    durable = AsyncMock()
-    durable.get_status.return_value = None
-    asyncio.run(handle_start(durable, json.dumps(msg)))
-    payload = durable.start_new.await_args.args[-1]
+    payload = start_payload(parse_start(json.dumps(msg)))
     assert queue == "applications-start" and payload["requested_amount_cents"] == 500001
     assert payload["source"] == source and all(payload[k] == v for k, v in USD.items())
     assert "requested_amount_krw" not in payload
@@ -407,12 +403,37 @@ def test_usd_officer_detail_to_real_decision_consumer(enabled):
                                                                        decision="approve",
                                                                        amount_usd="5000.01", reason="Reviewed"))
     assert result.status_code == 202
-    durable = AsyncMock()
-    durable.get_status.return_value = SimpleNamespace(runtime_status="Running")
     queue, msg = deps.queue.sent[-1]
-    assert queue == "officer-decisions" and asyncio.run(handle_decision(durable, json.dumps(msg)))
-    decision, error = validate_officer_decision(durable.raise_event.await_args.args[-1], DOC["policy"])
+    message = parse_decision(json.dumps(msg))
+    assert queue == "officer-decisions" and message
+    decision, error = validate_officer_decision(message.decision, DOC["policy"])
     assert not error and decision.amount_cents == 500001
+
+
+def test_application_writes_when_paused_return_503_and_release_the_decision():
+    from console.adapters import ConsoleBusSender
+    from tests.console.test_adapters import FakeInbox
+
+    deps = fixtures.build_deps()
+    deps.usd_origination_enabled = True
+    deps.store.docs[DOC["id"]] = DOC
+    recording, inbox = deps.queue, FakeInbox()
+    deps.queue = ConsoleBusSender(None, inbox)
+    client = TestClient(create_app(deps))
+    paused = {"detail": "The system is paused. Please try again later."}
+    form = dict(csrf=token(client.get("/applications/new").text), applicant_id=SELLER, requested_amount_usd="5000",
+                requested_tenor_months="6", consent_account="on", consent_tax="on", consent_pg="on")
+    resp = client.post("/applications", data=form)
+    assert resp.status_code == 503 and resp.json() == paused
+    html = client.get("/applications/usd-first").text
+    decision = dict(csrf=token(html), state=state(html), decision="approve", amount_usd="5000.01", reason="Reviewed")
+    resp = client.post("/applications/usd-first/decision", data=decision)
+    assert resp.status_code == 503 and resp.json() == paused
+    assert client.get("/applications/usd-first").status_code == 200 and inbox.docs == []
+    # 503에서 결정 예약을 풀었으므로 resume 뒤 같은 결정을 다시 낼 수 있다.
+    deps.queue = recording
+    assert client.post("/applications/usd-first/decision", data=decision).status_code == 202
+    assert [q for q, _ in recording.sent] == ["officer-decisions"]
 
 
 

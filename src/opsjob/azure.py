@@ -1,18 +1,24 @@
-"""Cosmos·Storage Queue 어댑터. SDK는 지연 import(로컬 venv에 없음)."""
+"""Cosmos·Service Bus 어댑터. SDK는 지연 import(로컬 venv에 없음)."""
 
+import json
 from typing import Any
+
+from runtime.bus import BusSender, Envelope
 from shared.portfolio import portfolio_sql
+
+JOURNEY_QUEUE = "journey"
 
 
 class QueueSender:
-    def __init__(self, endpoint: str, credential: Any, name: str = "applications-start") -> None:
-        from azure.storage.queue import QueueClient
+    """신청 메시지를 `journey` 세션 큐로 보낸다. 세션 = 신청 번호, MessageId `start:<신청>`(재전송 중복 제거)."""
 
-        # host.json messageEncoding=none: 원문 JSON 그대로 보낸다(v12 기본은 인코딩 없음).
-        self._client = QueueClient(endpoint, name, credential=credential)
+    def __init__(self, bus: BusSender) -> None:
+        self._bus = bus
 
     def send(self, body: str) -> None:
-        self._client.send_message(body)
+        message = json.loads(body)
+        application_id = message["application_id"]
+        self._bus.send(Envelope(JOURNEY_QUEUE, message, f"start:{application_id}", application_id))
 
 
 class CosmosRuns:

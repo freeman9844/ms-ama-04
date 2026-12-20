@@ -2,16 +2,18 @@
 
 신청 1건을 처리하는 데 드는 비용을 건당 AI 비용과 월 고정비로 나눠 모델링하고, 월 물량에 따른 건당 총비용과 수작업 처리 원가·대출 규모 대비 비율을 본다. 계산 코드는 `src/opsmetrics/cost.py`, 모델 단가는 `src/evals/prices.json`에 있다.
 
-> **합성 데이터 기준.** 모든 수치는 합성 신청을 실제 Azure에 흘린 부하 보고서(최신 `ops/reports/load-20261209004615/report.md`, USD 균형 48건, 2026-12-09. 직전 `ops/reports/load-20261208180755/report.md`, 이력 `ops/reports/load-20261130104720/report.md`)와 평가 보고서(USD `eval/reports/job-eval-vt80bia/report.md` 등), 이전 실측(`ops/reports/load-20261128132033/report.md` USD 전환 전 48건, `ops/reports/load-20261102110233/report.md` 24건, `eval/reports/job-eval-9imbutm/report.md`), 그리고 배포·운영 실행 기록 [runbook/deploy-history.md](runbook/deploy-history.md)에서만 인용한다. 캐시 입력 할인은 반영하지 않아 상한 추정이다.
+> **합성 데이터 기준.** 모든 수치는 합성 신청을 실제 Azure에 흘린 부하 보고서(최신 `ops/reports/load-20261219022222/report.md`, Service Bus·ACA 런타임 R21 재측정, USD 균형 48건, 2026-12-19. 같은 런타임 첫 회차 `ops/reports/load-20261219003724/report.md`, Durable 런타임 마지막 회차 `ops/reports/load-20261209004615/report.md`(2026-12-09), 직전 `ops/reports/load-20261208180755/report.md`, 이력 `ops/reports/load-20261130104720/report.md`)와 평가 보고서(USD `eval/reports/job-eval-vt80bia/report.md` 등), 이전 실측(`ops/reports/load-20261128132033/report.md` USD 전환 전 48건, `ops/reports/load-20261102110233/report.md` 24건, `eval/reports/job-eval-9imbutm/report.md`), 그리고 배포·운영 실행 기록 [runbook/deploy-history.md](runbook/deploy-history.md)에서만 인용한다. 캐시 입력 할인은 반영하지 않아 상한 추정이다.
 
 ## 현행 요약
 
 | 항목 | 값 | 근거 |
 |---|---|---|
-| 건당 AI 비용 | **$0.2804** (게이트웨이 경로, USD 균형 48건, 캐시 할인 미반영 상한, 검토 반려 재시도 포함) | `ops/reports/load-20261209004615/report.md` 2장 |
-| 월 고정비 | **$1,195.40** (Cost Management 2026-12-01\~12-07 일평균 × 30, Foundry Models 제외) | 같은 보고서 2장 |
-| 건당 기술 비용 | 월 100건 $12.23 · 1,000건 $1.48 · 10,000건 $0.40 | 같은 보고서 2장(`src/opsmetrics/cost.py`의 `unit_economics`) |
-| Service Bus 일시 정지 기준(평상시 운영) | 월 1,000건 약 $1.08/건 | 계산값(실측 보고서 값 아님): 고정비 $1,195.40에서 12월 창 Service Bus 몫 $96.46(7일) × 30/7 = $413.40을 빼고 일시 정지 상태의 잔여 몫(11-22\~28 창 $3.71 × 30/7 = $15.90)을 더하면 약 $797.90 |
+| 건당 AI 비용 | **$0.2430** (Service Bus·ACA 런타임, 게이트웨이 경로, USD 균형 48건, 캐시 할인 미반영 상한). 같은 런타임 첫 회차는 $0.3458(검토 문제 라운드·429 재시도가 많았던 회차) | `ops/reports/load-20261219022222/report.md` 2장, `ops/reports/load-20261219003724/report.md` 2장 |
+| 건당 AI 부대비용 | **$0.3823** = 건당 AI × 1.5733. 비율은 같은 창(2026-12-11\~12-17)의 Content Safety 텍스트 레코드(Foundry Tools)·Defender for AI 토큰 청구 ÷ Foundry Models 청구다. 모델 호출에 비례하므로 2026-12-20부터 고정비에서 빼고 건당으로 옮겼다([계산식](#계산식)) | Cost Management 재계산(2026-12-20, `src/ops/costs.py`) |
+| 월 고정비 | **$1,206.97** (Cost Management 2026-12-11\~12-17 일평균 × 30, Foundry Models와 사용량 비례 미터 제외). 같은 창의 옛 정의(Foundry Models만 제외) 값은 보고서 2장의 $1,253.15다. **전환 전 창**이라 Functions always ready가 들어 있고 Service Bus 워커·job-wake 비용은 들어 있지 않다. 전환 뒤 예비 측정은 [월 고정비](#월-고정비)에 있다 | 같은 재계산, 옛 정의 값은 같은 보고서 2장 |
+| 건당 기술 비용 | 월 100건 $12.70 · 1,000건 $1.83 · 10,000건 $0.75 (부대비용 포함, 2026-12-20 재계산). 보고서 2장의 옛 정의 값은 $12.77 · $1.50 · $0.37이다 | 위 세 값으로 `src/opsmetrics/cost.py`의 `unit_economics` 계산 |
+| Durable 런타임 마지막 회차(2026-12-09) | 건당 AI $0.2804 + 월 $1,195.40(2026-12-01\~12-07) → 100건 $12.23 · 1,000건 $1.48 · 10,000건 $0.40 | `ops/reports/load-20261209004615/report.md` 2장 |
+| Service Bus 일시 정지 기준(평상시 운영) | 월 1,000건 약 $1.08/건(12-09 기준) | 계산값(실측 보고서 값 아님): 고정비 $1,195.40에서 12월 창 Service Bus 몫 $96.46(7일) × 30/7 = $413.40을 빼고 일시 정지 상태의 잔여 몫(11-22\~28 창 $3.71 × 30/7 = $15.90)을 더하면 약 $797.90 |
 | 이력(2026-11-30) | 건당 AI $0.2126 + 월 $822.74 → 100건 $8.44 · 1,000건 $1.04 · 10,000건 $0.29 | `ops/reports/load-20261130104720/report.md` 2장 |
 | USD 평가 비용 | 분류 $0.002438(규칙 + Decision-1.1 + luna 폴백) · 심사·안전성 $3.52 · 조기경보 $0.71 · 리드 백테스트 $0(모델 호출 없음) | `job-eval-xv9ktac`·`job-eval-vt80bia`·`job-eval-5qk0rop`·`usd-lead-20261202113554` |
 
@@ -25,10 +27,11 @@
 ## 계산식
 
 ```
-건당 총비용 = 건당 AI 비용 + (월 고정비 ÷ 월 물량)
+건당 총비용 = 건당 AI 비용 + 건당 AI 부대비용 + (월 고정비 ÷ 월 물량)
 ```
 
 - **건당 AI 비용**: 실측 토큰 × 모델 단가의 합을 신청 수로 나눈 값. 토큰 집계와 단가 적용은 `src/opsmetrics/cost.py`의 `ai_cost`가, 물량별 건당 환산은 `unit_economics`가 계산한다. 단가는 `src/evals/prices.json`(Azure OpenAI Global Standard, USD/1M 토큰)에서 읽는다.
+- **건당 AI 부대비용**: 모델 호출에 비례해 붙는 Content Safety 텍스트 레코드(Cost Management `Foundry Tools`)와 Defender for AI 토큰(`Microsoft Defender for Cloud`의 `Standard Tokens` 미터)이다. `src/ops/costs.py`가 고정비와 같은 창에서 이 청구를 Foundry Models 청구로 나눈 비율을 내고, `summarize`가 건당 AI 비용에 곱한다. 분모는 캐시 할인이 반영된 실제 청구이고 곱하는 값은 할인 미반영 상한이라 이 값도 상한이다. 창에 모델 청구가 없거나 고정비를 수동 입력하면 미측정으로 표시하고 합계에 넣지 않는다. 2026-12-19 부하일 하루에 두 미터가 $54.70로 같은 날 모델 청구($31.23)보다 많아 고정비로 두면 7일 창 고정비가 월 약 $234 부풀기 때문에 2026-12-20에 분리했다. 그 전 보고서의 고정비에는 이 미터가 들어 있다.
 - **월 고정비**: 모델 사용량과 무관하게 매달 드는 인프라 비용. 물량이 늘수록 건당 분담액이 줄어 규모의 경제가 작동한다.
 - 단가를 확인하지 못한 호출(이전 `decision-1`)은 금액에 들어가지 않고 "단가 미확인 호출 수"로만 남는다(`src/evals/prices.json`에서 단가 `null`). `decision-1-1`은 Microsoft 발표(2026-11-17) 단가 입력 $0.042/1M·출력 무료를 넣었다. 다만 운영 계량은 Decision 호출을 토큰 0으로 기록하므로(`src/orchestrator/journey/metering.py`) 부하 보고서에서는 $0으로 잡힌다(계산 추정 건당 $0.0002 미만). USD 심사는 2026-11-30부터 규칙 미분류 적요만 Decision-1.1에 묻고(데모 셀러는 신청당 약 1회), 기권·저신뢰·오류만 `gpt-5.6-luna` 폴백에 보낸다([ADR-005](adr/ADR-005-classification-model.md#usd-경로-복원2026-11-30)). 운영 계량에서 Decision 금액은 여전히 $0으로 잡힌다.
 
@@ -59,10 +62,14 @@
 | 게이트웨이, 균형 격자(n=48, USD 전환 전) | `load-20261128132033` | 2.2분 | 100%(144/144) | $0.2007 |
 | 게이트웨이, USD 균형 격자(n=48, 이전 비용 기준값·이력) | `load-20261130104720` | 3.5분(도달 46건) | 보고서 61.4%(94/153), 에이전트 단계만 89.5%(94/105) | $0.2126 |
 | 게이트웨이, USD 균형 격자(n=48, 신용 평가 계측) | `load-20261208180755` | 2.6분 | 100%(96/96) | $0.2626 |
-| 게이트웨이, USD 균형 격자(n=48, 일시 장애 재시도, **최신·비용 기준값**) | `load-20261209004615` | 2.9분(도달 48/48) | 98.97%(96/97, 미달) | $0.2804 |
+| 게이트웨이, USD 균형 격자(n=48, 일시 장애 재시도, Durable 마지막 회차) | `load-20261209004615` | 2.9분(도달 48/48) | 98.97%(96/97, 미달) | $0.2804 |
+| 게이트웨이, USD 균형 격자(n=48, Service Bus·ACA 첫 회차) | `load-20261219003724` | 6.2분(도달 48/48) | 95.0%(96/101, 미달) | $0.3458 |
+| 게이트웨이, USD 균형 격자(n=48, Service Bus·ACA R21 재측정, **최신·비용 기준값**) | `load-20261219022222` | 2.7분(도달 48/48) | 100%(96/96) | $0.2430 |
 
 - **2026-11-30 USD 재측정.** 보고서의 61.4%는 데이터 수집 48건을 degraded로 센 값이다. USD 경로의 데이터 수집은 LLM을 부르지 않는 결정적 코드인데, 계측이 이 단계를 에이전트 단계로 세고 코드가 늘 `agent_fallback` 플래그를 붙였다. 이 정의를 고쳤고(`src/orchestrator/journey/metering.py`의 `AGENT_STEPS = {classify, assess}`), 원 보고서는 그대로 두었다. 에이전트 단계만 보면 분류 48/48, 신용 평가 46/57로 89.5%이고 SLO 99%에 못 미친다. 신용 평가 failed 11건은 모두 "의견서가 근거 검사나 독립 검토를 통과하지 못함"이었고 429가 아니다. 2건은 두 번째 시도도 실패해 `failed`·`assessment_unavailable`로 끝났다(fail-closed).
 - **2026-12-08\~09 에이전트 단계 재측정.** 같은 USD 균형 48건을 다시 재서 100%(96/96)·98.97%(96/97)였다. 98.97% 회차의 실패 1건은 검토 반려였고 재시도에서 통과했다. 그 사이 무효 회차 `load-20261208173750`은 인프라 과부하(Foundry 424·연결 시간 초과·APIM 토큰 한도)로 59.8%였고, 이를 계기로 신용 평가 일시 장애 재시도를 넣었다([한계](limitations.md)). 재시도는 신청이 `failed`로 끝나지 않게 하는 도달 개선이고, 에이전트 단계 성공률은 시도마다 기록해 재시도로 오르지 않는다. 건당 AI는 $0.2626·$0.2804(캐시 할인 미반영 상한)이고, 이 문서의 비용 기준값은 12/09 값($0.2804)이다(11/30 $0.2126은 이력). 오른 이유는 [11/30 → 12/09 비용 변화 분해](#1130--1209-비용-변화-분해)에 있다.
+
+- **2026-12-19 Service Bus·ACA 전환 뒤 재측정.** 첫 회차(`load-20261219003724`)는 `wk-agent-assess`가 7복제본까지 늘어 분석가 동시 14건이 `gw-analyst` 토큰 한도(250k TPM)에서 429 447건을 냈다. 그 회차는 `analyst_unavailable` 2건·`review_not_passed` 3건으로 에이전트 단계 95.0%, 건당 AI $0.3458이었다. R21로 `maxReplicas`를 4(동시 8)로 묶은 재측정(`load-20261219022222`)은 100%·$0.2430이었지만, assess가 최대 3복제본·동시 6이라 상한에 닿지 않았다. 비용·성공률 개선은 짧아진 대기 큐(검토 문제 라운드 41 → 17)와 LLM 변동 때문이고, R21의 효과로 읽지 않는다([근거 색인](evidence.md)). 이 문서의 비용 기준값은 12/19 재측정값($0.2430)이다.
 
 - **2026-11-28 재측정.** 44건 부하에서 단계 성공률이 83.2%로 SLO(≥ 99%)를 놓쳤다. 데이터 수집 degraded 18건(`agent_fallback`)과 신용 평가 failed 5건이며, 같은 시간 APIM 429가 `gw-data-assembly` 197/412건(48%)·`gw-analyst` 136/470건(29%)이었다(1분 피크 data-assembly 36.5K/17K, analyst 162K/150K). `gw-data-assembly` 17K → 40K·`gpt-5.6-luna` 용량 280 → 300, `gw-analyst` 150K → 250K·`gpt-5.6-sol` 용량 150 → 250(쿼터 1,000)으로 올린 뒤 36건에서 100%·p95 1.8분으로 돌아왔다. 같은 44건에서 `gw-reviewer`(15K → 50K)의 429는 0건이었다.
 - **건당 AI 비용 3배 상승(`$0.0738 → $0.2007 → $0.2126`) 원인 분해.** 세 부하 실행의 `metrics.json`과 `docs.json`을 대조하면 전체 AI 비용의 97\~98%가 심사 분석가 `gpt-5.6-sol`(입력 $4·출력 $20/1M 토큰)에서 발생하며, 상승은 두 단계로 나뉜다.
@@ -107,13 +114,15 @@
 
 ## 월 고정비
 
-- 측정값(최신): **월 $1,195.40**(`ops/reports/load-20261209004615/report.md` 2장). Cost Management 실측 2026-12-01\~12-07 일평균(7일) × 30이고 Foundry Models는 제외했다. APIM·Functions always ready·App Gateway WAF v2가 모두 들어 있고, 2026-12-03 15:21 UTC 재개 뒤 켜 둔 Service Bus Premium도 들어 있다. 직전 측정은 월 $822.74(`ops/reports/load-20261130104720/report.md`, 2026-11-22\~11-28)이고, 차이 분해는 [11/30 → 12/09 비용 변화 분해](#1130--1209-비용-변화-분해)에 있다. 그 전 측정은 월 $671.36(`ops/reports/load-20261128063941/report.md`, 2026-11-20\~11-26, Service Bus 끈 상태)이다. Service Bus Premium을 한 달 내내 켜 두면 초기 추정으로 월 약 $677이 더 든다.
+- 측정값(최신): **월 $1,206.97**(Cost Management 2026-12-11\~12-17 일평균 × 30, Foundry Models와 사용량 비례 미터 제외, 2026-12-20 `src/ops/costs.py`로 재계산). 같은 창의 옛 정의 값은 **월 $1,253.15**(`ops/reports/load-20261219022222/report.md`·`ops/reports/load-20261219003724/report.md` 2장, Foundry Models만 제외)이고, 차이 $46.18은 Content Safety·Defender for AI 토큰이다. 측정 창이 2026-12-19 전환 **전**이라 Functions always ready는 들어 있고, Service Bus 워커 5개(최소 0)·job-wake(1분 cron)의 Container Apps 사용량은 들어 있지 않다.
+- 전환 뒤 예비 측정(2026-12-20 조회, 정식 7일 측정 아님): 전환(12-18 23:51 UTC) 뒤 완전한 날은 12-19 하루다. 전 7일 일평균과 비교하면 Functions $2.68 → **$0**(always ready 과금 중단 확인), Storage $0.22 → $0.02, VNet $3.00 → $2.73(Private Endpoint 정리)이다. Container Apps는 $1.19 → $4.35인데 이날 부하 2회가 들어 있다. 12-20 부분일(콘솔 앱 기준 약 5시간)로 환산한 유휴 워커·job-wake 사용량은 하루 약 $1.5다. App Gateway는 12-19에 24시간 켜져 $8.46이었고 12-20에 중지했다. 구조 변화만 반영한 유휴 고정비는 하루 약 $38.5(월 약 $1,150)로 계산값이다. 정식 재측정은 창 12-19\~12-25가 모두 쌓이는 2026-12-27 이후 `python -m ops metrics`로 한다. 이 창에는 12-19의 App Gateway 24시간이 들어 있다. Functions 앱 `func-gaz7yh2zic7zc`와 플랜 `plan-amalend`은 2026-12-19 [정리](runbook/deploy-history.md#2026-12-19-functionsdurable-제거-배포와-남은-리소스-정리pr-136-082640b)에서 지웠다.
+- 측정값(Durable 마지막 회차): **월 $1,195.40**(`ops/reports/load-20261209004615/report.md` 2장). Cost Management 실측 2026-12-01\~12-07 일평균(7일) × 30이고 Foundry Models는 제외했다. APIM·Functions always ready·App Gateway WAF v2가 모두 들어 있고, 2026-12-03 15:21 UTC 재개 뒤 켜 둔 Service Bus Premium도 들어 있다. 직전 측정은 월 $822.74(`ops/reports/load-20261130104720/report.md`, 2026-11-22\~11-28)이고, 차이 분해는 [11/30 → 12/09 비용 변화 분해](#1130--1209-비용-변화-분해)에 있다. 그 전 측정은 월 $671.36(`ops/reports/load-20261128063941/report.md`, 2026-11-20\~11-26, Service Bus 끈 상태)이다. Service Bus Premium을 한 달 내내 켜 두면 초기 추정으로 월 약 $677이 더 든다.
 - 교차 확인: 2026-11-04\~11-27(24일) 리소스 그룹 실제 청구는 $592.30(30일 환산 약 $740, Foundry Models·Tools 포함)이다. 큰 항목은 App Gateway $142.34, VNet(Private Endpoint) $66.00, Functions $60.24, Defender $58.74, AI Search $58.08, Foundry Models $44.94, ACR $40.83, APIM $36.06, Foundry Tools $35.24, Container Apps $28.73이다.
 - 실제 청구와의 대조(2026-12-08 조회): 2026-11-07\~12-06(30일) `rg-amalend` 실제 청구는 약 $896이고 Foundry Models $72가 들어 있다. 이를 빼면 약 $824로 11/30 측정 고정비 $822.74(Foundry Models 제외 정의)와 거의 같다. 차이는 정의 차이이며 빠진 비용이 아니다. 서비스별(USD, 30일)은 App Gateway 195, VNet 84, Defender 83, Functions 81, Service Bus 77, AI Search 73, Foundry Models 72, Foundry Tools 59, ACR 51, APIM 47, Container Apps 35, Log Analytics 28, 기타 약 12다.
 - SRE Agent는 별도: 리소스 그룹 `rg-amalend-sre`(`sre-amalend`·`log-sre-amalend`·`appi-sre-amalend`·`id-sre-amalend`)의 Azure SRE Agent는 위 청구와 측정 고정비 어디에도 들어 있지 않다. 2026-12-09 확인 때도 리소스가 있다. 2027-01-03 07:25 UTC까지는 상시 실행 요금이 면제되어 활성 사용 요금만 내고([배포 기록](runbook/deploy-history.md#2026-12-04-azure-sre-agent-추가pr-73)), 면제가 끝나면 상시 약 $292/월이 더해진다. 이 금액은 청구액이 아니라 정가 추정(4 AAU/시간 × $0.10, 아래 표)이다. 심사 뒤 끄는 순서는 [운영](runbook/operate.md#심사-뒤-절감-순서)에 있다.
 - 12월 증가(원인 확인): 2026-12-01\~12-07 `rg-amalend` 일별 실제 청구는 $25.49에서 $51.81 사이이고 일평균 약 $41.7(월 환산 약 $1,250, 2026-12-09 조회)이다. 위 30일 평균(약 $29.9/일)보다 높다. 서비스별로 나누면 대부분 2026-12-03 재개 뒤 켜 둔 Service Bus Premium이다([11/30 → 12/09 비용 변화 분해](#1130--1209-비용-변화-분해)).
 - 이전 측정값(이력): 월 $304.73(`ops/reports/load-20261102110233/report.md` 2장). Cost Management 2026-10-25\~10-31 중 데이터가 있는 하루(10-31) × 30이고, APIM·Functions always ready·App Gateway가 생기기 전 값이다(`docs/runbook/deploy-history.md:578`). 아래 물량별 단가 첫 표는 이 값 기준이다.
-- 한계: 일시 정지(`ops pause`)·배포 창 여닫기·Defender 요금에 따라 달라진다(`docs/runbook/deploy-history.md:604`).
+- 한계: 일시 정지(`ops pause`)·배포 창 여닫기·App Gateway 가동 시간·Defender 요금에 따라 달라진다(`docs/runbook/deploy-history.md:604`).
 
 아래는 초기 설계 단계의 리소스별 월 비용 추정표(`docs/runbook/deploy-history.md:62`)다. 측정 고정비는 Cost Management 실측을 30배로 환산한 값이고, 이 추정표는 설계 시점의 리소스별 대략값이라 **집계 방식·시점이 달라 측정값과 직접 비교 대상은 아니다**. 참고용으로 나란히 둔다.
 
@@ -122,16 +131,18 @@
 | Service Bus Premium 1 MU | 약 $677 | 쓰지 않을 때 `ops pause`로 절감 |
 | AI Search Basic | 약 $74 | Foundry 벡터 저장소 |
 | ACR Premium | 약 $50 | Private Endpoint 필요 |
-| API Management Developer | 약 $51 | AI 게이트웨이, SLA 없음([ADR-010](adr/ADR-010-ai-gateway.md)). 이전 측정 고정비($304.73)는 도입 전 값이라 빠져 있고, 현행 $1,195.40에는 들어 있다 |
+| API Management Developer | 약 $51 | AI 게이트웨이, SLA 없음([ADR-010](adr/ADR-010-ai-gateway.md)). 이전 측정 고정비($304.73)는 도입 전 값이라 빠져 있고, $1,195.40·$1,253.15·최신 $1,206.97에는 들어 있다 |
 | Private Endpoint 약 17개 | 약 $125 | 개당 약 $7.3 |
-| Functions Flex always ready 3개 | 약 $62 | `durable`·`officer_decision`·`start_application` 그룹 각 1개(2GB × $0.000004/GB-s 대기 단가). 심사역 결정·신청 접수의 콜드 스타트를 없앤다. 이전 측정 고정비($304.73)에는 없고 현행 $1,195.40에는 들어 있다 |
-| 모델·Functions(always ready 외)·Container Apps·Cosmos serverless | 사용량 기반 | 유휴 시 거의 0 |
-| Application Gateway WAF v2 | 약 $370 | 콘솔 진입점, 상시(고정 게이트웨이 시간 + 용량 단위). 이전 측정 고정비($304.73)에는 없고 현행 $1,195.40에는 들어 있다([ADR-011](adr/ADR-011-appgw-waf-entry.md)) |
+| Functions Flex always ready 3개(제거됨, 이력) | 약 $62(전환 전) | `durable`·`officer_decision`·`start_application` 그룹 각 1개(2GB × $0.000004/GB-s 대기 단가). 심사역 결정·신청 접수의 콜드 스타트를 없앤다. 이전 측정 고정비($304.73)에는 없고 $1,195.40·$1,253.15에는 들어 있다. 2026-12-19에 앱을 정지하고 T17에서 Bicep·코드를 지운 뒤 같은 날 앱·플랜 리소스도 지웠다. 현행 고정비 항목이 아니며, Cost Management에서 2026-12-19부터 과금 $0을 확인했다(2026-12-20 조회) |
+| Service Bus 워커 5개·job-wake | 사용량 기반 | Container Apps Consumption. 워커는 최소 0이라 유휴 시 0(부하 뒤 약 5분 안에 0으로 내려감, 실측), job-wake는 1분마다 짧게 돈다. 12-20 부분일 환산 유휴 약 $1.5/일(추정). 정식 7일 실측은 아직 없다 |
+| ACA Sandboxes(선택) | 사용량 기반 | `ANALYST_CODE_RUNTIME=sandbox`일 때만 실행마다 sandbox 하나(open 약 0.8초·delete 약 0.5초). 기본값 `foundry`라 운영 비용은 0이다 |
+| 모델·Container Apps(위 외)·Cosmos serverless | 사용량 기반 | 유휴 시 거의 0 |
+| Application Gateway WAF v2 | 약 $370 | 콘솔 진입점, 상시(고정 게이트웨이 시간 + 용량 단위). 이전 측정 고정비($304.73)에는 없고 $1,195.40·$1,253.15·최신 $1,206.97에는 들어 있다([ADR-011](adr/ADR-011-appgw-waf-entry.md)) |
 | Azure SRE Agent(선택) | 상시 약 $292 + 사용량 | 상시 4 AAU/시간 × $0.10 = 시간당 $0.40. 사용량(조사·채팅)은 월 상한 500 AAU($50)로 묶는다. 중지해도 상시 비용은 나가므로 쓰지 않으면 `ops sre down`으로 지운다([운영](runbook/operate.md#azure-sre-agent선택)). 측정 고정비($1,195.40)에는 없다 |
 
 ## 물량별 단가
 
-**최신 실측**(`ops/reports/load-20261209004615/report.md` 2장, USD 균형 48건, 건당 AI $0.2804, 고정비 월 $1,195.40): 월 100건 $12.23/건, 1,000건 $1.48/건, 10,000건 $0.40/건으로 수작업 $3,500/건 대비 0.4% 이하다(100건 0.35%). Service Bus를 평상시처럼 일시 정지한 기준으로는 월 1,000건 약 $1.08/건이다(계산값, [11/30 → 12/09 비용 변화 분해](#1130--1209-비용-변화-분해)). 이력: 11/30(`load-20261130104720`, $0.2126, 월 $822.74)은 $8.44·$1.04·$0.29, USD 전환 전 균형 48건(`load-20261128132033`, $0.2007, 월 $671.36)은 $6.91·$0.87·$0.27이었다.
+**최신 실측**(`ops/reports/load-20261219022222/report.md` 2장, Service Bus·ACA 런타임, USD 균형 48건, 건당 AI $0.2430)에 2026-12-20 재계산한 부대비용 $0.3823과 고정비 월 $1,206.97(전환 전 창)을 적용하면 월 100건 $12.70/건, 1,000건 $1.83/건, 10,000건 $0.75/건으로 수작업 $3,500/건 대비 0.4% 이하다. 보고서 2장의 옛 정의(부대비용을 고정비 $1,253.15에 포함) 값은 $12.77·$1.50·$0.37이다. 아래 이력은 모두 옛 정의 값이다. Durable 마지막 회차(`load-20261209004615`, $0.2804, 월 $1,195.40)는 $12.23·$1.48·$0.40이었다. Service Bus를 평상시처럼 일시 정지한 기준으로는 월 1,000건 약 $1.08/건이다(12-09 값으로 낸 계산값, [11/30 → 12/09 비용 변화 분해](#1130--1209-비용-변화-분해)). 이력: 11/30(`load-20261130104720`, $0.2126, 월 $822.74)은 $8.44·$1.04·$0.29, USD 전환 전 균형 48건(`load-20261128132033`, $0.2007, 월 $671.36)은 $6.91·$0.87·$0.27이었다.
 
 아래 표는 **초기 값(이력)**으로, `ops/reports/load-20261102110233/report.md` 2장의 표를 그대로 옮긴다. 수작업 처리 원가는 $3,500/건(Mills & McCarthy, HBS Working Paper 15-004의 소상공인 대출 1건 처리 원가 $3,000\~4,000 중간값), 대출 1건은 USD 6,000으로 가정한다(상수는 `src/opsmetrics/cost.py`의 `MANUAL_USD`·`TICKET_USD`).
 
@@ -147,11 +158,12 @@
 
 - (이력) P6a 평가 1회 실행(`job-eval-9imbutm`, KRW 기준) 비용은 **$1.93**(단가 확인분, 예산 $5, `partial=False`, 모델 호출 341회)이다(`eval/reports/job-eval-9imbutm/report.md`, `docs/runbook/deploy-history.md:490`).
 - 현행 USD 평가 비용은 분류 `job-eval-xv9ktac`(2026-11-30) $0.002438(신청 10건, 신청당 약 $0.00024), 심사·안전성 `job-eval-vt80bia` $3.52, 조기경보 `job-eval-5qk0rop` $0.71(둘 다 2026-12-02)이다(위 "평가 비용" 항목).
+- 분석가 계산 런타임 비교(`foundry` 2회·`sandbox` 2회, `eval/reports/sandbox-compare-20261219/compare.md`, 2026-12-19)는 $32.95를 썼다.
 - 평가 비용은 운영 건당 비용과 별개다. 품질·안전·비용을 측정할 때만 들고, 데모·운영 흐름에는 포함되지 않는다.
 
 ## 절감 레버
 
-- **일시 정지(`ops pause`)**: 쓰지 않을 때 Service Bus Premium을 내려 고정비의 가장 큰 항목을 없앤다(초기 추정 약 $677). pause 5.8분·resume 4.7분(`docs/runbook/deploy-history.md:55`). pause 중에도 남는 비용 항목은 AI Search·ACR·Private Endpoint 등 상주 리소스다.
+- **일시 정지(`ops pause`)**: 쓰지 않을 때 Service Bus Premium을 내려 고정비의 가장 큰 항목을 없앤다(초기 추정 약 $677). 2026-12-19 전환 뒤 pause는 드레인(provision 2번 포함) 때문에 907초, resume은 466초였다(`ops/reports/load-20261219003724/scale-pause.md`, 전환 전 5.8분·4.7분은 `docs/runbook/deploy-history.md:55`). 전환 뒤에는 pause 동안 신청 처리·사후 재생이 멈추고 동의 철회·만료만 job-wake가 처리한다([운영](runbook/operate.md)). pause 중에도 남는 비용 항목은 AI Search·ACR·Private Endpoint 등 상주 리소스다.
 - **게이트웨이 끄기**: 데모를 쉬는 기간에는 `AI_GATEWAY_ROUTING=false`로 프로비저닝한 뒤 APIM을 삭제하면 월 약 $51을 아낀다(재생성 30–60분, 실측 첫 생성 27분). 롤백 절차는 [배포](runbook/deploy.md#ai-게이트웨이-켜기끄기)에 있다.
 - **배포 창 운영**: public 접근을 배포 창에만 잠깐 열고 닫는다. 주 목적은 비용 절감이 아니라 공격 표면 관리이며(상주 게이트웨이를 두지 않는 운영 방식), 이 자체의 비용 효과는 측정하지 않았다.
 - **모델 등급(정성적 설계 선택)**: 규칙으로 못 푼 적요만 모델에 보내고, 먼저 선택형 분류 모델에 물은 뒤 기권·낮은 확신(0.7 미만)만 소형 에이전트(`txn-classifier`)가 보완한다([ADR-005](adr/ADR-005-classification-model.md)). USD 심사는 2026-11-30부터 `decision-1-1` + `gpt-5.6-luna`로 이 구조를 쓰고, 평가에서 신청 10건 $0.002438(Decision 82회, 폴백 6회)이었다(`eval/reports/job-eval-xv9ktac/report.md`). 아래는 KRW 시절 이력이다. 당시 구성은 `decision-1` + `gpt-5.4-mini`였고, mini 단독 대비 신청당 호출 수는 측정했다(8.375회 vs 1.000회, 오히려 더 많음). `decision-1`은 공개 단가를 확인하지 못해 **비용 이점은 검증하지 못했다**(후속 `decision-1-1`은 입력 $0.042/1M·출력 무료로 확인). 평가에서 세 구성은 천장 효과로 품질이 같아 비용·지연으로만 비교한다(`eval/reports/job-eval-9imbutm/report.md`).

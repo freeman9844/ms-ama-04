@@ -55,14 +55,14 @@
 
 - **결론:** 원천은 지우고, 설명에 필요한 파생값·사유 코드·규칙·모델 버전·심사역 결정만 남긴다.
 - **근거:** [ADR-009](../adr/ADR-009-deletion-vs-explainability.md). 삭제 전 파일 목록과 sha256 manifest를 기록하고 삭제 증명을 장기 보존한다.
-- **남은 공백:** Durable 실행 기록·Foundry 트레이스의 보존 정책(관문 G5).
+- **남은 공백:** Durable 실행 기록(작업 허브 정리 전까지 남음)·Service Bus 런타임 상태(Cosmos `applications.run`·`consents.lifecycle`·`consent_commands`)·Foundry 트레이스의 보존 정책(관문 G5).
 
 ## 사업 성과
 
 ### Q8. 취급 비용 60% 절감을 증명했나?
 
 - **결론:** 아니다. 기술 비용이 작다는 것만 증명했다.
-- **근거:** 건당 AI $0.2804, 고정비 월 $1,195.40, 월 1,000건이면 건당 $1.48(2026-12-09, [비용 모델](../cost-model.md)). 수작업 원가 $3,500(가정)의 0.04%다. 고정비 증가는 주로 켜 둔 Service Bus Premium이고, 평상시처럼 일시 정지하면 약 $1.08(계산값)이다.
+- **근거:** 건당 AI $0.2430, AI 부대비용(Content Safety·Defender for AI 토큰) $0.3823, 고정비 월 $1,206.97, 월 1,000건이면 건당 $1.83(2026-12-19 Service Bus 런타임 재측정, 고정비는 전환 전 창, 2026-12-20 부대비용 분리 재계산, [비용 모델](../cost-model.md)). 수작업 원가 $3,500(가정)의 0.05%다. 고정비 증가는 주로 켜 둔 Service Bus Premium이고, 평상시처럼 일시 정지하면 약 $1.08(12-09 값으로 낸 옛 정의 계산값)이다.
 - **모르는 것:** 비용의 대부분인 심사역 검토 인건비는 재지 않았다. 그래서 60% 달성은 주장하지 않는다([비즈니스 케이스](../business-case.md)).
 - **다음 검증:** 콘솔 열람 → 결정 시간과 ABC 원가를 파일럿에서 잰다. 집계 도구는 이미 있다(`src/opsmetrics/officer_pilot.py`).
 
@@ -93,16 +93,16 @@
 
 ## 아키텍처
 
-### Q13. 왜 Durable Functions인가? Foundry Workflows나 Agent Framework는?
+### Q13. 왜 Durable Functions였고, 왜 Service Bus + ACA로 바꿨나? Foundry Workflows나 Agent Framework는?
 
-- **결론:** 흐름은 결정론적으로, 자율성은 에이전트 단계 안에만 두려고 골랐다.
-- **근거:** [ADR-001](../adr/ADR-001-orchestration.md). 며칠 단위 심사역 대기, 동의 만료 타이머, 체크포인트가 기본 기능이다. Foundry Workflows는 장기 대기·규칙 엔진 연동·테스트 제어가 약했고, Agent Framework는 체크포인트와 타이머를 직접 만들어야 했다.
+- **결론:** 흐름은 결정론적으로, 자율성은 에이전트 단계 안에만 두려고 골랐다. 2026-12-19에 같은 원칙을 지키면서 실행 기반만 Service Bus 큐 + Container Apps 워커로 바꿨다.
+- **근거:** [ADR-001](../adr/ADR-001-orchestration.md)(이전 결정). 며칠 단위 심사역 대기, 동의 만료 타이머, 체크포인트가 기본 기능이다. Foundry Workflows는 장기 대기·규칙 엔진 연동·테스트 제어가 약했고, Agent Framework는 체크포인트와 타이머를 직접 만들어야 했다. 전환 근거는 [ADR-014](../adr/ADR-014-servicebus-aca-runtime.md): 명시적 상태 그래프와 예약 메시지로 타이머를 대신하고, 역할별 워커를 큐 길이로 확장(최소 0)하며, pause 중에도 동의 철회·만료를 처리한다. Functions·Durable 코드는 T17에서 지웠다.
 - **재검토 조건:** Foundry Workflows가 사설망에서 GA가 되고 장기 대기를 지원하면 다시 본다.
 
 ### Q14. 10배(월 10,000건)로 늘면?
 
-- **결론:** 기술비는 건당 $0.40으로 내려간다(2026-12-09 기준). 먼저 늘려야 할 곳은 모델 TPM 쿼터로 본다(가정).
-- **근거:** [비용 모델](../cost-model.md), [확장 경로](../architecture.md#확장-경로). Functions Flex 인스턴스 상한 40, Container Apps 수평 확장, APIM 에이전트별 TPM 한도. 평가 피크에서 TPM 한도를 이미 올린 적이 있다([ADR-010](../adr/ADR-010-ai-gateway.md)).
+- **결론:** 기술비는 건당 $0.37로 내려간다(2026-12-19 기준, 12-09는 $0.40). 먼저 늘려야 할 곳은 모델 TPM 쿼터로 본다(가정).
+- **근거:** [비용 모델](../cost-model.md), [확장 경로](../architecture.md#확장-경로). Service Bus 워커는 큐 길이로 확장하고(최소 0), 신용 평가 워커는 TPM 때문에 4복제본(동시 8)으로 묶었다(R21, 상한에서는 아직 검증하지 않음). APIM 에이전트별 TPM 한도. 평가 피크에서 TPM 한도를 이미 올린 적이 있다([ADR-010](../adr/ADR-010-ai-gateway.md)).
 - **모르는 것:** 용량 시험은 하지 않았다. 48건은 SLO 표본이다. 단일 리전이라 다중 리전 DR은 문서뿐이다.
 
 ### Q15. 심사역 신원과 감사 추적은?

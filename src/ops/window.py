@@ -1,6 +1,6 @@
 """배포 창: 운영자 IP 하나만 PaaS public access를 잠시 허용합니다(스펙 §2.2). 콘솔 App Gateway 인증서도 여기서 맞춥니다.
 
-창이 바꾸는 리소스는 Functions·Foundry 계정·ACR뿐이라, 이미 프로비저닝된 환경에서는 전체 `azd provision`(4~5분) 대신
+창이 바꾸는 리소스는 Foundry 계정·ACR뿐이라, 이미 프로비저닝된 환경에서는 전체 `azd provision`(4~5분) 대신
 그 리소스만 az로 Bicep 선언과 같은 값으로 바꿉니다(빠른 경로). azd 환경 값도 같이 기록하므로 다음 프로비저닝도 같은 상태입니다.
 """
 from __future__ import annotations
@@ -22,10 +22,9 @@ CLOSING = "closing"
 WINDOW_STATE = "WINDOW_STATE"
 PUBLIC_IP_URL = "https://api.ipify.org"
 # 이 값이 모두 있어야(최초 프로비저닝과 콘솔 인증서가 끝난 환경) 빠른 경로를 씁니다.
-FAST_PATH_KEYS = ("AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "FUNCTION_APP_NAME", "ACR_NAME",
-                  "AI_ACCOUNT_NAME", "APPGW_CERT_SECRET_ID")
+FAST_PATH_KEYS = ("AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "ACR_NAME", "AI_ACCOUNT_NAME",
+                  "APPGW_CERT_SECRET_ID")
 ARM = "https://management.azure.com"
-WEB_API = "2024-04-01"  # infra/modules/functions.bicep
 AI_API = "2025-04-01-preview"  # infra/modules/foundry/account.bicep
 ACCOUNT_WAIT_TRIES = 36
 ACCOUNT_WAIT_S = 5.0
@@ -69,33 +68,22 @@ def _wait_account_succeeded(az: Runner, url: str, sleep: Callable[[float], None]
 
 def apply_window(az: Runner, env: dict[str, str], ip: str | None, acr: bool, *,
                  sleep: Callable[[float], None] = time.sleep) -> None:
-    """Bicep(functions.bicep, foundry/account.bicep, acr.bicep)이 창 상태로 만드는 값을 그 리소스에만 씁니다.
+    """Bicep(foundry/account.bicep, acr.bicep)이 창 상태로 만드는 값을 그 리소스에만 씁니다.
 
-    ip가 None이면 닫습니다. 열 때는 규칙을 먼저 넣고 공개하고, 닫을 때는 먼저 비공개로 바꾼 뒤 규칙을 지웁니다.
+    ip가 None이면 닫습니다. 열 때는 Foundry 계정을 연 뒤 ACR을 열고, 닫을 때는 ACR을 먼저 닫습니다.
     """
     providers = (f"{ARM}/subscriptions/{env['AZURE_SUBSCRIPTION_ID']}/resourceGroups/"
                  f"{env['AZURE_RESOURCE_GROUP']}/providers")
-    site = f"{providers}/Microsoft.Web/sites/{env['FUNCTION_APP_NAME']}"
     account = f"{providers}/Microsoft.CognitiveServices/accounts/{env['AI_ACCOUNT_NAME']}?api-version={AI_API}"
     public = "Enabled" if ip else "Disabled"
-    rules = [{"name": "operator", "ipAddress": f"{ip}/32", "action": "Allow", "priority": 100}] if ip else []
-    web = {"properties": {"ipSecurityRestrictionsDefaultAction": "Deny", "ipSecurityRestrictions": rules,
-                          "scmIpSecurityRestrictionsUseMain": True}}
     acls = {"properties": {"publicNetworkAccess": public, "networkAcls": {
         "defaultAction": "Deny", "bypass": "AzureServices",
         "ipRules": [{"value": ip}] if ip else [], "virtualNetworkRules": []}}}
     registry = ["az", "acr", "update", "-n", env["ACR_NAME"], "--public-network-enabled", "true" if acr else "false",
                 "--default-action", "Allow" if acr else "Deny", "-o", "none"]
 
-    def site_access() -> None:
-        rest_patch(az, f"{site}?api-version={WEB_API}", {"properties": {"publicNetworkAccess": public}})
-
-    def site_rules() -> None:
-        rest_patch(az, f"{site}/config/web?api-version={WEB_API}", web)
-
-    steps = [site_rules, site_access] if ip else [lambda: az(registry), site_access, site_rules]
-    for step in steps:
-        step()
+    if not ip:
+        az(registry)
     rest_patch(az, account, acls)
     _wait_account_succeeded(az, account, sleep)
     if ip:

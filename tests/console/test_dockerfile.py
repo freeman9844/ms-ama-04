@@ -83,9 +83,10 @@ def test_console_pins_same_pyyaml_as_policy_api():
 
 
 def test_dockerignore_keeps_other_images_lean():
-    # 콘솔에 필요한 journey 파일만 예외로 두고, 오케스트레이터·ops·테스트는 계속 빌드 컨텍스트에서 뺀다.
-    assert _dockerignored("src/orchestrator/function_app.py")
-    assert _dockerignored("src/orchestrator/journey/activities.py")
+    # 워커 런타임에 필요한 journey 패키지만 예외로 두고, 나머지 orchestrator 파일·ops·테스트는 빌드 컨텍스트에서 뺀다.
+    assert _dockerignored("src/orchestrator/README.md")
+    assert not _dockerignored("src/orchestrator/journey/activities.py")
+    assert _dockerignored("src/orchestrator/journey/__pycache__/x.pyc")
     assert _dockerignored("src/ops/cli.py")
     assert _dockerignored("tests/console/test_app.py")
     assert _dockerignored("src/shared/__pycache__/x.pyc")

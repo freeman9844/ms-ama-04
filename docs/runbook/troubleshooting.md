@@ -2,6 +2,8 @@
 
 증상별로 찾아보는 문제 대응 모음입니다. 항목은 README의 단계별 `문제 대응` 절(P2~P6b)을 **원문 그대로** 주제별로 묶은 것이고, 항목 끝의 `(P5b)` 같은 표시는 원문이 있던 단계입니다. 당시 기준의 명령·수치이므로 단계별 맥락은 [deploy-history](deploy-history.md)를 함께 봅니다.
 
+2026-12-19부터 신청 여정·동의·사후 감시는 Durable Functions가 아니라 Service Bus 워커와 `job-wake`가 처리합니다([ADR-014](../adr/ADR-014-servicebus-aca-runtime.md)). Functions·Storage 큐를 전제로 한 Durable 시기 항목은 Functions를 지우며(T17) 뺐습니다. 지금 런타임의 증상은 [아래 절](#service-bus--aca-런타임)을 먼저 봅니다.
+
 ## 배포·네트워크
 
 - Decision 배포(`decision-1-1`, 모델 `Microsoft-Decision-1.1`; 2026-11-28 `decision-1`/`Microsoft-Decision-1`에서 교체)가 SKU/지역 오류로 실패하면 `azd env set DECISION_MODEL_SKU DataZoneStandard` 후 다시 프로비저닝합니다([ADR-002](../adr/ADR-002-model-deployment.md) 전환 조건). 배포 이름에는 예약어 `Microsoft`를 쓸 수 없어 모델 이름과 다르게 둡니다. (P2)
@@ -14,15 +16,11 @@
 - `ops deploy`가 "ACR 빌드 창" 오류: `python -m ops window open --acr` 후 다시 실행합니다. (P3)
 - `health:*`가 404: 앱이 아직 자리표시 이미지입니다. `azd env get-value SERVICE_POLICY_IMAGE_NAME`을 확인하고
   `python -m ops deploy policy`(또는 `mockapi`)를 다시 실행합니다. (P3)
-- 동의에 `lifecycle_error: queue_disabled`: 함수 설정 `QUEUE_ENDPOINT`가 없습니다. `ops window open`으로 설정을 다시 넣습니다. (P5b)
-- 운영자 PC 공인 IP가 연결마다 바뀌어 배포가 403: `ops window status`의 IP와 다른 IP를 Functions 접근 제한에
-  `operator-alt` 규칙으로 잠시 추가하고, 작업 뒤 지웁니다(`ops window close`는 Functions 규칙을 Bicep 상태로 되돌립니다). 콘솔이 403이면 App Gateway WAF가 막은 것이라 `window open --ip <현재 IP>`로 `CONSOLE_IP`를 갱신합니다([deploy](deploy.md#운영자-ip가-바뀔-때)). (P6b)
+- 운영자 PC 공인 IP가 연결마다 바뀌어 Foundry 접근이 403: `ops window status`의 IP를 확인하고 `window open --ip <현재 IP>`로 다시 엽니다. 콘솔이 403이면 App Gateway WAF가 막은 것이라 `window open --ip <현재 IP>`로 `CONSOLE_IP`를 갱신합니다([deploy](deploy.md#운영자-ip가-바뀔-때)). (P6b)
 
 ## 신청 여정·오케스트레이터
 
-- `journey`가 `awaiting_officer`에 도달하지 못함(마지막 상태 `None`): Function이 큐를 처리하지 않았습니다.
-  `az functionapp function list -g rg-amalend -n (azd env get-value FUNCTION_APP_NAME) -o table`에 큐 트리거 2개,
-  오케스트레이터, 활동이 보이는지 확인합니다. 비어 있으면 zip 배포나 함수 인덱싱 실패입니다(App Insights `exceptions`). (P3)
+- `journey`가 `awaiting_officer`에 도달하지 못함: [아래 절](#service-bus--aca-런타임)의 `journey` 큐·`wk-journey` 확인을 봅니다.
 - `journey`가 `failed`: 결과의 `error.stage`(`request_consent`, `assemble_data`, `underwrite`)로 구간을 찾습니다.
   `assemble_data`는 Foundry 에이전트 호출, 나머지는 Mock API·정책 엔진 연결 문제입니다. (P3)
 - 대출 목록이 비어 있음: P5a 배포 전에 승인한 신청은 `loans` 문서가 없습니다. 새로 신청해 승인합니다. (P5a)
@@ -33,8 +31,29 @@
   - `고객 응답 대기`(`customer_response`): 높음 경보 2단계로 연 `상환 플랜 제안`입니다. 고객 콘솔 `상환 플랜` 메뉴에서 고객이 옵션을 고르거나(`지금 일정 유지`면 바로 끝남), 심사역이 대출 화면의 `고객 응답 없이 계속`으로 제안을 만료시킵니다.
   - `플랜 변경 승인 대기`(`plan_change`): 고객이 상환일 이동·분할을 골랐습니다. `플랜 변경 요청` 카드의 `플랜 변경 결정`(승인·반려, 반려는 사유 필수)을 보냅니다. 승인하면 아직 공개되지 않은 주차의 상환 일정이 바뀝니다.
   - `재조정 결정 대기`(`restructure`): 추심 제안을 승인·수정할 때 심사역이 `재조정 상담 요청도 만들기`를 체크해 만든 요청입니다. `재조정 상담 요청`의 `재조정 결정`(승인·거절)을 보냅니다.
-  - 항목이 모두 끝나면 `재개 확인 대기`가 되고 [이어서 재생]·[여기서 종료]를 고릅니다. 결정 폼은 재생 중에는 잠기고 멈춘 뒤에 열립니다. 결정을 보냈는데 항목이 그대로면 `restructure-decisions` 큐의 poison 큐와 App Insights `traces`(`journey.monitoring`)를 봅니다.
+  - 항목이 모두 끝나면 `재개 확인 대기`가 되고 [이어서 재생]·[여기서 종료]를 고릅니다. 결정 폼은 재생 중에는 잠기고 멈춘 뒤에 열립니다. 결정을 보냈는데 항목이 그대로면 `restructure-decisions` 큐의 DLQ와 App Insights `traces`(`journey.monitoring`)를 봅니다.
   - 주차는 앞 주차(미납이 있으면 추심 제안까지)가 끝나야 다음 주차가 발행됩니다. 추심은 미납 주차에만 돌며, 미납 주차에서 멈춰 있는데 추심 제안이 안 보이면 `repayment.updated/collections` 구독의 dead-letter도 봅니다.
+
+## Service Bus + ACA 런타임
+
+2026-12-19 전환 뒤 증상입니다. 이름은 `azd env get-values`의 `AZURE_RESOURCE_GROUP`·Service Bus 네임스페이스·`WK_*_APP_NAME`·`WAKE_JOB_NAME`에서 읽습니다. 절차는 [배포](deploy.md#service-bus--aca-런타임)에 있습니다.
+
+- **큐가 쌓이거나 DLQ 경보(`alert-sb-deadletter`)가 울림:** 큐별 활성·DLQ 수를 봅니다. DLQ 메시지는 워커가 처리하지 못한 것이므로 해당 워커 로그(`ContainerAppConsoleLogs_CL`, 앱 이름 `wk-*`)에서 원인을 찾습니다.
+  ```powershell
+  az servicebus queue show -g <resource-group> --namespace-name <servicebus-namespace> -n <queue> --query countDetails
+  ```
+- **`journey`가 `awaiting_officer`에 도달하지 못함:** `journey` 큐가 비었는지, `wk-journey`·`wk-agent-assemble`·`wk-agent-assess`가 KEDA로 깨어났는지(`ContainerAppSystemLogs_CL`의 `KEDAScaleTargetActivated`) 봅니다. 처리 중 멈춘 단계는 `job-wake`가 30분 뒤 다시 보냅니다(`stale`).
+- **`ScaledObjectCheckFailed`("Target resource doesn't exist"):** 배포·resume 중 리비전 교체 때 잠깐 나고 사라집니다(2026-12-19 관측). 계속 남으면 워커 리비전 상태를 봅니다.
+- **resume 직후 `job-wake`의 `ServiceBusConnectionError`·`ServiceBusAuthenticationError`:** 네임스페이스·권한이 준비되기 전 1\~2분 동안 납니다. 보낼 일은 문서(outbox·inbox·타이머)에 남아 다음 주기에 다시 보내므로 기다립니다. 5분 넘게 계속되면 Private Endpoint와 `id-wake`의 엔터티 범위 Service Bus 역할(`az role assignment list --assignee <principalId> --all`)을 확인합니다.
+- **콘솔 새 리비전이 `KeyError: 'QUEUE_ENDPOINT'`로 뜨지 않음(`Deployment Progress Deadline Exceeded`):** 콘솔 이미지가 환경 변수보다 옛것입니다. 창을 열고 `python -m ops deploy console`을 합니다(2026-12-19 08:22\~08:45 KST 사례).
+- **콘솔 쓰기가 503(Paused):** Service Bus가 pause됐거나 `SERVICEBUS_DRAINING=true`가 남았습니다(`azd env get-value SERVICEBUS_DRAINING`). pause 중이면 정상입니다(동의 철회·만료만 받음). pause가 삭제 단계에서 끊겼거나 되돌리기에 실패했다면(`SERVICEBUS_FENCED`도 true일 수 있음) `python -m ops resume`으로 풉니다.
+- **"pause 거부: 남은 메시지 …":** 15분 안에 큐·outbox가 비지 않았습니다. 명령이 DRAINING·FENCED를 이미 되돌렸으니 남은 큐와 DLQ를 위 명령으로 확인하고, 처리가 끝난 뒤 다시 `ops pause`를 합니다.
+- **"pause 거부: 배달 못 한 메시지(DLQ) …":** 큐·구독의 DLQ에 메시지가 있습니다(콘솔 결정일 수 있음). 메시지에 큐·구독별 수가 나옵니다. 내용을 확인해 처리한 뒤 다시 하거나, 버려도 되면 `python -m ops pause --discard-dlq`를 합니다.
+- **"pause 거부: 펜스 뒤 남은 메시지 …":** job-wake 펜스(`SERVICEBUS_FENCED=true`) 뒤에도 큐가 10분 안에 비지 않았습니다. 플래그는 되돌려졌습니다. 워커 상태를 보고 다시 `ops pause`를 합니다.
+- **"… OUTBOX_PENDING 결과가 없습니다":** `job-wake outbox-pending` 실행이 성공해도 로그에 `OUTBOX_PENDING n` 줄이 없으면 결과를 모르는 것으로 보고 거부합니다. job-wake 이미지(자리표시 이미지인지)·역할·Log Analytics 수집을 확인합니다.
+- **"pause 삭제 단계 실패 …":** 네임스페이스 삭제나 마지막 프로비저닝이 실패했거나 끊겼습니다. DRAINING·FENCED가 true로 남을 수 있습니다. `python -m ops pause`를 다시 하거나 `python -m ops resume`으로 버스를 되살립니다.
+- **pause 중 동의 철회가 처리되지 않음:** `job-wake`가 Cosmos `consent_commands`(동의 명령 inbox)의 `processed_at`이 빈 문서를 1분마다 읽습니다. `job-wake` 실행 기록과 로그(`job-wake 완료` 요약의 `inbox` 수)를 봅니다.
+- **job-wake 로그가 많음:** `azure.*` 로거를 WARNING으로 낮춘 이미지(`d97edc3` 이후)인지 봅니다. 남는 opentelemetry "already instrumented" WARNING과 세션 큐 유휴 `OperationTimeoutError`(INFO)는 오류가 아닙니다.
 
 ## 에이전트·Foundry
 
@@ -61,9 +80,9 @@
 ## 동의·삭제·이의제기
 
 - 삭제 증명이 `미완료`: 증명의 `items`에서 `검증 실패` 항목과 비고를 봅니다(`agents_disabled`면 Foundry 설정 없음). 오케스트레이션이 재시도하며,
-  끝내 실패하면 수명주기 결과가 `deletion_failed`입니다. 같은 동의에 아무 명령이나(예: `consent-commands` 큐에 `{"consent_id": "…", "action": "remind_now", "requested_by": "ops"}` JSON 원문) 다시 보내면 끝난 사유(철회·만료) 그대로 수명주기를 다시 시작해 검증되지 않은 항목만 다시 지웁니다. (P5b)
-- 삭제 증명이 `미완료`인데 실패 항목이 없고 `foundry_inventory_pending`이 참: 동의 문서의 `assessment_runs`에 펜스가 남아 있습니다. 펜스는 대상을 보내기 전에 `assessment_run_meta[run]`에 `targets: registered`로 기록되고(사전 기록), 시도가 끝나는 즉시 풀립니다. 풀지 못했으면(해제 쓰기 실패 시 `fence_release_deferred` 경고) 시작 뒤 1시간이 지난 펜스를 삭제 흐름이 `stale` 해제로 풀고, `fence_reconciliations`에 남깁니다. 이 해제는 `repair_consent_deletions` 타이머(5분)가 삭제를 다시 시도할 때 일어납니다. `foundry_repair_deferred` 경고는 펜스가 이미 풀렸고 repair 타이머가 삭제를 다시 시도한다는 뜻이므로 stale 해제를 기다릴 필요가 없습니다.
-- App Insights에 `fence_legacy_pending ref=<sha12>`가 보이면 `ref`는 동의 ID의 sha256 앞 12자입니다. 사전 기록 표시가 없는 레거시 펜스는 자동으로 풀지 않습니다. 배포 전에 Cosmos `consents` 컨테이너에서 `SELECT VALUE COUNT(1) FROM c WHERE IS_DEFINED(c.assessment_runs) AND ARRAY_LENGTH(c.assessment_runs) > 0`를 실행해 결과가 0이 아니면 배포를 멈춥니다. 수동 절차: (1) `assessment_run_meta[run].started_at`로부터 1시간이 지났는지 확인합니다(Function 실행 한도 30분 + 유휴 만료 20분 + 여유). `started_at`이 없으면 오케스트레이터 배포가 끝난 시각부터 1시간을 셉니다. 컨테이너를 직접 조회(GET)해서 확인하지 마십시오. 살아 있는 컨테이너를 GET하면 `last_active_at`이 갱신될 수 있습니다. (2) 동의 문서의 `assessment_runs`에서 해당 run을 지우고 `assessment_run_meta`에서도 그 항목을 지웁니다. (3) `repair_consent_deletions` 타이머가 삭제를 다시 시도할 때까지 기다립니다.
+  끝내 실패하면 수명주기 결과가 `deletion_failed`입니다. 같은 동의에 아무 명령이나(예: `consent-commands` 큐에 `{"consent_id": "…", "action": "remind_now", "requested_by": "ops"}` JSON 원문) 다시 보내면 끝난 사유(철회·만료) 그대로 수명주기를 다시 시작해 검증되지 않은 항목만 다시 지웁니다. (P5b) 2026-12-19 뒤로는 Storage `consent-commands` 큐 대신 Service Bus `consent` 큐(`wk-consent`)가 명령을 받고, `deletion_failed` 동의는 `job-wake`의 삭제 복구(`sweep_raw_repairs`)가 매 주기 다시 시도합니다.
+- 삭제 증명이 `미완료`인데 실패 항목이 없고 `foundry_inventory_pending`이 참: 동의 문서의 `assessment_runs`에 펜스가 남아 있습니다. 펜스는 대상을 보내기 전에 `assessment_run_meta[run]`에 `targets: registered`로 기록되고(사전 기록), 시도가 끝나는 즉시 풀립니다. 풀지 못했으면(해제 쓰기 실패 시 `fence_release_deferred` 경고) 시작 뒤 1시간이 지난 펜스를 삭제 흐름이 `stale` 해제로 풀고, `fence_reconciliations`에 남깁니다. 이 해제는 `repair_consent_deletions` 타이머(5분, 2026-12-19부터는 1분 주기 `job-wake`의 `sweep_raw_repairs`)가 삭제를 다시 시도할 때 일어납니다. `foundry_repair_deferred` 경고는 펜스가 이미 풀렸고 repair 타이머가 삭제를 다시 시도한다는 뜻이므로 stale 해제를 기다릴 필요가 없습니다.
+- App Insights에 `fence_legacy_pending ref=<sha12>`가 보이면 `ref`는 동의 ID의 sha256 앞 12자입니다. 사전 기록 표시가 없는 레거시 펜스는 자동으로 풀지 않습니다. 배포 전에 Cosmos `consents` 컨테이너에서 `SELECT VALUE COUNT(1) FROM c WHERE IS_DEFINED(c.assessment_runs) AND ARRAY_LENGTH(c.assessment_runs) > 0`를 실행해 결과가 0이 아니면 배포를 멈춥니다. 수동 절차: (1) `assessment_run_meta[run].started_at`로부터 1시간이 지났는지 확인합니다(Function 실행 한도 30분 + 유휴 만료 20분 + 여유). `started_at`이 없으면 오케스트레이터 배포가 끝난 시각부터 1시간을 셉니다. 컨테이너를 직접 조회(GET)해서 확인하지 마십시오. 살아 있는 컨테이너를 GET하면 `last_active_at`이 갱신될 수 있습니다. (2) 동의 문서의 `assessment_runs`에서 해당 run을 지우고 `assessment_run_meta`에서도 그 항목을 지웁니다. (3) `repair_consent_deletions` 타이머(지금은 `job-wake`의 `sweep_raw_repairs`)가 삭제를 다시 시도할 때까지 기다립니다.
 - 이의제기가 목록에 안 보임: 결정 전 신청이나 다른 차주의 신청이면 큐 처리기가 버립니다(App Insights `journey.grievance`). (P5b)
 - 재심사가 `거부된 처리 시도`로 남음: 접수 시점 정책 한도를 넘었거나 사유가 없습니다. (P5b)
 
@@ -77,7 +96,7 @@
 - 로컬에서 실제 모델로 돌릴 때(`AzureCliCredential`)는 `AI_PROJECT_ENDPOINT`·`AI_ACCOUNT_ENDPOINT`를 설정하고 운영자 IP 창을 엽니다.
   토큰은 만료 5분 전까지 재사용합니다(호출마다 `az`를 띄우면 느리고 간헐적으로 실패). (P6a)
 - `ops load`가 `측정 실패: … 상태 Failed`: 출력된 쿼리로 `[opsjob]` 줄을 봅니다. 이미지가 자리표시면 `ops deploy eval`부터. (P6b)
-- `summary.json`의 `unreached`가 많음: Functions 로그(`AppTraces`)에서 해당 `application_id`를 찾고, 큐 메시지가 쌓였는지 봅니다. (P6b)
+- `summary.json`의 `unreached`가 많음: 워커 로그(`ContainerAppConsoleLogs_CL`, `wk-*`)에서 해당 `application_id`를 찾고, Service Bus 큐 길이·DLQ를 봅니다. (P6b 때는 Functions 로그였습니다)
 - `고정비 측정 불가(…)`: Cost Management 429·권한·지연(약 1일)입니다. 다시 실행하거나 `--fixed-monthly-usd`로 수동 입력합니다.
   청구 통화가 원화면 `--fx-krw-per-usd`를 줍니다. (P6b)
 - 장애 토글이 남음(`ops fault status`에 `flaky`·`unavailable`): `python -m ops fault source off` / `policy off`, 또는 `azd provision`. (P6b)

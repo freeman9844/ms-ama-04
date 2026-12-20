@@ -466,22 +466,19 @@ class PreviewSystemSource:
     ROWS = {
         "requests": [
             {"role": "console", "total": 500, "failed": 2},
-            {"role": "orchestrator", "total": 150, "failed": 0},
-            {"role": "func-preview", "total": 300, "failed": 1},
             {"role": "policy", "total": 200, "failed": 0},
             {"role": "mockapi", "total": 100, "failed": 2},
             {"role": "apim-preview", "total": 575, "failed": 37},
         ],
         "dependencies": [
             {"role": "console", "target": "cosmos-preview.documents.azure.com", "total": 400, "failed": 1, "p95_ms": 12},
-            {"role": "console", "target": "stfnpreview.queue.core.windows.net", "total": 120, "failed": 0, "p95_ms": 8},
             {"role": "console", "target": "aispreview.services.ai.azure.com", "total": 90, "failed": 0, "p95_ms": 1500},
-            {"role": "orchestrator", "target": "aispreview.services.ai.azure.com", "total": 90, "failed": 0, "retried": 3, "p95_ms": 1800},
-            {"role": "orchestrator", "target": "ca-policy-preview.example.invalid", "total": 200, "failed": 0, "p95_ms": 35},
-            {"role": "orchestrator", "target": "ca-mockapi-preview.example.invalid", "total": 100, "failed": 2, "p95_ms": 60},
-            {"role": "orchestrator", "target": "cosmos-preview.documents.azure.com", "total": 300, "failed": 0, "p95_ms": 14},
-            {"role": "orchestrator", "target": "stdatpreview.blob.core.windows.net", "total": 150, "failed": 0, "p95_ms": 20},
-            {"role": "orchestrator", "target": "kv-preview.vault.azure.net", "total": 40, "failed": 0, "p95_ms": 9},
+            {"role": "wk-agent-assess", "target": "aispreview.services.ai.azure.com", "total": 90, "failed": 0, "retried": 3, "p95_ms": 1800},
+            {"role": "wk-journey", "target": "ca-policy-preview.example.invalid", "total": 200, "failed": 0, "p95_ms": 35},
+            {"role": "wk-agent-assemble", "target": "ca-mockapi-preview.example.invalid", "total": 100, "failed": 2, "p95_ms": 60},
+            {"role": "job-wake", "target": "cosmos-preview.documents.azure.com", "total": 300, "failed": 0, "p95_ms": 14},
+            {"role": "wk-agent-assemble", "target": "stdatpreview.blob.core.windows.net", "total": 150, "failed": 0, "p95_ms": 20},
+            {"role": "wk-consent", "target": "kv-preview.vault.azure.net", "total": 40, "failed": 0, "p95_ms": 9},
         ],
     }
     # (구독, API, 호출, 429). `data-assembly`·`grievance-reply-agent`는 미사용 줄이라 행을 빼 호출 0건(회색 "미사용")으로
@@ -510,9 +507,10 @@ class PreviewSystemSource:
             res("Microsoft.App/containerApps", "ca-console-preview"),
             res("Microsoft.App/containerApps", "ca-policy-preview"),
             res("Microsoft.App/containerApps", "ca-mockapi-preview"),
-            res("Microsoft.Storage/storageAccounts", "stfnpreview"),
             res("Microsoft.Storage/storageAccounts", "stdatpreview"),
-            res("Microsoft.Web/sites", "func-preview"),
+            res("Microsoft.App/containerApps", "wk-journey"),
+            res("Microsoft.App/containerApps", "wk-agent-assess"),
+            res("Microsoft.App/jobs", "job-wake"),
             res("Microsoft.DocumentDB/databaseAccounts", "cosmos-preview"),
             res("Microsoft.CognitiveServices/accounts", "aispreview"),
             res("Microsoft.ApiManagement/service", "apim-preview"),
@@ -535,7 +533,7 @@ class PreviewSystemSource:
             case "appgw":
                 return [{"total": 800, "failed": 0}]
             case "exceptions":
-                return [{"role": "func-preview", "type": "HttpRequestException", "count": 1},
+                return [{"role": "wk-agent-assess", "type": "HttpRequestException", "count": 1},
                         {"role": "mockapi", "type": "TimeoutException", "count": 2}]
             case "chat":
                 return [{"result": "ok", "n": 6}, {"result": "verification_failed", "n": 1}]

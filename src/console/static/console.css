@@ -43,6 +43,8 @@ a:hover { color: #164fae; }
 .who span { display: block; }
 .who-name { color: #fff; font-weight: 600; }
 .who a { color: #9cc2ff; }
+.who .signout { display: inline; margin: 0; }
+.who .link-button { background: none; border: 0; padding: 0; font: inherit; color: #9cc2ff; text-decoration: underline; cursor: pointer; }
 .lang-switch { display: block; margin-top: .4rem; color: var(--nav-fg); }
 .lang-switch strong { color: #fff; font-weight: 600; }
 /* 고객 콘솔 사이드바: 흰 바탕 */
@@ -54,7 +56,7 @@ a:hover { color: #164fae; }
 .customer-shell .sidebar nav li.active a { background: #e8f3ff; color: #1b64da; box-shadow: none; }
 .customer-shell .who { border-top-color: var(--line); }
 .customer-shell .who-name, .customer-shell .lang-switch strong { color: var(--fg); }
-.customer-shell .who a { color: var(--accent-dark); }
+.customer-shell .who a, .customer-shell .who .link-button { color: var(--accent-dark); }
 .customer-shell .lang-switch { color: var(--muted); }
 .content { min-width: 0; }
 .demo-banner { margin: 0; padding: .55rem 1.75rem; background: #fff6e0; color: #6b4200; border-bottom: 1px solid #ffe2a8; font-size: .9rem; }

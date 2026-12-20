@@ -13,8 +13,9 @@ ENV = {"AZURE_SUBSCRIPTION_ID": "sub", "AZURE_RESOURCE_GROUP": "rg"}
 
 def result(rows, currency="USD"):
     return json.dumps({"properties": {
-        "columns": [{"name": "totalCost"}, {"name": "UsageDate"}, {"name": "MeterCategory"}, {"name": "Currency"}],
-        "rows": [[cost, day, cat, currency] for cost, day, cat in rows]}})
+        "columns": [{"name": "totalCost"}, {"name": "UsageDate"}, {"name": "MeterCategory"}, {"name": "Meter"},
+                    {"name": "Currency"}],
+        "rows": [[cost, day, cat, meter[0] if meter else "m", currency] for cost, day, cat, *meter in rows]}})
 
 
 ROWS = [(10.0, 20261025, "Azure Cosmos DB"), (4.0, 20261025, "Foundry Models"),
@@ -34,18 +35,40 @@ def test_cost_excludes_foundry_models_and_retries_429(fake_runner):
             bodies.append(json.loads(Path(args[args.index("--body") + 1][1:]).read_text(encoding="utf-8")))
         return runner(args, stream=stream)
 
-    usd, source = monthly_fixed_usd(spy, ENV, date(2026, 11, 2), sleep=sleeps.append)
+    usd, source, _ = monthly_fixed_usd(spy, ENV, date(2026, 11, 2), sleep=sleeps.append)
     assert usd == 360.0  # (10 + 12 + 2) / 2일 × 30
     assert sleeps == [20.0]
     assert bodies[0]["timePeriod"] == {"from": "2026-10-25T00:00:00Z", "to": "2026-10-31T23:59:59Z"}
-    assert "Foundry Models 제외" in source and "2일" in source
+    assert [g["name"] for g in bodies[0]["dataset"]["grouping"]] == ["MeterCategory", "Meter"]
+    assert "Foundry Models" in source and "2일" in source
+
+
+def test_usage_meters_leave_fixed_cost_as_ratio_to_model_cost(fake_runner):
+    # Content Safety(Foundry Tools)·Defender for AI 토큰은 모델 호출에 비례한다. 고정비가 아니다.
+    rows = [(10.0, 20261025, "Azure Cosmos DB"), (4.0, 20261025, "Foundry Models"),
+            (2.0, 20261025, "Foundry Tools", "Standard Text Records"),
+            (1.0, 20261025, "Microsoft Defender for Cloud", "Standard Tokens"),
+            (3.0, 20261025, "Microsoft Defender for Cloud", "Standard Node")]
+    runner = fake_runner(ENV).on("az", "rest", results=[result(rows)])
+    usd, source, ratio = monthly_fixed_usd(runner, ENV, date(2026, 11, 2), sleep=lambda s: None)
+    assert usd == 390.0  # (10 + 3) × 30
+    assert ratio == pytest.approx(0.75)  # (2 + 1) / 4
+    assert "Defender for AI" in source and "Content Safety" in source
+
+
+def test_usage_ratio_is_none_without_model_cost(fake_runner):
+    rows = [(10.0, 20261025, "Azure Cosmos DB"), (2.0, 20261025, "Foundry Tools", "Standard Text Records")]
+    runner = fake_runner(ENV).on("az", "rest", results=[result(rows)])
+    usd, _, ratio = monthly_fixed_usd(runner, ENV, date(2026, 11, 2), sleep=lambda s: None)
+    assert usd == 300.0 and ratio is None
 
 
 def test_non_usd_requires_fx(fake_runner):
     runner = fake_runner(ENV).on("az", "rest", results=[result([(14000.0, 20261025, "Azure Cosmos DB")], "KRW")])
     with pytest.raises(OpsError, match="--fx-krw-per-usd"):
         monthly_fixed_usd(runner, ENV, date(2026, 11, 2), sleep=lambda s: None)
-    usd, source = monthly_fixed_usd(runner, ENV, date(2026, 11, 2), fx_krw_per_usd=1400.0, sleep=lambda s: None)
+    usd, source, _ = monthly_fixed_usd(runner, ENV, date(2026, 11, 2), fx_krw_per_usd=1400.0,
+                                       sleep=lambda s: None)
     assert usd == 300.0 and "1400" in source
 
 
@@ -127,7 +150,7 @@ def _named(cost_column, rows):
 def test_cost_column_is_resolved_from_response(fake_runner, column):
     # 응답 열 이름은 별칭(totalCost)이 아니라 원본 열(Cost·PreTaxCost)로 올 수 있다. 그 밖엔 첫 Number 열.
     runner = fake_runner(ENV).on("az", "rest", results=[_named(column, ROWS)])
-    usd, _ = monthly_fixed_usd(runner, ENV, date(2026, 11, 2), sleep=lambda s: None)
+    usd, _, _ = monthly_fixed_usd(runner, ENV, date(2026, 11, 2), sleep=lambda s: None)
     assert usd == 360.0
 
 

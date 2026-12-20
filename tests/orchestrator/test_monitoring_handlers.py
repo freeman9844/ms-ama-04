@@ -38,6 +38,7 @@ from journey.payoff import _settle_payoff
 from mockapis.app import create_app as create_mock_app
 from mockapis.demo import FlowStore
 from shared.auto_adjust import consent_record
+from shared.consent_inbox import INBOX_CONTAINER
 from shared.contracts import USD_V1
 from shared.repayment import USD_DEBIT, due_dates
 from shared.usd_source import UsdMarketFlow
@@ -399,7 +400,7 @@ def test_replay_stops_if_raw_write_follows_deletion_proof(mock_app, monkeypatch,
 
 @pytest.mark.parametrize("filename", ["flow.json", "pg_flow.json"])
 def test_late_raw_cleanup_recovered_by_timer(mock_app, monkeypatch, filename):
-    import function_app
+    from journey.consent import sweep_raw_repairs
     from journey.consent import PROOFS_CONTAINER, delete_consent_data, send_consent_notice
     from tests.orchestrator.test_consent_lifecycle import MemoryRaw as DeletableRaw
 
@@ -437,8 +438,7 @@ def test_late_raw_cleanup_recovered_by_timer(mock_app, monkeypatch, filename):
     assert not proof()["complete"] and not consent()["deletion_complete"]
     assert not next(i for i in proof()["items"] if i["kind"] == "raw_container")["verified"]
     events = list(deps.events.sent)
-    monkeypatch.setattr(function_app, "deps", lambda: deps)
-    function_app.repair_consent_deletions(None)
+    sweep_raw_repairs(deps)
     assert not proof()["complete"] and not consent()["deletion_complete"]
     assert deps.raw.manifest(f"consent-{cid}")
     replace_doc = deps.store.replace
@@ -448,21 +448,21 @@ def test_late_raw_cleanup_recovered_by_timer(mock_app, monkeypatch, filename):
         return replace_doc(container, doc, etag)
     with monkeypatch.context() as m:
         m.setattr(deps.store, "replace", interrupt_checkpoint)
-        function_app.repair_consent_deletions(None)
+        sweep_raw_repairs(deps)
     assert proof()["complete"] and not consent()["deletion_complete"]
     monkeypatch.setattr(deps.raw, "delete_container", lambda *_: pytest.fail("repeated verified deletion"))
-    function_app.repair_consent_deletions(None)
+    sweep_raw_repairs(deps)
     assert proof()["complete"] and consent()["deletion_complete"]
     assert deps.raw.manifest(f"consent-{cid}") is None
     repaired = proof()
-    function_app.repair_consent_deletions(None)
+    sweep_raw_repairs(deps)
     assert proof() == repaired and repaired["manifest"] == original["manifest"]
     assert [n["kind"] for n in consent()["notices"]] == ["deletion"]
     assert deps.events.sent == events and loan(deps)["monitoring"]["status"] == "stopped"
 
 
 def test_repair_marker_stops_replay_if_proof_checkpoint_is_unavailable(mock_app, monkeypatch):
-    import function_app
+    from journey.consent import sweep_raw_repairs
     from types import SimpleNamespace
     from console.adapters import CosmosPrivacy
     from journey.consent import PROOFS_CONTAINER, delete_consent_data, send_consent_notice
@@ -493,8 +493,7 @@ def test_repair_marker_stops_replay_if_proof_checkpoint_is_unavailable(mock_app,
     with pytest.raises(LookupError):
         send_consent_notice(deps, {"consent_id": cid, "kind": "deletion"})
     monkeypatch.setattr(deps.store, "replace", replace_doc)
-    monkeypatch.setattr(function_app, "deps", lambda: deps)
-    function_app.repair_consent_deletions(None)
+    sweep_raw_repairs(deps)
     assert deps.store.read(PROOFS_CONTAINER, cid, cid)["complete"]
     assert deps.store.read("consents", cid, cid)["deletion_complete"]
     assert not deps.raw.manifest(f"consent-{cid}")
@@ -522,7 +521,7 @@ def test_failed_write_intent_never_uploads(mock_app, monkeypatch, filename):
 
 
 def test_abandoned_upload_keeps_intent_until_ended_cleanup(mock_app, monkeypatch):
-    import function_app
+    from journey.consent import sweep_raw_repairs
     from journey.consent import delete_consent_data
     from tests.orchestrator.test_consent_lifecycle import MemoryRaw as DeletableRaw
 
@@ -542,8 +541,7 @@ def test_abandoned_upload_keeps_intent_until_ended_cleanup(mock_app, monkeypatch
     def consent():
         return deps.store.read("consents", cid, cid)
     assert consent().get("raw_write_count") == 1
-    monkeypatch.setattr(function_app, "deps", lambda: deps)
-    function_app.repair_consent_deletions(None)
+    sweep_raw_repairs(deps)
     assert deps.raw.manifest(container) and consent()["raw_write_count"] == 1
     assert delete_consent_data(deps, dict(consent_id=cid, reason="revoked", trigger="revoke",
                                          requested_by="test"))["complete"]
@@ -689,13 +687,12 @@ class HoldMedium(StageAgents):
 # 스펙 §5.4 폴백이 스스로 에스컬레이션하며, 그 경로는 test_usd_agents_disabled_still_escalates가 본다.
 @pytest.mark.parametrize("seller,stress,high", [("seller-bakery-20", False, False),
     ("seller-dailylook-01", True, False), ("seller-dailylook-01", True, True)])
-def test_usd_officer_to_servicing(run_journey, seller, stress, high):
-    import asyncio
+def test_usd_officer_to_servicing(seller, stress, high):
     from functools import partial
-    from unittest.mock import AsyncMock
     from journey.activities import ACTIVITIES
     from journey.adapters import HttpPolicyApi
-    from journey.entry import handle_decision, handle_start
+    from journey.driver import parse_decision, parse_start, start_payload
+    from tests.orchestrator.graph_driver import drive
     from policy.app import create_app
     from shared.contracts import USD_V1
     from shared.product_context import validate_usd_evidence
@@ -709,19 +706,17 @@ def test_usd_officer_to_servicing(run_journey, seller, stress, high):
     acts = {k: partial(f, deps) for k, f in ACTIVITIES.items()}
     acts["assess_credit"] = lambda _: {"assessment": {"review": {"passed": True}}}
     decision = dict(meta, decision="approve", amount_cents=500000, officer_id="test-officer")
-    durable = AsyncMock()
-    durable.get_status.return_value = None
-    durable.start_new.return_value = LOAN
     request = dict(meta, application_id=LOAN, applicant_id=seller, requested_amount_cents=500000,
                    requested_tenor_months=6)
-    assert asyncio.run(handle_start(durable, json.dumps(request))) == LOAN
-    durable.get_status.return_value = type("Running", (), {"runtime_status": "Running"})()
-    assert asyncio.run(handle_decision(durable, json.dumps(dict(application_id=LOAN, decision=decision))))
-    result, ctx = run_journey(durable.start_new.call_args.args[2], acts, [("event", {**decision, "currency": "KRW"}),
-                              ("event", durable.raise_event.call_args.args[2])], start=now)
-    assert result["status"] == "approved" and len(ctx.saved[-1]["decision_attempts"]) == 1
+    start = parse_start(json.dumps(request))
+    message = parse_decision(json.dumps(dict(application_id=LOAN, decision=decision)))
+    assert start and start.application_id == LOAN and message
+    result, trace = drive(start_payload(start), acts, [("event", {**decision, "currency": "KRW"}),
+                          ("event", message.decision)], start=now,
+                          on_save=lambda doc: acts["save_document"]({"container": "applications", "document": doc}))
+    assert result["status"] == "approved" and len(trace.saved[-1]["decision_attempts"]) == 1
     assert loan(deps)["amount_cents"] == 500000
-    registration = ctx.called("register_monitoring")[0].input
+    registration = trace.called("register_monitoring")[0].payload
     assert register_monitoring(deps, registration) == {"loan_id": LOAN}
     with pytest.raises(ValueError, match="registration"):
         register_monitoring(deps, registration | {"amount_cents": 499999})
@@ -804,14 +799,13 @@ def test_usd_officer_to_servicing(run_journey, seller, stress, high):
             monitoring_module.start_replay(replace(deps, mock=WrongLoanFeed()), LOAN)
 
 
-def usd_registration(run_journey, substitutions=None, ratio=None, seller="seller-dailylook-01"):
+def usd_registration(substitutions=None, ratio=None, seller="seller-dailylook-01"):
     """USD 승인 후 이미 등록된 대출을 지우고, 심사 근거(정책 대체 규칙·대사 비율)를 바꿔 다시 등록할 입력을 만든다."""
-    import asyncio
     from functools import partial
-    from unittest.mock import AsyncMock
     from journey.activities import ACTIVITIES
     from journey.adapters import HttpPolicyApi
-    from journey.entry import handle_decision, handle_start
+    from journey.driver import parse_decision, parse_start, start_payload
+    from tests.orchestrator.graph_driver import drive
     from policy.app import create_app
     from shared.contracts import USD_V1
 
@@ -824,17 +818,15 @@ def usd_registration(run_journey, substitutions=None, ratio=None, seller="seller
     acts = {k: partial(f, deps) for k, f in ACTIVITIES.items()}
     acts["assess_credit"] = lambda _: {"assessment": {"review": {"passed": True}}}
     decision = dict(meta, decision="approve", amount_cents=500000, officer_id="test-officer")
-    durable = AsyncMock()
-    durable.get_status.return_value = None
-    durable.start_new.return_value = LOAN
     request = dict(meta, application_id=LOAN, applicant_id=seller, requested_amount_cents=500000,
                    requested_tenor_months=6)
-    assert asyncio.run(handle_start(durable, json.dumps(request))) == LOAN
-    durable.get_status.return_value = type("Running", (), {"runtime_status": "Running"})()
-    assert asyncio.run(handle_decision(durable, json.dumps(dict(application_id=LOAN, decision=decision))))
-    _, ctx = run_journey(durable.start_new.call_args.args[2], acts, [("event", {**decision, "currency": "KRW"}),
-                         ("event", durable.raise_event.call_args.args[2])], start=now)
-    registration = deepcopy(ctx.called("register_monitoring")[0].input)
+    start = parse_start(json.dumps(request))
+    message = parse_decision(json.dumps(dict(application_id=LOAN, decision=decision)))
+    assert start and start.application_id == LOAN and message
+    _, trace = drive(start_payload(start), acts, [("event", {**decision, "currency": "KRW"}),
+                     ("event", message.decision)], start=now,
+                     on_save=lambda doc: acts["save_document"]({"container": "applications", "document": doc}))
+    registration = deepcopy(trace.called("register_monitoring")[0].payload)
     deps.store.docs.pop((LOANS, LOAN))
     deps.store.etags.pop((LOANS, LOAN), None)
     saved = deps.store.read("applications", LOAN, LOAN)
@@ -846,22 +838,22 @@ def usd_registration(run_journey, substitutions=None, ratio=None, seller="seller
     return deps, outbox, registration, meta
 
 
-def test_register_usd_loan_stores_approval_basis(run_journey):
-    deps, _, registration, _ = usd_registration(run_journey, substitutions=["S003"], ratio=0.99)
+def test_register_usd_loan_stores_approval_basis():
+    deps, _, registration, _ = usd_registration(substitutions=["S003"], ratio=0.99)
     assert register_monitoring(deps, registration) == {"loan_id": LOAN}
     doc = loan(deps)
     assert doc["approval_basis"] == [{"code": "S003", "metric": "recon_ratio", "approved": 0.99, "floor": 0.95}]
     assert "approval_basis" not in doc["baseline"] and doc["monitoring"] is None
 
 
-def test_register_v1_usd_loan_has_empty_basis(run_journey):
-    deps, _, registration, _ = usd_registration(run_journey, substitutions=[])
+def test_register_v1_usd_loan_has_empty_basis():
+    deps, _, registration, _ = usd_registration(substitutions=[])
     register_monitoring(deps, registration)
     assert loan(deps)["approval_basis"] == []
 
 
-def test_usd_monitoring_consent_includes_marketplace(run_journey):
-    deps, _, registration, meta = usd_registration(run_journey, seller="seller-bakery-20")
+def test_usd_monitoring_consent_includes_marketplace():
+    deps, _, registration, meta = usd_registration(seller="seller-bakery-20")
     register_monitoring(deps, registration)
     assert replay(deps, **meta)["replay_id"]
     doc = loan(deps)
@@ -873,8 +865,8 @@ def test_usd_monitoring_consent_includes_marketplace(run_journey):
     assert mon["market"] == "ok"
 
 
-def test_market_flow_failure_keeps_replaying(run_journey, monkeypatch, caplog):
-    deps, outbox, registration, meta = usd_registration(run_journey, seller="seller-bakery-20")
+def test_market_flow_failure_keeps_replaying(monkeypatch, caplog):
+    deps, outbox, registration, meta = usd_registration(seller="seller-bakery-20")
     register_monitoring(deps, registration)
     fetch = deps.mock.fetch
     sentinel = "SYNTHETIC-PRIVATE-MARKET-VALUE"
@@ -892,9 +884,9 @@ def test_market_flow_failure_keeps_replaying(run_journey, monkeypatch, caplog):
     assert caplog.text.count("저장된 마켓 흐름 없음") == 1
 
 
-def test_usd_week_entry_records_both_tracks(run_journey):
+def test_usd_week_entry_records_both_tracks():
 
-    deps, outbox, registration, meta = usd_registration(run_journey)
+    deps, outbox, registration, meta = usd_registration()
     register_monitoring(deps, registration)
     assert replay(deps, **meta)["replay_id"]
     pump(deps, outbox)
@@ -904,8 +896,8 @@ def test_usd_week_entry_records_both_tracks(run_journey):
     assert week["basis"] == loan(deps)["approval_basis"]
 
 
-def test_replay_restart_keeps_approval_basis(run_journey):
-    deps, _, registration, meta = usd_registration(run_journey, substitutions=["S003"], ratio=0.99)
+def test_replay_restart_keeps_approval_basis():
+    deps, _, registration, meta = usd_registration(substitutions=["S003"], ratio=0.99)
     register_monitoring(deps, registration)
     basis = loan(deps)["approval_basis"]
     assert basis
@@ -932,8 +924,8 @@ def finish_usd(deps, outbox, meta, rid):
     assert loan(deps)["monitoring"]["status"] == "completed"
 
 
-def usd_watch_replay(run_journey, seller, agents):
-    deps, outbox, registration, meta = usd_registration(run_journey, seller=seller)
+def usd_watch_replay(seller, agents):
+    deps, outbox, registration, meta = usd_registration(seller=seller)
     register_monitoring(deps, registration)
     deps = replace(deps, agents=agents)
     rid = replay(deps, **meta)["replay_id"]
@@ -956,9 +948,9 @@ def ew_contacts_in(deps, rid, week):
     return [c for c in contacts(deps, rid) if c["by"] == "early_warning" and row["start"] <= c["on"] <= row["end"]]
 
 
-def test_usd_watch_journal_and_alerts(run_journey):
+def test_usd_watch_journal_and_alerts():
     agents = StageAgents()
-    deps, outbox, rid, mon = usd_watch_replay(run_journey, "seller-dailylook-01", agents)
+    deps, outbox, rid, mon = usd_watch_replay("seller-dailylook-01", agents)
     weeks = mon["weeks"]
     assert [w["week"] for w in weeks] == list(range(1, WEEKS + 1)) and all(w["watch"] for w in weeks)
     stages = [s for s, _ in ladder(mon)]
@@ -978,9 +970,9 @@ def test_usd_watch_journal_and_alerts(run_journey):
     assert mon["watch"]["stages"] == [w["watch"]["stage"] for w in weeks]
 
 
-def test_usd_gearstore_resolves_without_escalation(run_journey):
+def test_usd_gearstore_resolves_without_escalation():
     agents = StageAgents()
-    deps, _, rid, mon = usd_watch_replay(run_journey, "seller-gearstore-06", agents)
+    deps, _, rid, mon = usd_watch_replay("seller-gearstore-06", agents)
     assert [s for s, _ in ladder(mon)] == ["watch", "medium", "resolved"]
     assert alerts(deps) and any(w["watch"]["kind"] == "resolved_quiet" for w in mon["weeks"])
     assert not [c for c in contacts(deps, rid) if c["ref"] in (f"{rid}-s1", f"{rid}-s2")]
@@ -988,9 +980,9 @@ def test_usd_gearstore_resolves_without_escalation(run_journey):
     assert agents.calls <= 8
 
 
-def test_usd_cause_update_keeps_alert_id_and_does_not_republish(run_journey, monkeypatch):
+def test_usd_cause_update_keeps_alert_id_and_does_not_republish(monkeypatch):
     # 장면마다 원인 후보가 하나뿐이라(dailylook은 sales_slump) 첫 경보가 다른 원인으로 저장된 것처럼 꾸민다.
-    deps, outbox, registration, meta = usd_registration(run_journey, seller="seller-dailylook-01")
+    deps, outbox, registration, meta = usd_registration(seller="seller-dailylook-01")
     register_monitoring(deps, registration)
     agents = StageAgents()
     deps = replace(deps, agents=agents)
@@ -1019,8 +1011,8 @@ def test_usd_cause_update_keeps_alert_id_and_does_not_republish(run_journey, mon
     assert agents.calls <= 10
 
 
-def test_usd_agents_disabled_still_escalates(run_journey):
-    deps, _, rid, mon = usd_watch_replay(run_journey, "seller-dailylook-01", None)
+def test_usd_agents_disabled_still_escalates():
+    deps, _, rid, mon = usd_watch_replay("seller-dailylook-01", None)
     called = [w["watch"] for w in mon["weeks"] if w["watch"]["agent"] is not None]
     assert called and all(line["agent"] == "fallback" for line in called)
     assert [s for s, _ in ladder(mon)][:3] == ["watch", "medium", "high"]
@@ -1029,8 +1021,8 @@ def test_usd_agents_disabled_still_escalates(run_journey):
     assert (s1["on"], s1["status"]) == (first_high["row"]["end"], "sent")
 
 
-def test_usd_watch_retry_does_not_duplicate_alert(run_journey, monkeypatch):
-    deps, _, registration, meta = usd_registration(run_journey, seller="seller-dailylook-01")
+def test_usd_watch_retry_does_not_duplicate_alert(monkeypatch):
+    deps, _, registration, meta = usd_registration(seller="seller-dailylook-01")
     register_monitoring(deps, registration)
     agents = StageAgents()
     deps = replace(deps, agents=agents)
@@ -1064,8 +1056,8 @@ def test_usd_watch_retry_does_not_duplicate_alert(run_journey, monkeypatch):
 
 
 @pytest.mark.parametrize("stage_sent", ["stage1", "stage2"])
-def test_usd_high_week_retry_does_not_duplicate_alert_or_outreach(run_journey, monkeypatch, stage_sent):
-    deps, _, registration, meta = usd_registration(run_journey, seller="seller-dailylook-01")
+def test_usd_high_week_retry_does_not_duplicate_alert_or_outreach(monkeypatch, stage_sent):
+    deps, _, registration, meta = usd_registration(seller="seller-dailylook-01")
     register_monitoring(deps, registration)
     deps = replace(deps, agents=StageAgents())
     rid = replay(deps, **meta)["replay_id"]
@@ -1097,9 +1089,9 @@ def test_usd_high_week_retry_does_not_duplicate_alert_or_outreach(run_journey, m
     assert len(set(mon["alert_ids"])) == len(mon["alert_ids"])
 
 
-def test_usd_replay_without_watch_key_resumes_from_resume_week(run_journey):
+def test_usd_replay_without_watch_key_resumes_from_resume_week():
     # 이 브랜치 이전에 시작한 USD 재생 문서에는 monitoring.watch가 없다. 이어 처리하면 그 주부터 사건 상태를 새로 시작한다.
-    deps, _, registration, meta = usd_registration(run_journey, seller="seller-dailylook-01")
+    deps, _, registration, meta = usd_registration(seller="seller-dailylook-01")
     register_monitoring(deps, registration)
     deps = replace(deps, agents=StageAgents())
     rid = replay(deps, **meta)["replay_id"]
@@ -1131,8 +1123,8 @@ def test_usd_recent_alert_is_the_open_incidents_own(mock_app):
     assert recent(deps, doc(None), LOAN) is None
 
 
-def test_replay_restart_resets_watch(run_journey):
-    deps, _, registration, meta = usd_registration(run_journey, seller="seller-bakery-20")
+def test_replay_restart_resets_watch():
+    deps, _, registration, meta = usd_registration(seller="seller-bakery-20")
     register_monitoring(deps, registration)
     first = replay(deps, **meta)["replay_id"]
     doc = loan(deps)
@@ -1143,8 +1135,8 @@ def test_replay_restart_resets_watch(run_journey):
     assert loan(deps)["monitoring"]["watch"] == new_watch()
 
 
-def test_market_reader_returns_stored_flow_or_none(run_journey):
-    deps, _, registration, meta = usd_registration(run_journey, seller="seller-bakery-20")
+def test_market_reader_returns_stored_flow_or_none():
+    deps, _, registration, meta = usd_registration(seller="seller-bakery-20")
     register_monitoring(deps, registration)
     replay(deps, **meta)
     mon = loan(deps)["monitoring"]
@@ -1288,8 +1280,6 @@ def test_manual_resume_rechecks_after_acceptance_before_publishing(mock_app, mon
 
 @pytest.mark.parametrize("fault", ["guard", "stop", "send_accepted", "processed_before_retry"])
 def test_resume_queue_redelivery_recovers_only_its_pending_week(mock_app, monkeypatch, fault):
-    import azure.functions as func
-    import function_app
     from journey.consent import delete_consent_data
     from tests.orchestrator.test_consent_lifecycle import MemoryRaw as DeletableRaw, end
 
@@ -1299,10 +1289,9 @@ def test_resume_queue_redelivery_recovers_only_its_pending_week(mock_app, monkey
     rid = replay(deps)["replay_id"]
     pump(deps, outbox)
     settle_holds(deps)
-    monkeypatch.setattr(function_app, "deps", lambda: deps)
     def deliver(mid="original", replay_id=rid, **fields):
         body = json.dumps(dict(USD, loan_id=LOAN, action="resume", replay_id=replay_id, **fields))
-        function_app.monitoring_replay(func.QueueMessage(id=mid, body=body))
+        handle_replay(deps, body, command_id=mid)
 
     resume = monitoring_module.resume_replay
     before = len(flows(outbox))
@@ -1684,8 +1673,18 @@ def test_legacy_pause_alert_id_still_promotes(mock_app):
     assert loan(deps)["monitoring"]["status"] == "awaiting_resume"
 
 
+def commands(deps):
+    """inbox(consent_commands)에 쓴 동의 명령(쓴 순서)."""
+    return [d["command"] for (c, _), d in deps.store.docs.items() if c == INBOX_CONTAINER]
+
+
+def clear_commands(deps):
+    for key in [k for k in deps.store.docs if k[0] == INBOX_CONTAINER]:
+        del deps.store.docs[key]
+
+
 def purpose_ends(deps):
-    return [m for q, m in deps.queue.sent if q == "consent-commands" and m["action"] == "purpose_end"]
+    return [m for m in commands(deps) if m["action"] == "purpose_end"]
 
 
 def consent_ids(deps):
@@ -1800,7 +1799,7 @@ def test_settle_payoff_twice_sends_once(mock_app):
     doc = loan(deps)
     doc.pop("repaid_at")
     deps.store.upsert(LOANS, doc)
-    deps.queue.sent.clear()
+    clear_commands(deps)
     assert _settle_payoff(deps, LOAN) is True
     assert len(purpose_ends(deps)) == 1
     assert _settle_payoff(deps, LOAN) is False  # 동의는 아직 granted(큐 미처리)여도 repaid_at이 막는다
@@ -1818,7 +1817,7 @@ def test_payoff_without_monitoring_consent_ids_uses_current(mock_app):
     for key in ("repaid_at", "monitoring_consent_ids"):
         doc.pop(key)
     deps.store.upsert(LOANS, doc)
-    deps.queue.sent.clear()
+    clear_commands(deps)
     assert _settle_payoff(deps, LOAN) is True
     assert sorted(m["consent_id"] for m in purpose_ends(deps)) == sorted([underwriting["consent_id"], legacy])
 
@@ -1833,15 +1832,15 @@ def test_payoff_ends_earlier_replays_consents_and_survives_one_send_failure(mock
     doc = loan(deps)
     doc.pop("repaid_at")
     deps.store.upsert(LOANS, doc)
-    deps.queue.sent.clear()
-    send = deps.queue.send
+    clear_commands(deps)
+    send = deps.store.create_if_absent
 
-    def flaky(queue, message):
-        if message.get("consent_id") == first:
+    def flaky(container, document):
+        if document["consent_id"] == first:
             raise RuntimeError("queue down")
-        send(queue, message)
+        send(container, document)
 
-    monkeypatch.setattr(deps.queue, "send", flaky)
+    monkeypatch.setattr(deps.store, "create_if_absent", flaky)
     assert _settle_payoff(deps, LOAN) is True
     assert sorted(m["consent_id"] for m in purpose_ends(deps)) == sorted([underwriting["consent_id"], second])
     assert "상환 완료 목적 종료 명령 실패" in caplog.text
@@ -1850,7 +1849,7 @@ def test_payoff_ends_earlier_replays_consents_and_survives_one_send_failure(mock
     pending = deps.store.read("consents", first, first)["purpose_end_pending"]
     assert pending == {"purpose": "loan_repaid", "requested_by": "system:monitoring",
                        "delete_at": (NOW + timedelta(days=30)).isoformat()}
-    monkeypatch.setattr(deps.queue, "send", send)
+    monkeypatch.setattr(deps.store, "create_if_absent", send)
     later = replace(deps, clock=lambda: NOW + timedelta(days=1))
     sweep_raw_repairs(later)
     sweep_raw_repairs(later)
@@ -1956,7 +1955,7 @@ def test_payoff_checkpoint_redelivery_only_retries_settlement(mock_app, monkeypa
                    weeks=mon["weeks"][:paused_week])
         deps.store.upsert(LOANS, doc)
         payload.update(action="resume", replay_id=rid, paused_week=paused_week)
-    deps.queue.sent.clear()
+    clear_commands(deps)
     requested = NOW + timedelta(hours=2)
     deps = replace(deps, clock=lambda: requested)
     deadline = requested + timedelta(days=30)
@@ -2108,7 +2107,7 @@ def test_resume_to_completion_survives_payoff_conflict(mock_app, monkeypatch, ca
     doc.pop("repaid_at")
     doc["monitoring"].update(status="awaiting_resume", paused_week=WEEKS)
     deps.store.upsert(LOANS, doc)
-    deps.queue.sent.clear()
+    clear_commands(deps)
     body = json.dumps({**USD, "loan_id": LOAN, "action": "resume", "replay_id": rid})
     with monkeypatch.context() as patch:
         refuse_repaid_writes(patch, deps)
@@ -2197,9 +2196,11 @@ def test_unknown_loan_and_bad_messages(mock_app):
 def test_replay_does_not_schedule_another_consent_lifecycle(mock_app):
     deps = make_deps(mock_app)
     underwriting = approved_loan(deps)
+    uw = underwriting["consent_id"]
+    before = deps.store.read("consents", uw, uw)["lifecycle"]
     replay(deps)
-    scheduled = [m["consent_id"] for q, m in deps.queue.sent if q == "consent-lifecycle"]
-    assert scheduled == [underwriting["consent_id"]]
+    scheduled = [i for (c, i), d in deps.store.docs.items() if c == "consents" and d.get("lifecycle")]
+    assert scheduled == [uw] and deps.store.read("consents", uw, uw)["lifecycle"] == before
 
 
 def test_replay_refused_after_underwriting_consent_ended(mock_app):
@@ -2209,7 +2210,7 @@ def test_replay_refused_after_underwriting_consent_ended(mock_app):
     deps.store.upsert("consents", {**doc, "status": "expired"})
     assert replay(deps) is None
     assert loan(deps)["monitoring"] is None
-    assert len(deps.queue.sent) == 1
+    assert not deps.queue.sent and not commands(deps)
 
 
 def paused_inline(mock_app):

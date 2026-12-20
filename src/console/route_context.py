@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from agents.pretranslate import RawScope
 from console.auth import Principal, verify_csrf
 from console.customer import parse_requested_usd_cents
+from console.i18n import _
 from console.monitoring import MonitoringStore
 from console.ops import OpsStore
 from console.privacy import PrivacyStore
@@ -35,6 +36,8 @@ MAX_CHAT_BYTES = 128 * 1024
 CSRF_HEADER = "X-CSRF-Token"
 mt_log = logging.getLogger("console.translate")
 LIST_LIMIT = 50
+# 홈 통계가 읽는 최신 신청 상한. 넘으면 화면이 "최근 N건 기준"으로 표시한다.
+STATUS_LIMIT = 5000
 DEMO_APPLICANTS = USD_SCENE_SELLER_IDS
 # 업체 선택·새 신청 목록에는 심사·사후 시연 장면이 있는 업체만 보인다. 나머지도 직접 주소와 신청 검증에서는 받는다.
 SCENE_APPLICANTS = tuple(a for a in DEMO_APPLICANTS if a in {
@@ -68,6 +71,13 @@ class ApplicationStore(Protocol):
 
 class QueueSender(Protocol):
     def send(self, queue: str, message: dict[str, Any]) -> None: ...
+
+
+class Paused(HTTPException):
+    """일시정지(Service Bus 꺼짐) 중 쓰기 요청. 동의 명령은 inbox에 남기므로 예외다(스펙 5.5b)."""
+
+    def __init__(self) -> None:
+        super().__init__(503, _("The system is paused. Please try again later."))
 
 
 class TranslationReader(Protocol):

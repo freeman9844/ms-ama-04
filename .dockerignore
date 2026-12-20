@@ -2,17 +2,17 @@
 .venv
 .azure
 .pytest_cache
-**/__pycache__
-**/*.pyc
 docs
 infra
 tests
 src/orchestrator
-# 심사역 콘솔 이미지는 journey 모델·검증만 씁니다(src/console/Dockerfile).
-!src/orchestrator/journey/__init__.py
-!src/orchestrator/journey/models.py
-!src/orchestrator/journey/validation.py
+# 워커 런타임 이미지(src/runtime/Dockerfile)는 journey 패키지 전체를 씁니다. 나머지 orchestrator 파일은 뺍니다.
+# 심사역 콘솔 이미지(src/console/Dockerfile)는 그중 모델·검증 파일만 COPY합니다.
+!src/orchestrator/journey
 src/ops
 # 일회성 KRW 삭제 Job 이미지(src/ops/Dockerfile.purge)
 !src/ops/__init__.py
 !src/ops/purge_krw.py
+# 예외(!)로 되살린 디렉터리 안의 캐시도 뺍니다. 마지막 일치가 이기므로 맨 끝에 둡니다.
+**/__pycache__
+**/*.pyc

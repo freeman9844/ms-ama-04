@@ -136,3 +136,5 @@ resource workbook 'Microsoft.Insights/workbooks@2023-06-01' = {
 }
 
 output workbookId string = workbook.id
+// Service Bus DLQ 경보가 같은 수신자에게 보냅니다. 이메일이 없으면 빈 값입니다.
+output actionGroupId string = hasEmail ? group.id : ''

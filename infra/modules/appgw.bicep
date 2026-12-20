@@ -159,6 +159,26 @@ resource gateway 'Microsoft.Network/applicationGateways@2024-05-01' = if (deploy
         }
       }
     ]
+    // 클라이언트가 보낸 X-Forwarded-For를 게이트웨이가 본 주소로 덮어씁니다. 콘솔 로그인 시도 제한이 첫 주소를 쓰므로,
+    // 덮어쓰지 않으면 클라이언트가 머리글을 바꿔 가며 제한을 피할 수 있습니다.
+    rewriteRuleSets: [
+      {
+        name: 'client-ip'
+        properties: {
+          rewriteRules: [
+            {
+              name: 'set-x-forwarded-for'
+              ruleSequence: 100
+              conditions: []
+              actionSet: {
+                requestHeaderConfigurations: [ { headerName: 'X-Forwarded-For', headerValue: '{var_client_ip}' } ]
+                responseHeaderConfigurations: []
+              }
+            }
+          ]
+        }
+      }
+    ]
     redirectConfigurations: [
       {
         name: 'http-to-https'
@@ -179,6 +199,7 @@ resource gateway 'Microsoft.Network/applicationGateways@2024-05-01' = if (deploy
           httpListener: { id: resourceId('${gatewayType}/httpListeners', name, 'https') }
           backendAddressPool: { id: resourceId('${gatewayType}/backendAddressPools', name, 'console') }
           backendHttpSettings: { id: resourceId('${gatewayType}/backendHttpSettingsCollection', name, 'console-https') }
+          rewriteRuleSet: { id: resourceId('${gatewayType}/rewriteRuleSets', name, 'client-ip') }
         }
       }
       {

@@ -33,26 +33,21 @@ REPLAY_GUARD = timedelta(minutes=30)
 CONSENT_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9-]{0,63}$"
 GRIEVANCE_ID_PATTERN = r"^grv-[a-z0-9]{6,32}$"
 RENEWAL_NOTICE_DAYS = 7
-# Durable timer는 한 번에 최대 6일까지만 건다(긴 대기는 나눠서 반복).
-MAX_TIMER = timedelta(days=6)
-WITHDRAWN_EVENT = "consent_withdrawn"
 GRIEVANCE_TEXT_MAX = 1000
 # 목적이 끝난(거절·결정 없이 종료·실패·상환 완료) 동의는 이 유예 뒤에 원천 데이터를 지운다.
 PURPOSE_END_GRACE_DAYS = 30
 PurposeEnd = Literal["declined", "closed_no_decision", "failed", "loan_repaid"]
 
 
-def lifecycle_instance(consent_id: str) -> str:
-    return f"consent-{consent_id}"
-
-
 def renewal_at(expires_at: datetime) -> datetime:
     return expires_at - timedelta(days=RENEWAL_NOTICE_DAYS)
 
 
-def next_wake(now: datetime, target: datetime) -> datetime:
-    """target까지 남은 대기를 MAX_TIMER 단위로 자른 다음 깨어날 시각."""
-    return max(now, min(target, now + MAX_TIMER))
+def new_lifecycle(expires_at: datetime) -> dict[str, Any]:
+    """새 동의의 수명주기(consents.lifecycle). 갱신 안내 시각에 처음 깨어난다."""
+    renewal = renewal_at(expires_at).isoformat()
+    return {"state": "waiting", "expires_at": expires_at.isoformat(), "renewal_at": renewal, "wake_at": renewal,
+            "reminded": False, "purposed": False, "purpose_by": None, "delete_at": None, "ended": None}
 
 
 # 대기 항목(추심 승인·고객 응답·플랜 변경 승인·재조정 결정)으로 멈춘 재생. 새 재생(start)이 이 재생을 덮지 않게 막는다.
@@ -306,28 +301,6 @@ OFFICER_MESSAGE: TypeAdapter[
 )
 
 
-class LifecycleStart(BaseModel):
-    """consent-lifecycle 큐 메시지이자 consent_lifecycle 오케스트레이션 입력.
-
-    initial은 수명주기 인스턴스가 없는 동의(P5b 이전 동의)에 명령이 왔을 때 바로 처리할 동작이다.
-    initial이 purpose_end면 delete_at(유예 뒤 삭제 시각)이 있어야 한다.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    consent_id: str = Field(pattern=CONSENT_ID_PATTERN)
-    expires_at: AwareDatetime
-    initial: Literal["revoke", "expire_now", "remind_now", "purpose_end"] | None = None
-    requested_by: str = Field(default="system", min_length=1, max_length=64)
-    delete_at: AwareDatetime | None = None
-
-    @model_validator(mode="after")
-    def _delete_at_with_purpose_end(self) -> "LifecycleStart":
-        if (self.initial == "purpose_end") != (self.delete_at is not None):
-            raise ValueError("delete_at is required only for purpose_end")
-        return self
-
-
 class ConsentCommand(BaseModel):
     """consent-commands 큐 메시지. 차주 철회, 데모 버튼(지금 만료, 갱신 안내), 목적 종료(유예 뒤 삭제)."""
 
@@ -349,10 +322,6 @@ class ConsentCommand(BaseModel):
 
 
 class UsdConsentCommand(ConsentCommand, UsdProduct):
-    pass
-
-
-class UsdLifecycleStart(LifecycleStart, UsdProduct):
     pass
 
 

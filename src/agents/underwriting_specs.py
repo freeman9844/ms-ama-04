@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from agents.agent_session import _fn
 from agents.classify import Category
 from agents.runtime import CONTAINER_TEMPLATE, AgentSpec
+from agents.sandbox import CODE_RUNTIMES as CODE_RUNTIMES
 from shared.contracts import EVIDENCE_ID_PATTERN, Recommendation
 
 ANALYST_AGENT = "underwriting-analyst"
@@ -71,6 +72,22 @@ ANALYST_TOOLS: tuple[dict[str, Any], ...] = (
     ),
     {"type": "code_interpreter", "container": CONTAINER_TEMPLATE},
 )
+# ANALYST_CODE_RUNTIME=sandbox에서 code_interpreter 자리에 들어가는 함수 도구(Container Apps Sandbox 실행).
+RUN_PYTHON_TOOL = _fn(
+    "run_python",
+    "Run a short Python 3 script in an isolated sandbox and read its stdout, stderr "
+    "and exit code. Use it only to compute over values returned by other tools.",
+    {"code": {"type": "string"}},
+)
+
+
+def analyst_tools(runtime: str) -> tuple[dict[str, Any], ...]:
+    if runtime == "foundry":
+        return ANALYST_TOOLS
+    if runtime == "sandbox":
+        return tuple(RUN_PYTHON_TOOL if t.get("type") == "code_interpreter" else t for t in ANALYST_TOOLS)
+    raise ValueError(f"Unknown analyst code runtime: {runtime}")
+
 
 _CLAIM_SCHEMA = {
     "type": "object",
@@ -226,12 +243,12 @@ class ReviewerOutput(_Model):
     check_verdicts: list[CheckVerdict]
 
 
-def analyst_spec(model: str) -> AgentSpec:
+def analyst_spec(model: str, code_runtime: str = "foundry") -> AgentSpec:
     return AgentSpec(
         name=ANALYST_AGENT,
         model=model,
         instructions=ANALYST_INSTRUCTIONS,
-        tools=ANALYST_TOOLS,
+        tools=analyst_tools(code_runtime),
         output_name="analyst_draft",
         output_schema=ANALYST_OUTPUT_SCHEMA,
         output_model=AnalystDraft,

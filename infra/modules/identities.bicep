@@ -1,10 +1,42 @@
-// 워크로드별 사용자 할당 관리 ID. 오케스트레이터(Functions), 앱(Container Apps), smoke Job, 심사역 콘솔, 평가 Job, 운영 지표 Job, App Gateway.
+// 워크로드별 사용자 할당 관리 ID. Service Bus 워커 역할별(5개)·job-wake, 앱(Container Apps), smoke Job, 심사역 콘솔, 평가 Job,
+// 운영 지표 Job, KEDA 스케일러, App Gateway.
 param names object
 param location string
 param tags object
 
-resource orchestrator 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
-  name: names.orchestrator
+// Service Bus 워커는 역할마다 ID를 따로 둡니다. 데이터 권한은 같고, Service Bus 권한만 역할이 쓰는 큐·토픽·구독으로 좁힙니다.
+resource wkJourney 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: names.wkJourney
+  location: location
+  tags: tags
+}
+
+resource wkAssemble 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: names.wkAssemble
+  location: location
+  tags: tags
+}
+
+resource wkAssess 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: names.wkAssess
+  location: location
+  tags: tags
+}
+
+resource wkConsent 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: names.wkConsent
+  location: location
+  tags: tags
+}
+
+resource wkMonitoring 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: names.wkMonitoring
+  location: location
+  tags: tags
+}
+
+resource wake 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: names.wake
   location: location
   tags: tags
 }
@@ -48,6 +80,14 @@ resource ops 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   tags: tags
 }
 
+// KEDA Service Bus 스케일러는 큐 런타임 지표를 읽으려면 Manage(Data Owner)가 필요합니다.
+// 워커 컨테이너가 이 토큰을 얻지 못하도록 스케일 규칙 전용으로만 붙입니다(identitySettings lifecycle None).
+resource keda 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: names.keda
+  location: location
+  tags: tags
+}
+
 // App Gateway는 Key Vault의 TLS 인증서 비밀만 읽습니다.
 resource appgw 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   name: names.appgw
@@ -55,9 +95,24 @@ resource appgw 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   tags: tags
 }
 
-output orchestratorId string = orchestrator.id
-output orchestratorPrincipalId string = orchestrator.properties.principalId
-output orchestratorClientId string = orchestrator.properties.clientId
+output wkJourneyId string = wkJourney.id
+output wkJourneyPrincipalId string = wkJourney.properties.principalId
+output wkJourneyClientId string = wkJourney.properties.clientId
+output wkAssembleId string = wkAssemble.id
+output wkAssemblePrincipalId string = wkAssemble.properties.principalId
+output wkAssembleClientId string = wkAssemble.properties.clientId
+output wkAssessId string = wkAssess.id
+output wkAssessPrincipalId string = wkAssess.properties.principalId
+output wkAssessClientId string = wkAssess.properties.clientId
+output wkConsentId string = wkConsent.id
+output wkConsentPrincipalId string = wkConsent.properties.principalId
+output wkConsentClientId string = wkConsent.properties.clientId
+output wkMonitoringId string = wkMonitoring.id
+output wkMonitoringPrincipalId string = wkMonitoring.properties.principalId
+output wkMonitoringClientId string = wkMonitoring.properties.clientId
+output wakeId string = wake.id
+output wakePrincipalId string = wake.properties.principalId
+output wakeClientId string = wake.properties.clientId
 output appsId string = apps.id
 output appsPrincipalId string = apps.properties.principalId
 output appsClientId string = apps.properties.clientId
@@ -76,5 +131,7 @@ output evalClientId string = eval.properties.clientId
 output opsId string = ops.id
 output opsPrincipalId string = ops.properties.principalId
 output opsClientId string = ops.properties.clientId
+output kedaId string = keda.id
+output kedaPrincipalId string = keda.properties.principalId
 output appgwId string = appgw.id
 output appgwPrincipalId string = appgw.properties.principalId

@@ -137,6 +137,15 @@ def test_home_lists_latest_20_but_counts_every_application(env, make_usd_doc):
     assert page.count('<a href="/applications/app-') == 20
     assert "32건" in page and "승인 31 · 거절 0" in page
     assert client.get("/applications/rows", headers=AUDITOR_H).text.count('<a href="/applications/app-') == 20
+    assert "모든 채널 포함" in page and "최근 5000건 기준" not in page
+
+
+def test_home_counts_say_latest_n_when_status_rows_hit_the_cap(env, make_usd_doc, monkeypatch):
+    client, _ = env
+    monkeypatch.setattr("console.application_routes.STATUS_LIMIT", 2)
+    client.app.state.deps.store.docs["app-2"] = make_usd_doc(id="app-2", application_id="app-2")
+    page = client.get("/", headers=AUDITOR_H).text
+    assert "최근 2건 기준" in page and "모든 채널 포함" not in page
 
 
 def test_officer_sees_restored_names_and_decision_form(env):
@@ -441,8 +450,18 @@ def login_env(make_usd_doc, usd_raw, key):
     return client, now
 
 
-def login(client, **fields):
-    return client.post("/login", data={"username": "demo.officer", "password": "x", "next": "/"} | fields)
+def login_token(client):
+    page = client.get("/login").text
+    return re.search(r'name="login_csrf" value="([0-9a-f]{64})"', page).group(1)
+
+
+def login(client, headers=None, **fields):
+    form = {"username": "demo.officer", "password": "x", "next": "/", "login_csrf": login_token(client)}
+    return client.post("/login", data=form | fields, headers=headers)
+
+
+def no_session_cookie(resp):
+    return "ama_demo_session" not in resp.headers.get("set-cookie", "")
 
 
 def test_demo_login_redirects_pages_to_login_with_next(login_env):
@@ -469,7 +488,31 @@ def test_demo_login_sets_cookie_and_returns_to_next(login_env):
     for attr in ("HttpOnly", "Secure", "SameSite=lax", "Path=/", "Max-Age=28800"):
         assert attr.lower() in cookie.lower()
     page = client.get("/")
-    assert page.status_code == 200 and 'href="/logout"' in page.text and "/.auth/logout" not in page.text
+    assert page.status_code == 200 and 'action="/logout"' in page.text and "/.auth/logout" not in page.text
+
+
+def test_demo_login_page_sets_strict_login_csrf_cookie(login_env):
+    client, _ = login_env
+    cookie = client.get("/login").headers["set-cookie"]
+    assert cookie.startswith("ama_login_csrf=")
+    for attr in ("HttpOnly", "Secure", "SameSite=strict", "Path=/login"):
+        assert attr.lower() in cookie.lower()
+
+
+@pytest.mark.parametrize("tamper", ["missing", "bad_token", "no_cookie"])
+def test_demo_login_rejects_cross_site_post(login_env, tamper):
+    # 로그인 CSRF: 다른 사이트가 보낸 로그인 POST는 로그인 화면이 심은 쿠키와 폼 토큰이 짝을 이루지 않는다.
+    client, _ = login_env
+    form = {"username": "demo.officer", "password": "x", "next": "/", "login_csrf": login_token(client)}
+    if tamper == "missing":
+        form.pop("login_csrf")
+    elif tamper == "bad_token":
+        form["login_csrf"] = "0" * 64
+    else:
+        client.cookies.delete("ama_login_csrf")
+    resp = client.post("/login", data=form)
+    assert resp.status_code == 403 and "로그인 화면이 만료되었습니다" in resp.text
+    assert no_session_cookie(resp)
 
 
 @pytest.mark.parametrize("fields", [{"username": "someone"}, {"password": ""}])
@@ -477,7 +520,7 @@ def test_demo_login_rejects_wrong_input(login_env, fields):
     client, _ = login_env
     resp = login(client, **fields)
     assert resp.status_code == 422 and "아이디 또는 비밀번호가 올바르지 않습니다." in resp.text
-    assert "set-cookie" not in resp.headers
+    assert no_session_cookie(resp)
 
 
 def test_demo_login_ignores_external_next(login_env):
@@ -515,9 +558,18 @@ def test_demo_login_post_without_session_is_401(login_env):
 def test_demo_logout_clears_cookie(login_env):
     client, _ = login_env
     login(client)
-    resp = client.get("/logout")
+    resp = client.post("/logout", data={"csrf": csrf(client, {})})
     assert resp.status_code == 303 and resp.headers["location"] == "/login"
     assert client.get("/").status_code == 303
+
+
+def test_demo_logout_needs_post_with_csrf(login_env):
+    # 다른 사이트의 링크·이미지로 강제 로그아웃시키지 못하게 GET은 받지 않고, POST도 CSRF 토큰이 있어야 한다.
+    client, _ = login_env
+    login(client)
+    assert client.get("/logout").status_code == 405
+    assert client.post("/logout", data={"csrf": "0" * 64}).status_code == 403
+    assert client.get("/").status_code == 200
 
 
 def test_demo_login_leaves_customer_and_health_open(login_env):
@@ -546,7 +598,7 @@ def test_demo_password_required_when_configured(make_usd_doc, usd_raw, key):
     assert 'value="demo"' not in page and "데모 비밀번호는 운영자에게 받으세요." in page
     for wrong in ("x", "demo", pw[:-1], pw + "x", ""):
         resp = login(client, password=wrong)
-        assert resp.status_code == 422 and "set-cookie" not in resp.headers
+        assert resp.status_code == 422 and no_session_cookie(resp)
     assert client.get("/").status_code == 303
     for path in ("/apply", "/borrower"):  # 고객 화면도 비밀번호 없이 열리면 안 됩니다.
         assert client.get(path).headers["location"].startswith("/login?next=")
@@ -560,24 +612,22 @@ def test_demo_password_required_when_configured(make_usd_doc, usd_raw, key):
 def test_login_routes_absent_when_demo_login_off(env, demo_env):
     for client, headers in ((env[0], OFFICER), (demo_env[0], {})):
         assert client.get("/login").status_code == 404
-        assert client.get("/logout").status_code == 404
-        assert 'href="/logout"' not in client.get("/", headers=headers).text
+        assert client.post("/logout").status_code == 404
+        assert 'action="/logout"' not in client.get("/", headers=headers).text
 
 
 def test_demo_login_limits_failed_attempts_per_client(login_env):
     # 데모 비밀번호 대입 방지: 같은 클라이언트(App Gateway가 넘긴 X-Forwarded-For 첫 주소)의 실패가 10분에 10번이면 막는다.
     client, now = login_env
     attacker = {"X-Forwarded-For": "203.0.113.7:51000, 10.0.0.4"}
-    form = {"username": "demo.officer", "password": "", "next": "/"}
     for _ in range(10):
-        assert client.post("/login", data=form, headers=attacker).status_code == 422
-    blocked = client.post("/login", data=form | {"password": "x"}, headers=attacker)
+        assert login(client, headers=attacker, password="").status_code == 422
+    blocked = login(client, headers=attacker)
     assert blocked.status_code == 429 and "로그인 시도가 너무 많습니다" in blocked.text
-    assert "set-cookie" not in blocked.headers
-    assert client.post("/login", data=form | {"password": "x"},
-                       headers={"X-Forwarded-For": "198.51.100.2"}).status_code == 303
+    assert no_session_cookie(blocked)
+    assert login(client, headers={"X-Forwarded-For": "198.51.100.2"}).status_code == 303
     now["t"] += timedelta(minutes=10)
-    assert client.post("/login", data=form | {"password": "x"}, headers=attacker).status_code == 303
+    assert login(client, headers=attacker).status_code == 303
 
 
 def test_demo_session_ends_when_demo_password_changes(make_usd_doc, usd_raw, key):

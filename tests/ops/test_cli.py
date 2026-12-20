@@ -59,6 +59,14 @@ def test_teardown_requires_confirm_flag(fake_runner):
     assert err.value.code == 2
 
 
+@pytest.mark.parametrize(("argv", "discard"), [(["pause"], False), (["pause", "--discard-dlq"], True)])
+def test_pause_passes_discard_dlq(monkeypatch, fake_runner, argv, discard):
+    seen = []
+    monkeypatch.setattr("ops.cli.pause", lambda runner, **kwargs: seen.append(kwargs) or True)
+    assert main(argv, runner=fake_runner(ENV), out=io.StringIO()) == 0
+    assert seen == [{"discard_dlq": discard}]
+
+
 def test_ops_error_returns_1(fake_runner, capsys):
     def broken(args, *, stream=False):
         raise OpsError("azd 실패")
@@ -107,6 +115,9 @@ def test_eval_model_overrides(fake_runner, monkeypatch):
 
     assert main(["eval", "--full-model", "MAI-Thinking-1"], runner=fake_runner(ENV), out=io.StringIO()) == 0
     assert seen["overrides"] == {"EVAL_FULL_MODEL": "MAI-Thinking-1"}
+
+    assert main(["eval", "--code-runtime", "sandbox"], runner=fake_runner(ENV), out=io.StringIO()) == 0
+    assert seen["overrides"] == {"ANALYST_CODE_RUNTIME": "sandbox"}
 
 
 def test_eval_without_models_keeps_suite_override(fake_runner, monkeypatch):

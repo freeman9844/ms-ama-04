@@ -49,9 +49,10 @@ def test_eval_identity_is_least_privilege(closed):
         found = re.findall(r"evalPrincipalId\.value.{0,80}?(?:role'\)\.(\w+)|roleDefinitionGuid', '([0-9a-f-]+)')", text)
         if found:
             grants[module["name"]] = {a or b for a, b in found}
-    # Cosmos·Key Vault·큐 권한은 없고, 스토리지 쓰기는 eval-reports 컨테이너 범위뿐이다.
+    # Cosmos·Key Vault·큐 권한은 없고, 스토리지 쓰기는 eval-reports 컨테이너 범위뿐이다. Sandbox 경로 평가용 Data Owner만 더한다.
     assert grants == {"foundry-account": {"foundryUser", "openAiUser"}, "acr": {"acrPull"},
-                      "eval-reports-role": {"blobContributor"}, "monitoring": {"metricsPublisher"}}
+                      "eval-reports-role": {"blobContributor"}, "monitoring": {"metricsPublisher"},
+                      "sandbox-group": {"sandboxDataOwner"}}
     assert closed.roles_on("eval-reports") == {ROLE_BLOB_CONTRIBUTOR}
 
 
