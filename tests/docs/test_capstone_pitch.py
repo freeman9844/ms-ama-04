@@ -22,14 +22,14 @@ COVERAGE = {
     37: "three-parties", 38: "adoption", 39: "ap-section-d", 40: "closing",
 }
 NEW_SLIDES = {"thesis", "tech-diff", "why-now", "ms-tech-summary", "lender-value", "poc", "ap-rubric",
-              "video-intro", "video-snackbox", "video-toyland", "video-postloan"}
+              "video-intro", "video-snackbox", "video-toyland", "video-postloan", "arch-advantages"}
 MAIN_ORDER = [
     *[(i, 1) for i in ("cover", "summary", "video-intro", "thesis", "market-gap", "why-hard", "why-now")],
-    *[(i, 2) for i in ("solution", "principles", "journey", "agents", "before-after")],
+    *[(i, 2) for i in ("solution", "principles", "journey", "agents")],
     *[(i, 3) for i in ("video-snackbox", "video-toyland", "demo", "console-cashflow", "console-marketplace",
                        "console-policy", "console-opinion", "console-evidence-decision", "video-postloan",
-                       "post-loan-watch")],
-    *[(i, 4) for i in ("architecture", "policy-engine", "grounded-opinion", "post-loan-monitoring",
+                       "post-loan-watch", "before-after")],
+    *[(i, 4) for i in ("architecture", "arch-advantages", "policy-engine", "grounded-opinion", "post-loan-monitoring",
                        "responsible-ai", "ops", "tech-diff", "ms-tech-summary")],
     *[(i, 5) for i in ("lender-value", "poc", "three-parties", "adoption", "closing")],
 ]
@@ -146,7 +146,9 @@ def test_no_bracket_labels_in_main():
 
 def test_content_density():
     main, _ = split(load()["slides"])
-    size = {s["id"]: len("".join("".join(surface(s)).split())) for s in main if s["kind"] == "content"}
+    image_only = {s["id"] for s in main if isinstance(s.get("body"), list) and [p["type"] for p in s["body"]] == ["image"]}
+    size = {s["id"]: len("".join("".join(surface(s)).split())) for s in main
+            if s["kind"] == "content" and s["id"] not in image_only}
     assert {k: v for k, v in size.items() if not 200 <= v <= 500} == {}
 
 
@@ -262,12 +264,19 @@ TECH_DIFF_EVIDENCE = {
     "SaaS로 데이터가 밖으로 나감": "architecture",
     "장애가 나면 블랙박스": "ops",
 }
+ARCH_EVIDENCE = {
+    "단일 진입 WAF·PE 전용": ["ap-network", "ap-keyless"],
+    "Durable Functions 흐름 소유": ["ap-orchestration"],
+    "APIM AI 게이트웨이": ["ap-ms-foundry"],
+    "서버리스·Container Apps": ["ap-cost"],
+    "Bicep IaC + 관리 ID": ["ap-iac"],
+}
 # 평가 기준: (본편, 부록) — closing은 둘을 이어 붙인 순서
 RUBRIC = {
     "C1 사업 가치·문제 정의": ([("thesis", "why-now"), "solution", ("lender-value", "three-parties")], ["ap-scenes"]),
     "B3 데모·실화면": ([("video-snackbox", "video-toyland"), "demo", ("console-cashflow", "console-evidence-decision"),
                      ("video-postloan", "post-loan-watch"), "ops"], []),
-    "A1 아키텍처·확장성": (["architecture"], ["ap-network", "ap-components", ("ap-orchestration", "ap-orchestration-2")]),
+    "A1 아키텍처·확장성": ([("architecture", "arch-advantages")], ["ap-network", "ap-components", ("ap-orchestration", "ap-orchestration-2")]),
     "A2 기술 선택·트레이드오프": (["principles", "tech-diff", "ms-tech-summary"], [("ap-ms-compute", "ap-ms-foundry")]),
     "A3 보안·책임 AI": (["policy-engine", "responsible-ai", "adoption"],
                     ["ap-network", "ap-keyless", "ap-consent", "ap-limits"]),
@@ -280,8 +289,8 @@ RUBRIC = {
 }
 TABLE_REFS = {  # (장 id, 첫 칸, 열 번호): 가리키는 장
     ("summary", "1 · 문제와 기회", 1): [("video-intro", "why-now")],
-    ("summary", "2 · AMALend 해법", 1): [("solution", "before-after")],
-    ("summary", "3 · 실제로 돌아갑니다", 1): [("video-snackbox", "post-loan-watch")],
+    ("summary", "2 · AMALend 해법", 1): [("solution", "agents")],
+    ("summary", "3 · 실제로 돌아갑니다", 1): [("video-snackbox", "before-after")],
     ("summary", "4 · 기술", 1): [("architecture", "ms-tech-summary")],
     ("summary", "5 · 가치와 제안", 1): [("lender-value", "closing")],
     ("why-hard", "성장 담당", 2): ["thesis", "market-gap", "lender-value"],
@@ -289,6 +298,7 @@ TABLE_REFS = {  # (장 id, 첫 칸, 열 번호): 가리키는 장
     ("why-hard", "심사역", 2): [("demo", "console-evidence-decision"), "grounded-opinion"],
     ("why-hard", "감사·규제", 2): ["console-evidence-decision", "responsible-ai"],
     **{("tech-diff", row, 2): [sid] for row, sid in TECH_DIFF_EVIDENCE.items()},
+    **{("arch-advantages", row, 2): ids_ for row, ids_ in ARCH_EVIDENCE.items()},
     **{("ap-rubric", c, 1): m for c, (m, _) in RUBRIC.items()},
     **{("ap-rubric", c, 2): a for c, (_, a) in RUBRIC.items()},
 }
@@ -336,4 +346,16 @@ def test_appendix_inline_refs():
 
 def test_deck_builds_at_12pt(tmp_path):
     from pitchdeck import build
-    assert build(SPEC, out_dir=tmp_path).slides == 54
+    assert build(SPEC, out_dir=tmp_path).slides == 55
+
+
+def test_cover_first_card_is_data():
+    cover = {s["id"]: s for s in load()["slides"]}["cover"]
+    assert cover["cards"][0]["value"] == "4종 데이터"
+    assert cover["cards"][0]["label"] == "은행·세무 + 동의 마켓·PG"
+
+
+def test_architecture_is_full_width_image():
+    arch = {s["id"]: s for s in load()["slides"]}["architecture"]
+    assert isinstance(arch["body"], list) and [p["type"] for p in arch["body"]] == ["image"]
+    assert "value" not in arch
