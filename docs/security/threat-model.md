@@ -116,11 +116,11 @@ flowchart TB
 | 신청 판단 기록 | 파생·내부 | Cosmos `applications` | 장기 보존(설명 가능성) | `docs/runbook/deploy-history.md:92` |
 | 거래 분류 캐시(가명 토큰 든 적요·`TRANSFER_IN`/`TRANSFER_OUT` 제외) | 파생·내부 | Cosmos `classifications` | 장기 보존 | `docs/runbook/deploy-history.md:145`, `src/agents/txn_classify.py` |
 | 대출·모니터링·경보 | 파생·내부 | Cosmos `loans`·`alerts` | 장기 보존 | `docs/runbook/deploy-history.md:303-304` |
-| 영문 화면 사전 번역 | 파생·내부(가명 토큰 포함, 원문 없음. 원천이 없을 때의 패턴 마스킹뿐인 경우 영문에 로마자 이름이 남을 수 있다) | Cosmos `translations`(`/owner_id`), 번역 요청 큐 `pretranslate`(문서 ID·ETag만, 문구 없음. 2026-12-19 전 변경 피드 리스 컨테이너 `leases`는 [정리 절차](../runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)로 지울 때까지 남는다) | 신청 판단 기록과 같은 기준으로 장기 보존 | `infra/resources.bicep`, `src/agents/pretranslate.py` |
+| 영문 화면 사전 번역 | 파생·내부(가명 토큰 포함, 원문 없음. 원천이 없을 때의 패턴 마스킹뿐인 경우 영문에 로마자 이름이 남을 수 있다) | Cosmos `translations`(`/owner_id`), 번역 요청 큐 `pretranslate`(문서 ID·ETag만, 문구 없음. 2026-12-19 전 변경 피드 리스 컨테이너 `leases`는 그날 정리 절차로 지웠다) | 신청 판단 기록과 같은 기준으로 장기 보존 | `infra/resources.bicep`, `src/agents/pretranslate.py` |
 | 동의·삭제 증명·이의제기 | 증적 | Cosmos `consents`·`deletion_proofs`·`grievances` | 장기 보존 | `docs/runbook/deploy-history.md:388-390` |
-| 신청 진행 상태 | 휘발·내부 | Durable Task 저장소(2026-12-19 전까지. Functions 제거 뒤에도 `stfn` 계정의 작업 허브는 [정리 절차](../runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)로 지울 때까지 남음). 이후 Cosmos `applications` 문서의 `run`(단계·타이머·outbox, `run.result`의 동의 토큰은 지움 `src/orchestrator/journey/driver.py` `_redact`)·`consents` 문서의 `lifecycle`·동의 명령 inbox `consent_commands`와 Service Bus 메시지 | 삭제하지 않음(동의 ID·상태, Durable 시기 활동 입력의 동의 토큰 포함) | `docs/runbook/deploy-history.md:452`, `docs/limitations.md:49` |
+| 신청 진행 상태 | 휘발·내부 | Cosmos `applications` 문서의 `run`(단계·타이머·outbox, `run.result`의 동의 토큰은 지움 `src/orchestrator/journey/driver.py` `_redact`)·`consents` 문서의 `lifecycle`·동의 명령 inbox `consent_commands`와 Service Bus 메시지. 2026-12-19 전 Durable Task 저장소(`stfn` 계정 작업 허브)는 그날 [정리 절차](../runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)로 지웠다 | 삭제하지 않음(동의 ID·상태) | `docs/runbook/deploy-history.md` 2026-12-19 Functions·Durable 제거 절, `docs/limitations.md:49` |
 
-원천 데이터는 삭제하고 판단 기록에는 원천 없이도 설명 가능한 파생값·근거 ID만 남긴다. 삭제는 원천 Blob → Mock 동의 레지스트리 → Foundry 대화 → 코드 실행 컨테이너 순으로 멱등하게 수행한다(`src/orchestrator/journey/consent.py:143-153`).
+원천 데이터는 삭제하고 판단 기록에는 원천 없이도 설명 가능한 파생값·근거 ID만 남긴다. 삭제는 원천 Blob → Mock 동의 레지스트리 → Foundry 대화 → 코드 실행 컨테이너 순으로 멱등하게 수행한다(`src/orchestrator/journey/consent.py` `delete_consent_data`).
 
 ## 개인정보 원칙
 
@@ -134,7 +134,7 @@ flowchart TB
 |---|---|---|---|---|---|
 | 신용정보법 §32(개인신용정보 제공·이용 동의) | 목적·범위를 밝힌 동의 | 동의 토큰에 계좌·세무·PG·마켓플레이스 4개 범위, 범위 밖 요청은 Mock API가 403 `scope`로 거부, 데이터 수집은 거부를 `consent_rejected`로 기록 | `src/orchestrator/journey/models.py:25`, `src/mockapis/consent.py:71-72`, `src/mockapis/app.py:88-89`, `src/agents/data_assembly.py:90-91, 101, 135` | 4개 범위를 한 토큰으로 발급(범위별 opt-in 미구현) → 범위별 동의 UI | 부분 완화 |
 | 신용정보법 §33-2(전송요구권, 마이데이터) | 정보주체 요구에 따른 표준 API 수집 | Mock 오픈뱅킹·PG·마켓플레이스 API, 동의 ID별 Blob 컨테이너 | `src/mockapis/`, 위 "데이터 분류와 보존" 표 | 실제 마이데이터 표준 API·인증 미연동 → 사업자(본인신용정보관리업자) 제휴로 연동 | 데모 완화 |
-| 신용정보법 §20-2(보유기간)·§21(삭제) | 목적 달성·동의 종료 시 삭제 | 만료·철회 시 원천 Blob → 동의 레지스트리 → Foundry 대화 → 코드 실행 컨테이너 순 삭제, 삭제 증명 | `src/orchestrator/journey/consent.py:143-153`, [ADR-009](../adr/ADR-009-deletion-vs-explainability.md) | Durable 실행 기록의 동의 토큰(2026-12-19 전환 뒤 작업 허브 정리 전까지 남음), Foundry 트레이스 `genAIContent` 잔존(아래 "잔여 위험") → 보존 정책·트레이스 마스킹 | 부분 완화 |
+| 신용정보법 §20-2(보유기간)·§21(삭제) | 목적 달성·동의 종료 시 삭제 | 만료·철회 시 원천 Blob → 동의 레지스트리 → Foundry 대화 → 코드 실행 컨테이너 순 삭제, 삭제 증명 | `src/orchestrator/journey/consent.py` `delete_consent_data`, [ADR-009](../adr/ADR-009-deletion-vs-explainability.md) | Foundry 트레이스 `genAIContent` 잔존(아래 "잔여 위험") → 보존 정책·트레이스 마스킹. Durable 실행 기록의 동의 토큰은 2026-12-19 작업 허브 삭제로 없어졌다 | 부분 완화 |
 | 신용정보법 §36-2(자동화평가 설명·이의제기) | 평가 결과·주요 기준 설명, 이의제기 | 결정 사유 코드·반사실 설명, 이의제기 채널, 회신은 판단 기록만으로 작성 | `src/agents/notices.py:207`, Cosmos `grievances` | 이의제기 처리 기한(SLA)·재평가 담당 지정 없음 → 운영 절차서 | 부분 완화 |
 | 개인정보보호법 §28-2(가명처리) | 가명처리 후 이용, 재식별 금지 | 상호·대표자명·계좌·사업자번호 토큰화 후 모델 전송·응답 복원, payload PII 스캔 0/463 | `src/shared/pseudonymize.py:69`, `eval/reports/job-eval-vt80bia/report.md` 5장 | 가명정보 처리 기록·재식별 위험 평가 문서 없음 | 부분 완화 |
 | 개인정보보호법 §28-8(국외 이전) | 국외 이전 시 동의·고지 또는 인정 요건 | 저장은 Korea Central, 추론은 Global Standard(국외 처리 가능) — 가명화·최소 전송으로 완화 | [ADR-002](../adr/ADR-002-model-deployment.md), `infra/main.bicep`의 `chatModelSku`·`decisionModelSku` | **과제의 "processing stays in-country"와 충돌.** 아래 파일럿 관문 G1 | 데모 완화(파일럿 관문 G1) |
@@ -149,7 +149,7 @@ flowchart TB
 - **G2 동의:** 범위별 opt-in UI와 실제 마이데이터 연동.
 - **G3 고지·설명:** AI 보조 사실 사전 고지, 이의제기 처리 기한, 자동화 결정 거부 경로.
 - **G4 인증:** Entra 로그인 복원([ADR-007](../adr/ADR-007-demo-auth-mode.md)).
-- **G5 잔존 데이터:** Durable 실행 기록(작업 허브 정리 전까지 남음)·Service Bus 상태(Cosmos `applications.run`·`consents.lifecycle`·`consent_commands`, Service Bus 메시지)·Foundry 트레이스 보존 정책.
+- **G5 잔존 데이터:** Service Bus 상태(Cosmos `applications.run`·`consents.lifecycle`·`consent_commands`, Service Bus 메시지)·Foundry 트레이스 보존 정책.
 
 ### 데모 수준 원칙
 
@@ -176,7 +176,7 @@ flowchart TB
 - **번역 모델 입력·토큰 지도 범위(2026-11-15):** 영문 화면 번역은 사전 번역(오케스트레이터)과 즉시 번역(콘솔) 모두 가명처리한 문구만 모델로 보낸다. 사전 번역은 원천을 읽다 예외가 나면 그 owner를 번역하지 않고(패턴 마스킹으로 대신하지 않음), 원천이 없을 때(동의 삭제)만 패턴 마스킹(사업자번호·전화번호·계좌번호)으로 대신해 그때는 평문 상호·이름이 가려지지 않을 수 있고, 그런 프롬프트는 Foundry `genAIContent` 트레이스에도 평문 이름을 남긴다(아래 "Foundry 트레이스 잔존" 참고). 즉시 번역 `/i18n/translate`는 받은 문구를 패턴 마스킹으로 다시 가린다. 번역문에서 토큰이 빠지거나 바뀌면 버린다. 콘솔이 페이지에 싣는 토큰 지도(`script.mt-tokens`)는 그 사용자가 같은 페이지에서 한국어 화면으로 이미 평문으로 본 값만 담고(마스킹으로 새로 생긴 토큰), 번역 대기 문구에 해당하는 것만 넣는다. 감사자 화면은 토큰이 원래 토큰이라 지도에 없고 영어 화면에서도 토큰으로 남는다. `translations`는 원문 없이 마스킹 문구의 해시·영문(가명 토큰 포함)만 저장한다. 번역 로그에는 개수·글자 수·토큰 수·예외 종류만 남는다.
 - **Foundry 트레이스 잔존:** 대화는 삭제하지만 트레이스(`genAIContent`)에는 프롬프트·응답이 남아, 입력이 가명화 값뿐이라는 원칙에 기댄다(`docs/runbook/deploy-history.md:606`).
 - **사람이 입력한 문구의 저장 형태:** 차주의 이의 내용과 심사역의 결정·재조정·제안 결정·플랜 변경 사유는 입력한 그대로 Cosmos에 저장된다. 감사자 화면(신청 상세·이의제기·대출 관리)은 렌더링할 때 원천 자료로 가명처리하고, 원천이 없거나(동의 삭제) 읽지 못하면 문구를 보이지 않고 안내만 표시한다(`src/console/views.py` `entered_text_for_display`). 저장 시점에 가명처리하지 않으므로, 데이터 저장소에 직접 접근하면 평문을 볼 수 있다.
-- **Durable 실행 기록:** 신청 진행 상태는 Durable Task 저장소에 남고 삭제하지 않는다. 활동 입력의 동의 토큰도 함께 남는다([한계](../limitations.md#동의삭제이의제기)). 2026-12-19 Service Bus 전환 뒤 새 신청은 Durable을 거치지 않지만 기존 기록은 `stfn` 계정의 Durable 작업 허브(`lending`으로 시작하는 테이블·큐·컨테이너)에 남는다([ADR-014](../adr/ADR-014-servicebus-aca-runtime.md)). Functions는 T17에서 지웠고, 작업 허브를 [정리 절차](../runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)로 지우면 이 잔존이 끝난다.
+- **Durable 실행 기록(해소, 이력):** 2026-12-19 전 신청 진행 상태와 활동 입력의 동의 토큰은 `stfn` 계정의 Durable 작업 허브에 삭제 없이 남았다. Service Bus 전환([ADR-014](../adr/ADR-014-servicebus-aca-runtime.md)) 뒤 같은 날 작업 허브 테이블·큐·컨테이너를 [정리 절차](../runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)로 지워 이 잔존은 끝났다(`docs/runbook/deploy-history.md` 2026-12-19 Functions·Durable 제거 절).
 - **서킷 인스턴스별:** 서킷 브레이커는 프로세스·인스턴스별이라 전역 상태를 공유하지 않는다(`src/orchestrator/journey/adapters.py:96`).
 - **Prompt Shields 적용 범위:** 게이트웨이가 10,000자 이하 프롬프트에만 Prompt Shields를 걸고, 60,000자를 넘는 프롬프트(심사 도우미 근거 질문 등)에는 카테고리 검사도 걸지 않는다(Content Safety 요청 크기 한도). 그보다 긴 프롬프트·Decision-1.1(USD 경로가 가명 처리한 규칙 미분류 적요를 보냄, 폴백 luna 호출은 `txn-classifier` 에이전트로 게이트웨이 경유)·채점자 직접 호출에는 걸지 않아 `AI8`의 공백이 일부 남는다([ADR-010](../adr/ADR-010-ai-gateway.md)).
 

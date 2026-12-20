@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Iterable
 
 from evals.transport import TAG, TransportError, reassemble
@@ -9,6 +10,14 @@ from ops.azcli import OpsError, Runner, rest_post
 
 START_API = "2024-03-01"
 TERMINAL = {"Succeeded", "Failed", "Stopped", "Degraded"}
+_EXECUTION = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+
+
+def _execution(name: str) -> str:
+    """KQL 문자열에 넣을 실행 이름. Container Apps 실행 이름 형식(소문자·숫자·하이픈)만 받는다."""
+    if not _EXECUTION.fullmatch(name):
+        raise OpsError(f"잘못된 실행 이름: {name!r}")
+    return name
 
 
 def log_hint(env: dict[str, str], execution: str) -> str:
@@ -63,7 +72,7 @@ def wait_job(az: Runner, env: dict[str, str], group: str, job: str, execution: s
 
 
 def _query(execution: str) -> str:
-    return (f"ContainerAppConsoleLogs_CL | where ContainerGroupName_s startswith '{execution}' "
+    return (f"ContainerAppConsoleLogs_CL | where ContainerGroupName_s startswith '{_execution(execution)}' "
             f"| where Log_s has '{TAG}' | project Log_s")
 
 
@@ -103,7 +112,7 @@ def collect_with_retry(az: Runner, workspace: str, execution: str, required: Ite
 def result_line(az: Runner, workspace: str, execution: str, prefix: str, *,
                 sleep: Callable[[float], None], wait: float, limit: int) -> str:
     """실행 콘솔 로그에서 `<prefix> <값>` 마지막 줄의 값을 읽는다. Log Analytics 수집이 늦어 limit번까지 다시 조회한다."""
-    query = (f"ContainerAppConsoleLogs_CL | where ContainerGroupName_s startswith '{execution}' "
+    query = (f"ContainerAppConsoleLogs_CL | where ContainerGroupName_s startswith '{_execution(execution)}' "
              f"| where Log_s has '{prefix}' | order by TimeGenerated asc | project Log_s")
     marker = f"{prefix} "
     for attempt in range(1, limit + 1):

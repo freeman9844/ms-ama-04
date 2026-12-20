@@ -150,7 +150,7 @@ flowchart TB
 |---|---|---|---|
 | `snet-agents` | `192.168.0.0/24` | 예 | Foundry Agent Service 전용 |
 | `snet-pe` | `192.168.1.0/24` | 아니오 | Private Endpoint |
-| `snet-functions` | `192.168.2.0/26` | 예 | 비어 있음. 옛 Functions Flex Consumption VNet 통합 자리로, 운영 환경의 Function 앱을 지우기 전에 빼면 VNet 갱신이 실패해 남겨 둔다([Functions 제거 뒤 정리](runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)) |
+| `snet-functions` | `192.168.2.0/26` | 예 | 비어 있음. 옛 Functions Flex Consumption VNet 통합 자리다. Function 앱은 2026-12-19에 지웠고([정리 기록](runbook/deploy-history.md#2026-12-19-functionsdurable-제거-배포와-남은-리소스-정리pr-136-082640b)), 서브넷과 `nsg-functions`는 다음 Bicep 변경에서 뺀다([Functions 제거 뒤 정리](runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)) |
 | `snet-apps-int` | `192.168.4.0/24` | 예 | internal Container Apps 환경(콘솔·Policy·Mock·Service Bus 워커·job-wake·Job) |
 | `snet-appgw` | `192.168.7.0/24` | 예 | Application Gateway WAF v2(`Microsoft.Network/applicationGateways` 위임(네트워크 격리 필수), `nsg-appgw`(GatewayManager·AzureLoadBalancer·Internet 80/443 허용; IP 제한은 WAF 사용자 지정 규칙)) |
 | `snet-apim` | `192.168.6.0/27` | 아니오 | APIM 내부 모드(게이트웨이 사설 IP, 공인 IP 없음) |

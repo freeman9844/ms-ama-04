@@ -129,7 +129,7 @@
 
 ## 동의·삭제·이의제기
 
-- 동의 토큰이 활동 입력으로 Durable 기록(사설 Storage)에 남는다. 운영 설계는 토큰 대신 동의 ID로 조회한다. (P3. 2026-12-19 전환 뒤 새 신청은 Durable을 거치지 않는다. Functions는 T17에서 지웠지만 기존 기록은 `stfn` 계정의 Durable 작업 허브에 [정리 절차](runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)로 지울 때까지 남는다)
+- (해소, 이력) 2026-12-19 전에는 동의 토큰이 활동 입력으로 Durable 기록(사설 Storage)에 남았다. 전환 뒤 새 신청은 Durable을 거치지 않고, `run.result`의 동의 토큰은 지운다(`_redact`). 기존 기록이 있던 `stfn` 계정의 Durable 작업 허브는 같은 날 [정리 절차](runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)로 지웠다([운영 실행 기록](runbook/deploy-history.md#2026-12-19-functionsdurable-제거-배포와-남은-리소스-정리pr-136-082640b)). (P3)
 - 동의 토큰은 계좌·세무·PG·마켓플레이스 4개 범위를 **한 토큰으로 한꺼번에** 발급하며 범위별 개별 선택 UI는 없다(`docs/security/threat-model.md:155`, `src/orchestrator/journey/activities.py:247-249`).
 - 데모 시나리오에는 동의 철회 장면이 없다(만료 처리로 삭제·증명을 보여준다)(`docs/security/threat-model.md:168`).
 - 재조정 결정은 기록만 하고 상환 원장(회차·상환일)을 실제로 바꾸지 않는다. 상환 원장을 바꾸는 것은 승인된 셀프 상환 플랜뿐이다. (P5a, 2026-11-11 갱신)

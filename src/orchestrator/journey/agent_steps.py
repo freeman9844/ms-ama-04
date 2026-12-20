@@ -72,7 +72,7 @@ def _parse(body: Mapping[str, Any]) -> tuple[str, str, str, dict[str, Any], int]
     application_id, step, token, payload = (body.get(k) for k in ("application_id", "step", "token", "payload"))
     if not isinstance(application_id, str) or not application_id:
         raise InvalidMessage("신청 번호 없음")
-    if step not in REMOTE_STEPS:
+    if not isinstance(step, str) or step not in REMOTE_STEPS:
         raise InvalidMessage("에이전트 단계가 아님")
     if not isinstance(token, str) or token.rpartition(":")[0] != step:
         raise InvalidMessage("단계와 맞지 않는 token")
