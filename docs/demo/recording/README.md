@@ -17,10 +17,12 @@
 | Clip 04 | [에이전트 자동 발송](clip-04-agent-auto-send.md) | `seller-petcare-16` (Bundang Pet Care Shop, A1 기존 건) | 사전 완료 건 A1 조회(`Alerts` `0` + `Sent by agent (auto, pre-approved script)`) | 약 40초 / 30\~40초 | 소모 안 함 (조회 전용) |
 | Clip 05 (보너스) | [동의 만료와 원천 데이터 삭제 증명](clip-05-consent-expiry-deletion.md) | Clip 01 라이브 건 또는 `seller-bakery-20` (대체 P) | `Expire now (demo)` → 약 13초 컷 → `Deletion proof` `Complete` 확인 | 약 1분(13초 컷) / 35\~45초 | **원천 삭제 (L1·A1 금지)** |
 
-### 확장 E2E 녹화·자막 세트 (`Mapo Snack Box`)
+### 확장 E2E 녹화·자막 세트 (`Mapo Snack Box` · `Bucheon Toy Land`)
 
-- [Mapo Snack Box E2E 녹화 가이드](snackbox-loan-e2e-recording.md) — 신청(`/apply`) → 대기 → 대시보드 → `Summary`·`Cash flow`·`Policy decision`(`R103`→`S003`)·`Agent opinion` → `Officer decision` 승인 → 고객 `4 Result` 확인까지 7단계 상세 체류 시간 절차서
-- [Mapo Snack Box 한글 자막·나레이션 대본](snackbox-loan-e2e-subtitles.md) — 심사관 대상 14컷 타임코드·한글 자막 원고(추후 영어 나레이션 대본 재사용) 및 하단 전용 자막 바(`1440×1010`) 규격
+- [Mapo Snack Box E2E 녹화 가이드](snackbox-loan-e2e-recording.md) — 기회 구제(`R103`→`S003`, `Refer`→`Eligible` → `Approved`): 신청(`/apply`) → 대기 → 대시보드 → `Summary`·`Cash flow`·`Policy decision`·`Agent opinion` → `Officer decision` 승인 → 고객 `4 Result` 확인 7단계 절차서
+- [Mapo Snack Box 한글·영문 자막 및 영어 나레이션 대본](snackbox-loan-e2e-subtitles.md) — 심사관 대상 14컷 타임코드·한글 자막·영어 나레이션 원고(`en-US-AvaMultilingualNeural`, `AAC 48kHz stereo`) 및 하단 전용 자막 바(`1440×1010`) 규격
+- [Bucheon Toy Land E2E 녹화 가이드](toyland-loan-e2e-recording.md) — 숨은 위험 차단(`Eligible`→`Refer`, `R111` 주문 취소율 급증 → `Declined`): `Marketplace seller` 탭을 포함해 겉보기 우량 셀러의 마켓 리스크를 포착하고 거절하는 대칭 7단계 절차서
+- [Bucheon Toy Land 한글·영문 자막 및 영어 나레이션 대본](toyland-loan-e2e-subtitles.md) — 심사관 대상 22컷 타임코드·한글 자막·영어 나레이션 원고(`Summary`·`Cash flow`·`Agent opinion` 하단 스크롤 포함, `en-US-AvaMultilingualNeural`) 및 하단 전용 자막 바(`1440×1010`) 규격
 
 ## 공통 사전 준비
 
