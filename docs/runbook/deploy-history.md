@@ -1779,4 +1779,8 @@ python -m ops smoke
   - Azure 역할 할당 9개(Monitoring Metrics Publisher, Storage Blob Data Contributor, Cognitive Services OpenAI User, Foundry User, Service Bus Data Receiver·Sender, `pseudonym-key` Key Vault Secrets User, AcrPull, SandboxGroup Data Owner), Cosmos SQL 역할 할당 1개, ID 자체를 지웠습니다.
   - 남은 사용자 할당 관리 ID는 14개입니다. 네임스페이스 범위는 Sender 4개·Owner 1개(`id-keda`)만 남았습니다.
 - **정리 뒤 확인:** 15:29 `ops smoke` 성공(`job-smoke-1g6jez2`, 288초).
+- **추적 전파 확인(App Insights, 배포 뒤 1시간):**
+  - `ServiceBus.process` 스팬 33개가 모두 부모(`operation_ParentId`)를 가졌습니다. 26개는 부모가 다른 워커의 `ServiceBus.message` 송신 스팬으로 App Insights에서 찾아졌습니다(journey → assemble·assess, assemble·assess → journey·pretranslate).
+  - 부모를 찾지 못한 7개(journey 4, consent 2, pretranslate 1)는 송신 측 스팬이 수집되지 않는 경로로 보입니다(스모크 Job 송신 등, 추정).
+  - 한 추적이 워커 4종·mockapi·policy·APIM·Foundry `responsesapi`까지 8개 역할에 걸쳐 이어진 것을 확인했습니다.
 - **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 실행 중.
