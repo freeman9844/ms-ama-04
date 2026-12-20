@@ -1784,3 +1784,25 @@ python -m ops smoke
   - 부모를 찾지 못한 7개(journey 4, consent 2, pretranslate 1)는 송신 측 스팬이 수집되지 않는 경로로 보입니다(스모크 Job 송신 등, 추정).
   - 한 추적이 워커 4종·mockapi·policy·APIM·Foundry `responsesapi`까지 8개 역할에 걸쳐 이어진 것을 확인했습니다.
 - **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 실행 중.
+
+## 2026-12-20 콘솔 CSRF·조회 상한·App Gateway 인증서 범위 축소 배포(PR #146, `58fae80a`)
+
+시각은 KST입니다. 리뷰 B(인프라)·D(콘솔)·F(정리) 묶음입니다. 로그인 CSRF(이중 제출 쿠키), `POST /logout`, 조회 상한, App Gateway `X-Forwarded-For` 재작성, App Gateway의 Key Vault 권한을 vault 범위에서 `appgw-console` 비밀 범위로 줄이는 변경, `snet-functions` 제거를 반영했습니다.
+
+- **배포:**
+  - 17:25 `ops window open --acr`.
+  - 첫 `ops deploy runtime --provision`: ACR 빌드 로그인이 IP 거부로 실패했습니다. 방화벽 변경이 아직 퍼지지 않은 것이라 1분쯤 뒤 다시 실행했습니다.
+  - 두 번째: 이미지는 빌드됐지만 `azd provision`이 APIM `ServiceLocked`로 실패했습니다. VNet PUT(`snet-functions` 제거)으로 APIM이 전환 상태였습니다. APIM `provisioningState`가 `Succeeded`로 돌아온 뒤 다시 실행했습니다.
+  - 17:34 세 번째 성공(provision 5분 6초, `runtime:20261220083443`).
+  - 17:41 `ops deploy console`(ACR 빌드 1분 31초, `console:20261220084137`), 17:44 끝.
+  - `ops window close` 뒤 `window status` 닫힘 확인. `ops smoke` 성공(`job-smoke-q19eed6`).
+- **배포 뒤 정리([런북](deploy.md) 순서):**
+  - `appgw-console` 비밀 범위에 `id-appgw` Key Vault Secrets User 할당이 생긴 것을 먼저 확인했습니다.
+  - vault 범위 `id-appgw` Key Vault Secrets User 할당을 지웠습니다. vault 범위에는 운영자 Secrets Officer와 smoke Reader만 남았습니다.
+  - `nsg-functions`를 지웠습니다(서브넷 연결 없음). 남은 NSG는 5개입니다.
+  - `az network application-gateway update`로 App Gateway를 다시 PUT했습니다. `Succeeded`·`Running`, 인증서 `console-tls` `Succeeded`.
+  - 로컬 azd env에서 쓰지 않는 `FUNC_STORAGE_NAME`을 지웠습니다(`AUTHORITY_STORAGE_NAME`과 같은 값).
+- **정리 뒤 확인:**
+  - `ops smoke` 성공(`job-smoke-g551sg0`). App Gateway를 거친 콘솔 관문도 통과했습니다.
+  - 운영자 IP에서 직접 확인: `GET /login`이 `ama_login_csrf` 쿠키(`HttpOnly; Secure; SameSite=strict; Path=/login; Max-Age=3600`)를 줍니다. 토큰 없는 `POST /login`은 403, `GET /logout`은 405입니다.
+- **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 실행 중.
