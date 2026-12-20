@@ -1806,3 +1806,17 @@ python -m ops smoke
   - `ops smoke` 성공(`job-smoke-g551sg0`). App Gateway를 거친 콘솔 관문도 통과했습니다.
   - 운영자 IP에서 직접 확인: `GET /login`이 `ama_login_csrf` 쿠키(`HttpOnly; Secure; SameSite=strict; Path=/login; Max-Age=3600`)를 줍니다. 토큰 없는 `POST /login`은 403, `GET /logout`은 405입니다.
 - **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 실행 중.
+
+## 2026-12-20 에이전트 단계 결과 선기록 유지·원천 오류 본문 제거 배포(PR #148, `22477734`)
+
+시각은 KST입니다. 2차 재검토 반영입니다. 30분을 넘겨 표시를 넘겨준 이전 워커가 늦게 끝나도 교대 워커가 먼저 남긴 `run.result`를 덮어쓰지 않고(`src/orchestrator/journey/agent_steps.py` `_record`), Mock API 오류의 `SourceError`에는 응답 본문 대신 `HTTP <status>`만 남깁니다. 운영 워크북 머리말도 바꿨습니다.
+
+- **배포:**
+  - 19:25 `ops window open --acr`. 75초 기다린 뒤 다음 단계로 넘어가 ACR 로그인 거부(방화벽 전파 지연)를 피했습니다.
+  - 19:27 `ops deploy runtime --provision`(약 7분, provision 5분 16초, `runtime:20261220102729`). 콘솔 이미지는 바뀌지 않아 배포하지 않았습니다.
+  - `ops window close` 뒤 `window status` 닫힘 확인.
+  - 19:35 `ops smoke` 성공(`job-smoke-o0p61fq`, 약 4분).
+- **배포 뒤 확인:**
+  - `wk-journey`·`wk-agent-assemble`·`wk-agent-assess`가 `runtime:20261220102729`를 씁니다.
+  - 운영 워크북 본문에 새 머리말(`traceparent`)이 있고 옛 "Durable 오케스트레이터" 문구는 없습니다.
+- **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 실행 중.
