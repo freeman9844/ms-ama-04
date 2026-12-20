@@ -1763,3 +1763,20 @@ python -m ops smoke
 
 - 22:58 첫 신청부터 23:10 마지막 재생 완료까지 오류나 수동 개입은 없었습니다. snackbox 재생은 경보가 났지만 심사역 대기로 멈추지 않고 끝까지 진행됐습니다.
 - 세 건은 콘솔 신청·대출 목록에 남겨 두었습니다.
+## 2026-12-20 워커 역할별 관리 ID·엔터티 범위 Service Bus RBAC 배포(PR #141·#142, `7f7df3d`)
+
+시각은 KST입니다. 공용 `id-orch`를 워커 역할별 ID 5개(`id-wk-journey`·`-assemble`·`-assess`·`-consent`·`-monitoring`)와 `id-wake`로 나누고, 워커 Service Bus 권한을 네임스페이스에서 큐·토픽·구독 범위로 옮긴 배포입니다. Service Bus 추적 전파(PR #142)도 같은 이미지에 들어갔습니다.
+
+- **배포:**
+  - 15:04 `ops deploy runtime --provision`(646초, provision 8분 50초, `runtime:20261220060428`). 직전 `ops window open --acr`.
+  - 15:15 `ops smoke` 성공(`job-smoke-zhzum6q`). App Gateway가 멈춰 있어 smoke가 다시 시작했습니다.
+  - `ops window close` 뒤 `window status` 닫힘 확인.
+- **배포 뒤 확인:**
+  - `wk-*` 5개는 각 역할 ID + `id-keda`, `job-wake`는 `id-wake`만 씁니다.
+  - Service Bus 역할 할당: 큐 범위 30개(Receiver 9·Sender 21), 토픽·구독 범위 9개(Receiver 2·Sender 7).
+- **`id-orch` 정리([런북](deploy.md#워커-id-분리-뒤-정리) 순서):**
+  - 앱·Job에서 쓰지 않는 것을 먼저 확인했습니다.
+  - Azure 역할 할당 9개(Monitoring Metrics Publisher, Storage Blob Data Contributor, Cognitive Services OpenAI User, Foundry User, Service Bus Data Receiver·Sender, `pseudonym-key` Key Vault Secrets User, AcrPull, SandboxGroup Data Owner), Cosmos SQL 역할 할당 1개, ID 자체를 지웠습니다.
+  - 남은 사용자 할당 관리 ID는 14개입니다. 네임스페이스 범위는 Sender 4개·Owner 1개(`id-keda`)만 남았습니다.
+- **정리 뒤 확인:** 15:29 `ops smoke` 성공(`job-smoke-1g6jez2`, 288초).
+- **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 실행 중.
