@@ -121,6 +121,25 @@ def test_stale_running_marker_reruns():
     assert e.doc()["run"]["running"]["started_at"] == NOW.isoformat()
 
 
+def test_late_stale_worker_keeps_replacement_result():
+    e = Env()
+    calls = []
+
+    def assess(_deps, _payload):
+        calls.append(len(calls))
+        if len(calls) == 1:
+            # 이 실행이 30분을 넘기는 사이 다른 복제본이 표시를 넘겨받아 먼저 결과를 남긴다.
+            e.clock.now = NOW + timedelta(minutes=31)
+            run_agent_step(e.deps, e.bus, e.body, e.clock, activities={"assess_credit": assess})
+            return {**ASSESSED, "by": "stale"}
+        return {**ASSESSED, "by": "replacement"}
+
+    run_agent_step(e.deps, e.bus, e.body, e.clock, activities={"assess_credit": assess})
+    assert calls == [0, 1]
+    assert e.doc()["run"]["result"]["value"]["by"] == "replacement"
+    assert [m.body["payload"]["by"] for m in e.bus.sent] == ["replacement"]
+
+
 def test_stale_token_is_dropped():
     e = Env()
     e.doc()["run"]["token"] = "assess_credit:2"

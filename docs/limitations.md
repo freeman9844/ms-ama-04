@@ -222,7 +222,7 @@
 
 2026-12-19 08:51(KST) 오케스트레이션을 Durable Functions에서 Service Bus 큐·토픽 + Container Apps 워커로 옮겼다([ADR-014](adr/ADR-014-servicebus-aca-runtime.md), [아키텍처](architecture.md#상태-그래프), [배포](runbook/deploy.md#service-bus--aca-런타임)). 전환·부하·Sandbox 실측에서 남은 한계:
 
-- **되돌리기 경로 없음:** Functions·Durable·Storage 큐 코드와 Bicep은 T17에서 지웠다. Durable로 되돌리려면 커밋 `4e6e154`에서 코드·Bicep을 되살려 다시 배포해야 하고(리허설 안 함), 그래도 전환 때 끝낸 Durable 동의 수명주기 349건은 복원되지 않는다. `azd provision`은 증분 배포라 Azure에 남은 Function 앱·Storage 큐·DNS zone 등은 [정리 절차](runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)로 따로 지운다(아직 실행 안 함).
+- **되돌리기 경로 없음:** Functions·Durable·Storage 큐 코드와 Bicep은 T17에서 지웠다. Durable로 되돌리려면 커밋 `4e6e154`에서 코드·Bicep을 되살려 다시 배포해야 하고(리허설 안 함), 그래도 전환 때 끝낸 Durable 동의 수명주기 349건은 복원되지 않는다. `azd provision`은 증분 배포라 Azure에 남은 Function 앱·Storage 큐·DNS zone 등은 [정리 절차](runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)로 따로 지웠다(2026-12-19 실행, `snet-functions`·`nsg-functions`는 2026-12-20, [배포 기록](runbook/deploy-history.md#2026-12-19-functionsdurable-제거-배포와-남은-리소스-정리pr-136-082640b)).
 - **사후 감시 재설계는 후속:** `wk-monitoring`은 재생·이의·재조정·사전 번역 큐와 조기경보·추심 구독을 받아 기존 처리 코드를 부를 뿐, 사후 흐름에는 신청 여정 같은 상태 그래프가 없다.
 - **사전 번역은 최선 노력:** 쓰기 뒤 `pretranslate` 큐 발행이 실패하면 경고만 남기고, job-wake가 최근 10분(2분 유예) 변경을 다시 보내 채운다. 그보다 오래 빠진 문서는 콘솔 즉시 번역이 처리한다.
 - **분석가 R21 상한 미검증:** `wk-agent-assess` `maxReplicas` 4(동시 8)는 첫 회차(`load-20261219003724`, 동시 14·429 447건·에이전트 단계 95.0%)를 막으려는 최악 경계다. 재측정(`load-20261219022222`, 100%)은 최대 3복제본·동시 6이라 상한에 닿지 않았다. 동시 8에서 `gw-analyst` 250k TPM 여유는 얇다([근거 색인](evidence.md)).
@@ -258,6 +258,7 @@
 - [ ] **파일럿 관문 G1** 모델 처리 위치: Global Standard → Korea Central regional 또는 국내 PTU(Data Zone은 중간 단계일 뿐 국내 처리가 아님), 또는 법률 검토로 국외 이전 요건 충족 근거 확보([ADR-002](adr/ADR-002-model-deployment.md), [위협 모델의 규제 매핑](security/threat-model.md#규제--통제--증거--공백-매핑)). 닫히기 전에는 섀도 모드로만 운영.
 - [ ] 분산 서킷 브레이커(인스턴스별 → 공유 상태).
 - [ ] 다중 리전 DR(현재 단일 리전).
+- [ ] 단일 리전 안의 가용성·송신 통제: 비용 때문에 ACA 환경·ACR의 영역 중복을 껐고(`infra/modules/aca-env.bicep:33`, `infra/modules/acr.bicep:26`), App Gateway 자동 확장 최소는 0(`infra/modules/appgw.bicep:104`), 콘솔 등 일반 앱은 1복제본 고정이다(`infra/modules/container-app.bicep:79`). 서브넷 NSG는 Azure 기본 규칙만 써 인터넷 아웃바운드가 열려 있다(Sandbox만 egress Deny). 운영 전환 시 영역 중복·최소 2인스턴스와 Azure Firewall(또는 NAT + NSG) 송신 허용 목록을 둔다.
 - [ ] 실데이터 투입 전 법률·규제 검토(실제 마이데이터·홈택스·PG 연동, 개인신용정보 처리). 법령별 통제·공백과 파일럿 관문 G1\~G5는 [위협 모델의 규제 매핑](security/threat-model.md#규제--통제--증거--공백-매핑).
 - [ ] 공정성 표본 확대: 균형 48건 재측정(`load-20261128132033`)에서 지역 18.8%p(임계값 이내), 업종 25.0%p 경보. USD 균형 48건은 11/30 세 축 모두 7.1%p였지만 12/08·09에 업종 25.0%p·37.5%p 경보가 다시 났다(세 회차 합산 업종 17.4%p, 패션의류 최저). 2026-12-09 매개 분석에서 DSCR·신고 불일치 원형을 통제하면 업종 고유 효과의 통계적 증거는 없었다(p = 0.27·0.24, 격자 교란). 업종별 매출·요청액 분포를 맞춘 통제 격자 반복 측정과 실데이터 매개 분석으로 재확인.
 - [ ] 신용 평가 검토 통과율·일시 장애 내성: 에이전트 단계가 11/30 89.5%(2/48건 fail-closed)에서 최근 두 회차 100%(96/96)·98.97%(96/97, 실패 1건은 검토 반려 뒤 재시도 통과)로 올랐지만 SLO 99%를 안정적으로 넘지는 못한다. 일시 장애 재시도(2026-12-09)는 과부하에서 아직 실측하지 않았고, 효과는 성공률이 아니라 도달(`failed`로 끝난 신청 수)로 본다. 섀도 파일럿에서 검토 미통과율·재시도 비용·재시도 회복률을 지표로 둔다.
