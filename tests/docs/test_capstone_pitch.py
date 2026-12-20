@@ -51,7 +51,7 @@ CONSOLE = {  # 계획서 "콘솔 화면 배치" 표와 같다
 }
 DECK_SETTINGS = {
     "title": "AMALend — 마켓 셀러 대출을 여는 에이전틱 심사 플랫폼",
-    "footer": "AMALend · AMA Capstone", "output": "capstone-pitch.pptx", "duration_min": 48, "chars_per_min": 337,
+    "footer": "AMALend · AMA Capstone", "output": "capstone-pitch.pptx", "duration_min": 50, "chars_per_min": 337,
 }
 NON_SURFACE = {"notes", "id", "kind", "act", "optional", "h", "style", "role", "widths", "type", "duration"}
 QA_PREFIX = "질의응답 참고:"
@@ -198,8 +198,8 @@ def test_console_screens_placed():
 
 def test_timing_targets():
     sec = timing(load())
-    assert 47 * 60 <= sec["main"] <= 49 * 60, sec
-    assert all(abs(sec[str(a)] - m * 60) <= 60 for a, m in {1: 8, 2: 7, 3: 14, 4: 11, 5: 8}.items()), sec
+    assert 47 * 60 <= sec["main"] <= 50 * 60, sec
+    assert all(abs(sec[str(a)] - m * 60) <= 60 for a, m in {1: 8.5, 2: 5.5, 3: 15.5, 4: 12.5, 5: 8}.items()), sec
 
 
 def _norm(text: str) -> str:
@@ -247,9 +247,18 @@ def test_journey_policy_before_opinion():
 
 
 def test_removed_slide_facts_kept():
-    main, _ = split(load()["slides"])
-    qa = "\n".join(line for s in main for line in (s.get("notes") or "").splitlines() if QA_PREFIX in line)
-    assert all(f in qa for f in ("22.2%", "84.7%", "$3,500"))
+    body = notes_body({s["id"]: s for s in load()["slides"]}["tech-diff"])
+    assert all(f in body for f in ("22.2%", "84.7%", "$3,500"))
+
+
+def test_no_qa_lines_in_notes():
+    assert [s["id"] for s in load()["slides"] if QA_PREFIX in (s.get("notes") or "")] == []
+
+
+def test_architecture_notes_cover_removed_boxes():
+    body = notes_body({s["id"]: s for s in load()["slides"]}["architecture"])
+    assert all(k in body for k in ("WAF", "Container Apps", "Private Endpoint", "Durable Functions",
+                                   "API Management", "Prompt Shields", "관리 ID"))
 
 
 def test_no_bridge_to_removed_slide():
