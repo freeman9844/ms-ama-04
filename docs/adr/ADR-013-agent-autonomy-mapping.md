@@ -1,10 +1,10 @@
 # ADR-013: 다섯 에이전트의 자율 수준 대응
 
 ## 상태
-채택(2026-12-02) · as-built · 개정(2026-12-03, Early-Warning 사전 동의 자동 조정)
+채택(2026-12-02) · as-built · 개정(2026-12-03, Early-Warning 사전 동의 자동 조정) · 구현 위치 갱신(2026-12-20, Durable → Service Bus 런타임 [ADR-014](ADR-014-servicebus-aca-runtime.md))
 
 ## 맥락
-Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3), Underwriting(L2), Early-Warning(L4), Collections(L3), Consent Lifecycle(L4)이다. 루브릭 A7은 "에이전트처럼 보이게 만든 스크립트 흐름"을 감점한다. 구현은 `src/agents/`의 Foundry 프롬프트 에이전트 9개와 Durable 오케스트레이션의 결정론 코드로 나뉘어 있어서, 요구된 5개와 1:1로 대응되지 않는다([에이전트](../agents.md)).
+Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3), Underwriting(L2), Early-Warning(L4), Collections(L3), Consent Lifecycle(L4)이다. 루브릭 A7은 "에이전트처럼 보이게 만든 스크립트 흐름"을 감점한다. 구현은 `src/agents/`의 Foundry 프롬프트 에이전트 9개와 오케스트레이터의 결정론 코드(2026-12-19 전에는 Durable 오케스트레이션, 이후 Service Bus 워커의 상태 기계, [ADR-014](ADR-014-servicebus-aca-runtime.md))로 나뉘어 있어서, 요구된 5개와 1:1로 대응되지 않는다([에이전트](../agents.md)).
 
 2026-12-02에 구현을 요구 표와 맞춰 보니 세 군데가 비어 있었다(설계 `docs/superpowers/specs/2026-12-02-agent-autonomy-gaps-design.md` §1).
 
@@ -23,7 +23,7 @@ Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3)
 | Underwriting | 신용 평가 의견 | L2 | 정책 엔진이 자격·한도·금리 판정([ADR-003](ADR-003-deterministic-policy.md)), 근거 검증 도구 | `underwriting-analyst`(`gpt-5.6-sol`)와 `underwriting-reviewer`(`gpt-5.6-luna`)가 의견과 독립 검토 | 최종 결정은 늘 심사역 |
 | Early-Warning | 사후 감시 경보, 단계 안내, 사전 동의 대출의 일정 자동 조정 | L4 | 탐지기, 단계별 자동 안내(`src/agents/escalation.py`, 사전 승인 템플릿), 사전 동의 대출의 2단계 이동·3단계 분할 자동 적용(`_auto_adjust`, `src/orchestrator/journey/monitoring.py`) | `early-warning-investigator`가 경보 조사·심각도 조정(`raise_alert`) | 사전 동의 대출은 자동(통지만), 그 밖의 일정 변경(셀프 플랜)은 고객 선택 + 심사역 승인 |
 | Collections | 미납 회차 연락 | L3(단계 자율) | `autonomy_for`(`src/agents/collections.py`)가 자동 발송 여부를 판정, `build_proposal`의 정책 확인(5개, 재조정 상담 시 6개)과 발송 시점 재검사(`fair_check`) | `collections-agent`가 승인 스크립트 enum 안에서 `propose` | 첫 연체·저위험이 아니면 심사역 승인. 재조정 결정은 사람만 |
-| Consent Lifecycle | 만료·철회·목적 종료 뒤 삭제와 증명 | L4 | Durable `consent_lifecycle`(`src/orchestrator/journey/consent.py`)이 타이머·삭제·검증·재시도 | `consent-notice-agent`가 갱신·삭제 안내문 작성(검사 실패 시 템플릿) | 없음(갱신은 안내만, 재동의 기능 없음) |
+| Consent Lifecycle | 만료·철회·목적 종료 뒤 삭제와 증명 | L4 | 상태 기계 `consent_transition`·`ConsentDriver`(`src/orchestrator/journey/consent_graph.py`, `wk-consent`·job-wake)가 타이머·삭제·검증·재시도, 삭제는 `delete_consent_data`(`src/orchestrator/journey/consent.py`). 2026-12-19 전에는 Durable `consent_lifecycle` | `consent-notice-agent`가 갱신·삭제 안내문 작성(검사 실패 시 템플릿) | 없음(갱신은 안내만, 재동의 기능 없음) |
 
 **Data Assembly(설계 C-A, C-C 서술 포함).** 수집은 동의 범위·재시도·완결성처럼 규칙으로 정할 수 있는 판단뿐이라 결정론 코드가 L3 행동을 스스로 수행한다. 판단이 필요한 정제 단계인 거래 분류는 `txn-classifier`가 맡으며, 이것을 Data Assembly의 판단 부분으로 묶어 설명한다. KRW 시절의 `data-assembly` LLM 에이전트(도구 `fetch_source`)는 2026-11-07 분석에서 트레이스 161건 중 17건만 `complete`로 보고했다. 동의 범위 이름과 원천 이름을 따로 준 입력 탓에 모델이 원천을 건너뛰었고, 결정적 안전망이 매번 보완했다. 그래서 USD 전환 때 이 에이전트를 호출에서 뺐다(2026-11-29 `d632262`).
 
@@ -79,7 +79,7 @@ Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3)
 
 ## 근거
 - 설계: `docs/superpowers/specs/2026-12-02-agent-autonomy-gaps-design.md` §4·§5.
-- 구현: `src/agents/collections.py`(`autonomy_for`, `AUTO_SEND_SCRIPTS`, `HARDSHIP_CAUSES`), `src/orchestrator/journey/consent.py`(`purpose_end`), `src/orchestrator/journey/models.py`(`PurposeEnd`, `PURPOSE_END_GRACE_DAYS`, `CONSENT_TTL_DAYS`), `src/orchestrator/journey/monitoring.py`(`_settle_payoff`), `src/agents/data_assembly.py`.
+- 구현: `src/agents/collections.py`(`autonomy_for`, `AUTO_SEND_SCRIPTS`, `HARDSHIP_CAUSES`), `src/orchestrator/journey/consent_graph.py`(`purpose_end` 처리, 2026-12-19 전에는 `consent.py`의 Durable 수명주기), `src/orchestrator/journey/models.py`(`PurposeEnd`, `PURPOSE_END_GRACE_DAYS`, `CONSENT_TTL_DAYS`), `src/orchestrator/journey/payoff.py`(`_settle_payoff`), `src/agents/data_assembly.py`.
 - 데이터 수집 에이전트 제거: [에이전트](../agents.md#데이터-수집결정적-l3), [운영 실행 기록](../runbook/deploy-history.md) 2026-11-07 분석, 커밋 `d632262`.
 - 대체한 결정: `docs/superpowers/specs/2026-11-11-postloan-escalation-approval-design.md` 반목표.
 - 2026-12-03 개정: 설계 `docs/superpowers/specs/2026-12-03-auto-plan-adjust-consent-design.md`, 구현 `src/agents/escalation.py`(`next_stage`, `auto_adjust_message`), `src/orchestrator/journey/monitoring.py`(`_auto_adjust`, `_withdraw_auto_adjust`), `src/shared/auto_adjust.py`(`AUTO_ADJUST_TERMS_VERSION`).

@@ -14,9 +14,12 @@ def accuracy(truth: Sequence[str], pred: Sequence[str | None]) -> float | None:
 
 
 def per_label(truth: Sequence[str], pred: Sequence[str | None]) -> dict[str, dict[str, float | int | None]]:
-    """정답에 나온 라벨마다 precision·recall·F1·support. 예측 None(미분류)은 어느 라벨에도 속하지 않는다."""
+    """정답·예측에 나온 라벨마다 precision·recall·F1·support. 예측 None(미분류)은 어느 라벨에도 속하지 않는다.
+
+    정답에 없는데 예측만 된 라벨은 support 0·F1 0으로 넣는다(빼면 macro F1이 부풀려진다).
+    """
     out: dict[str, dict[str, float | int | None]] = {}
-    for label in sorted(set(truth)):
+    for label in sorted(set(truth) | {p for p in pred if p is not None}):
         tp = sum(t == label and p == label for t, p in zip(truth, pred, strict=True))
         fp = sum(t != label and p == label for t, p in zip(truth, pred, strict=True))
         fn = sum(t == label and p != label for t, p in zip(truth, pred, strict=True))

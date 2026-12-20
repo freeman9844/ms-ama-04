@@ -74,3 +74,13 @@ def test_result_line_gives_up(fake_runner):
     runner = fake_runner().on("az", "monitor", "log-analytics", "query", results=["[]"])
     with pytest.raises(OpsError, match="CUTOVER_RESULT"):
         result_line(runner, "law", "job-wake-1", "CUTOVER_RESULT", sleep=lambda s: None, wait=1, limit=2)
+
+
+@pytest.mark.parametrize("execution", ["job-ops-1' or 1==1 //", "Job-Ops", ""])
+def test_log_queries_reject_unsafe_execution_name(fake_runner, execution):
+    runner = fake_runner()
+    with pytest.raises(OpsError, match="실행 이름"):
+        collect_files(runner, "law", execution, ("summary.json",))
+    with pytest.raises(OpsError, match="실행 이름"):
+        result_line(runner, "law", execution, "CUTOVER_RESULT", sleep=lambda s: None, wait=1, limit=1)
+    assert runner.commands("az", "monitor") == []

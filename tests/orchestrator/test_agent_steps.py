@@ -169,8 +169,8 @@ def test_done_message_advances_journey_driver():
     assert doc["status"] == "awaiting_officer" and doc["assessment"] == ASSESSED["assessment"]
 
 
-@pytest.mark.parametrize("change", [{"step": "underwrite"}, {"token": "underwrite:1"}, {"application_id": None},
-                                    {"generation": 0}])
+@pytest.mark.parametrize("change", [{"step": "underwrite"}, {"step": ["assess_credit"]}, {"token": "underwrite:1"},
+                                    {"application_id": None}, {"generation": 0}])
 def test_invalid_command_raises(change):
     e = Env()
     with pytest.raises(InvalidMessage):
