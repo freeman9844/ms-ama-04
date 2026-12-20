@@ -1820,3 +1820,12 @@ python -m ops smoke
   - `wk-journey`·`wk-agent-assemble`·`wk-agent-assess`가 `runtime:20261220102729`를 씁니다.
   - 운영 워크북 본문에 새 머리말(`traceparent`)이 있고 옛 "Durable 오케스트레이터" 문구는 없습니다.
 - **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 실행 중.
+
+## 2026-12-20 고정비 산출 방식 변경·App Gateway 정지(PR #150, `91973468`)
+
+배포 없는 운영 변경입니다. `ops metrics`가 Cost Management를 MeterCategory·Meter로 묶어 Content Safety Text Records·Defender for AI Tokens를 고정비에서 빼고 "AI 부대비용"(같은 창 모델 사용료 대비 비율 → 신청당 금액)으로 보고합니다. 런타임·콘솔 이미지는 바뀌지 않았습니다.
+
+- **재계산(실측 창 2026-12-11\~12-17, 전환 전):** 고정비 월 $1,206.97(옛 정의 $1,253.15), 부대비용 비율 1.5733 → 신청당 $0.3823, 월 1,000건 $1.83/건. 12-13\~12-19 창은 $1,207.00·1.7018이었습니다.
+- **전환 뒤 확인(2026-12-19 하루):** Functions 과금 $0(전환 전 하루 $2.68). 부하가 없는 날의 워커·`job-wake`는 하루 약 $1.5(부분일 추정)입니다. 유휴 예비 추정은 월 약 $1,150(계산값)이고 정식 7일 측정은 2026-12-27 이후입니다.
+- **App Gateway:** 데모 사이 대기 비용을 줄이려고 `agw-amalend`를 정지했습니다(`Stopped`). 콘솔 URL은 쓸 수 없고, `ops smoke`가 다시 시작합니다.
+- **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 정지.
