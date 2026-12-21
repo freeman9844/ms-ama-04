@@ -66,8 +66,8 @@
 | 정책 거절 건은 사람도 승인 불가(개정 전 방식) | 통제가 가장 단순 | 정책은 심사역 판단을 돕는 도구이고 최종 책임은 사람에게 있다. 소명 자료로 예외를 인정할 길이 없으면 HITL이 형식이 된다. 확인·사유·감사 표시를 조건으로 예외 승인을 허용 |
 
 ## 결과
-- 장점: 모든 판정에 규칙 버전·reason code가 붙어 설명 가능하고, 서비스 장애가 자동 승인으로 이어지지 않는다. 실측 policy-down에서 3건 모두 `policy:failed`로 멈추고 `awaiting_officer`로 복귀, `alert-policy-circuit-open` 발화(`docs/runbook/deploy-history.md:581`; 원시 `ops/reports/fault-20261102111750/`).
-- 대가: Policy 장애 시 심사역 수동 심사로 부하가 쏠리고 자동 처리량이 떨어진다. 서킷 상태가 인스턴스별이라(ADR-001) 신청별 시험(half-open) 호출 수가 다르다(`docs/runbook/deploy-history.md:581`). 예외 승인은 정책 밖 신용 위험을 심사역 책임으로 옮기므로, 운영 전환 시 예외 승인률 모니터링과 2인 승인(관리자 결재) 검토가 필요하다.
+- 장점: 모든 판정에 규칙 버전·reason code가 붙어 설명 가능하고, 서비스 장애가 자동 승인으로 이어지지 않는다. 실측 policy-down에서 3건 모두 `policy:failed`로 멈추고 `awaiting_officer`로 복귀, `alert-policy-circuit-open` 발화(`docs/runbook/deploy-history.md:584`; 원시 `ops/reports/fault-20261102111750/`).
+- 대가: Policy 장애 시 심사역 수동 심사로 부하가 쏠리고 자동 처리량이 떨어진다. 서킷 상태가 인스턴스별이라(ADR-001) 신청별 시험(half-open) 호출 수가 다르다(`docs/runbook/deploy-history.md:584`). 예외 승인은 정책 밖 신용 위험을 심사역 책임으로 옮기므로, 운영 전환 시 예외 승인률 모니터링과 2인 승인(관리자 결재) 검토가 필요하다.
 
 ## 재검토 조건
 - 규칙셋이 커져 규칙 엔진 외부화(예: 전용 룰 서비스·DMN)가 필요할 때.
@@ -75,8 +75,8 @@
 - 실데이터 규제 검토에서 금리·한도 규칙 거버넌스 요건이 강화될 때.
 
 ## 근거
-- 구현: `src/policy/rulesets/v4.yaml`(기본, 이력 `v3.yaml`·`v2.yaml`·`v1.yaml`), 정산 지표 `src/agents/pg_ledger.py`, 셀러 지표 `src/agents/marketplace.py`, `src/policy/rules.py`, `src/policy/engine.py:66`, `src/policy/app.py`.
-- fail-closed: `src/orchestrator/journey/orchestration.py:198-201`, `src/orchestrator/journey/validation.py`(예외 승인 `_validate_override`).
+- 구현: `src/policy/rulesets/usd-v2.yaml`(현행, `usd-v1.yaml` 함께 있음). 원화 `v4.yaml`(당시 기본)·`v3.yaml`·`v2.yaml`·`v1.yaml`과 `tests/mockapis/test_policy_v4_sellers.py`는 커밋 `8fbc821f`(2026-11-29)에서 지웠다. 정산 지표 `src/agents/pg_ledger.py`, 셀러 지표 `src/agents/marketplace.py`, `src/policy/rules.py`, `src/policy/engine.py:167`(`rules_version`), `src/policy/app.py`. 결정 절의 `engine.py` `:66`·`:74`와 `orchestration.py` 줄 번호는 작성 당시(커밋 `10e1177e`) 기준이다.
+- fail-closed: `src/orchestrator/journey/graph.py:440-450`(`_on_policy`, 2026-12-19 전에는 커밋 `4e6e154`의 `src/orchestrator/journey/orchestration.py:240-243`), `src/orchestrator/journey/validation.py`(예외 승인 검사 `validate_officer_decision`, 2026-11-29 전 `_validate_override`).
 - 서킷: `src/orchestrator/journey/circuit.py`, `src/orchestrator/journey/adapters.py`.
-- 실측: `ops/reports/load-20261102110233/report.md` 4장(정책 호출 수·`circuit_open`), 서킷 half-open·경보는 `docs/runbook/deploy-history.md:581`.
+- 실측: `ops/reports/load-20261102110233/report.md` 4장(정책 호출 수·`circuit_open`), 서킷 half-open·경보는 `docs/runbook/deploy-history.md:584`.
 - 상위 Spec: `docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md` §4.1.

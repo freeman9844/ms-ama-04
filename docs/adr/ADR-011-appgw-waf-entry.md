@@ -28,6 +28,9 @@
 - 자체 서명이라 브라우저 경고가 뜬다. 운영 전환 시 공인 CA 인증서와 사용자 도메인으로 바꾼다.
 - 첫 `window open`이 두 번 프로비저닝해 더 오래 걸린다. 인증서 갱신(만료 30일 전)은 `window open`이 처리하고, 게이트웨이는 버전 없는 비밀 ID를 주기적으로 다시 읽는다.
 - 테넌트 정책이 NSG 없는 서브넷에 기본 거부 NSG를 붙여 80/443이 시간 초과되므로, `nsg-appgw`를 직접 소유한다(GatewayManager·AzureLoadBalancer·Internet 80/443 허용). IP 제한은 NSG가 아니라 WAF 사용자 지정 규칙이 맡아 비운영자는 시간 초과가 아닌 403을 받는다. 게이트웨이 서브넷은 `Microsoft.Network/applicationGateways`로 위임해야 한다(네트워크 격리).
+- 2026-12-01 확인: 테넌트 비용 자동화가 매일 밤 게이트웨이를 멈춘다. `ops smoke`는 시작 전에 `Stopped`면 다시 켠다(`src/ops/console_access.py:102` `ensure_gateway_running`, 약 6분).
+- 2026-12-20(PR #146): 게이트웨이가 재작성 규칙 `client-ip`(`set-x-forwarded-for`)로 클라이언트가 보낸 `X-Forwarded-For`를 자기가 본 주소로 덮어쓴다(`infra/modules/appgw.bicep:164-181`·`:202`). 콘솔 로그인 시도 제한이 첫 주소를 쓰기 때문이다. `id-appgw`의 Key Vault 권한은 볼트 범위에서 `appgw-console` 비밀 범위로 줄였다(`infra/resources.bicep:247`). 같은 배포 뒤 `nsg-functions`를 지워 NSG는 5개가 됐다([배포 기록](../runbook/deploy-history.md#2026-12-20-콘솔-csrf조회-상한app-gateway-인증서-범위-축소-배포pr-146-58fae80a)).
+- 2026-12-20(PR #150): 데모 사이 대기 비용을 줄이려고 게이트웨이를 일부러 정지해 두었다. 그동안 콘솔 URL은 쓸 수 없고, `ops smoke`가 다시 켠다. "상시 진입점"이라는 결정은 그대로이고, 정지는 데모 운영 선택이다([배포 기록](../runbook/deploy-history.md#2026-12-20-고정비-산출-방식-변경app-gateway-정지pr-150-91973468)).
 
 ## 테스트 기간 예외(2026-11-27)
 - 운영자 출구 IP가 연결마다 바뀌어 테스트 중 WAF 예외를 반복해야 했다. 테스트 기간에는 `python -m ops waf ip-filter off`로 사용자 지정 규칙 `allowOperatorOnly`만 `Disabled`로 두고(azd 환경 `WAF_IP_FILTER=false`, `infra/modules/appgw.bicep`의 `ipFilter`), 관리 규칙(DRS 2.1, Prevention)은 그대로 둔다.
@@ -43,6 +46,6 @@
 - 스펙: `docs/superpowers/specs/2026-11-06-appgw-waf-design.md`
 - IaC: `infra/modules/appgw.bicep`, `infra/resources.bicep`
 - 인증서: `src/ops/appgw_cert.py`, `src/ops/window.py`
-- IP 규칙 토글: `src/ops/console_access.py`
+- IP 규칙 토글·게이트웨이 재시작: `src/ops/console_access.py`(`ensure_gateway_running`)
 - 테스트: `tests/infra/test_appgw.py`, `tests/ops/test_appgw_cert.py`, `tests/ops/test_console_access.py`
 - 배포 기록: [deploy-history](../runbook/deploy-history.md)

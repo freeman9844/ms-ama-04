@@ -29,9 +29,9 @@
 녹화 세션을 시작하기 전에 아래 항목을 **1회** 점검합니다. 세부 Azure CLI 명령과 복구 절차는 [demo-script의 T-1일·T-30분 점검](../demo-script.md#사전-준비)을 따릅니다.
 
 ### 1. 인프라·플래그·네트워크 확인
-1. **App Gateway 상태:** `agw-amalend`가 `Running`인지 확인합니다(테넌트 거버넌스로 중지돼 있으면 시작에 6\~10분 소요; [T-1일 1번](../demo-script.md#t-1일-전날)).
+1. **App Gateway 상태:** `agw-amalend`가 `Running`인지 확인합니다. 테넌트 비용 자동화가 밤마다 멈추고 2026-12-20부터는 데모 사이 일부러 멈춰 두므로, 보통 `python -m ops smoke`(4번)가 시작합니다(6\~10분; [T-1일 1번](../demo-script.md#t-1일-전날)). 녹화를 마치면 다시 멈춥니다([데모 뒤](../demo-script.md#데모-뒤)).
 2. **신규 USD 접수 열림:** `USD_ORIGINATION_ENABLED`가 `true`인지 확인합니다. 닫혀 있으면 `/apply`의 `Apply` 버튼이 비활성화되고 신규 신청(Clip 01·03·재생성)이 불가합니다([T-1일 2번](../demo-script.md#t-1일-전날)).
-3. **WAF 허용 IP:** `python -m ops waf ip-filter status`로 현재 녹화 PC의 공인 IP가 `allowOperatorOnly`에 포함돼 있는지 확인하고, 필요 시 임시 추가합니다([T-30분 2번](../demo-script.md#t-30분)).
+3. **WAF 진입:** `python -m ops waf ip-filter status`로 IP 규칙 상태를 봅니다. `Disabled`(데모 비밀번호 모드)면 IP 작업이 필요 없고, `Enabled`면 녹화 PC의 공인 IP가 `allowOperatorOnly`에 포함돼 있는지 확인하고 필요 시 임시 추가합니다([T-1일 3번](../demo-script.md#t-1일-전날), [T-30분 2번](../demo-script.md#t-30분)).
 4. **서비스·장애 주입 점검:** `python -m ops smoke`가 통과하고, `python -m ops fault status`가 `source: off`, `policy: off`인지 확인합니다(`source`가 `flaky`면 Clip 03 사후 재생이 실패합니다).
 
 ### 2. 콘솔 로그인 (녹화 시작 전 완료)

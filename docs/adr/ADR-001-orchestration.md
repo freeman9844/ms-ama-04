@@ -1,7 +1,7 @@
 # ADR-001: 오케스트레이션 접근안 — Durable Functions + Foundry 에이전트
 
 ## 상태
-대체됨(2026-12-19, [ADR-014](ADR-014-servicebus-aca-runtime.md)) · 이전 as-built(채택 P1\~P2, 2026-10-31\~11-02). Functions 앱은 전환 때 정지했고, 코드·Bicep은 Task 17에서 지웠다(아래 경로는 커밋 `4e6e154` 기준).
+대체됨(2026-12-19, [ADR-014](ADR-014-servicebus-aca-runtime.md)) · 이전 as-built(채택 P1\~P2, 2026-10-31\~11-02). Functions 앱은 전환 때 정지했고, 코드·Bicep은 Task 17에서 지웠다(아래 경로는 커밋 `4e6e154` 기준). Azure의 Functions 앱·플랜과 Durable 작업 허브(테이블·큐·컨테이너)는 2026-12-19 PR #136 배포 뒤 지웠다([배포 기록](../runbook/deploy-history.md#2026-12-19-functionsdurable-제거-배포와-남은-리소스-정리pr-136-082640b)).
 
 ## 맥락
 신용 대출 심사는 **감사 가능성**(모든 단계·근거가 남아야 함)과 **재개 가능성**(며칠 단위 심사역 대기 중에도 흐름이 보존되어야 함)이 핵심이다. 과제 요구는 "결정론적 정책 엔진 + 심사역 승인"이므로, 자율 판단은 쓰되 흐름 자체는 결정론적이어야 한다. 상위 Spec §2.1(접근안 선택)은 세 접근안을 비교해 **A안**을 채택했다(`docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md` §2.1).
@@ -22,7 +22,8 @@
 
 ## 결과
 - 장점: 흐름이 결정론적이라 감사·재개가 보장되고, `wait_for_external_event`·durable timer가 HITL 대기·동의 만료 요구에 바로 대응한다. 자율성은 에이전트 단계 안으로 격리된다.
-- 대가: 서킷 브레이커 상태가 Flex 인스턴스(프로세스) 단위라 여러 인스턴스로 확장되면 전역 open이 보장되지 않는다(`src/orchestrator/journey/circuit.py`; 서킷이 Flex 인스턴스마다 따로라 신청별 시험(half-open) 호출 수가 다름은 `docs/runbook/deploy-history.md:581`). Durable 실행 기록이 남는다(동의 ID·상태만, 개인정보 없음).
+- 대가: 서킷 브레이커 상태가 Flex 인스턴스(프로세스) 단위라 여러 인스턴스로 확장되면 전역 open이 보장되지 않는다(`src/orchestrator/journey/circuit.py`; 서킷이 Flex 인스턴스마다 따로라 신청별 시험(half-open) 호출 수가 다름은 `docs/runbook/deploy-history.md:584`). Durable 실행 기록이 남는다(동의 ID·상태만, 개인정보 없음).
+- 2026-12-19 이후: 서킷은 Service Bus 워커 복제본 단위로 그대로 프로세스별이다([ADR-014](ADR-014-servicebus-aca-runtime.md)). Durable 실행 기록은 작업 허브와 함께 지웠다.
 
 ## 재검토 조건
 - Flex가 다중 인스턴스로 상시 확장되어 분산 서킷(공유 상태)이 필요할 때.
@@ -30,7 +31,8 @@
 - Foundry Workflows가 장기 대기·사설 네트워크를 GA로 지원해 흐름 제어를 위임할 수 있을 때.
 
 ## 근거
-- 구현: `src/orchestrator/journey/orchestration.py:249`(`wait_for_external_event`)·`:252`(`create_timer`), `src/orchestrator/journey/consent.py`, `src/orchestrator/host.json`, `infra/modules/functions.bicep`.
+- 구현(모두 커밋 `4e6e154` 기준, 현재 트리에는 없다): `src/orchestrator/journey/orchestration.py:331`(`wait_for_external_event`)·`:334`(`create_timer`), `src/orchestrator/journey/consent.py`(`consent_lifecycle`), `src/orchestrator/function_app.py`, `src/orchestrator/host.json`, `infra/modules/functions.bicep`. 결정 절의 `:249`·`:252`는 작성 당시(커밋 `10e1177e`) 줄 번호다. 같은 이름의 현재 `consent.py`는 삭제·복구 함수만 담는다.
+- 대체 구현: 심사역 대기·SLA는 `src/orchestrator/journey/graph.py`(`_await_officer`·`_on_officer`)와 job-wake 타이머, 동의 만료는 `src/orchestrator/journey/consent_graph.py`다([ADR-014](ADR-014-servicebus-aca-runtime.md)).
 - 상위 Spec: `docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md` §2.1.
 - 아키텍처 배경·장애 도메인: [../architecture.md](../architecture.md).
-- 서킷 인스턴스별(half-open) 실측: `docs/runbook/deploy-history.md:581`, [../runbook/deploy-history.md](../runbook/deploy-history.md).
+- 서킷 인스턴스별(half-open) 실측: `docs/runbook/deploy-history.md:584`, [../runbook/deploy-history.md](../runbook/deploy-history.md).

@@ -70,6 +70,8 @@ Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3)
 ## 결과
 - 장점: 다섯 에이전트가 요구 수준으로 동작한다는 것을 코드 위치와 함께 말할 수 있다. 목적이 끝난 원천 데이터는 1년 대신 30일 유예 뒤 지워지고, 삭제 증명에 사유 `purpose_ended`가 남는다. 저위험 첫 연체는 사람 없이 나가고, 상환 곤란 차주는 늘 사람이 본다. 심사역 화면에 "Sent by agent (auto, pre-approved script)" 또는 "Why officer approval: …"로 판정 사유가 보인다.
 - 대가: 데모 시나리오 5개(dailylook 매출 급감, gearstore 정산 보류, linen 반품 급증, tangerine 비용 급증, snackbox 고금리 차입)의 미납은 모두 곤란 원인이라 승인 대기로 간다. 라이브 데모의 자동 발송은 2026-12-02에 추가한 운영 오류 장면(`seller-petcare-16`, 시나리오 `missed_debit`: 자동이체 동의 만료로 1회차 미출금 → 5영업일 뒤 재출금, 경보 없음) 하나로 보이고, 조건별 판정은 단위 테스트(`tests/agents/test_collections.py`, `tests/orchestrator/test_monitoring_handlers.py`)가 증명한다. 6개월을 넘는 대출은 26주 재생 안에 상환이 끝나지 않아 `loan_repaid`에 이르지 않는다. 미납·부분납이 남은 대출의 동의는 1년 만료까지 남는다. 이미 끝난 신청·대출에는 소급하지 않는다. 이의 제기가 열려 있어도 유예가 끝나면 삭제한다([한계](../limitations.md)).
+- 2026-12-19(ADR-014 런타임 전환): Data Assembly(`assemble_data`)와 Underwriting(`assess_credit`) 단계는 여정 워커가 직접 돌리지 않고 단계 실행 워커 `wk-agent-assemble`·`wk-agent-assess`가 맡는다(`src/orchestrator/journey/graph.py:45` `REMOTE_STEPS`, `src/orchestrator/journey/agent_steps.py` `run_agent_step`). 에이전트의 업무·수준·사람 개입은 바뀌지 않는다. 목적 종료 명령은 큐 대신 inbox(`consent_commands`)에 먼저 남기고 버스로 보낸다(`src/orchestrator/journey/activities.py:748` `retry_purpose_end`).
+- 2026-12-20: 단계 메시지의 `step`이 문자열이 아니면 거부하고(PR #145, `agent_steps.py:75`), 표시를 넘겨준 이전 워커가 늦게 끝나도 먼저 기록된 `run.result`를 덮어쓰지 않는다(PR #148, `_record` `:123`, [배포 기록](../runbook/deploy-history.md#2026-12-20-에이전트-단계-결과-선기록-유지원천-오류-본문-제거-배포pr-148-22477734)).
 
 ## 재검토 조건
 - 실제 추심 데이터에서 자동 발송 건의 민원·수정률이 쌓여 조건을 넓히거나 좁힐 근거가 생길 때.
@@ -82,4 +84,4 @@ Case Study는 에이전트 5개와 자율 수준을 정했다. Data Assembly(L3)
 - 구현: `src/agents/collections.py`(`autonomy_for`, `AUTO_SEND_SCRIPTS`, `HARDSHIP_CAUSES`), `src/orchestrator/journey/consent_graph.py`(`purpose_end` 처리, 2026-12-19 전에는 `consent.py`의 Durable 수명주기), `src/orchestrator/journey/models.py`(`PurposeEnd`, `PURPOSE_END_GRACE_DAYS`, `CONSENT_TTL_DAYS`), `src/orchestrator/journey/payoff.py`(`_settle_payoff`), `src/agents/data_assembly.py`.
 - 데이터 수집 에이전트 제거: [에이전트](../agents.md#데이터-수집결정적-l3), [운영 실행 기록](../runbook/deploy-history.md) 2026-11-07 분석, 커밋 `d632262`.
 - 대체한 결정: `docs/superpowers/specs/2026-11-11-postloan-escalation-approval-design.md` 반목표.
-- 2026-12-03 개정: 설계 `docs/superpowers/specs/2026-12-03-auto-plan-adjust-consent-design.md`, 구현 `src/agents/escalation.py`(`next_stage`, `auto_adjust_message`), `src/orchestrator/journey/monitoring.py`(`_auto_adjust`, `_withdraw_auto_adjust`), `src/shared/auto_adjust.py`(`AUTO_ADJUST_TERMS_VERSION`).
+- 2026-12-03 개정: 설계 `docs/superpowers/specs/2026-12-03-auto-plan-adjust-consent-design.md`, 구현 `src/agents/escalation.py`(`next_stage`, `auto_adjust_message`), `src/orchestrator/journey/monitoring_adjustments.py`(`_auto_adjust` `:104`, `_withdraw_auto_adjust` `:224`, 2026-12-12 커밋 `11e31df7`에서 `monitoring.py`에서 분리했다. 결정 표의 `monitoring.py`는 그 전 위치), `src/shared/auto_adjust.py`(`AUTO_ADJUST_TERMS_VERSION`).

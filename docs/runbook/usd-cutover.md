@@ -14,6 +14,15 @@
 > `ca-console` revision is still `true` as of 2026-11-30. Check the running
 > revision and the azd env before any provision (see
 > [deploy history](deploy-history.md)).
+>
+> **Runtime note (2026-12-21):** the Durable Functions runtime this runbook
+> assumes (Function host/slots, Durable instances and task hub, the
+> `applications-start` Storage queue, Function package) was removed on
+> 2026-12-19 ([ADR-014](../adr/ADR-014-servicebus-aca-runtime.md)). Intake now
+> goes through Service Bus queues to Container Apps workers and `job-wake`
+> ([deploy](deploy.md#service-bus--aca-런타임)). The Durable and queue steps
+> below are the rehearsal record only; `USD_ORIGINATION_ENABLED` is still the
+> console producer setting described here.
 
 `USD_ORIGINATION_ENABLED` is a console **producer** setting. Only `true` opens
 `POST /apply` and `POST /applications`; missing, `false` or an unrecognized

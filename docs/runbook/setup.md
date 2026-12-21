@@ -51,7 +51,7 @@ azd provision --preview
 azd provision --no-prompt          # 실측: 성공 실행 7.6분(최초 실패 2회 포함 누적 약 28분)
 azd env set DEPLOY_CAPHOST false   # 이후 재프로비저닝에서 capability host 재생성 방지
 python -m ops window open          # 최초에는 게이트웨이 인증서 생성 + 게이트웨이 프로비저닝(아래 "배포 뒤 확인")
-python -m ops smoke                # Private Endpoint 경로 검증(실측 약 1.2분, 21개 점검, P2) + 콘솔 관문
+python -m ops smoke                # Private Endpoint 경로 검증(실측 약 1.2분, 21개 점검, P2. 현행은 34개, 아래 "배포 뒤 확인") + 콘솔 관문
 ```
 
 최초 `azd provision`에는 App Gateway가 없습니다(인증서 비밀 ID `APPGW_CERT_SECRET_ID`가 없으면 게이트웨이를 만들지 않음).
@@ -72,10 +72,11 @@ Bicep `loadTextContent`로 Job에 들어가므로 수정 후에는 `azd provisio
 
 ## 배포 뒤 확인
 
-`python -m ops smoke`는 두 가지를 확인합니다(`src/ops/cli.py`의 `smoke` 명령).
+`python -m ops smoke`는 세 가지를 합니다(`src/ops/cli.py`의 `smoke` 명령).
 
-1. VNet 안에서 smoke Job을 실행해 Private Endpoint 경로·모델·데이터 서비스·정책/Mock 상태·신청 여정까지 점검합니다. 점검 항목 이름은 [operate](operate.md#smoke)에 있습니다. 점검 개수는 단계마다 늘어 최초 배포(P2)는 21개, 이후 24개(P5b)였습니다.
-2. 운영자 PC에서 콘솔 관문을 확인합니다(`src/ops/console_gate.py`). 게이트웨이 인증서가 자체 서명이라 TLS 검증은 건너뜁니다. 로그인 없이 들어가면 Entra 로그인으로 리디렉션되거나(데모 모드에서는 데모 로그인 화면 `/login`으로 303), 403이면 WAF 운영자 IP 규칙이 막은 것입니다. 인증서 비밀 ID(`APPGW_CERT_SECRET_ID`)가 없으면 `window open`을 먼저 실행하라는 오류가 납니다.
+1. VNet 안에서 smoke Job을 실행해 Private Endpoint 경로·모델·데이터 서비스·정책/Mock 상태·신청 여정까지 점검합니다. 점검 항목 이름은 [operate](operate.md#smoke)에 있습니다. 점검 개수는 단계마다 늘어 최초 배포(P2)는 21개, 이후 24개(P5b)였고, Service Bus·ACA 런타임 전환 직후(2026-12-19)는 34/34였습니다. 실행 시간도 신청 여정·동의 점검이 붙어 약 4\~6분으로 늘었습니다(2026-12-19\~12-20 실측 277\~348초, [deploy-history](deploy-history.md)).
+2. Job이 끝나면 App Gateway가 멈춰 있는지 보고, `Stopped`이면 시작합니다(약 6분, `src/ops/console_access.py`의 `ensure_gateway_running`). 테넌트 비용 자동화가 매일 밤 게이트웨이를 멈추기 때문입니다([deploy](deploy.md#app-gateway-야간-정지)).
+3. 운영자 PC에서 콘솔 관문을 확인합니다(`src/ops/console_gate.py`). 게이트웨이 인증서가 자체 서명이라 TLS 검증은 건너뜁니다. 로그인 없이 들어가면 Entra 로그인으로 리디렉션되거나(데모 모드에서는 데모 로그인 화면 `/login`으로 303), 403이면 WAF 운영자 IP 규칙이 막은 것입니다. 인증서 비밀 ID(`APPGW_CERT_SECRET_ID`)가 없으면 `window open`을 먼저 실행하라는 오류가 납니다.
 
 콘솔 접속 주소는 App Gateway 주소입니다. azd 환경 값 `APPGW_FQDN`(또는 `CONSOLE_URL`, `https://<APPGW_FQDN>`)을 씁니다.
 
@@ -86,7 +87,7 @@ azd env get-value CONSOLE_URL
 
 - 게이트웨이는 자체 서명 인증서를 쓰므로 브라우저에 인증서 경고가 뜹니다. 데모에서는 "고급"에서 계속 진행합니다(운영 전환 시 공인 CA 인증서로 교체, [ADR-011](../adr/ADR-011-appgw-waf-entry.md)).
 - 첫 `python -m ops window open`은 프로비저닝 → 인증서 생성·Key Vault 저장(`src/ops/appgw_cert.py`) → 두 번째 프로비저닝으로 게이트웨이를 만들므로 더 오래 걸립니다. 인증서는 없거나 만료 30일 전이면 `window open`이 새로 씁니다.
-- WAF는 azd 환경의 `CONSOLE_IP`(`<운영자 공인 IP>/32`)가 아닌 요청을 403으로 막습니다. `python -m ops window open`이 `CONSOLE_IP`를 현재 공인 IP로 설정하고, `window close`는 이 값을 바꾸지 않습니다(`src/ops/window.py`).
+- WAF는 azd 환경의 `CONSOLE_IP`(`<운영자 공인 IP>/32`)가 아닌 요청을 403으로 막습니다. `python -m ops window open`은 `CONSOLE_IP`가 비어 있을 때만 현재 공인 IP로 정하고, `window close`는 이 값을 바꾸지 않습니다(`src/ops/window.py`). 나중에 바꾸려면 `python -m ops waf ip-filter on --ip <IP>`를 씁니다.
 - 공인 IP가 바뀌면 [deploy](deploy.md#운영자-ip가-바뀔-때)를 따릅니다.
 - 첫 배포 직후 smoke에서 걸리는 문제는 [troubleshooting](troubleshooting.md)을 봅니다.
 
@@ -100,11 +101,13 @@ Easy Auth를 끄고, 콘솔은 모든 요청을 고정 데모 사용자(`CONSOLE
 ```powershell
 azd env set CONSOLE_AUTH_ENABLED false     # 다시 켜려면 true
 azd env set CONSOLE_DEMO_ROLE Auditor      # 선택: 감사자(가명 읽기 전용) 데모. 기본 CreditOfficer
-python -m ops window open --acr            # 프로비저닝: authConfigs platform.enabled=false, CONSOLE_AUTH_MODE=demo, CONSOLE_DEMO_LOGIN=true
+python -m ops window open --acr --provision   # 프로비저닝: authConfigs platform.enabled=false, CONSOLE_AUTH_MODE=demo, CONSOLE_DEMO_LOGIN=true
 python -m ops deploy console               # 데모 모드를 아는 콘솔 이미지
 python -m ops window close
 python -m ops smoke                        # 콘솔 관문: 운영자 IP에서 / → /login 303, /login 200(데모 모드)
 ```
+
+이미 프로비저닝된 환경에서 `window open`은 빠른 경로로 Foundry·ACR만 바꾸므로, 인증 모드를 바꿀 때는 `--provision`을 붙입니다(`src/ops/window.py`의 `open_window`). WAF IP 규칙을 끄고 비밀번호만으로 막으려면 `python -m ops waf ip-filter off`를 씁니다([배포](deploy.md#콘솔-테스트-기간에-ip-규칙-끄기)).
 
 증분 배포는 리소스를 지우지 않으므로 Easy Auth 설정(`authConfigs`)은 남기고 `platform.enabled`만 끕니다. Entra 앱 등록도 그대로입니다.
 

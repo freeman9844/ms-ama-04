@@ -93,9 +93,15 @@ python -m ops smoke                      # 배포 뒤 확인
 - APIM 자체가 비정상이면 `AI_GATEWAY_ROUTING=false` 프로비저닝이 실패할 수 있습니다. 연결 모듈이 여전히 APIM 키(`listSecrets`)를 읽기 때문입니다. 이때는 앱 설정을 직접 바꾸는 빠른 경로를 씁니다(앱은 `AI_GATEWAY == "apim"`일 때만 게이트웨이를 씁니다, `src/agents/gateway.py`).
 
   ```powershell
-  az functionapp config appsettings set -g <resource-group> -n <function-app> --settings AI_GATEWAY=off
-  az containerapp job update -g <resource-group> -n <eval-job> --set-env-vars AI_GATEWAY=off
+  $rg = azd env get-value AZURE_RESOURCE_GROUP
+  foreach ($k in 'WK_JOURNEY_APP_NAME','WK_ASSEMBLE_APP_NAME','WK_ASSESS_APP_NAME','WK_CONSENT_APP_NAME','WK_MONITORING_APP_NAME','CONSOLE_APP_NAME') {
+    az containerapp update -g $rg -n (azd env get-value $k) --set-env-vars AI_GATEWAY=off
+  }
+  az containerapp job update -g $rg -n (azd env get-value WAKE_JOB_NAME) --set-env-vars AI_GATEWAY=off
+  az containerapp job update -g $rg -n (azd env get-value EVAL_JOB_NAME) --set-env-vars AI_GATEWAY=off
   ```
+
+  `AI_GATEWAY`는 워커 5개·`job-wake`(`infra/resources.bicep`의 `runtimeSettings`), 콘솔, `job-eval`에 들어 있습니다. 2026-12-19 전에는 첫 줄이 Functions 앱(`az functionapp config appsettings set`)이었습니다(이력).
 
   APIM이 복구되면 `AI_GATEWAY_ROUTING=false`로 다시 프로비저닝합니다. 다음 프로비저닝이 Bicep 값으로 설정을 되돌립니다.
 - 429·콘텐츠 차단 동작 확인은 [운영](operate.md#평가eval)의 `ops gateway probe`를 씁니다.
@@ -130,6 +136,7 @@ IP가 자주 바뀌는 테스트 기간에는 IP 규칙 대신 데모 로그인 
 
 - 비밀번호 다시 보기: `azd env get-value CONSOLE_DEMO_PASSWORD`. 바꾸려면 `azd env set CONSOLE_DEMO_PASSWORD <새 값>` 뒤 `ops deploy console --provision`처럼 프로비저닝합니다.
 - 비밀번호가 설정되면 로그인 화면에 비밀번호를 미리 채우지 않고, 값이 정확히 같아야 들어옵니다(`src/console/app.py`의 `/login`).
+- 로그인 폼은 CSRF 토큰(이중 제출 쿠키 `ama_login_csrf` + 폼 토큰, 1시간)을 확인하므로 토큰 없는 `POST /login`은 403입니다. 로그아웃은 `POST /logout`만 받습니다(`GET`은 405). 같은 클라이언트가 10분 안에 10번 틀리면 그동안 429로 막습니다(`src/console/auth.py`). App Gateway가 `X-Forwarded-For`를 자신이 본 클라이언트 주소로 덮어쓰므로(`infra/modules/appgw.bicep`) 헤더 위조로 제한을 피할 수 없습니다(2026-12-20, PR #146).
 - `WAF_IP_FILTER=false`는 azd 환경에 남으므로 이후 프로비저닝도 규칙을 끈 채로 둡니다. 구축이 끝나면 반드시 `waf ip-filter on`으로 되돌립니다.
 
 ### 프로비저닝하는 명령
@@ -141,7 +148,7 @@ IP가 자주 바뀌는 테스트 기간에는 IP 규칙 대신 데모 로그인 
 - `ops deploy policy|mockapi|console|eval|runtime|all` — `--provision`이거나 대상이 아직 자리표시 이미지일 때만(`src/ops/deploy.py`의 `deploy_images`).
 - `ops waf ip-filter on`, 그리고 콘솔에 비밀번호를 처음 넣는 `ops waf ip-filter off` (`src/ops/console_access.py`)
 
-`ops smoke`, `ops fault`는 프로비저닝하지 않습니다.
+`ops smoke`, `ops fault`는 프로비저닝하지 않습니다. 다만 `ops smoke`는 App Gateway가 `Stopped`이면 `az network application-gateway start`로 다시 켭니다(아래 "App Gateway 야간 정지").
 
 Bicep이 WAF 정책(`infra/modules/appgw.bicep`)을 선언하므로, 프로비저닝 뒤에는 임시 WAF 조건이 사라질 수 있습니다. 그래서 **창을 연 뒤, 프로비저닝하는 마지막 명령 뒤에** 임시 조건을 넣습니다.
 
@@ -152,6 +159,12 @@ Bicep이 WAF 정책(`infra/modules/appgw.bicep`)을 선언하므로, 프로비�
 ### App Service 출구 IP가 다를 때
 
 옛 Functions 앱의 접근 제한 규칙(`operator-alt*`)과 App Service 출구 IP 찾기 절차는 Functions를 지우며 없앴습니다. 당시 기록은 [deploy-history](deploy-history.md)에 있습니다.
+
+### App Gateway 야간 정지
+
+콘솔 관문 App Gateway(`APPGW_NAME`)는 테넌트 비용 자동화가 매일 밤 멈춥니다(2026-12-01 확인, `src/ops/console_access.py`의 `ensure_gateway_running`). 멈춰 있으면 콘솔 URL이 응답하지 않습니다. IP 규칙과는 상관없으므로 WAF를 바꾸지 말고 `python -m ops smoke`를 돌립니다. smoke가 VNet 점검 Job 뒤 게이트웨이를 시작하고("App Gateway가 멈춰 있어 다시 시작했습니다." 출력, 약 6분) 콘솔 관문까지 확인합니다. 직접 켜려면 `az network application-gateway start -g <rg> -n <게이트웨이>`입니다.
+
+2026-12-20부터는 데모 사이 대기 비용을 줄이려고 운영자도 게이트웨이를 멈춰 둡니다(`az network application-gateway stop`). 데모 전에 `ops smoke`로 켜고, 끝나면 다시 멈춥니다([배포 기록](deploy-history.md#2026-12-20-고정비-산출-방식-변경app-gateway-정지pr-150-91973468)).
 
 ## Service Bus + ACA 런타임
 
@@ -168,6 +181,7 @@ python -m ops smoke                # 34/34, servicebus 점검 포함
 
 - Bicep(KEDA 규칙·`maxReplicas` 등)을 바꿨다면 `--provision`을 붙입니다. 첫 프로비저닝에서 워커는 자리표시 이미지로 만들어지므로 처음 한 번은 프로비저닝이 같이 돕니다.
 - 워커 설정(`TRANSLATION_TARGETS`, `ANALYST_CODE_RUNTIME` 등)은 `infra/resources.bicep`이 선언하므로 Bicep을 고친 뒤 `--provision`으로 반영합니다. 분석가 계산 런타임은 `foundry`로 고정이고, `sandbox`는 평가 Job에서 `python -m ops eval --code-runtime sandbox`로 비교할 때만 씁니다.
+- 워커 5개와 `job-wake`는 역할별 관리 ID(`id-wk-journey`·`id-wk-assemble`·`id-wk-assess`·`id-wk-consent`·`id-wk-monitoring`·`id-wake`, `infra/modules/identities.bicep`)를 쓰고, Service Bus 권한은 네임스페이스가 아니라 쓰는 큐·토픽·구독에만 있습니다(`infra/resources.bicep`의 `workerBusGrants`, 2026-12-20). 코드에 새 발행 대상(큐·토픽)이나 수신 엔터티를 더하면 `workerBusGrants`에도 넣고 `--provision`으로 배포합니다. 빠뜨리면 그 워커의 해당 송수신만 Service Bus 권한 오류로 실패합니다. 수신 쪽은 `src/runtime/worker.py`의 `ROLES`와 맞는지 `tests/infra/test_workers.py`가 확인합니다. 라이브 사용자 할당 관리 ID는 14개이고(SRE Agent ID 제외), 네임스페이스 범위 권한은 Sender 4개(`id-apps`·`id-smoke`·`id-console`·`id-ops`)와 자동 확장용 Owner 1개(`id-keda`)뿐입니다.
 
 ### 전환(cutover) — 한 번만, 2026-12-19 완료
 

@@ -37,7 +37,7 @@
 
 ## 근거
 - SKU 파라미터: `infra/main.bicep`(`chatModelSku`·`decisionModelSku`), 배포 리소스 `infra/modules/foundry/account.bicep`.
-- 가명화: `src/agents/data_assembly.py:211`, `src/shared/pseudonymize.py`.
+- 가명화: `src/agents/data_assembly.py:72`(`build_pseudonymizer`, 결정 절의 `:211`은 작성 당시(커밋 `10e1177e`) 줄 번호), `src/shared/pseudonymize.py`.
 - PII 스캔 실측: `eval/reports/job-eval-9imbutm/report.md` 5장.
 - 분석가 후보 비교(2026-12-17): `eval/reports/compare-20261216T233751Z/compare.md`, `eval/reports/compare-20261217T034807Z/compare.md`, 계획 `docs/superpowers/plans/2026-12-17-model-upgrade-resilience.md` Task 7.
 - 상위 Spec: `docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md` §4.2.
