@@ -50,7 +50,22 @@ So the same day holds two opposite answers on the same topic. Attempt 4's plan b
 
 **For the spec, one question was enough.** The agent proposed a tiered pipeline: rules first, then removing duplicates, then a batched LLM call, then a cache. I added: "For this kind of thing, a model like Microsoft-Decision-1 seems like a good option (cheap and fast)." The updated spec reads rules → deduplication → Microsoft-Decision-1 → mini LLM fallback → cache. It also gained metrics such as call count and cache hit rate, and a risk note that Korean classification quality was not yet verified. I approved at 2:07 p.m. I think that one question was among the most useful things I typed that day.
 
+The reason shows up once you count. Six months of daily transactions means thousands per application, and a model call for each hits the per-deployment tokens-per-minute (TPM) limit before cost even becomes the issue ([quotas and limits](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/quotas-limits)). Condensed, the change to section 3.2 of the [spec](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md) committed that day reads:
+
+```text
+Before: bulk processing is handled by a mini-class model
+After:  no LLM call per transaction
+ 1. Rules: transaction type codes, known counterparties (tax office, social insurance,
+    card/PG settlements, loan repayments to financial institutions)
+ 2. Normalize and dedupe: thousands of transactions, a few hundred unique descriptions
+ 3. Decision-1: one fixed choice per unique description, per-choice probabilities, may abstain
+ 4. Only low-confidence or abstained items go to a mini LLM; still unsure -> "unclassified" to the analyst
+ 5. Cache: descriptions containing pseudonym tokens are not cached
+```
+
 **For research, the agent fanned out.** After P1, the local domain core, was merged, I said "please proceed." The agent split its infrastructure research into five parallel threads (Foundry private networking, model availability in Korea Central, Container Apps, Durable Functions, and Content Safety plus pricing), then added a sixth on Data Zones. Meanwhile it asked me to make two decisions. The research turned up an Asia-Pacific Data Zone that had reached general availability on July 9, 2026, which contradicted a line in our own spec. The agent proposed switching the default to it; I answered "global." Later it found that my chosen networking option would cut the orchestrator off from the internal services, and proposed two Container Apps environments. I agreed.
+
+Data Zone Standard processes requests only within a defined group of regions ([deployment types](https://learn.microsoft.com/en-us/azure/ai-foundry/foundry-models/concepts/deployment-types)). Per the note added to the spec that day, the Asia-Pacific zone covered Korea Central, Japan East, Australia East, Southeast Asia and South India, so it still didn't meet "processing stays in-country," and the gpt-5.4 quota was 100K TPM against 250K for Global Standard. So Global Standard stayed, with the deployment SKU pulled out into a Bicep parameter. And because a Container Apps environment is either internal (visible only inside the VNet) or external ([networking](https://learn.microsoft.com/en-us/azure/container-apps/networking)), the [P2 infrastructure plan](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-10-31-p2-azure-infra.md) put the Policy Engine, mock API and smoke job in an internal one and only the analyst console in an external one.
 
 **For cost, approvals stayed separate.** I approved the infrastructure plan with "stop before T10," picked "docs only" when T10 came up, and only then said to deploy. The agent fixed the three deploy problems. It wrote the tenant policy into the README instead of working around it. Provisioning took 7.6 minutes and all 21 in-network smoke checks passed. Then it asked me what to do about Service Bus Premium, now running at about $22 a day. I chose to pause it.
 
@@ -59,6 +74,21 @@ So the same day holds two opposite answers on the same topic. Attempt 4's plan b
 The folders weren't fully separate, either. At 4:33 p.m. I asked Attempt 3 to update its spec using the main attempt's spec, adding, "I especially like the agent design part in section 3." The file wasn't in Attempt 3's folder, so the agent asked me for the full path instead of guessing.
 
 By 9:20 p.m. the main attempt's real Azure smoke test passed 24 of 24, and one application went from submission to "approved" in 52 seconds.
+
+## What the deploy records kept
+
+**Three snags.** First, ARM rejects resource names containing "Microsoft" as a reserved word (`ContainsReservedWord`), so the model deployment name dropped it. Second, right after a model deployment the Foundry account is still `Accepted`, so a concurrent [Private Endpoint](https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview) request failed with `AccountProvisioningStateInvalid`; the order was fixed. Third, the classic Assistants API (`/assistants`, `/threads/runs`) failed on the new Foundry project with `invalid_engine_error: Failed to resolve model info`, so the smoke check moved to prompt agents and the [Responses API](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/responses) (`POST {project}/openai/v1/responses` with `agent_reference`). Because of the tenant policy mentioned above, touching data from my machine returned 403, so data operations ran in a job inside the VNet.
+
+**A monthly cost table** (rough figures as committed):
+
+| Item | Monthly | Note |
+| --- | --- | --- |
+| Service Bus Premium, 1 MU | ~$677 | pause when idle (delete and restore) |
+| AI Search Basic, ACR Premium | ~$74, ~$50 | |
+| ~17 Private Endpoints | ~$125 | ~$7.3 each |
+| App Gateway WAF v2 | ~$365 | documented only, not built |
+
+Service Bus Premium alone cost more than the rest combined. And `azd provision`, first estimated at 45–60 minutes, took 7.6 minutes for the successful run (about 28 minutes in total including two early failures).
 
 Looking back, the same prompt didn't produce the same project three times. The questions differed, my answers differed, and the folder's history mattered. I think what helped the main attempt most wasn't the prompt. It was reading what the agent wrote and asking a plain question about it.
 

@@ -44,6 +44,22 @@ The design document kept these decisions.
 
 Once the design was approved, an 18-task plan followed, and it ran through the night with a separate implementer agent and reviewer agent for each task. There are five workers: the journey state machine, data assembly, analysis and review, the consent lifecycle, and a monitoring worker that took over the post-loan handlers. All of them scale from 0 to N with KEDA. Timers and resends are handled by the one-minute job.
 
+## Five workers and the message rules
+
+KEDA is the event-driven autoscaler built into Container Apps. It looks at how many messages are waiting in a queue and sets the replica count. With "2 messages per replica", 6 waiting messages means a target of 3 replicas, and an empty queue goes to 0 ([scale rules](https://learn.microsoft.com/en-us/azure/container-apps/scale-app)).
+
+| Worker | Scale rule | Max replicas | Size |
+|---|---|---|---|
+| Journey (`wk-journey`) | 20 messages per replica | 10 | 0.5 vCPU / 1 GiB |
+| Data assembly (`wk-agent-assemble`) | 2 per replica | 10 | 1 vCPU / 2 GiB |
+| Analysis and review (`wk-agent-assess`) | 2 per replica | 20 | 1 vCPU / 2 GiB |
+| Consent (`wk-consent`) | 10 per replica | 3 | 0.5 vCPU / 1 GiB |
+| Monitoring (`wk-monitoring`) | 5 per replica | 5 | 1 vCPU / 2 GiB |
+
+The journey worker, which only moves state, takes 20 messages per replica; the analysis worker, which calls a model for minutes at a time, takes 2. Under Functions, both shared one instance pool capped at 40.
+
+Duplicate delivery was assumed from the start. The queues keep [duplicate detection](https://learn.microsoft.com/en-us/azure/service-bus-messaging/duplicate-detection) on for an hour, and message IDs take the form `<application>:<step>:<attempt>`, so if the same step is sent twice the bus drops one. The next step is decided by one pure function, `transition(doc, event, now)` in [`graph.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/orchestrator/journey/graph.py). It does no I/O and reads no clock, so the same input always gives the same result. The full decision is in [ADR-014](https://github.com/freeman9844/ms-ama-04/blob/main/docs/adr/ADR-014-servicebus-aca-runtime.md), which supersedes the Durable decision in [ADR-001](https://github.com/freeman9844/ms-ama-04/blob/main/docs/adr/ADR-001-orchestration.md). The [design doc](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-12-18-durable-to-servicebus-aca-design.md) is in the repository too.
+
 ## A cutover that moved 349
 
 The live cutover was the morning of the 19th. The first `ops resume` failed at 8:17. A Sandbox Group only links to an Express environment, and ours used the Consumption profile. The production path still ran code on Foundry, so the link was removed, and the rerun at 8:28 passed.
@@ -51,6 +67,8 @@ The live cutover was the morning of the 19th. The first `ops resume` failed at 8
 At 8:51, `ops cutover` finished in 155 seconds. It terminated 349 running Durable instances and moved 349 live consents to the new format. There were 0 applications waiting for an officer or stuck mid-step, and 0 conflicts. The Functions app was stopped, not deleted. All 34 smoke checks passed. One application took 193 seconds on the new path to reach officer approval, and the deletion proof for an immediate consent expiry took 42 seconds. KEDA, going through the Private Endpoint, moved all five workers 0→1→0.
 
 Two things went wrong. From 8:22 to 8:45, a new console revision came up with the new environment variables on the old image and couldn't start, failing with `KeyError: 'QUEUE_ENDPOINT'`. And each run of the one-minute job wrote about 470 KB of Azure SDK INFO logs. Over a day that's about 0.68 GB, a third of the 2 GB daily log cap. With the loggers lowered to WARNING, it became 0.84 KB, two lines, per run.
+
+In [`logsetup.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/runtime/logsetup.py), app loggers stay at INFO, and only SDK and transport loggers that dump whole headers, such as `azure`, `urllib3` and `httpx`, go down to WARNING. When Log Analytics hits its [daily cap](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/daily-cap), ingestion stops, and if logs cut out on a load-test day the measurement can't be trusted.
 
 ## The limit autoscaling found
 
@@ -67,7 +85,16 @@ The two analysis call failures were the new runtime's fault. The analysis worker
 
 The analysis worker's max replicas went from 20 to 4, holding it to 8 concurrent, and the run was repeated: p95 2.7 min, SLO2 100% (96/96, all 48 passing on the first try), $0.2430 per application, 7 429s, and 0 duplicate executions.
 
-Then a review caught one sentence in the docs. We had written that the cap reduced the 429s. But in the rerun, the analysis worker only reached 3 replicas. It never touched the cap of 4. Things improved because the queue was short, and the cap itself was never tested. The docs now call it "a worst-case cap for when the queue builds up again". The 25-point fairness gap alert by industry was also written down as it was, unresolved.
+Then a review caught one sentence in the docs. We had written that the cap reduced the 429s. But in the rerun, the analysis worker only reached 3 replicas. It never touched the cap of 4. Things improved because the queue was short, and the cap itself was never tested.
+
+In numbers: the analysis worker's KEDA target is "analysis queue length ÷ 2", and in the rerun that value never went above 3. With max replicas at 20 the result would have been the same. The change was a single number in `infra/resources.bicep`.
+
+```bicep
+{ name: names.wkAssess, role: 'agent-assess', messageCount: 2, maxReplicas: 20, ... } // before
+{ name: names.wkAssess, role: 'agent-assess', messageCount: 2, maxReplicas: 4, ... }  // after
+```
+
+The 4 came from the December 9 Durable run: 8 concurrent, 60 429s, but 0 analysis failures. In the second run, every 429 fell within a single minute, review rejection rounds went from 41 to 17, and analysis-step p50 went from 100.2 to 64.7 seconds. All of it fits a short queue. The docs now call it "a worst-case cap for when the queue builds up again". The 25-point fairness gap alert by industry was also written down as it was, unresolved.
 
 ## What mustn't stop during a pause
 

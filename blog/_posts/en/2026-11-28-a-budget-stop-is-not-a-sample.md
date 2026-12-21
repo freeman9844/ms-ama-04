@@ -10,6 +10,18 @@ summary: "A load test and an evaluation both stopped at a budget line. What was 
 ---
 [The last entry](../day-24/) ended by tracing a scene that reached the high stage a week late in the live replay back to the date the mock API built its cash flow from. On this day I refreshed the evidence the capstone deck quotes. The [live rehearsal on Azure](../day-08/) had already shown me that every earlier replay measurement had been taken with Service Bus turned off. This time two measurements ran into budget limits. The load test has an $8 guard, so after the gateway limits were raised I ran 36 applications instead of the full grid of 48. The evaluation ran under a single $5 budget and stopped at $5.45. Both produced tidy reports that read like smaller versions of the full measurement. They weren't: what was left depended on the order of the work.
 
+## Before and after the limits went up
+
+First, where 36 came from. The morning's first load test ran 44 applications (48 had been projected at $8.50 and tripped the guard). p95 was 3.7 minutes, inside the SLO, but agent-step success was 83.2% (114/137), well short of the 99% target. Eighteen data-assembly steps fell back to the safety-net path and five credit assessments failed. The cause was the gateway. API Management sits between the agents and the model deployments, applies a tokens-per-minute limit to each connection, and returns 429 once it's exceeded ([`llm-token-limit` policy](https://learn.microsoft.com/azure/api-management/llm-token-limit-policy)).
+
+| Gateway connection | 429s / requests | 1-min peak / limit | Raised to |
+| --- | --- | --- | --- |
+| Data assembly | 197/412 (48%) | 36.5K / 17K | 40K |
+| Analyst | 136/470 (29%) | 162K / 150K | 250K |
+| Reviewer | 0/55 | 27.4K / 50K | unchanged |
+
+The model deployments went up with the limits: `gpt-5.6-sol` from 150 to 250 capacity units, `gpt-5.6-luna` from 280 to 300. One capacity unit on a standard deployment is 1,000 tokens per minute ([quotas and limits](https://learn.microsoft.com/azure/ai-foundry/openai/quotas-limits)), so raising only the gateway limit would just move the 429s to the model. Both are pay-as-you-go, so the monthly fixed cost didn't change. The fixed cost re-measured from Cost Management that day was $671.36 a month, and I updated the [cost model](https://github.com/freeman9844/ms-ama-04/blob/main/docs/cost-model.md) with it, keeping fixed and per-application cost apart [as before](../day-11/). The rerun came back at p95 1.8 minutes and 100% step success (108/108). With more calls succeeding, the cost projection went up too: 44 applications, estimated from the first three, came to $9.06, over [`BUDGET_GUARD_USD = 8.0`](https://github.com/freeman9844/ms-ama-04/blob/main/src/opsjob/run.py), and that's how the run became 36. Lifting the limits produced the first run that finished cleanly, and that same run cut the grid short.
+
 ## The load grid has an order
 
 The load test draws on a fixed grid of 48 synthetic applicants: four archetypes (healthy, mismatched settlement, cash stress, thin history), twelve of each. The rows are interleaved so the archetypes alternate, and region and business age rotate. Requested amounts come in pairs: the amount in row *j* and the amount in row *j*+6 always add up to KRW 10.5 million. The aim is for every industry to request the same total, so an industry gap can't come from loan size. But that only holds when all twelve rows for each archetype are there. The job takes the **first N rows**.
@@ -30,11 +42,13 @@ The trap was the first alarm. In the 36-row run, the industry with the most appr
 
 With all 48 rows, policy eligibility was 50% for every industry, region and business-age band. The region gap fell to 18.8 pp, within the 20 pp threshold. The industry alarm stayed: two of eight beauty applications got an approve recommendation, against none of eight for fashion and pet supplies. Across all 48 applications, only five got an approve recommendation.
 
-So the rerun removed **composition** as an explanation for the industry gap. What's left sits in the recommendations, not the policy. It doesn't show bias, or rule it out: the difference is two applications. It remains an open alarm in the limitations document, not a footnote.
+So the rerun removed **composition** as an explanation for the industry gap. What's left sits in the recommendations, not the policy. It doesn't show bias, or rule it out: the difference is two applications. It remains an open alarm in the [limitations document](https://github.com/freeman9844/ms-ama-04/blob/main/docs/limitations.md), not a footnote.
 
 The budget guard has the same blind spot. It estimates the run's cost from the first three finished applications, which are again the first rows of the grid. For the 36-row run it projected $0.134 per application, and the actual figure was $0.1919. For the 48-row run it projected $0.156; the actual was $0.2007. The guard is useful as a stopping line, but not as a cost estimate.
 
 Nor did I read $0.1919 against $0.2007 as a trend. Between those two runs the composition changed, the transaction classifier moved to Decision-1.1, and its cache was reset. Its calls (107, then 188) have no published price in either run, so neither per-application figure includes them. The change that actually needs explaining is against an early-November run: $0.0738 for ten applications. Since then, analyst calls per application have risen from 4.3 to about seven, and input from roughly 10K to 30K tokens. We wrote that down as unexplained.
+
+The classifier switch happened that afternoon too. `Microsoft-Decision-1` was deprecating (retiring 2027-02-04), and `Microsoft-Decision-1.1` was already generally available on the same account. Running only the classification suite first, accuracy went from 99.3% to 100.0%, LLM fallback from 26.9% to 3.9%, and Decision p50 latency from 269 to 223 ms. There was one trap. A probe deployment created at capacity 1 and then raised to 50 showed 50 in ARM, but the actual rate-limit header (`x-ratelimit-limit-requests`) stayed at one request per minute. Recreating it at 50 from the start fixed it, and [ADR-005](https://github.com/freeman9844/ms-ama-04/blob/main/docs/adr/ADR-005-classification-model.md) and the runbook now say to create Decision deployments at their final capacity. Bumping the pipeline version to `semantic-v2`, so cache labels from the old model are no longer used, is the cache reset mentioned above.
 
 ## A suite order is also a prefix
 

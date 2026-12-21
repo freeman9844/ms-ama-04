@@ -22,7 +22,7 @@ The design problem was interesting. To show auto-send, the seller has to miss a 
 
 So the scene became an operational failure instead. A pet-care seller's debit authorization lapses, the first installment's automatic debit is skipped, and it's retried five business days later. The balance stays healthy, no alert fires, the first miss qualifies for auto-send, and the retry clears the case.
 
-The agent wrote the tests first and watched them fail. The full suite caught one more test that expected the scene list to have 15 sellers, not 16. That was PR 51. It was merged and deployed before noon, and smoke passed.
+The agent wrote the tests first and watched them fail. The full suite caught one more test that expected the scene list to have 15 sellers, not 16. That was PR 51. It was merged and deployed before noon, and smoke passed. In the [demo script](https://github.com/freeman9844/ms-ama-04/blob/main/docs/demo/demo-script.md) it became scene S3b, fifteen seconds long (1:25 to 1:40): a first miss with no risk signal, sent by the collections agent on its own, and a card stamped `Sent by agent (auto, pre-approved script)`.
 
 ## The first live run
 
@@ -48,11 +48,32 @@ I should be clear that this was the most likely cause, not an observed one. We c
 
 The fix had two halves. When `propose` rejects a proposal, it now returns the specific `issues` and a `hint`: rewrite the reason as short plain English with qualitative grounds, and don't cite dates, dollar amounts or numbers other than the installment number and missed count, because the officer already sees those details. The installment number became an allowed number. The agent's instructions now say the same thing up front, and add one sentence: if `propose` returns an error, fix the text and call it again.
 
+In code, only a few lines changed ([`collections.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/agents/collections.py)):
+
+```python
+# before
+if any(usd_language.issues(s, [amount], [missed]) or _banned_in(s) for s in texts):
+    return {"error": "invalid_proposal_language_or_evidence"}
+
+# after
+found = [i for s in texts for i in usd_language.issues(s, [amount], [missed, installment_no])]
+if found or any(_banned_in(s) for s in texts):
+    # return the reasons so the model can fix the text and propose again
+    return {"error": "invalid_proposal_language_or_evidence",
+            "issues": found or ["banned_phrase"], "hint": PROPOSE_HINT}
+```
+
+The check itself didn't get any looser. The same sentence is still rejected; only what the rejection carries has changed. The new test shows the difference directly. For a case where installment 3 is missed, "Installment 3 due 2026-11-15 is unpaid; 7 days late." is rejected, and the returned `issues` must contain `7` and the `hint` must mention dates. Then "Installment 3 is the first missed payment (1 in total) with no recent alert." is accepted. The test is a miniature of the conversation the model will have.
+
+This pattern wasn't new. On [the day the investigator's answers kept turning into fixed text](../day-23/), the choice was also between loosening the check and changing what we tell the model, and the check stayed as it was then too. What this day added is that "what we tell the model" includes not just the instructions but the tool's error responses.
+
 Two new tests, a full suite of over 3,000 green, PR 52. The previous evening's card, the one I'd blamed on the token limit, most likely had the same cause, and the demo notes were corrected to say so.
 
 ## Deploying from a moving address
 
 The Function code deploy failed with a 403 from the deployment endpoint, twice. A reachability check before the deploy passed. The deploy didn't, because the office network's outbound address was alternating between two, and the deploy call left from the one that wasn't allowed. The agent added a short-lived rule for the second address, deployed, and removed it. Smoke passed, the window closed, and the deploy history got a note about it.
+
+To unpack that a little: code deploys to a Function App go to a separate SCM (Kudu) site, not the app itself, and this project puts [access restriction rules](https://learn.microsoft.com/azure/app-service/app-service-ip-restrictions) on that site too, blocking everything by default. A deploy opens a "window" that allows the operator's address for a while. The ops tool already had a pre-check: it sends one request to the SCM site, and on a 403 it adds the address reported in the `x-ms-forbidden-ip` response header as a rule. The trouble was that the pre-check request left from the allowed address and passed, and a few seconds later the actual zip deploy left from the other one. The assumption that the check and the action come from the same place had broken. So the deploy history now records the workaround: add the `x-ms-forbidden-ip` value from the 403 response to the Function access rules for a moment, and remove it after the deploy.
 
 ## Preparing again
 

@@ -21,6 +21,22 @@ So a fence went in. Pause now has two stages.
 
 Messages created after the fence stay in the Cosmos outbox and are sent after resume. If the dead-letter queue holds even one message, pause refuses, because an officer's decision could be sitting there.
 
+A dead-letter queue (DLQ) is where messages go after failing delivery a set number of times ([Service Bus DLQ](https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-dead-letter-queues)); here, after 10 failures. Deleting the namespace deletes the DLQ with it, so pause only proceeds past one with `--discard-dlq`, when a person has confirmed it can be thrown away. The fence runs on two environment flags. `SERVICEBUS_DRAINING=true` turns off the producers, and once the queues are empty `SERVICEBUS_FENCED=true` takes the bus connection away from the one-minute job. A failure, a timeout or Ctrl+C before the delete sets both back to `false`, so nothing is left half closed.
+
+The same commit made the outbox check stricter. Pause runs the one-minute job once as `outbox-pending` to count what's left in the outbox, and it used to treat Succeeded as zero. An image that prints nothing and exits Succeeded would give a false "zero". Now [`src/ops/lifecycle.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/ops/lifecycle.py) requires the `OUTBOX_PENDING n` line in the logs and checks that status and number agree.
+
+```python
+left, dead = _scan(az, group, namespace)   # active/scheduled left, DLQ
+if dead and not discard_dlq:
+    raise OpsError(f"pause refused: dead-lettered messages {', '.join(dead)}. ...")
+
+pending = int(result_line(..., OUTBOX_PENDING, ...))  # OpsError if the line is missing
+if (status == "Succeeded") != (pending == 0) or pending < 0:
+    raise OpsError(f"outbox check job {execution} is {status} but {OUTBOX_PENDING} {pending}.")
+```
+
+Because messages are written to the Cosmos outbox first and sent later, the [transactional outbox pattern](https://learn.microsoft.com/en-us/azure/architecture/databases/guide/transactional-outbox-cosmos), a withdrawal created after the fence waits instead of vanishing.
+
 The PR's CI caught two things. `azure-servicebus` was missing from the dev dependencies, and the base image showed 9 HIGH CVEs even though it was already the latest tag. Adding `tdnf upgrade` to 6 Dockerfiles fixed that. The PR merged at 19:38: 163 files, +32,596/−904 lines.
 
 ## Running the fence for real
@@ -41,7 +57,9 @@ At 20:24, the pause with the fence ran live for the first time.
 | Final provision | 20:49–20:55 | 5 min 38 s |
 | Namespace deleted | 20:55 | dead letters 0 |
 
-It took 1,856 seconds in all, about 31 minutes. The one-minute job used the bus through its 20:42 run and ran without it from 20:43. No run failed. It took about twice the morning's 907 seconds because of the extra provision. The fence isn't free, but it's time spent once on an evening with no demo, and that's affordable. Resume (20:57:47) took 444 seconds and passed smoke at 21:05.
+It took 1,856 seconds in all, about 31 minutes. The one-minute job used the bus through its 20:42 run and ran without it from 20:43. No run failed.
+
+Whether the fence really held was checked against the one-minute job's execution history. A Container Apps Job keeps the template, environment variables included, for each execution. Runs from 20:36 to 20:42 had `SERVICEBUS_ENABLED=true` and a Service Bus address, and the last run before the fence ended at 20:42:21. Runs from 20:43 had `SERVICEBUS_ENABLED=false` and an empty address. Pause waited for that last run to finish before checking the queues again and deleting. It took about twice the morning's 907 seconds because of the extra provision. The fence isn't free, but it's time spent once on an evening with no demo, and that's affordable. Resume (20:57:47) took 444 seconds and passed smoke at 21:05.
 
 ## Deleting the way back
 
@@ -57,6 +75,10 @@ The deploy finished and passed smoke at 22:14, but a Bicep incremental deploy do
 - One old alert
 
 For the alert, `scheduled-query delete --yes` failed with an EOFError, so it went with `az resource delete`. Smoke passed after cleanup too, at 22:30.
+
+Bicep's default [deployment mode](https://learn.microsoft.com/en-us/azure/azure-resource-manager/templates/deployment-modes) is incremental, so resources missing from the template are left alone. Complete mode, which deletes everything not in the template, was too risky, so the list of things to delete went into the [deploy runbook](https://github.com/freeman9844/ms-ama-04/blob/main/docs/runbook/deploy.md) in order, and they were deleted by hand.
+
+The list is long because Durable Functions keeps its state in Azure Storage. Under a [task hub](https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-task-hubs) it creates four control queues (`lending-control-00`\~`03`), one work-item queue (`lending-workitems`), three history, instance and partition tables, and a lease container. Add 9 old queues, the containers that held the Functions deployment package and secrets, and the Private DNS zones for queues, tables and Functions. Some things stayed: the blob Private Endpoint, which still has users, a new alert on runtime exceptions, and the Functions subnet, which is due to go in the next Bicep change.
 
 There's no rollback to Durable anymore. Going back would mean redeploying from the commit before the merge, and that path wasn't rehearsed. The operations docs say so as it is.
 
@@ -78,7 +100,11 @@ From 22:58 to 23:10, through the App Gateway and the console demo login, three s
 | Vitamin seller (hidden risk) | 72 s | R107, R108, R112 | Declined with a reason | — |
 | Bakery seller (ordinary eligible) | 154 s | R107, R108 | Approved | 92 s, 26/26 weeks, no alerts or misses |
 
-The snack box seller's approval and the vitamin seller's decline showed on screen within 5 seconds of the decision. There were no errors and no steps fixed by hand. The three cases were left in the console lists. Last thing that day, I asked for the README to be updated to the new structure, and it merged at 23:50.
+The snack box seller's approval and the vitamin seller's decline showed on screen within 5 seconds of the decision. There were no errors and no steps fixed by hand. The three cases were left in the console lists.
+
+The times in the table come from polling status every 10 seconds and decisions every 5, so they're approximate to that grain. The policy codes split by seller too. All three got the same two common codes; the opportunity seller also got R103 and S003, and the hidden-risk seller got R112. Even with the whole runtime swapped out, each of the three paths reached the conclusion it was meant to. The record is in the [deploy history](https://github.com/freeman9844/ms-ama-04/blob/main/docs/runbook/deploy-history.md).
+
+Last thing that day, I asked for the README to be updated to the new structure, and it merged at 23:50.
 
 ## Takeaway
 

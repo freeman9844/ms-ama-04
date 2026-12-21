@@ -18,11 +18,11 @@ So the request I sent was short:
 
 ## The plan, and the one decision that was mine
 
-The agent wrote a design and split it into four PRs: remove the KRW code, move the evaluations to USD data, flip the UI so English is the source and Korean a catalog, then give data translation a target-language axis. Deleting the data would come last, during a short demo outage, with a dry run reported first.
+The agent wrote a design and split it into four PRs: remove the KRW code, move the evaluations to USD data, flip the UI so English is the source and Korean a catalog, then give data translation a target-language axis. Deleting the data would come last, during a short demo outage, with a dry run reported first. The [design](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-11-29-usd-only-english-i18n-design.md) and the [plan](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-11-29-usd-only-english-i18n.md) are both in the repo. In the end the four stages stacked up on one branch and shipped as PR #26.
 
 It also laid out alternatives for i18n. Standard gettext (`.po`/`.mo`) or fixed message IDs like `home.title` would have meant either a new build step or touching all 1,319 call sites. For two languages, it recommended keeping the JSON catalogs and making the English sentence the key. Now the supported languages are English plus whatever folders exist under `locales/`. Adding Japanese would be a folder and one line in `languages.json`. The language comes from `?lang=`, then a cookie, then English. The browser's `Accept-Language` is ignored, so a Korean browser still sees English first. Money got stricter too: anything that isn't USD is rejected, amounts are integer cents, and requests must be between $100 and $10,000.
 
-One decision was mine: no backup before deleting the KRW data. It was demo data, and keeping it around would have meant keeping the branches too. The design record notes that this was my call, made knowing it can't be undone.
+One decision was mine: no backup before deleting the KRW data. It was demo data, and keeping it around would have meant keeping the branches too. The design record ([ADR-012](https://github.com/freeman9844/ms-ama-04/blob/main/docs/adr/ADR-012-usd-only-english-i18n.md)) notes that this was my call, made knowing it can't be undone. The code can go back by redeploying image tags from before PR #26, but the KRW product can't come back without its data, and the runbook's rollback line says exactly that.
 
 ## Proving nothing changed for USD
 
@@ -34,15 +34,23 @@ Next came a guard to keep the cleanup done: a test that fails if `KRW`, `_krw`, 
 
 ## Deletion order is part of the evidence
 
-The purge ran as a one-off job inside the VNet. The dry run counted 146 KRW applications, 12 loans, 146 consents, 118 classifications, 12 deletion proofs, 1,767 translations in the old document shape, and 134 consent blob containers. It also found two groups it couldn't label: 405 `cap-` alerts, and 71 deletion proofs whose consent and application documents were already gone. Nothing proved the 71 were KRW, so they stayed.
+The purge ran as a one-off job inside the VNet: a manually triggered [Container Apps job](https://learn.microsoft.com/azure/container-apps/jobs) in the same environment, running a purge-only image. It used a managed identity with no keys, read-only rights for the dry run, and write rights only briefly for the real delete. The matching rules and steps are in the [KRW purge runbook](https://github.com/freeman9844/ms-ama-04/blob/main/docs/runbook/krw-purge.md). The dry run counted 146 KRW applications, 12 loans, 146 consents, 118 classifications, 12 deletion proofs, 1,767 translations in the old document shape, and 134 consent blob containers. It also found two groups it couldn't label: 405 `cap-` alerts, and 71 deletion proofs whose consent and application documents were already gone. Nothing proved the 71 were KRW, so they stayed.
 
 As in [the demo data reset on cutover day](../day-21/), the detail that mattered most was order. Whether a blob container is KRW is decided by its consent document. If the consent documents go first and the job fails halfway through the blobs, the next run has nothing to recognize the leftovers by. So the order became: other containers, then consent blobs, then consent documents. If the job is interrupted, it still prints a partial report and exits with 1. If anything in the delete set carries a USD tag or a `*_cents` field, it deletes nothing and exits with 2.
 
 Before the real run, 268 running KRW Durable instances were terminated and 292 histories removed, leaving the USD instances alone. Then the orchestrator was stopped and the delete ran. A second dry run showed zero KRW and the same USD counts: 50 applications, 26 loans, 102 consents, 97 alerts and 102 blob containers. The temporary write permissions were revoked afterwards.
 
+Some things were kept on purpose, and those went on a list too.
+
+| Kept | Why |
+| --- | --- |
+| Purge job image | So a dry run can be repeated with the same image as the run log |
+| 71 deletion proofs | No consent document left to prove they were KRW |
+| 405 `cap-` alerts | Couldn't tell which product they belonged to |
+
 ## What the tests didn't catch
 
-The first smoke run after deployment failed on the consent-expiry check. The command smoke sends had no USD product tag, and the cutover had made the tag required. The fix was one tag, but the smoke job's code is baked into its definition at provision time, so it took a re-provision.
+The first smoke run after deployment failed on the consent-expiry check. The command smoke sends had no USD product tag, and the cutover had made the tag required. The fix was one tag, but the smoke job's code is baked into its definition at provision time, so it took a re-provision. The [smoke job definition](https://github.com/freeman9844/ms-ama-04/blob/main/infra/modules/smoke-job.bicep) doesn't ship the check script in an image; it reads it with Bicep's [`loadTextContent`](https://learn.microsoft.com/azure/azure-resource-manager/bicep/bicep-functions-files) and passes it to `python3 -c`. That function embeds the file as a string when the template is built, so until `azd provision` runs, the job keeps running the old command however the script changes. After the re-provision, smoke passed through the console gate.
 
 The second was small. After deploying, the agent opened ten console pages in both languages. The English pages contained no Korean except the "한국어" switch, which is exactly what one of the tests asserts: it renders each page in English, strips out data strings, and fails on any Hangul left over. Korean detail pages showed 16 to 22 machine-translated items each. But the note at the top still said "Hover to see the **Korean** original, which is authoritative." In an English-source console, the original is English. No test failed, because the sentence was valid English with a valid Korean translation. It just wasn't true anymore. It turned up in that post-deploy check, and the console was redeployed.
 
@@ -50,11 +58,23 @@ The second was small. After deploying, the agent opened ten console pages in bot
 
 The evaluations moved to USD synthetic data, and three results needed a careful reading.
 
-Classification is now the rule classifier alone, because USD underwriting doesn't use model-based classification. Overall accuracy was 98.9%. On 144 hard bank descriptions, English memos that the rule keywords don't match, it was 22.2%. The overall figure comes mostly from easy transactions. That gap is now a stated limitation, with a condition for bringing a classification model back.
+Classification is now the rule classifier alone, because USD underwriting doesn't use model-based classification. Overall accuracy was 98.9%. On 144 hard bank descriptions, English memos that the rule keywords don't match, it was 22.2%. The overall figure comes mostly from easy transactions. Macro F1, which weights each class equally, makes the gap plainer: 0.778 across all 9,737 transactions, 0.045 on the hard bank set, and all 28 failures were wrong classifications. That gap is now a stated limitation in the [limitations doc](https://github.com/freeman9844/ms-ama-04/blob/main/docs/limitations.md), with a condition for bringing a classification model back.
 
 In underwriting, `gpt-5.6-sol` produced 17 opinions out of 17, all passing final grounding and review. Neither model followed an injected instruction in six cases each, and the PII scan found nothing in 574 model calls. But the counterfactual pairs that could be compared dropped from 5 of 6 to 2 of 6. The two comparable pairs were consistent; the other four had no opinion on the varied side. The prompts hadn't changed, so we read it as a dataset effect. It was a single run.
 
-In early warning, `gpt-5.6-luna` landed in the allowed stage in all ten scenes, but only eight of those answers came from the agent. Two were fallbacks, which use the deterministic base stage. So "100% stage match" partly measures the fallback, and the report shows each scene so that's visible.
+Side by side, the two models looked like this:
+
+| Underwriting eval (17 cases) | `gpt-5.6-sol` | `gpt-5.6-luna` |
+| --- | --- | --- |
+| Opinions produced | 17/17 | 13/17 |
+| Grounding pass, first round | 82.3% | 70.6% |
+| Grounding pass, final | 100.0% | 94.1% |
+| Review pass | 100.0% | 76.5% |
+| Cost per case | $0.1920 | $0.0150 |
+
+luna's five failures were four review rejections and one grounding failure. A first-round grounding rate of 82.3% means roughly one first draft in six came back from the grounding check. The cost gap is more than tenfold, but the case for keeping sol as the production analyst held on USD data too.
+
+In early warning, `gpt-5.6-luna` landed in the allowed stage in all ten scenes, but only eight of those answers came from the agent. Two were fallbacks, which use the deterministic base stage. So "100% stage match" partly measures the fallback, and the report shows each scene so that's visible. The comparison configuration on `gpt-5.6-sol` answered all ten scenes itself, at $0.6402 per scene against luna's $0.0858, more than seven times the cost.
 
 Then there's what can't be re-run. The KRW reports stay in the repository, and docs that still quote them now say "KRW basis (history)". But the generators, rulesets and data they were measured on are gone. Reproducing those numbers would mean restoring deleted code from git history and deploying it again. The model choices made on that evidence still stand; they just can't be re-checked against the current system.
 

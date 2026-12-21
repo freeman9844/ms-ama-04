@@ -12,7 +12,7 @@ In [the last entry](../day-11/) I asked what something would cost each month bef
 
 ## A long day in the main attempt, and questions mixed into it
 
-The main attempt had a long day. Just after midnight I approved a spec that started collections from a missed installment instead of an early-warning alert; by 9:31 a.m. seven of its tasks were committed with the full suite's 3,046 tests passing, and the agent then deployed and verified it on Azure. At 1 p.m. a question about using the marketplace settlement data turned into a design and a 14-task plan, run with subagents. The evening brought a model change and, at night, a chat panel for the loan officer.
+The main attempt had a long day. Just after midnight I approved a spec that started collections from a missed installment instead of an early-warning alert; by 9:31 a.m. seven of its tasks were committed with the full suite's 3,046 tests passing, and the agent then deployed and verified it on Azure. At 1 p.m. a question about using the marketplace settlement data turned into a [design](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-11-08-settlement-ledger-policy-v3-design.md) and a 14-task [plan](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-11-08-settlement-ledger-policy-v3.md), run with subagents. The evening brought a model change and, at night, a chat panel for the loan officer.
 
 The problem was that I didn't understand my own system well enough anymore. Around noon I started asking in the main session: how often does the detail page refresh, what does the "declared revenue vs. bank revenue mismatch" rule mean, which policy rules exist, what does gpt-5.4-mini do in the data-assembly agent. The answers were good, but they were mixed into a session that was also provisioning and deploying. At 12:35 p.m. the agent wrote that it was opening the operations window (about 5 minutes), and at 12:37 p.m. my next message was a question about a model's role.
 
@@ -24,7 +24,7 @@ At 1:37 p.m. I opened a separate Q&A session, on purpose. The main attempt was f
 
 Then I kept going. Between 1:37 and 4:23 p.m. I typed 27 messages into that session. All but one were questions; the exception asked it to save a note. A few of the answers:
 
-- "Paused" Service Bus means the namespace is actually deleted, because Premium costs about $677 a month even when idle; the flows run through a storage queue instead.
+- "Paused" Service Bus means the namespace is actually deleted, because [the Premium tier](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-premium-messaging) bills for reserved messaging units rather than message volume, so it costs about $677 a month even when idle; the flows run through a storage queue instead.
 - The mock data isn't random: each seller comes from a persona, an archetype and a seed.
 - The early-warning agent and the collections agent never call each other. They meet through an alert document stored in Cosmos, because only the orchestrator is allowed to hand work between agents.
 - Collections messages need no officer approval; only a rescheduling decision does.
@@ -65,9 +65,35 @@ A minute later it wrote "Now resuming SDD at T3," and the subagent run continued
 
 I think those afternoon answers are where this request came from, but the records don't link them directly. By 8:15 p.m. it was deployed: in a live run all five investigations finished on gpt-5.6-luna with zero 429s and zero fallbacks. The deploy log adds that week 7, the one with no 429, now raised a normal alert. There was one catch: because of quota, the gateway's limit had to drop from 150K to 75K tokens per minute. At 8:19 p.m. I wrote, "I've secured more gpt-5.6-luna quota. Check the quota, then raise it further." By 8:34 p.m. the deployment was at 240 (all 250 of the quota in use) and the gateway was back at 150K.
 
-The day ended, a little ironically, with a Q&A feature: a chat on the officer's decision tab for plain-language questions about cash flow, policy results and the agent's opinion. By the design, anything not in the application snapshot gets the answer "not in the data". By 11:57 p.m. its six tasks had passed review, the final review's two findings were fixed and re-reviewed, and the deploy was next.
+The day ended, a little ironically, with a Q&A feature: a chat on the officer's decision tab for plain-language questions about cash flow, policy results and the agent's opinion. The [design](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-11-08-officer-chat-design.md) was committed at 10:38 p.m. and the [plan](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-11-08-officer-chat.md) at 11:03 p.m. By the design, anything not in the application snapshot gets the answer "not in the data". By 11:57 p.m. its six tasks had passed review, the final review's two findings were fixed and re-reviewed, and the deploy was next.
 
 Looking back, splitting the questions out did two things. The builder spent most of the day on its plan instead of on my curiosity, and I think it let me ask "dumb" questions in bulk without worrying about what I was interrupting. But the split had a cost. The Q&A session could read the code and the logs, but it didn't know what the other session had done that day, so anything it said about what *happened* had to be checked against the session that did it.
+
+## Postscript: the day's 429s in numbers
+
+Here are the 429s each session saw, put on one line. The "gateway" is Azure API Management (APIM), sitting between the agents and the model deployments. Each agent connection has its own APIM subscription, and the [`llm-token-limit` policy](https://learn.microsoft.com/azure/api-management/llm-token-limit-policy) counts tokens per minute (TPM) for that subscription. A request over the limit gets a 429 from APIM before it ever reaches the model. Why we chose this setup is written down in [ADR-010](https://github.com/freeman9844/ms-ama-04/blob/main/docs/adr/ADR-010-ai-gateway.md).
+
+| When | Early-warning connection TPM | Result |
+|---|---|---|
+| Morning, 1st check | 50K | 16 of 78 calls got 429; week 12 fell back to the detector alone |
+| 2nd check | 100K | one 429, 1-minute peak 85.9K |
+| 3rd check | 150K (inside the 200K gpt-5.4 deployment) | zero 429s, 1-minute peak 103.8K |
+| Evening, switch to luna | 75K (luna deployment at 150) | 43 calls, zero 429s (the earlier gpt-5.4 replay made 56) |
+| Night, more quota | 150K (luna deployment at 240) | luna gateway limits sum to 222K ≤ 240K |
+
+The limit only bit because of the replay. It squeezes 13 weeks of investigations into a few minutes, so the 1-minute peak, not the average, hit the cap. The deployment capacity of 240 is in the same unit: on a standard deployment one capacity unit is 1,000 tokens per minute, so the per-connection limits (222K in total) were kept under the deployment's 240K ([quotas and limits](https://learn.microsoft.com/azure/ai-foundry/openai/quotas-limits)).
+
+The evening commit's retry is short. This one function went into the runtime:
+
+```python
+BACKOFF_BASE_S = 1.0
+MAX_BACKOFF_S = 30.0
+
+def _backoff(response, attempt):
+    return min(max(_retry_after(response), BACKOFF_BASE_S * 2**attempt), MAX_BACKOFF_S)
+```
+
+Before the nth retry it waits for the longer of the `retry-after` header and 1·2^n seconds, never more than 30. Using all five retries means waiting at least 1+2+4+8+16=31 seconds. A comment in the commit notes that a 429 produces no response, so resending can't duplicate input. The five retries applied only to the early-warning investigation; every other agent kept one. That's what the [retry pattern](https://learn.microsoft.com/azure/architecture/patterns/retry) recommends: retry only transient errors, and with a cap. The dated deploy records are in [deploy-history](https://github.com/freeman9844/ms-ama-04/blob/main/docs/runbook/deploy-history.md).
 
 ## Takeaway
 

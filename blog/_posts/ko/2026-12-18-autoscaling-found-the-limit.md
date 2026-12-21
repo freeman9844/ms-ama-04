@@ -44,6 +44,22 @@ B는 결정 하나를 더 불렀습니다. Private Endpoint를 쓰려면 Service
 
 설계를 승인하자 작업 18개짜리 계획이 나왔고, 작업마다 구현 에이전트와 리뷰 에이전트를 따로 붙여 밤새 진행했습니다. 워커는 다섯입니다. 여정 상태 기계, 데이터 수집, 분석·검토, 동의 수명주기, 그리고 대출 후 핸들러를 옮겨 받은 모니터링 워커입니다. 모두 KEDA로 0에서 N까지 늘고 줄어듭니다. 타이머와 재전송은 1분 주기 job이 맡습니다.
 
+## 워커 다섯과 메시지 규칙
+
+KEDA는 큐에 쌓인 메시지 수를 보고 복제본 수를 정하는 이벤트 기반 자동 확장기로, Container Apps에 들어 있습니다. "복제본당 메시지 2개"면 대기 6개에 복제본 3개를 목표로 잡고, 큐가 비면 0으로 내려갑니다([확장 규칙](https://learn.microsoft.com/en-us/azure/container-apps/scale-app)).
+
+| 워커 | 확장 규칙 | 최대 복제본 | 크기 |
+|---|---|---|---|
+| 여정(`wk-journey`) | 복제본당 메시지 20 | 10 | 0.5 vCPU / 1 GiB |
+| 데이터 수집(`wk-agent-assemble`) | 복제본당 2 | 10 | 1 vCPU / 2 GiB |
+| 분석·검토(`wk-agent-assess`) | 복제본당 2 | 20 | 1 vCPU / 2 GiB |
+| 동의(`wk-consent`) | 복제본당 10 | 3 | 0.5 vCPU / 1 GiB |
+| 모니터링(`wk-monitoring`) | 복제본당 5 | 5 | 1 vCPU / 2 GiB |
+
+상태 전이만 하는 여정 워커는 메시지 20개를, 몇 분씩 모델을 부르는 분석 워커는 2개만 받습니다. Functions 시절에는 둘이 최대 40개짜리 인스턴스 풀 하나를 나눠 썼습니다.
+
+중복 배달도 전제로 깔았습니다. 큐는 [중복 검색](https://learn.microsoft.com/en-us/azure/service-bus-messaging/duplicate-detection)을 1시간 켜 두고 메시지 ID를 `<신청>:<단계>:<시도>` 꼴로 정해, 같은 단계를 두 번 보내면 버스가 하나를 버립니다. 다음 단계는 [`graph.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/orchestrator/journey/graph.py)의 순수 함수 `transition(doc, event, now)`가 정합니다. 입출력도 시계도 건드리지 않아 같은 입력에는 늘 같은 결과가 나옵니다. 결정 전체는 [ADR-014](https://github.com/freeman9844/ms-ama-04/blob/main/docs/adr/ADR-014-servicebus-aca-runtime.md)에 있고, 이 ADR이 [ADR-001](https://github.com/freeman9844/ms-ama-04/blob/main/docs/adr/ADR-001-orchestration.md)의 Durable 결정을 대체합니다. [설계 문서](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-12-18-durable-to-servicebus-aca-design.md)도 저장소에 있습니다.
+
 ## 349건을 옮기는 전환
 
 19일 아침이 실환경 전환이었습니다. 첫 `ops resume`은 8시 17분에 실패했습니다. Sandbox Group은 Express 환경에만 연결되는데 우리 환경은 Consumption 프로필이었습니다. 운영 경로는 여전히 Foundry 코드 실행을 쓰니 연결을 빼고 8시 28분에 다시 돌려 통과했습니다.
@@ -51,6 +67,8 @@ B는 결정 하나를 더 불렀습니다. Private Endpoint를 쓰려면 Service
 8시 51분, `ops cutover`가 155초 만에 끝났습니다. 실행 중이던 Durable 인스턴스 349개를 종료하고, 살아 있는 동의 349건을 새 형식으로 옮겼습니다. 심사역 대기나 처리 중간 신청은 0건, 충돌도 0건이었습니다. Functions 앱은 지우지 않고 멈춰만 두었습니다. smoke 34개가 모두 통과했고, 신청 하나가 새 경로로 심사역 승인까지 가는 데 193초, 동의 즉시 만료의 삭제 증명이 42초 걸렸습니다. KEDA는 Private Endpoint를 거쳐 워커 다섯 개를 모두 0→1→0으로 움직였습니다.
 
 문제도 둘 있었습니다. 8시 22분부터 45분까지 새 콘솔 리비전이 새 환경 변수와 옛 이미지로 떠서 `KeyError: 'QUEUE_ENDPOINT'`로 시작하지 못했습니다. 그리고 1분 job 한 번 실행에 Azure SDK INFO 로그가 약 470KB씩 쌓였습니다. 하루로 치면 약 0.68GB로, 로그 하루 상한 2GB의 3분의 1입니다. 로거를 WARNING으로 내리자 실행당 0.84KB, 두 줄이 됐습니다.
+
+[`logsetup.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/runtime/logsetup.py)에서 앱 로거는 INFO로 두고, 헤더를 통째로 찍는 `azure`·`urllib3`·`httpx` 같은 SDK·전송 계층 로거만 WARNING으로 내렸습니다. Log Analytics의 [일일 상한](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/daily-cap)에 닿으면 수집이 멈추고, 부하 측정 날 로그가 끊기면 측정을 믿을 수 없습니다.
 
 ## 자동 확장이 찾아낸 한도
 
@@ -67,7 +85,16 @@ B는 결정 하나를 더 불렀습니다. Private Endpoint를 쓰려면 Service
 
 분석 워커의 최대 복제본을 20에서 4로 줄여 동시 8건으로 묶고 다시 쟀습니다. p95 2.7분, SLO2 100%(96/96, 48건 모두 첫 시도 통과), 건당 $0.2430, 429는 7번, 중복 실행 0건이었습니다.
 
-여기서 리뷰가 문서의 문장 하나를 잡았습니다. 우리는 상한 덕분에 429가 줄었다고 썼는데, 다시 잰 회차에서 분석 워커는 3개까지만 늘었습니다. 상한 4에 닿지도 않았죠. 좋아진 건 대기열이 짧았기 때문이고, 상한 자체는 검증되지 않았습니다. 문서는 "대기열이 다시 쌓일 때를 위한 최악의 경우 상한"이라고 고쳤습니다. 업종별 공정성 격차 25%p 경보도 풀지 못한 채 그대로 적었습니다.
+여기서 리뷰가 문서의 문장 하나를 잡았습니다. 우리는 상한 덕분에 429가 줄었다고 썼는데, 다시 잰 회차에서 분석 워커는 3개까지만 늘었습니다. 상한 4에 닿지도 않았죠. 좋아진 건 대기열이 짧았기 때문이고, 상한 자체는 검증되지 않았습니다.
+
+숫자로 따지면 이렇습니다. 분석 워커의 KEDA 목표 복제본은 "분석 큐 길이 ÷ 2"인데, 다시 잰 회차에서 이 값은 3을 넘은 적이 없습니다. 최대 복제본이 20이었어도 결과는 같았을 겁니다. 바꾼 건 `infra/resources.bicep`의 숫자 하나였습니다.
+
+```bicep
+{ name: names.wkAssess, role: 'agent-assess', messageCount: 2, maxReplicas: 20, ... } // 이전
+{ name: names.wkAssess, role: 'agent-assess', messageCount: 2, maxReplicas: 4, ... }  // 이후
+```
+
+4의 근거는 12월 9일 Durable 회차로, 동시 8건에서 429가 60번 났지만 분석 실패는 0건이었습니다. 두 번째 회차는 429가 모두 한 분 안에 몰렸고, 검토 반려 라운드가 41번에서 17번으로, 분석 단계 p50이 100.2초에서 64.7초로 줄었습니다. 모두 대기열이 짧았다는 쪽과 맞는 숫자입니다. 문서는 "대기열이 다시 쌓일 때를 위한 최악의 경우 상한"이라고 고쳤습니다. 업종별 공정성 격차 25%p 경보도 풀지 못한 채 그대로 적었습니다.
 
 ## pause 중에도 멈추면 안 되는 것
 

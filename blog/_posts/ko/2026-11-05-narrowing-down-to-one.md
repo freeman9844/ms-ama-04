@@ -36,6 +36,12 @@ summary: "곁가지 시도 셋이 마지막 기록을 남겼고, 그중 하나�
 
 여기서부터 승인 양식으로 브레인스토밍이 이어졌습니다. 어떤 방식으로 넣을지, 데모에서 꼭 보여줄 기능(토큰 지표, 단일 경로, 토큰 한도, 콘텐츠 안전을 골랐습니다), 등급은 무엇으로 할지, 콘텐츠 안전에 걸리면 어떻게 할지. 등급은 에이전트가 Developer를 권했습니다. 데모엔 SLA가 필요 없고 비용이 Standard v2의 1/14이라는 이유였습니다. 이어서 네 부분짜리 설계가 나왔고, 저는 부분마다 "네"라고 답했습니다.
 
+## 게이트웨이를 앞에 두면 생기는 것
+
+AI 게이트웨이는 모델 API 앞에 APIM을 하나 세워 모든 LLM 호출을 그곳으로 지나가게 하는 구성입니다. 그러면 토큰 사용량 지표, 호출자별 토큰 한도, 콘텐츠 안전 검사를 앱 코드가 아니라 게이트웨이 정책 한곳에서 걸 수 있습니다([AI 게이트웨이 기능](https://learn.microsoft.com/azure/api-management/genai-gateway-capabilities), [`llm-token-limit` 정책](https://learn.microsoft.com/azure/api-management/llm-token-limit-policy)). 제가 데모에서 보여 달라고 고른 네 가지가 정확히 이 목록이었습니다.
+
+8시 21분에 커밋된 [spec](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-11-05-ai-gateway-apim-design.md)은 이걸 이 프로젝트에 맞게 풀었습니다. 에이전트 8종과 거래 분류(Decision-1)의 호출을 모두 APIM으로 보내고, 에이전트마다 APIM 제품을 하나씩 두어 분당 토큰(TPM) 한도를 따로 겁니다. APIM은 외부에 열지 않고 VNet 안쪽에만 두는 내부 모드였고요([VNet 주입](https://learn.microsoft.com/azure/api-management/virtual-network-injection-resources)). Developer 등급은 SLA가 없는 개발·평가용 등급이라([등급별 기능](https://learn.microsoft.com/azure/api-management/api-management-features)) 데모라는 조건에서만 성립하는 선택이었습니다.
+
 ## 비밀값 경고, 긴 계획, 과금이 켜진 채 끝날 뻔한 시도 7
 
 **먼저, 공개 저장소에 비밀값 탐지 경고가 왔습니다.** 새벽 1시 27분, 비밀값 탐지 서비스의 경고를 본선에 그대로 붙여 넣었습니다. "Generic High Entropy Secret" 인시던트 두 건, 각각 공개 저장소의 커밋 두 개를 가리키는 내용이었습니다. 붙여 넣은 경고 위에 제가 쓴 말은 짧았습니다. "하단의 보안 부분에 이슈는 수정해주세요. .gitignore 로 동기화 안해도 됩니다." 아마 경고를 판단하는 일은 에이전트에게 맡겼던 것 같습니다. 제가 직접 따져 본 흔적은 기록에 없습니다.
@@ -48,7 +54,7 @@ summary: "곁가지 시도 셋이 마지막 기록을 남겼고, 그중 하나�
 
 ## 설명을 듣고 고르고, 지운 뒤에 한 번 더 묻기
 
-**비밀값 경고는 설명을 먼저 듣고, 선택은 제가 했습니다.** 새벽 1시 56분, 에이전트는 실제로 새어 나간 비밀값은 없다고 했습니다. 탐지된 값은 Key Vault용 Azure 기본 제공 역할 ID, 즉 누구나 아는 공개 상수였고, 변수 이름에 "Secrets"가 들어 있어 오탐됐다는 겁니다. 변수 이름을 바꾸고 인프라 테스트 105개를 통과시킨 뒤, 그 값이 남은 과거 커밋 두 개를 어떻게 할지 물었습니다. 저는 이력 재작성을 골랐습니다. 그러자 에이전트는 커밋 228개 전체를 다시 썼습니다. 이때 민감한 값도 함께 가렸고, 이력 전체를 다시 검사해 0건, 최종 파일 내용은 재작성 전과 같음을 확인했습니다. 원본은 세션 폴더에 bundle로 백업하고 force-push했습니다. 그리고 남은 경고를 닫는 건 제 몫이라고 짚어 줬습니다.
+**비밀값 경고는 설명을 먼저 듣고, 선택은 제가 했습니다.** 새벽 1시 56분, 에이전트는 실제로 새어 나간 비밀값은 없다고 했습니다. 탐지된 값은 Key Vault용 Azure 기본 제공 역할 ID, 즉 누구나 아는 공개 상수였고, 변수 이름에 "Secrets"가 들어 있어 오탐됐다는 겁니다. 역할 ID 자체는 그대로 두고 `kvSecrets*`라는 이름만 `kvValueReader`·`kvValueAdmin`으로 바꾸는 수정이었습니다. 변수 이름을 바꾸고 인프라 테스트 105개를 통과시킨 뒤, 그 값이 남은 과거 커밋 두 개를 어떻게 할지 물었습니다. 저는 이력 재작성을 골랐습니다. 그러자 에이전트는 커밋 228개 전체를 다시 썼습니다. 이때 민감한 값도 함께 가렸고, 이력 전체를 다시 검사해 0건, 최종 파일 내용은 재작성 전과 같음을 확인했습니다. 원본은 세션 폴더에 bundle로 백업하고 force-push했습니다. 그리고 남은 경고를 닫는 건 제 몫이라고 짚어 줬습니다.
 
 **게이트웨이 작업은 계획에 맡겼습니다.** 계획은 Task 0–13이었고, APIM 비용(월 약 $51)과 롤백 스위치가 적혀 있었습니다. 승인하면서 실행 방식으로 하위 에이전트를 골랐습니다. 그 뒤로는 대부분의 Task에 새 구현 에이전트가 붙고, 이어서 리뷰 에이전트가 봤습니다. 실제 Azure를 다루는 Task 4와 11은 컨트롤러 에이전트가 직접 맡았고요. 리뷰에서 되돌아온 건 적어도 세 번이었습니다. Task 6에서는 토큰 한도·rate limit 판별 문자열이 너무 넓다는 지적, Task 9에서는 결과가 비어 있어도 "재현됨"으로 통과한다는 지적, Task 12에서는 네트워크 다이어그램의 닫는 fence가 빠진 것을 비롯한 문서 수정 요청. 모두 수정 라운드와 범위를 좁힌 재리뷰를 거쳤습니다. 실제 환경 검증에서는 계획이 예상하지 못한 것도 나왔습니다. 차단 응답이 403이 아니라 424 안에 403을 담아 돌아와서, 판별 문자열을 하나 더 넣었습니다.
 
@@ -56,9 +62,38 @@ summary: "곁가지 시도 셋이 마지막 기록을 남겼고, 그중 하나�
 
 **멈춘 에이전트는 다시 시키기 전에 상태부터 봤습니다.** 세 번째 "재시도" 뒤, 에이전트는 구현 에이전트가 멈추기 전에 이미 커밋을 마쳤다는 걸 확인했습니다. 인프라 테스트 120개를 직접 돌리고, 보고서가 불완전할 수 있다는 메모를 붙여 리뷰로 넘겼습니다.
 
+## 실측이 다시 쓴 숫자들
+
+[배포 기록](https://github.com/freeman9844/ms-ama-04/blob/main/docs/runbook/deploy-history.md)을 보면, 계획에 적힌 숫자 상당수가 실제 Azure에서 다시 쓰였습니다. APIM 생성에만 27분 19초가 걸렸고, 차단 응답이 424로 감싸여 온 것도 첫 관문에서였습니다.
+
+콘텐츠 필터 오탐의 원인은 길이였습니다. 프롬프트 주입을 잡는 Prompt Shields([탈옥 탐지](https://learn.microsoft.com/azure/ai-services/content-safety/concepts/jailbreak-detection))는 받을 수 있는 입력 길이에 한도가 있는데(정책 주석에는 1만 자로 적혀 있습니다), 그보다 긴 심사 프롬프트가 들어오자 APIM이 `ContentSafetyPolicyViolated` 403으로 7건을 막았습니다. 17시 38분 수정은 정책이 메시지 길이를 먼저 세고, 그 값으로 `shield-prompt`를 켜고 끄게 한 것입니다([`llm-content-safety` 정책](https://learn.microsoft.com/azure/api-management/llm-content-safety-policy), [`infra/modules/apim.bicep`](https://github.com/freeman9844/ms-ama-04/blob/main/infra/modules/apim.bicep)).
+
+```xml
+<set-variable name="promptChars" value='@{ ... messages[*].content 길이 합계 ... }' />
+<llm-content-safety backend-id="content-safety"
+    shield-prompt='@((int)context.Variables["promptChars"] <= 10000)'>
+  <categories output-type="EightSeverityLevels">
+    <category name="Hate" threshold="4" />
+    ...
+```
+
+1만 자를 넘는 프롬프트도 혐오·폭력 같은 범주 검사와 모델 배포의 기본 콘텐츠 필터는 그대로 거칩니다.
+
+분석가 에이전트의 TPM은 48건 부하를 세 번 돌리며 맞췄습니다.
+
+| 분석가 TPM | 에이전트 단계 성공률(SLO2) | 분석가 429 | 비고 |
+|---|---|---|---|
+| 50K | 92.4% | 236건 | 신용 평가 11건 실패 |
+| 100K | 98.6% | 56건 | `gpt-5.4` 용량 50 → 150 |
+| 150K | 100%(144/144) | 재시도로 흡수 | 용량 150 → 200, p95 1.8분 |
+
+건당 비용이 59% 늘어난 이유도 기록에 있습니다. 게이트웨이 경로는 라운드마다 전체 맥락을 다시 보내고 라운드 수도 늘어, `gpt-5.4` 입력 토큰이 1.16M에 이르렀습니다. 그래서 [ADR-010](https://github.com/freeman9844/ms-ama-04/blob/main/docs/adr/ADR-010-ai-gateway.md)과 [plan](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-11-05-ai-gateway-apim.md)에 적어 둔 되돌리는 길이 중요했습니다. `azd env set AI_GATEWAY_ROUTING false`, `azd provision`, 그리고 스모크. 그러면 모든 호출이 직접 경로로 돌아가고, APIM 월 약 $51만 남습니다.
+
 밤 9시 50분, 브랜치 전체 최종 리뷰는 "Ready to merge: With fixes"였습니다. Critical은 없고 Important가 셋. 수정 한 번과 재리뷰를 거쳐 9시 59분에는 머지와 push까지 끝났습니다. 에이전트는 비용도 감추지 않았습니다. 신청 1건당 $0.0589가 $0.0939(+59%)로, p95는 1.4분에서 1.8분으로 늘었다고 적었습니다. 그래도 저는 한 번 더 물었습니다. "그럼 적용이 완료된건가요?" 에이전트는 실제 Azure 상태를 확인한 뒤에야 그렇다고 답했습니다.
 
-**이제 시도 7의 남은 하나를 닫았습니다.** 삭제 보고 5분 뒤 "Fabric 은 중지해주세요"라고 썼고, 3분 뒤 F2가 일시 중지됐습니다. 저장소 비용은 따로 나가고, 재개 전까지는 SQL을 쓸 수 없다는 안내도 붙어 있었습니다.
+## 남은 하나까지 닫기
+
+**이제 시도 7의 남은 하나를 닫았습니다.** 삭제 보고 5분 뒤 "Fabric 은 중지해주세요"라고 썼고, 3분 뒤 F2가 일시 중지됐습니다. 저장소 비용은 따로 나가고, 재개 전까지는 SQL을 쓸 수 없다는 안내도 붙어 있었습니다. Fabric 용량은 리소스를 지우지 않아도 일시 중지로 용량 과금을 멈출 수 있고, 재개하면 과금도 다시 시작됩니다. 대신 중지된 동안에는 그 용량에 올린 콘텐츠를 쓸 수 없습니다([용량 일시 중지와 재개](https://learn.microsoft.com/fabric/enterprise/pause-resume)).
 
 돌아보면, 이날 무언가가 "본선으로 간다"고 정한 기록은 없습니다. 다른 시도들의 기록이 이날 이후로 없을 뿐입니다. 그래도 하나는 분명히 보입니다. 멈추는 것과 닫는 것은 다르다는 점입니다. 시도 6의 마지막 기록은 push하지 않은 로컬 merge입니다. 시도 7에는 살아 있는 리소스가 있었고, 삭제한 뒤에도 F2가 과금 중이라는 걸 에이전트가 먼저 짚었습니다. 닫는 데 든 건 제 짧은 요청 두 개였고, 아마 두 번째 요청은 그 굵은 경고 한 줄 덕분이었을 겁니다.
 

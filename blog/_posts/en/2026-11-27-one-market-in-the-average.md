@@ -14,13 +14,28 @@ In [the last entry](../day-23/), fewer fallbacks meant the weekly journal kept t
 
 The design gave every marketplace a score from 0 to 100, where 100 is the seller's own state at loan time. A market loses points only when it gets worse than its own pre-loan weeks. Cancel rate costs 6 points per percentage point above that baseline, returns 2, rating 5 per 0.1 below it, and grade 15 per step down. A sales warning costs 20 and a suspension 40, in the week it happens and the three weeks after. Each metric has a cap, and a market can lose at most 100. The seller score is the average of those market scores, weighted by each market's share of pre-loan sales.
 
+The [design](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-11-27-usd-market-score-design.md)'s numbers went straight into constants at the top of [`usd_market_score.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/agents/usd_market_score.py):
+
+```python
+SCORE_DROP = 85  # weighted score or worst major market at or below this: market_score_drop (weak)
+SCORE_CRASH = 60  # same at or below this: market_score_crash (strong), replaces the drop
+MAJOR_SHARE = 0.20  # a market with at least this share of pre-loan gross counts for the worst market
+CANCEL_PER_PP = 6  # points per percentage point of cancel rate above the baseline
+CANCEL_CAP = 40
+RATING_PER_STAR = 50  # 5 points per 0.1 under the baseline average
+PENALTY_POINTS = {"warning": 20, "suspension": 40}
+PENALTY_DAYS = 21  # a penalty counts in its own week and the three weeks after
+```
+
+Because the rules read these constants, PR #16, deployed the same day, built the console's market-score legend from them too. The on-screen explanation can't drift from the alert thresholds.
+
 Two choices in that paragraph are deliberate. Measuring against the seller's own baseline means a seller with naturally high returns doesn't start the loan at 70. Fixing the weights at pre-loan share means a market whose sales collapse keeps its weight. If we weighted by this week's sales, the failing market would shrink in the average and the score would look *better* as things got worse.
 
 The score replaced the old market signals for cancel rises, rating drops and grade downgrades. Warnings stayed a strong signal. The stage rules themselves didn't change; the marketplace is still one source alongside bank and settlement data.
 
 ## A dilution check before any code
 
-Before planning, a separate reviewer read the spec with the code and replayed the scenes. In three of the four marketplace-driven scenes the weighted score barely moved. Here's the shape of it, using the numbers from the regression test we wrote later:
+Before [planning](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-11-27-usd-market-score.md), a separate reviewer read the spec with the code and replayed the scenes. In three of the four marketplace-driven scenes the weighted score barely moved. Here's the shape of it, using the numbers from the regression test we wrote later:
 
 - Main market: 70% of pre-loan sales, unchanged, 100 points.
 - Second market: 30%, cancel rate up from 1% to 4%. That's 3 points × 6 = 18 points off, so it scores 82.
@@ -54,9 +69,21 @@ It did. In the quality-problem scene, the old ladder was watch at week 3, medium
 
 The final branch review found a gap between the instructions and the checks, much like the prompt and validator that disagreed in [the last entry](../day-23/). The investigator's instructions told it scores run from 0 to 100, with 100 at loan time, and pointed it at the deduction breakdown. But the text check only accepted the seller score and the lowest major market score as grounded numbers. A sentence like “76 (100 at loan)” was rejected on the 100; “lost 18.0 points” was rejected on the 18.0. We widened the grounded set, but only when the rows carry a score: 100, each market's score, and each deduction. A made-up 37.5 is still rejected. Tooltip deductions are now also scaled to the market's capped total, so they can't add up to more than 100.
 
+## One field that set the deploy order
+
+Adding returns to the score meant the mock API's weekly marketplace snapshot needed a new field, `returns_cents`. The catch was on the receiving side. The orchestrator's `UsdMarketWeek` is a Pydantic model declared with `extra="forbid"`, so an unknown field doesn't get dropped quietly; the whole record is rejected. That strictness set the deploy order.
+
+| Step | Deploy | Roll back |
+| --- | --- | --- |
+| 1 | Orchestrator (able to accept the new field) | Console |
+| 2 | Mock API (sends the new field) | Mock API |
+| 3 | Console | Orchestrator |
+
+Roll back only the orchestrator while the new mock API is live, and the old model rejects `returns_cents` and the screen shows “No marketplace data.” The runbook spells out the reverse order for rollbacks. Earlier that day, during a console deploy, stale image values in the azd env had made a provision put two services back on old images. So before this deploy we first compared the azd env images with the running ones. They matched.
+
 ## What each check proved
 
-The unit test shows that a 30% market alone can raise a drop while the weighted score stays at 95. The offline replay pins the stage order for every scene. The live replay showed the same signal weeks on real infrastructure, with all seven replays completing without errors. In one scene the high stage moved from week 7 to week 8, but the bank shortfall signal behind it doesn't use the market score. A later check traced it to the mock API building its cash flow from the container's start date. A new test now pins that scene's ladder for three different start dates.
+The unit test shows that a 30% market alone can raise a drop while the weighted score stays at 95. The offline replay pins the stage order for every scene. The live replay showed the same signal weeks on real infrastructure, with all seven replays completing without errors. Investigator fallbacks were 5 of about 23 calls, close to the 23% of [the previous re-measurement](../day-23/). In one scene the high stage moved from week 7 to week 8, but the bank shortfall signal behind it doesn't use the market score. A later check traced it to the mock API building its cash flow from the container's start date. A new test now pins that scene's ladder for three different start dates.
 
 ## Takeaway
 

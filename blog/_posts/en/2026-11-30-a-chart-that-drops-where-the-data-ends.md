@@ -30,6 +30,19 @@ The new backtest ran 900 synthetic paths: twelve sellers, nine scenarios (includ
 
 The agent wrote those caveats into the docs itself: detector only, synthetic data, and a number that depends on the scenario mix we designed. That was PR 36. Live, a 26-week replay now takes about two minutes.
 
+## The numbers in a bit more detail
+
+The backtest is a local computation with no model calls, so it can be re-run as often as you like; the code is in [`usd_lead_time.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/evals/usd_lead_time.py). Side by side with the earlier version run that afternoon:
+
+| Setup | Paths | Paths with a first miss | Caught at watch | Mean lead | Precision |
+|---|---|---|---|---|---|
+| Earlier (fixed shock onset) | 252 | 39 | 39/39 | 57.0 days | 0.219 |
+| PR 36 (onsets 0/28/56 days, new scenarios) | 900 | 257 | 257/257 | 66.0 days (median 67) | 0.353 |
+
+The two versions have different scenario mixes, so their precision can't be compared directly: more scenarios that lead to misses also means more chances for a warning to be right. That's why false alarms were looked at separately. On paths with no shock at all, the watch-level false alarm rate was 0.396, and 0.083 at high. Mean lead per scenario ranged from 17.3 to 89.2 days. A number that spread out is hard to state as one average, which is why the table is published with it.
+
+It was checked live too. Two 26-week replays took about 128 and 112 seconds, and all six installments appeared on screen. At 13 weeks only three of the six had fit inside the replay, so this was the first time the demo showed a loan through to its end.
+
 ## Folding the quiet weeks
 
 The next morning I asked for two things:
@@ -40,7 +53,17 @@ Twenty-six rows, most of them saying nothing happened, was a lot to scroll.
 
 The term change had a subtle edge. The new range is enforced when an application comes in, but stored applications are still read with the old, wider range. Durable Functions replays an orchestration by re-reading its stored input, and an existing three-month loan would otherwise fail validation in the middle of its own history.
 
-For the journal, consecutive quiet weeks now fold into one row, like "Weeks 1–3, no signals for 3 weeks in a row", and the chart and the journal point at each other. The highlight is CSS only, because the site's content security policy blocks inline scripts. One live journal went from 26 rows to 9. That was PR 38.
+```python
+# Loan term in months. Enforced only at the intake for new applications (customer/officer forms, start queue).
+MIN_TENOR_MONTHS = 6
+MAX_TENOR_MONTHS = 12
+# Lower bound for reading stored USD applications/loans and running orchestrations; also reads the old 3-6 month product.
+READ_MIN_TENOR_MONTHS = 3
+```
+
+A Durable Functions orchestrator runs from the top again every time it wakes up, and takes the results of finished steps from its stored history. So orchestrator code has to be deterministic, and the rules for reading its input mustn't change mid-flight ([replay and code constraints](https://learn.microsoft.com/azure/azure-functions/durable/durable-functions-code-constraints)). The two constants in [`contracts.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/shared/contracts.py), one for writing and one for reading, were how we kept that rule.
+
+For the journal, consecutive quiet weeks now fold into one row, like "Weeks 1–3, no signals for 3 weeks in a row", and the chart and the journal point at each other. The highlight is CSS only, because the site's content security policy blocks inline scripts. The CSS [`:target`](https://developer.mozilla.org/en-US/docs/Web/CSS/:target) selector matches the element whose id equals the fragment after `#` in the link, so clicking a week on the chart highlights its row in the journal, and the other way round. One live journal went from 26 rows to 9. That was PR 38.
 
 The deploy got a 403 from the deployment endpoint halfway through, because the office network's outbound address changed while the access window was open. Reopening the window fixed it. A flaky review step failed smoke twice before the third run passed.
 
@@ -62,11 +85,32 @@ The agent traced it to the edge of the simulation. The mock post-loan flow ended
 
 It offered two fixes: make the mock generate the payout tail beyond the end, or make the forecast fall back to the platform average when it runs out of schedule. I chose the first. The problem lived in the mock, so the fix stayed there, and the forecast code didn't change.
 
-The simulator already had the pending settlements in hand, so the fix appended their payouts after the end date, still held if they fell inside a hold window. Data up to the end and the random sequence didn't change. The new test says the projected low in weeks 23–26 must stay at least 90% of week 20, and it fails without the fix. After PR 40 and a re-run, weeks 22–26 stayed between $3,167 and $3,437, and the pending settlement amount held steady.
+The simulator already had the pending settlements in hand, so the fix appended their payouts after the end date, still held if they fell inside a hold window. Data up to the end and the random sequence didn't change.
+
+```python
+def _payout_tail(pending, end, hold):
+    tail = []
+    for s in pending:
+        if s.settled_on <= end:
+            continue
+        if hold and s.platform_code == hold.platform_code and hold.held_from <= s.settled_on <= hold.held_to \
+                and s.net_cents > 0:
+            s = s.model_copy(update={"held_cents": s.net_cents, "net_cents": 0})
+        tail.append(s)
+    return tuple(tail)
+```
+
+Accounts and orders are still cut at day 182. The only thing that extends past the end is settlements for orders already sold but not yet paid out, and never further than each platform's payout lag. The code is in [`postloan.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/mockapis/postloan.py). The new test says the projected low in weeks 23–26 must stay at least 90% of week 20, and it fails without the fix. After PR 40 and a re-run, weeks 22–26 stayed between $3,167 and $3,437, and the pending settlement amount, which had fallen from $4,190 to $0 over the same weeks, held steady between $4,738 and $4,819.
 
 What stays with me is that nothing was red. The detectors were correct, the forecast formula was correct, and 3,000 tests passed. The only signal was a line going down while everything behind it went up, and a person who knew the shop was doing fine.
 
 The rest of that day went into wiring Application Insights to the remaining services and adding two more marketplaces, which was quieter work.
+
+## What the quiet work was
+
+Application Insights is Azure Monitor's application performance feature; it collects requests, dependency calls and logs in one place. PR 42 made the console, the mock API, the evaluation job and the operations job send data through the [Azure Monitor OpenTelemetry distro](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-enable), each under its own role name: `console`, `mockapi`, `eval` and `ops`. Each managed identity got the Monitoring Metrics Publisher role.
+
+The deploy taught one thing. The ops tool's `ops deploy all` only swaps container images. This change put environment variables and role assignments in Bicep, so it took a separate `azd provision` (4 minutes 38 seconds) before anything actually changed. A successful deploy didn't mean the configuration had changed.
 
 ## Takeaway
 

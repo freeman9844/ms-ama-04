@@ -12,7 +12,7 @@ In [the last entry](../day-13/) I approved the deploy and push of the settlement
 
 ## A morning that started with a deploy, then the real job
 
-My first two messages were "again" at 8:07 a.m. and "keep going again" at 8:35 a.m. The deploy history says the first attempt failed on a temporary local DNS problem and was run again; I think my "again" was that rerun. By 9:09 a.m. the agent reported the feature deployed, checked on the live screens and pushed, and the test run reported 2,897 passing. At 10:08 a.m. I asked the agent to check my IP and whether the console was reachable. It found that my current IP wasn't on the WAF allow list, so the console was answering 403. It added `<my-ip>` to the list and confirmed both pages now returned 200.
+My first two messages were "again" at 8:07 a.m. and "keep going again" at 8:35 a.m. The deploy history says the first attempt failed on a temporary local DNS problem and was run again; I think my "again" was that rerun. By 9:09 a.m. the agent reported the feature deployed, checked on the live screens and pushed, and the test run reported 2,897 passing. At 10:08 a.m. I asked the agent to check my IP and whether the console was reachable. It found that my current IP wasn't on the WAF allow list, so the console was answering 403. That allow list is a [custom rule](https://learn.microsoft.com/azure/web-application-firewall/ag/custom-waf-rules-overview) in the Application Gateway WAF policy that blocks console requests from anything but an operator IP. The deploy records for this day note several times that the carrier's outbound IP kept changing, so the window had to be reopened or the allowed IPs reset. It added `<my-ip>` to the list and confirmed both pages now returned 200.
 
 Then the actual job. After a loan is approved, AMALend replays 13 weeks of the seller's cash flow week by week, so the early-warning agent has something to watch. I wanted that replay to look more like a real marketplace seller.
 
@@ -48,11 +48,40 @@ From then on I could see my sentence in places I never typed it. The brief for a
 
 What went sideways was everything around that plan.
 
-**The plan changed one thing, and said so.** The spec was approved at 10:45 a.m. and the plan, ten tasks, arrived at 11:02 a.m. It flagged one difference from the spec: cost increases would be detected only through the settlement deduction rate, because ad and shipping costs leave once a month and can't be compared week by week. I approved the plan and chose subagent execution.
+**The plan changed one thing, and said so.** The [spec](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-11-11-postloan-replay-realism-design.md) was approved at 10:45 a.m. and the [plan](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-11-11-postloan-replay-realism.md), ten tasks, arrived at 11:02 a.m. It flagged one difference from the spec: cost increases would be detected only through the settlement deduction rate, because ad and shipping costs leave once a month and can't be compared week by week. I approved the plan and chose subagent execution.
 
 **The network dropped twice under subagents.** At 3:46 p.m. the Task 6 implementer failed after 518 seconds with zero turns: a DNS error while reaching the model API. At 5:06 p.m. the Task 8 implementer failed the same way after 1,092 seconds.
 
 **The final review found a seam.** By 6:27 p.m. all ten tasks had passed their own reviews, Tasks 3 and 5 only after a fix round for three Important findings each. The whole-branch review still came back "Ready to merge: With fixes": 0 Critical, 1 Important, 5 Minor. The Important one: the cause the early-warning agent picked never reached the collections agent. Each task had passed its own review, but the hand-off between two of them was missing.
+
+## Four sellers and four new triggers in the spec
+
+Here is the shape my one sentence took in the spec. Four sellers get worse for four different reasons; in each story, changes in orders or settlements show up first, and borrowing appears only as a consequence.
+
+| Seller | What happens first | Expected cause |
+|---|---|---|
+| Fashion apparel | weeks 2–5 orders fall to 60% of normal, then ad spend ×1.8 | primary sales slump; secondary cost increase, high-interest borrowing |
+| Digital devices | weeks 3–6 the main open market holds payouts, released in one lump in week 7 | primary settlement hold; secondary high-interest borrowing |
+| Fashion apparel | weeks 3–8 return rate 4% → 20–25% | return spike (no borrowing) |
+| Food | from week 3 ad spend ×2, ad-offset rate 3% → 10–12% | primary cost increase; secondary high-interest borrowing |
+
+Bank deposits alone can't show this, so the mock API gained `GET /pg/flow`, which returns the post-loan PG settlement ledger and order data (plus the eight pre-loan weeks as a baseline). Deterministic code then computes four new triggers. The spec's starting values were:
+
+- `sales_slump`: three weeks of orders below 0.75 of the pre-loan eight-week weekly average
+- `settlement_hold`: weekly held amount at 30% or more of the expected weekly settlement
+- `return_spike`: return rate at twice the baseline and at least +5 points, two weeks running
+- `cost_surge`: deduction rate at baseline +4 points for two weeks running, or ad and shipping withdrawals at 1.5× baseline (the plan later kept only the deduction-rate condition, for the reason above)
+
+One acceptance condition came with them: the four new triggers must never fire for any of the 17 stable demo sellers. The calculation went into a new module, [`ledger_monitor.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/agents/ledger_monitor.py). The early-warning agent got a new `get_settlement_ledger` tool that returns only per-platform, per-week totals, and picks one primary cause and zero to two secondary ones. The grounding check sends an alert back if none of the primary cause's signals cites that cause's own metric (for a settlement hold, the weekly held amount). The spec sketched the console's alert card like this (Korean in the original):
+
+```
+[Warning·High] Week 3 alert   Primary: settlement hold   Secondary: high-interest borrowing
+ - Coupang payouts 0 won two weeks running, 12.4M won held (W:3:held, W:4:held)
+ - Week 5 lender deposit 1.5M won (W:5:loan_proceeds)
+ Recommendation: contact the borrower
+```
+
+Evaluation changed with it. Ten cause paths, scored by `cause_accuracy`: does the primary cause of a path's **first** alert match the expected one? The reasoning was that the first judgment the officer sees has to be right. A miss fails as `ew_wrong_cause`.
 
 ## Retries that checked first, a closed seam, and borrowing in second place
 
@@ -62,7 +91,7 @@ What went sideways was everything around that plan.
 
 **Then the live check.** I approved deploy and push at 6:55 p.m. At 8:07 p.m. the agent reported fresh replays in the live environment. The first alert's primary cause was sales slump, settlement hold, return spike and cost increase for the four sellers. High-interest borrowing showed up as the secondary cause for three of them and not at all for the return-spike seller. The stable seller had zero alerts in 13 weeks. Borrowing was still in the story, just second.
 
-The evening flipped the roles. At 8:08 p.m. I wrote a long message defining the two post-loan agents: early warning finds signs of trouble before they grow, and collections supports customers who are struggling. A missed payment should produce only a proposal, which an officer approves, modifies or rejects. This time the agent restated my request first. It opened with "Here's a summary of what you asked for. If anything is wrong, please correct me," then laid out the summary and listed how it differed from the current structure. It was the same move I'd made that morning, from the other side. It also caught a demo trap at 8:38 p.m.: fair contact hours (8 a.m. to 9 p.m.) were checked against the real clock, so a demo after 9 p.m. would hold every automatic notice. I chose the simulated clock. The spec was approved at 8:41 p.m., an 11-task plan followed at 8:58 p.m., and it went to subagents again. By 11:48 p.m., Task 10 had passed review and Task 11 was running.
+The evening flipped the roles. At 8:08 p.m. I wrote a long message defining the two post-loan agents: early warning finds signs of trouble before they grow, and collections supports customers who are struggling. A missed payment should produce only a proposal, which an officer approves, modifies or rejects. This time the agent restated my request first. It opened with "Here's a summary of what you asked for. If anything is wrong, please correct me," then laid out the summary and listed how it differed from the current structure. It was the same move I'd made that morning, from the other side. It also caught a demo trap at 8:38 p.m.: fair contact hours (8 a.m. to 9 p.m.) were checked against the real clock, so a demo after 9 p.m. would hold every automatic notice. I chose the simulated clock. The [spec](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-11-11-postloan-escalation-approval-design.md) was approved at 8:41 p.m., an 11-task [plan](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-11-11-postloan-escalation-approval.md) followed at 8:58 p.m., and it went to subagents again. By 11:48 p.m., Task 10 had passed review and Task 11 was running.
 
 Looking back, my first request was the vague one, and the one-line reply after it did the steering. A list of four true problems was useful, but it didn't say which one I cared about. Only I could say that, and once I did, the agent carried that sentence into subagent briefs, the final reviewer's brief and, finally, the early-warning agent's own instructions.
 

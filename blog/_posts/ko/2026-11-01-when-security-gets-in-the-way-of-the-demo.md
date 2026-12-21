@@ -14,6 +14,8 @@ summary: "심사역 콘솔의 로그인이 제 데모를 막아서 꺼 달라고
 
 본선의 오전 과제는 심사역 콘솔이었습니다. 심사역이 신청을 검토하고 결정을 내리는 화면이죠. 설계상으로는 꽤 단단하게 막혀 있었습니다. Entra ID 로그인에 app role 세 개(CreditOfficer, CreditManager, Auditor), 그리고 IP 허용 목록까지.
 
+여기서 로그인을 맡은 건 Container Apps의 기본 제공 인증, 흔히 "Easy Auth"라고 부르는 기능입니다([Learn](https://learn.microsoft.com/azure/container-apps/authentication)). 앱 코드가 로그인을 직접 구현하지 않아도 플랫폼이 앱 앞에서 로그인을 강제하고, 로그인한 사용자 정보를 요청 헤더로 넘겨 줍니다. app role은 Entra 앱 등록에 "이 앱 안에서의 역할"을 정의해 두고 사용자에게 할당하는 방식이고요([Learn](https://learn.microsoft.com/entra/identity-platform/howto-add-app-roles-in-apps)). 이 앱 등록과 역할 할당까지 Bicep Graph 확장으로 코드화돼 있었습니다([`infra/modules/console-auth.bicep`](https://github.com/freeman9844/ms-ama-04/blob/main/infra/modules/console-auth.bicep)).
+
 먼저, 에이전트는 계획을 쓰기 전에 사전 조사부터 했습니다. 관리 ID로 로그인을 연결하는 방식 하나는 아직 비공식이고, 클라이언트 시크릿 없이 ID 토큰만으로 로그인하는 방식은 공식 문서화돼 있다고 알려 줬습니다. 저는 승인 양식에서 최소 범위와 ID 토큰 로그인을 골랐습니다. 10시 38분에 계획이 커밋됐는데, 태스크 7개, 테스트 517개 통과, 그리고 CSRF·XSS·"IP fail-closed" 같은 리뷰 포인트가 11개였습니다. 실행 방식은 이 세션에서 바로 진행하고 실제 배포까지 하는 쪽으로 골랐습니다.
 
 11시 32분, 콘솔이 실제 Azure에 올라갔고 smoke 25개 검사를 모두 통과했습니다. 로그인하지 않은 요청이 Entra 로그인 화면으로 넘어가는 것까지 확인했고요. 남은 건 제가 직접 해야 하는 일이었습니다. 브라우저로 열어서 로그인하고, 신청을 넣고, 결정을 내려 보는 것.
@@ -28,7 +30,7 @@ summary: "심사역 콘솔의 로그인이 제 데모를 막아서 꺼 달라고
 
 ## 풀린 로그인, 멈춘 인프라, 모델 없는 화면
 
-**먼저, 로그인은 풀렸는데 버튼은 여전히 안 눌렸습니다.** 11시 40분에 에이전트가 첫 번째 벽을 설명했습니다. 테넌트가 사용자 본인의 앱 동의를 막고 있고, 제 계정은 읽기 전용 역할이라 관리자 동의도 할 수 없었다는 것. 그래서 Graph API로 직접 권한을 준 건데, 이 조치가 아직 Bicep에 없는 수동 조치라서 재배포 전에 Bicep에 넣고 ledger에 기록하겠다고 분명히 적었습니다. 이제 로그인과 목록 화면은 됐고, 역할도 확인됐습니다. 새 신청 화면은 CreditOfficer 역할이 있어야 열리는데 그게 열렸으니까요.
+**먼저, 로그인은 풀렸는데 버튼은 여전히 안 눌렸습니다.** 11시 40분에 에이전트가 첫 번째 벽을 설명했습니다. 테넌트가 사용자 본인의 앱 동의를 막고 있고, 제 계정은 읽기 전용 역할이라 관리자 동의도 할 수 없었다는 것. 사용자가 스스로 앱에 권한을 내줄 수 있는지는 테넌트 관리자가 정하는 설정이라([Learn](https://learn.microsoft.com/entra/identity/enterprise-apps/configure-user-consent)), 앱 쪽에서 고칠 수 있는 문제가 아니었습니다. 그래서 Graph API로 직접 권한을 준 건데, 이 조치가 아직 Bicep에 없는 수동 조치라서 재배포 전에 Bicep에 넣고 ledger에 기록하겠다고 분명히 적었습니다. 이제 로그인과 목록 화면은 됐고, 역할도 확인됐습니다. 새 신청 화면은 CreditOfficer 역할이 있어야 열리는데 그게 열렸으니까요.
 
 그런데 제출은 여전히 403이었습니다. POST 요청이 앱 로그에 남지 않았으니 앱 앞단에서 막힌 것이고, 앱이 직접 403을 주면 오류 문구가 담긴 본문이 오는데 제가 본 건 본문 없는 브라우저 기본 오류 화면이었다는 설명이었습니다. 에이전트는 더 파고들려고 브라우저 요청 헤더를 달라고 물어보던 참이었습니다.
 
@@ -61,6 +63,37 @@ summary: "심사역 콘솔의 로그인이 제 데모를 막아서 꺼 달라고
 돌아보면 가장 쓸모 있었던 건 그다음 같습니다. 에이전트가 브랜치를 새 리뷰어에게 넘겼는데, 제가 쓴 적 없는 그 지시문이 데모 모드를 콕 집어 따로 보라고 하고 있었습니다. 스위치를 안 건드리면 Easy Auth가 모든 곳에서 켜져 있는지, 실수로 데모 모드에 들어갈 수는 없는지, 다시 켜면 로그인이 정말 돌아오는지, 그 밖에 열린 채로 실패할 길은 없는지. 결과는 Critical·Important 0건이었습니다. 데모 모드는 정확히 `false`라는 문자열에서만 켜지고, `False`나 `0`이면 로그인이 그대로 유지되며, 모르는 모드 값이면 앱이 아예 시작하지 않습니다. Minor 하나는 데모 역할 설정이 컨테이너에 전달되지 않는다는 것이었는데, 에이전트는 감사자 데모에서 실명이 보이게 된다며 이걸 Important로 올리고 병합 전에 테스트를 먼저 써서 고쳤습니다.
 
 12시 30분에 "현재 상태는?"이라고 묻자, 답 안에 제 생각엔 그날 가장 중요한 한 줄이 들어 있었습니다. Entra 로그인으로 되돌리려면 `azd env set CONSOLE_AUTH_ENABLED true`를 설정한 뒤 `ops window open --acr`과 `close`를 실행하라는 것.
+
+## 스위치 안쪽을 들여다보면
+
+그날 커밋과 [배포 기록](https://github.com/freeman9844/ms-ama-04/blob/main/docs/runbook/deploy-history.md)을 다시 열어 보니, 이 스위치는 생각보다 작았습니다. 앱 쪽 핵심은 [`src/console/adapters.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/console/adapters.py)의 함수 하나였습니다(11시 48분 커밋 기준, 일부 줄임).
+
+```python
+def demo_principal(env):
+    mode = env.get("CONSOLE_AUTH_MODE", "easyauth")
+    if mode == "easyauth":
+        return None
+    if mode != "demo":
+        raise ValueError(f"CONSOLE_AUTH_MODE는 easyauth 또는 demo입니다: {mode}")
+    role = env.get("CONSOLE_DEMO_ROLE", CREDIT_OFFICER)
+    if role not in CONSOLE_ROLES:
+        raise ValueError(...)
+    return Principal(user_id="demo-operator", name="데모 사용자", roles=frozenset({role}))
+```
+
+기본값이 `easyauth`라 아무것도 설정하지 않으면 로그인 모드이고, 모르는 값이 들어오면 앱이 시작하지 않습니다. 리뷰어가 말한 "닫힌 쪽으로 실패"가 코드로는 이 몇 줄입니다. Bicep은 `CONSOLE_AUTH_ENABLED`가 거짓일 때만 컨테이너 환경 변수에 `CONSOLE_AUTH_MODE=demo`를 더합니다.
+
+눈에 띈 건 Easy Auth 설정을 지우지 않았다는 점입니다. 배포 기록에 따르면 `authConfigs` 리소스는 그대로 두고 `platform.enabled`만 `false`로 바꿨습니다. 증분 배포는 템플릿에서 빠진 리소스를 지우지 않으니, 설정을 템플릿에서 빼 버리면 Azure에는 로그인이 켜진 채 남습니다. "끈 상태"를 명시적으로 적어 둬야 실제로 꺼지는 거죠. 또 데모 모드의 앱은 Easy Auth가 붙여 주던 사용자 헤더를 믿지 않습니다.
+
+리뷰어가 찾은 Minor도 이 맥락에서 보면 이해가 됩니다. README는 `CONSOLE_DEMO_ROLE`로 역할을 바꿀 수 있다고 안내했지만 실제로 그 값을 컨테이너에 넘기는 곳이 없었습니다. 12시 26분 수정 커밋이 이 값을 컨테이너에 전달하게 했고, 2분 뒤 병합됐습니다.
+
+남은 관문인 IP 허용 목록도 같은 원칙이었습니다. Container Apps ingress의 IP 제한은 목록에 있는 주소만 들여보냅니다([Learn](https://learn.microsoft.com/azure/container-apps/ip-restrictions)). Bicep은 운영자 IP가 비어 있으면 문서 예시용으로 예약된 주소 `192.0.2.0/32`만 허용하게 써 뒀습니다. IP를 깜빡해도 "모두 허용"이 아니라 "아무도 못 들어옴"이 되는 겁니다. smoke의 콘솔 관문 점검도 데모 모드에 맞춰 바뀌었습니다. 403이면 IP가 막힌 것, 리디렉션이 오면 Easy Auth가 아직 켜진 것으로 보고 200만 통과로 칩니다.
+
+배포 기록에 따르면 데모 모드로 바꾸는 데 창 열기·배포·닫기로 4.0·4.2·4.3분이 걸렸습니다.
+
+스위치 하나 바꾸는 데 배포 창을 열고 닫는 데만 8분 넘게 걸렸습니다. 끄는 비용이 이 정도면 되돌리는 비용도 같다는 뜻이라, 되돌리는 명령을 미리 적어 두는 게 더 중요해 보였습니다. 데모 결정의 배경은 [ADR-007](https://github.com/freeman9844/ms-ama-04/blob/main/docs/adr/ADR-007-demo-auth-mode.md)에, 그날의 작업 단위는 [P4b 계획](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-11-01-p4b-officer-console.md)에 남아 있습니다.
+
+## 그날 저녁, 그리고 세 가지 선택
 
 그날 저녁, 동의 단계의 브라우저 확인 중에 범위에 대해 한 번 더 의견을 냈습니다. "정상적으로 보이나, 중간에 동의 철회 시나리오는 불필요해 보입니다." 에이전트는 곧바로 최종 리뷰로 넘어갔고, 이 의견이 어떻게 됐는지는 그날 기록에 나오지 않습니다.
 

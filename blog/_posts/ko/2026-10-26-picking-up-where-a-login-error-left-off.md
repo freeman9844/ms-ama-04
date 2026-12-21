@@ -12,6 +12,17 @@ summary: "로그인 오류와 씨름할 각오로 돌아왔는데, 에이전트�
 
 첫 글은 로그인 오류가 났던 환경으로 돌아온 날 이야기입니다. 예전 오류부터 다시 고치려 들기 전에, 지금도 인증이 실패하는지부터 확인했는데요. 그러고 나서야 다음 단계를 막고 있는 게 로그인이 아니라 모델을 배포할 용량과 Spark 의존성이라는 걸, 서로 다른 문제로 나눠 볼 수 있었습니다.
 
+## 처음 읽는 분을 위한 짧은 지도
+
+이 글에는 Azure 이름이 여럿 나와서, 먼저 짧게 정리해 두겠습니다.
+
+- **Microsoft Foundry**: 모델을 배포하고 에이전트를 만드는 Azure 서비스입니다. 배포마다 유형이 있어서, Global Standard는 어느 리전에서든 처리할 수 있는 대신 용량이 넉넉하고 regional Standard는 그 리전에 묶입니다([배포 유형](https://learn.microsoft.com/en-us/azure/ai-foundry/foundry-models/concepts/deployment-types)).
+- **TPM 할당량**: 분당 토큰 상한으로 구독·리전·모델·배포 유형마다 따로 잡히고, 이미 다 쓰였으면 새 배포 몫은 0입니다([할당량](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/quota)).
+- **Microsoft Fabric**: OneLake·Lakehouse, Spark Notebook, SQL을 한 작업 공간에 묶은 데이터 플랫폼입니다. 연산 자원인 용량(capacity) 중 F2가 가장 작고, 켜져 있는 시간만큼 과금되며 일시 중지하면 멈춥니다([SKU](https://learn.microsoft.com/en-us/fabric/enterprise/licenses), [일시 중지](https://learn.microsoft.com/en-us/fabric/enterprise/pause-resume)).
+- **Fabric Environment**: Notebook이 쓸 라이브러리를 묶어 두는 항목입니다. 런타임에 미리 깔린 버전과 앱이 고정한 버전이 다르면 부딪칠 수 있습니다([런타임](https://learn.microsoft.com/en-us/fabric/data-engineering/runtime), [Environment](https://learn.microsoft.com/en-us/fabric/data-engineering/create-and-use-environment)).
+
+GitHub Copilot CLI([소개](https://docs.github.com/en/copilot/concepts/agents/about-copilot-cli))가 돈이 들거나 시스템을 바꾸는 일 앞에서 멈추고 띄우는 선택지 질문을, 이 연재에서는 "승인 양식"이라고 부릅니다.
+
 ## 기록이 시작되기 전의 하루
 
 사실 첫날이라고 부르기도 애매합니다. 시도 1 저장소에는 전날 이미 첫 커밋들(사례 문서, 한글 번역, 과제 설명 문서)이 올라가 있었거든요. 10/26 커밋 기록을 보면, 제가 가진 대화 기록이 시작되기 전에도 하루치 작업이 꽤 있었습니다. 오전에 요구사항 분석과 데이터베이스 설계, 오후에 "two-agent MVP" spec과 plan, 그리고 저녁 6시 무렵까지 기능 커밋 여섯 개. 고정 테스트 데이터와 mock API, Fabric SQL에 workflow 저장, Foundry·Fabric client, notebook 계산, 가드를 건 에이전트 두 개, 발표용 wizard까지요.
@@ -61,11 +72,19 @@ summary: "로그인 오류와 씨름할 각오로 돌아왔는데, 에이전트�
 4. 제 Windows PC에 ODBC Driver 18을 설치하는 일도 공유 시스템을 바꾸는 일이라 따로 물었습니다.
 5. 그다음에야 유료 배포. 저는 "승인" 한 단어로 답했습니다.
 
+숫자를 풀어 보면 이렇습니다. 시간당 약 $0.42짜리 F2를 4시간 쓰면 $1.68, 한 달(약 730시간) 내내 켜 두면 $306.60입니다. 시연 몇 시간과 "깜빡 켜 둔 한 달"이 180배 넘게 차이 나니, 용량을 언제 켜고 끌지가 곧 비용 결정이었습니다.
+
+3번의 [what-if](https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/deploy-what-if)는 실제로 배포하지 않고 무엇이 생기고 바뀌고 지워질지 미리 보여 주는 기능이고, [Checkov](https://www.checkov.io/)는 IaC 파일에서 보안 설정 위반을 찾는 오픈소스 도구입니다. 4번의 [ODBC Driver 18](https://learn.microsoft.com/en-us/sql/connect/odbc/download-odbc-driver-for-sql-server)은 PC 전체에 설치되는 SQL 드라이버고요.
+
 **잃어버린 Notebook은 복구 전에 물어봤습니다.** 새로 만드는 대신, 이미 생성된 Notebook의 ID(`<notebook-id>`)를 소유 표시와 코드 일치를 확인한 뒤 복구 기록에 연결하겠다고 제안했습니다. F2가 지금 켜져 있어 비용이 나가고 있다는 것도 다시 알려 줬고요. 승인했습니다.
 
 **이제 Spark 문제입니다. 범위가 좁은 해결책을 가격표와 함께 가져왔습니다.** 기존 Workspace 안에 전용 Fabric Environment 하나를 두고, 고정 의존성을 게시해 두 Notebook에 연결하되 Notebook 코드는 그대로 두는 안이었습니다. 승인했고, 밤 10시 39분에 정상 경로가 처음부터 끝까지 통과했습니다. Foundry → OneLake → 정규화·심사 Notebook → SQL.
 
+이 안이 "좁다"는 건, Workspace 기본 설정이나 Notebook 코드를 건드리지 않고 고정 버전을 Environment 하나에 게시해 그걸 붙인 Notebook만 같은 버전을 쓰게 했다는 뜻입니다([라이브러리 관리](https://learn.microsoft.com/en-us/fabric/data-engineering/environment-manage-library)).
+
 하루는 리뷰로 끝났습니다. 아마 에이전트가 브랜치 전체를 새 리뷰어 에이전트에게 넘긴 것 같습니다. 기록에 제가 쓴 적 없는 영어 지시문이 읽기 전용 리뷰를 요청하고 있거든요. 결과는 Critical 없음, Important 두 개였고 둘 다 재시작 이야기였습니다. lease가 아직 살아 있는 workflow를 재시작이 영영 놓쳐 버릴 수 있다는 것, 그리고 결과를 모르는 제출을 자동으로 넘겨받을 수 있다는 것. 그날 마지막 커밋(밤 11시 41분)의 제목은 "fix: recover stopped workflows without repeating unknown submissions"입니다. 아마 이 지적에 대한 답이었을 겁니다.
+
+lease는 "지금 누가 처리 중"이라는 표시에 만료 시간을 붙인 잠금이라, 프로세스가 죽은 뒤에도 남아 있으면 재시작이 그 작업을 건너뛸 수 있습니다. 결과를 모르는 제출을 무심코 다시 보내면 같은 일이 두 번 일어나고요. 둘 다 중간에 멈췄다 다시 켤 때만 보이는 문제입니다.
 
 돌아보면, 저는 login 오류와 씨름할 각오로 들어왔는데 그 씨름은 끝내 일어나지 않았습니다. 시간을 아껴 준 건 제가 기억으로 과거를 설명하기 전에 에이전트가 지금 상태부터 확인하게 둔 것이었고, 마음을 편하게 해 준 건 돈이 드는 결정이 매번 분명한 질문으로 제게 돌아왔다는 점이었습니다. 처음 해 보는 분이라면, 첫 메시지를 완벽하게 쓰려고 애쓸 필요는 없습니다. 지금 상태를 물어보기만 하면 됩니다.
 

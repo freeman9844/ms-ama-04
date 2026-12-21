@@ -22,7 +22,7 @@ summary: "라이브 데모를 준비하며 추심 에이전트가 스스로 메�
 
 그래서 장면은 운영 오류가 됐습니다. 반려동물용품 셀러의 자동이체 동의가 만료돼 1회차 자동 출금이 건너뛰어지고, 5영업일 뒤 다시 출금됩니다. 잔액은 건강하고, 경보는 없고, 첫 연체라 자동 발송 조건을 만족하고, 재출금이 사례를 정리합니다.
 
-에이전트는 테스트를 먼저 쓰고 실패하는 걸 확인한 뒤 구현했습니다. 전체 테스트에서는 장면 셀러 목록을 16곳이 아니라 15곳으로 기대하던 테스트 하나가 더 걸렸습니다. 여기까지가 PR 51이고, 정오 전에 병합·배포했고 smoke도 통과했습니다.
+에이전트는 테스트를 먼저 쓰고 실패하는 걸 확인한 뒤 구현했습니다. 전체 테스트에서는 장면 셀러 목록을 16곳이 아니라 15곳으로 기대하던 테스트 하나가 더 걸렸습니다. 여기까지가 PR 51이고, 정오 전에 병합·배포했고 smoke도 통과했습니다. [데모 대본](https://github.com/freeman9844/ms-ama-04/blob/main/docs/demo/demo-script.md)에는 S3b라는 15초짜리 장면(1:25\~1:40)으로 들어갔습니다. 위험 신호 없는 첫 연체를 추심 에이전트가 스스로 보내고, 카드에 `Sent by agent (auto, pre-approved script)`가 찍히는 장면입니다.
 
 ## 첫 라이브 실행
 
@@ -48,11 +48,32 @@ summary: "라이브 데모를 준비하며 추심 에이전트가 스스로 메�
 
 수정은 두 부분이었습니다. 먼저 `propose`가 제안을 거절할 때 구체적인 `issues`와 `hint`를 돌려줍니다. 사유는 정성적 근거로 짧고 평이한 영어로 다시 쓰고, 날짜·달러 금액·회차 번호와 연체 횟수 외의 숫자는 쓰지 말라, 심사역은 이미 회차 정보를 보고 있다는 내용입니다. 회차 번호도 허용 숫자에 넣었습니다. 다음으로 에이전트 지시문에도 같은 내용을 미리 적고, 한 문장을 더했습니다. `propose`가 오류를 돌려주면 문장을 고쳐 다시 호출하라.
 
+코드로 보면 바뀐 건 몇 줄입니다([`collections.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/agents/collections.py)).
+
+```python
+# 전
+if any(usd_language.issues(s, [amount], [missed]) or _banned_in(s) for s in texts):
+    return {"error": "invalid_proposal_language_or_evidence"}
+
+# 후
+found = [i for s in texts for i in usd_language.issues(s, [amount], [missed, installment_no])]
+if found or any(_banned_in(s) for s in texts):
+    # 모델이 고쳐 다시 제안할 수 있게 거절 사유를 돌려준다.
+    return {"error": "invalid_proposal_language_or_evidence",
+            "issues": found or ["banned_phrase"], "hint": PROPOSE_HINT}
+```
+
+검사 자체는 하나도 느슨해지지 않았습니다. 같은 문장은 여전히 거절됩니다. 달라진 건 거절이 무엇을 담고 있느냐뿐입니다. 새 테스트가 그 차이를 그대로 보여 줍니다. 회차 3이 연체된 사례에서 "Installment 3 due 2026-11-15 is unpaid; 7 days late."는 거절되고, 돌려받은 `issues`에 `7`이, `hint`에 날짜 이야기가 들어 있어야 합니다. 이어서 "Installment 3 is the first missed payment (1 in total) with no recent alert."를 보내면 받아들여집니다. 테스트가 곧 모델이 거칠 대화의 축소판입니다.
+
+이 패턴은 처음이 아니었습니다. [조사 에이전트 답이 고정 문구로 바뀌던 날](../day-23/)에도 선택지는 검사를 느슨하게 하느냐, 모델에게 주는 말을 고치느냐였습니다. 그때도 검사는 그대로 두었습니다. 이번에 더한 건, 모델에게 주는 말에 지시문만이 아니라 도구의 오류 응답도 포함된다는 점입니다.
+
 새 테스트 2개, 전체 3,000여 개 통과, PR 52입니다. 제가 토큰 한도 탓으로 돌렸던 전날 저녁 카드도 같은 원인이었을 가능성이 커서, 데모 문서도 그렇게 고쳤습니다.
 
 ## 움직이는 주소에서 배포하기
 
 Function 코드 배포는 배포 엔드포인트에서 403으로 두 번 실패했습니다. 배포 전 접근 확인은 통과했는데 배포는 막혔습니다. 사내망의 외부 주소가 두 개를 번갈아 쓰고 있었고, 배포 호출은 허용되지 않은 쪽 주소로 나갔던 겁니다. 에이전트는 두 번째 주소에 잠깐 쓸 규칙을 추가하고, 배포하고, 규칙을 지웠습니다. smoke는 통과했고, 창을 닫고, 배포 기록에 그 내용을 남겼습니다.
+
+조금 풀어 쓰면 이렇습니다. Function App의 코드 배포는 앱 본체와 별도인 SCM(Kudu) 사이트로 들어가고, 이 프로젝트는 그 사이트에도 [접근 제한 규칙](https://learn.microsoft.com/azure/app-service/app-service-ip-restrictions)을 걸어 평소에는 모두 막아 둡니다. 배포할 때만 운영자 주소를 여는 "창"을 엽니다. 운영 도구는 배포 전에 SCM에 한 번 요청해 보고, 403이 오면 응답 헤더 `x-ms-forbidden-ip`에 찍힌 주소를 규칙에 넣는 사전 확인을 이미 갖고 있었습니다. 문제는 그 사전 확인 요청이 허용된 주소로 나가 통과했고, 몇 초 뒤 실제 zip 배포 요청은 다른 주소로 나갔다는 점입니다. 확인과 실행이 같은 출발지에서 나간다는 가정이 깨진 거죠. 그래서 배포 기록에 대처법을 적었습니다. 403 응답의 `x-ms-forbidden-ip` 값을 Function 접근 규칙에 잠시 더하고, 배포 뒤 지운다.
 
 ## 다시 준비하기
 
