@@ -98,7 +98,7 @@
 ## 콘솔
 
 - 콘솔 URL이 응답하지 않음(연결 시간 초과, 403 아님): App Gateway가 멈춰 있을 가능성이 큽니다. 테넌트 비용 자동화가 매일 밤 멈추고, 2026-12-20부터는 데모 사이에도 멈춰 둡니다. `az network application-gateway show -g <rg> -n <게이트웨이> --query operationalState`가 `Stopped`이면 `python -m ops smoke`를 돌립니다. smoke가 게이트웨이를 시작하고(약 6분) 콘솔 관문까지 확인합니다([deploy](deploy.md#app-gateway-야간-정지)).
-- 콘솔이 403(빈 화면): 현재 공인 IP가 WAF 허용 IP `CONSOLE_IP`와 다릅니다. `python -m ops waf ip-filter on --ip <현재 IP>`로 갱신합니다. IP가 자주 바뀌는 기간이면 `python -m ops waf ip-filter off`로 IP 규칙을 끄고 데모 비밀번호로 막습니다([deploy](deploy.md#콘솔-테스트-기간에-ip-규칙-끄기)). `ops smoke`의 콘솔 관문 오류 문구는 아직 `window open` → `window close`를 안내하지만(`src/ops/console_gate.py`), `window open`은 `CONSOLE_IP`가 비어 있을 때만 바꾸므로 위 명령을 씁니다. 상태는 `python -m ops waf ip-filter status`로 봅니다. (P4b, 2026-12 갱신)
+- 콘솔이 403(빈 화면): 현재 공인 IP가 WAF 허용 IP `CONSOLE_IP`와 다릅니다. `python -m ops waf ip-filter on --ip <현재 IP>`로 갱신합니다. IP가 자주 바뀌는 기간이면 `python -m ops waf ip-filter off`로 IP 규칙을 끄고 데모 비밀번호로 막습니다([deploy](deploy.md#콘솔-테스트-기간에-ip-규칙-끄기)). `ops smoke`의 콘솔 관문 오류 문구도 이 두 명령을 안내합니다(`src/ops/console_gate.py`). `window open`은 `CONSOLE_IP`가 비어 있을 때만 정하므로 IP를 바꾸는 데 쓰지 않습니다. 상태는 `python -m ops waf ip-filter status`로 봅니다. (P4b, 2026-12 갱신)
 - 데모 로그인이 403 "로그인 화면이 만료되었습니다"(The sign-in form expired): 로그인 CSRF 토큰(쿠키 `ama_login_csrf`, 1시간)이 없거나 맞지 않습니다. `/login`을 새로 열어 다시 입력합니다. 스크립트로 로그인할 때는 `GET /login`의 쿠키와 폼의 `login_csrf` 값을 함께 보내야 합니다(2026-12-20, `src/console/auth.py`).
 - 데모 로그인이 429 "로그인 시도가 너무 많습니다": 같은 클라이언트 주소에서 10분 안에 10번 틀렸습니다. 10분 기다립니다. 비밀번호는 `azd env get-value CONSOLE_DEMO_PASSWORD`로 확인합니다.
 - 로그아웃 링크가 405: 로그아웃은 `POST /logout`만 받습니다(2026-12-20). 화면의 로그아웃 버튼을 씁니다.
