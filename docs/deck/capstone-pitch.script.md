@@ -1,6 +1,6 @@
 # AMALend — 마켓 셀러 대출을 여는 에이전틱 심사 플랫폼 — 발표 대본
 
-63장(본편 42장 · 부록 21장) · 본편 예상 52분 53초(말 44분 48초 + 영상 8분 05초) · 목표 53분
+63장(본편 42장 · 부록 21장) · 본편 예상 52분 51초(말 44분 46초 + 영상 8분 05초) · 목표 53분
 
 | 막 | 장 | 예상 |
 |---|---|---|
@@ -8,7 +8,7 @@
 | 2막 | solution·principles·journey·agents | 5분 01초 |
 | 3막 | video-snackbox·video-toyland·demo·console-cashflow·console-marketplace·console-policy·console-opinion·console-evidence-decision·video-postloan·post-loan-watch·before-after | 15분 12초 |
 | 4막 | architecture·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·post-loan-monitoring·responsible-ai·threat-regulation·ops·slo-resilience·scale-failure·tech-diff·tech-choices·ms-tech-summary | 16분 47초 |
-| 5막 | lender-value·poc·three-parties·adoption·closing | 7분 35초 |
+| 5막 | lender-value·poc·three-parties·adoption·closing | 7분 33초 |
 
 ## 1. AMALend
 
@@ -328,9 +328,9 @@ _1분 04초 · 361자_
 
 ## 38. 더 많이 빌려주고, 위험은 먼저 보고, 싸고 빠르게
 
-_1분 32초 · 517자_
+_1분 30초 · 508자_
 
-이제 마지막 이야기, 대출 기관이 얻는 것입니다. 네 개의 숫자로 정리했고, 각 숫자 옆에는 어떤 조건에서 잰 값인지 함께 적었습니다. 첫째는 승인 확대입니다. 은행 기록만 봤다면 검토나 거절이었을 셀러가, 정산과 판매 이력 덕분에 적격이 되거나 한도가 보강된 장면을 네 개 재현했어요. 둘째는 숨은 위험 차단입니다. 은행 기록은 멀쩡한데 정산 대금을 이미 선정산 업체에 넘겼거나 취소율이 갑자기 오른 셀러를 심사역 확인으로 올린 장면이 세 개예요. 이런 셀러는 은행 기록만 봤다면 그대로 통과됐을 겁니다.
+대출 기관이 얻는 것입니다. 네 개의 숫자로 정리했고, 각 숫자 옆에는 어떤 조건에서 잰 값인지 함께 적었습니다. 첫째는 승인 확대입니다. 은행 기록만 봤다면 검토나 거절이었을 셀러가, 정산과 판매 이력 덕분에 적격이 되거나 한도가 보강된 장면을 네 개 재현했어요. 둘째는 숨은 위험 차단입니다. 은행 기록은 멀쩡한데 정산 대금을 이미 선정산 업체에 넘겼거나 취소율이 갑자기 오른 셀러를 심사역 확인으로 올린 장면이 세 개예요. 이런 셀러는 은행 기록만 봤다면 그대로 통과됐을 겁니다.
 
 셋째는 원가입니다. 사람이 서류를 모아 심사하면 건당 약 3,500달러가 든다는 문헌 가정이 있는데, AMALend의 기술 비용은 월 1,000건 기준 건당 약 1.83달러로 계산됩니다. 심사역 인건비는 빠진 값이라는 점은 짚어 두겠습니다. 넷째는 속도예요. 약 2주 걸리던 일이 접수부터 심사역 대기까지 p95 약 2.7분에 끝났습니다. 셀러는 운영 자금이 필요한 그 주에 답을 받고, 기관은 기다리다 떠나는 우량 셀러를 붙잡을 수 있어요.
 

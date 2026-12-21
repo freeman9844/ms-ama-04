@@ -279,12 +279,12 @@ TECH_DIFF_EVIDENCE = {
     "LLM이 점수나 판정을 냄": "policy-engine",
     "AI 의견을 그대로 노출": "grounded-opinion",
     "모델이 경보를 마음대로 정함": "post-loan-monitoring",
-    "SaaS로 데이터가 밖으로 나감": "architecture",
+    "SaaS로 데이터가 밖으로 나감": "network-security",
     "장애가 나면 블랙박스": "ops",
 }
 ARCH_EVIDENCE = {
-    "단일 진입 WAF·PE 전용": ["ap-network", "ap-keyless"],
-    "Service Bus 워커가 흐름 소유": ["ap-orchestration"],
+    "단일 진입 WAF·PE 전용": ["network-security", "ap-network", "ap-keyless"],
+    "Service Bus 워커가 흐름 소유": ["orchestration-flow", "ap-orchestration"],
     "APIM AI 게이트웨이": ["ap-ms-foundry"],
     "KEDA 0→N 워커": ["ap-cost"],
     "Bicep IaC + 관리 ID": ["ap-keyless", "ap-iac"],
