@@ -293,14 +293,14 @@ RUBRIC = {
     "C1 사업 가치·문제 정의": ([("thesis", "why-now"), "solution", ("lender-value", "three-parties")], ["ap-scenes"]),
     "B3 데모·실화면": ([("video-snackbox", "video-toyland"), "demo", ("console-cashflow", "console-evidence-decision"),
                      ("video-postloan", "post-loan-watch"), "ops"], []),
-    "A1 아키텍처·확장성": ([("architecture", "arch-advantages")], ["ap-network", "ap-components", ("ap-orchestration", "ap-orchestration-2")]),
+    "A1 아키텍처·확장성": ([("architecture", "arch-advantages")], ["ap-network", "ap-components", ("ap-orchestration", "ap-orchestration-2"), "ap-scale-failure"]),
     "A2 기술 선택·트레이드오프": (["principles", "tech-diff", "ms-tech-summary"], [("ap-ms-compute", "ap-ms-foundry")]),
     "A3 보안·책임 AI": (["policy-engine", "responsible-ai", "adoption"],
-                    ["ap-network", "ap-keyless", "ap-consent", "ap-limits"]),
+                    ["ap-network", "ap-keyless", "ap-consent", "ap-limits", "ap-threat-reg"]),
     "A4 구현 완성도": (["journey", "agents", ("demo", "console-evidence-decision")], ["ap-dev-process", "ap-iac"]),
-    "A5 운영·비용": (["ops", "lender-value"], ["ap-cost", "ap-iac"]),
+    "A5 운영·비용": (["ops", "lender-value"], ["ap-orchestration", "ap-quality", "ap-cost", "ap-iac", "ap-scale-failure"]),
     "A6 AI 설계·평가": (["grounded-opinion", "post-loan-monitoring", "poc"], [("ap-quality", "ap-quality-2")]),
-    "A7 자율·오케스트레이션": (["principles", "journey", "agents"], [("ap-orchestration", "ap-orchestration-2")]),
+    "A7 자율·오케스트레이션": (["principles", "journey", "agents", "console-opinion"], [("ap-orchestration", "ap-orchestration-2")]),
     "B6 · B7 · D 가치 요약·실전 원칙": (["summary", "ms-tech-summary", "closing"],
                                   [("ap-dev-process", "ap-quality-2"), "ap-section-d"]),
 }
@@ -363,7 +363,7 @@ def test_appendix_inline_refs():
 
 def test_deck_builds_at_12pt(tmp_path):
     from pitchdeck import build
-    assert build(SPEC, out_dir=tmp_path).slides == 55
+    assert build(SPEC, out_dir=tmp_path).slides == 57
 
 
 def test_cover_first_card_is_data():
