@@ -42,7 +42,7 @@ def test_gate_accepts_relative_redirect_and_direct_login():
 
 @pytest.mark.parametrize("status, location, message", [
     (200, None, "로그인 없이"),
-    (403, None, "window open"),
+    (403, None, "waf ip-filter on"),
     (302, "https://login.microsoftonline.com/t/oauth2/v2.0/authorize?client_id=other", "client_id"),
     (302, "https://evil.example/login?client_id=22222222-2222-2222-2222-222222222222", "evil.example"),
     (404, None, "HTTP 404"),
@@ -144,12 +144,14 @@ def test_gate_in_demo_mode_accepts_absolute_login_redirect_on_same_host():
 
 
 @pytest.mark.parametrize("responses, message", [
-    ({"/": (403, None)}, "window open"),
+    ({"/": (403, None)}, "waf ip-filter on"),
     ({"/": (302, LOGIN)}, "Easy Auth"),
+    ({"/": (302, LOGIN)}, "window open --provision"),
+    ({"/": (200, None)}, "window open --provision"),
     ({"/": (303, "https://evil.example/login")}, "Easy Auth"),
     ({"/": (200, None)}, "CONSOLE_DEMO_LOGIN"),
     ({"/": (200, None)}, "deploy console"),
-    ({"/": (303, "/login?next=/"), "/login": (403, None)}, "window open"),
+    ({"/": (303, "/login?next=/"), "/login": (403, None)}, "waf ip-filter off"),
     ({"/": (303, "/login?next=/"), "/login": (500, None)}, "HTTP 500"),
     ({"/": (500, None)}, "HTTP 500"),
 ])

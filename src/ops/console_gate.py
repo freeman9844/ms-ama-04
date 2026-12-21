@@ -19,7 +19,8 @@ LOGIN_HOST = "login.microsoftonline.com"
 MAX_HOPS = 4
 Fetch = Callable[[str], "tuple[int, str | None]"]
 _IP_BLOCKED = ("App Gateway WAF가 현재 IP를 막았습니다(403). WAF 허용 IP는 CONSOLE_IP입니다: "
-               "`python -m ops window open`으로 갱신한 뒤 `window close` 하세요.")
+               "`python -m ops waf ip-filter on`으로 현재 IP로 갱신하거나, "
+               "`python -m ops waf ip-filter off`로 IP 규칙을 끄고 데모 비밀번호로 막으세요.")
 
 
 def _check_demo_console(base: str, fetch: Fetch) -> str:
@@ -30,13 +31,13 @@ def _check_demo_console(base: str, fetch: Fetch) -> str:
         raise OpsError(_IP_BLOCKED)
     if status == 200:
         raise OpsError(f"{url}: 데모 로그인 화면이 꺼져 있습니다(CONSOLE_DEMO_LOGIN). "
-                       "`python -m ops window open`으로 다시 프로비저닝하거나, 이미 했다면 "
+                       "`python -m ops window open --provision`으로 다시 프로비저닝하거나, 이미 했다면 "
                        "`python -m ops deploy console`로 새 이미지를 배포하세요.")
     if status in (301, 302, 303, 307, 308):
         target = urllib.parse.urlsplit(urllib.parse.urljoin(url, location or ""))
         if target.hostname != urllib.parse.urlsplit(base).hostname or target.path != "/login":
             raise OpsError(f"{url}: 데모 모드인데 /login이 아닌 곳으로 리디렉션합니다(HTTP {status}). Easy Auth가 아직 "
-                           "켜져 있습니다: `python -m ops window open` 으로 다시 프로비저닝하세요.")
+                           "켜져 있습니다: `python -m ops window open --provision`으로 다시 프로비저닝하세요.")
     else:
         raise OpsError(f"{url}: 예상하지 못한 응답 HTTP {status}")
     login_status, _ = fetch(base + "/login")
