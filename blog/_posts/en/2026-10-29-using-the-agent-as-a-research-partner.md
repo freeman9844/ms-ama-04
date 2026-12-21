@@ -24,6 +24,8 @@ The first request, at 12:17 p.m., was short and had a typo in it:
 
 The answer reframed the project in one sentence: the core is not "AI approves loans" but "underwrite small loans profitably and act before repayment problems grow." It also drew a line: a demo that runs technically and a business that is proven are two separate things. Then came a table of stakeholders, from the business and risk heads to the underwriter, the collections team and the borrowing business, each with a current problem and the value on offer. The direct buyer, it said, is the lender; the small business is the end beneficiary.
 
+The distinction matters once you follow the money. When the side that pays (the lender) differs from the side that feels the benefit (the business), the product has two people to convince. The lender needs numbers on underwriting time and default risk; the business needs a reason to hand over its data, such as a faster answer or a better-fitting limit. Seen that way, it makes sense that the demo has a separate business-owner portal and officer screen.
+
 Thirty minutes later I asked it to save that to a notes file, and it did.
 
 The next day I went further. I pointed it at one sentence in the source document, the one describing the lender's target customers, and asked:
@@ -46,6 +48,8 @@ Every so often I typed "update the file" and the agent folded the recent discuss
 
 **The research tools stumbled first.** Within six minutes of the first question on the 30th, three tool calls failed: a 504 from the GitHub tool, a web fetch that couldn't connect, and a timeout. The day before, a GitHub documentation page had returned 404. I don't think I noticed any of this at the time. The answer arrived at 11:36 a.m. anyway, and the saved file has source links. I can't tell from the records exactly which sources it finally reached.
 
+This is the part to be most careful about when using an agent for research. When a web lookup fails, the model can still produce a plausible answer from what it learned in training, and in the chat window both look the same. So when saving to a file, it's worth checking separately that each claim has a source link, that the link actually opens, and how old the material is. These notes kept their links, so I had a starting point for checking later.
+
 **The agent kept narrowing my claims.** I think part of me hoped for "yes, this exists, go build it." Instead each answer came with a fence around it:
 
 - The references were real: a Korean e-commerce platform lending with a capital company, a Chinese online bank that started with marketplace sellers' transaction data, and two Indian lenders. But it separated "they evaluate small firms with digital transaction records" from "they use open banking, tax and payment data the same way we do."
@@ -60,7 +64,11 @@ None of this was a failure. But it was not cheerleading.
 
 ## Asking inside the caveats, keeping memory in files
 
-**For the narrowing, I kept asking.** I didn't argue with the caveats. I asked the next question inside them. When the agent said head-on competition on "our AI scores credit better" would need real default data, I asked where the gap was instead. When it pointed to settlement-flow-based underwriting for online sellers, I asked how we would get the platform data, and the answer separated "the seller agreed" from "we have the right to use platform data for credit decisions." That chain of eight questions is, I think, the most useful thing these two days produced.
+**For the narrowing, I kept asking.** I didn't argue with the caveats. I asked the next question inside them. When the agent said head-on competition on "our AI scores credit better" would need real default data, I asked where the gap was instead. When it pointed to settlement-flow-based underwriting for online sellers, I asked how we would get the platform data, and the answer separated "the seller agreed" from "we have the right to use platform data for credit decisions."
+
+Spelled out: even if a seller agrees that their sales data can be used for a loan decision, the platform holds that data. Whether the platform passes it to an outside lender depends on its terms, its partnership contracts, and the rules on personal and credit information. So deciding which platform to work with, and on what terms, comes before wiring up any API.
+
+That chain of eight questions is, I think, the most useful thing these two days produced.
 
 **For memory, I used files.** Five times across the two days I told the agent to save or update. Every reply that shows up in the records came with a short summary of what was added, which is also how I can see the gap above. Reading those summaries against what I asked for is the check I'd add.
 
@@ -68,7 +76,20 @@ None of this was a failure. But it was not cheerleading.
 
 Then I gave it one fact: "That account is already logged in too, in gh." It checked, confirmed both accounts were authenticated, and changed the plan: no new login, no SSH key, no global `gh auth switch`. It also pointed out that no remote was registered yet, and that it hadn't changed any settings. Before pushing, it asked once more. The target was public, `main` had only a README, and I had 13 uncommitted analysis documents. How should it sync? I picked `main`. Three minutes later the code and documents were there, the existing history was kept, and my active account was unchanged.
 
+A few concepts are easy to mix up. GitHub CLI (`gh`) can keep several accounts signed in at once, with one "active" ([`gh auth status`](https://cli.github.com/manual/gh_auth_status), [`gh auth switch`](https://cli.github.com/manual/gh_auth_switch)). The account `git push` uses is decided by the credential helper, and `gh auth setup-git` makes `gh` that helper ([docs](https://cli.github.com/manual/gh_auth_setup-git)). Commit author name and email, by contrast, are `git config` values unrelated to authentication and can be set per repository ([first-time Git setup](https://git-scm.com/book/en/v2/Getting-Started-First-Time-Git-Setup), [managing multiple accounts](https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-personal-account-on-github/managing-your-personal-account/managing-multiple-accounts)). My records don't show the commands used, so here's only the general shape:
+
+```powershell
+gh auth status
+git config --local user.name "<sync-account>"
+git config --local user.email "<sync-email>"
+git remote -v
+```
+
+`--local` applies to this repository only, so other projects keep their commit author. `gh auth switch`, on the other hand, changes the active account machine-wide, so everything else on the machine that relies on `gh` changes with it. That read to me as the reason the agent avoided it.
+
 That afternoon I also used the agent to explain my own design. I asked it to brainstorm and expand an orchestration document. Before touching it, it pointed out that the document assumed a separate LLM orchestrator, while the actual demo wired five roles together in code and only three of them called a model. It asked what the document's main purpose was, and I chose `conceptual`. Its proposal put it plainly: five agents are five business roles, not necessarily five LLMs or five servers.
+
+Catching the mismatch first mattered. If a document draws an "LLM orchestrator" that doesn't exist, readers go looking for a component the demo doesn't have, so keeping even a conceptual document in line with the current code was another thing these two days taught me.
 
 Looking back, these two days were light on keystrokes and heavy on questions. The agent was a good research partner not because it agreed with me, but because it kept marking where the evidence stopped. The file it wrote is the part I can reuse.
 

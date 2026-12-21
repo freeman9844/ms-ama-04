@@ -42,6 +42,17 @@ So the consent went onto the application form, in the "Loan terms" card, as an *
 
 Safeguards came with it. A change applies only when the notice was actually sent. If a move isn't possible because there are fewer than two payout records, stage 2 is skipped and stage 3 still splits.
 
+The consent record on the loan is small. It carries a terms version, so if the wording changes later we can still tell which wording this loan agreed to ([`auto_adjust.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/shared/auto_adjust.py)).
+
+```python
+AUTO_ADJUST_TERMS_VERSION = "aa-v1"
+
+def consent_record(at: str) -> dict[str, Any]:
+    return {"consented": True, "terms_version": AUTO_ADJUST_TERMS_VERSION, "consented_at": at, "withdrawn_at": None}
+```
+
+Switching off doesn't delete the record; it sets `withdrawn_at`. Both when it was agreed and when it was switched off should stay visible. The full design is in the [design spec](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-12-03-auto-plan-adjust-consent-design.md).
+
 ## Two questions from a reviewer
 
 Before writing a plan, the agent had a separate reviewer read the design. It came back with two real questions.
@@ -52,9 +63,25 @@ The 25-day overlap needed a rule. The recommendation was to keep it and mention 
 
 The reviewer also caught something hidden by the old pause. Weekly processing overwrote the whole loan document without an etag. A switch-off arriving mid-replay could be silently lost. Before, most decisions arrived while the replay was paused, so it never showed. The design now protects that field and a test checks that a switch-off survives an overlapping week.
 
+An etag is the version marker Cosmos DB keeps on each document. A write can be made conditional on the version you read still being current ([optimistic concurrency control](https://learn.microsoft.com/azure/cosmos-db/nosql/database-transactions-optimistic-concurrency)). Converting all of weekly processing to that was too big for this change, so we took a narrower route: just before saving, re-read only the `auto_adjust` field from the store and carry it over. It's the only field a customer can change. During implementation two more leaks turned up (just before the stage decision, and the save when a replay starts), and they were closed the same way.
+
+## One automatic change, in order
+
+Within a week, an automatic adjustment runs as: compute the option → validate the new schedule → send the notice → apply only if the notice status is `sent`. The replay doesn't pause. The plan history records `decided_by: "auto"` and the terms version, so it's distinguishable from an officer-approved change. Skips record a reason too.
+
+| Reason code | Meaning |
+|---|---|
+| `already_moved` | The installment to split was already moved |
+| `no_options` | No option is available |
+| `ambiguous_scheduled_debit` | The scheduled debit couldn't be identified, so the schedule is left alone |
+
+Replays can be retried, so each change gets a `change_id` of the form `ac-<replay id>-s<stage>`, and a repeated week doesn't apply it twice. For code that moves money dates on its own, running twice and changing once is the first requirement.
+
 ## Executing in small pieces
 
 I approved the plan and chose subagent-driven execution: a fresh implementer per task and a fresh reviewer before the next. The first task's reviewer found a length problem. An applicant ID can be 64 characters, and the notice includes a link with it. With the worst-case amounts and dates, the notice no longer fit the message limit. The notices were shortened and a parametrized test now checks both with a 64-character ID.
+
+The customer message limit is 300 characters. The test builds the worst case on purpose: 100 original installments, $999,999.99 each, a 2027-12-31 date and a 64-character ID in the link, and checks that the contact policy still returns an empty list. Automatic notices are assembled by code, so guaranteeing their length is this test's job.
 
 Seven tasks, then a whole-branch review with six findings. Five were fixed in code. The last was a sentence in the limitations document that described behaviour the code didn't have, so only the document changed. By the time the branch was ready, main had moved 37 commits ahead with conflicts in three console files. I had it merge main, re-run the tests, and open PR 61.
 
@@ -63,6 +90,8 @@ Seven tasks, then a whole-branch review with six findings. Five were fixed in co
 While that ran, in another session, I noticed one loan showed two consents in the customer console. The agent explained that it was intentional. The underwriting consent and the post-loan monitoring consent had different purposes and scopes, and monitoring could be withdrawn on its own.
 
 That's sound in general, but this monitoring was a demo replay of 26 weeks, and the underwriting consent already lasts a year. I asked to drop the second one. Monitoring now reuses the underwriting consent and gets a token with a narrower scope from the mock provider. If an older loan's consent can't be reissued, the replay fails with a clear message instead of quietly creating a new consent. That was PR 60.
+
+In the [design spec](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-12-03-monitoring-reuses-underwriting-consent-design.md), the hardest question was where the token would come from. The mock provider used to hand out a signed token once, when the consent was created, and it wasn't stored anywhere. The simplest path was to keep the application-time token and reuse it, but that means storing a 365-day, full-scope bearer token, so it was rejected. Instead the provider got `POST /consents/{consent_id}/token`. For a consent that isn't revoked or expired, it signs a new token with the same consent ID and a subset of the original scopes. Monitoring asks only for account, PG and marketplace. The post-loan raw files are stored in the underwriting consent's raw container as well, so a single withdrawal, expiry or purpose end deletes both.
 
 So on one day I removed a consent and added one. Both decisions were about the same thing: whether the person had agreed to *this* use, at a moment when they could actually think about it. In AMALend, when a consent ends, the raw data collected under it is deleted and a [deletion proof](../day-21/) is kept.
 

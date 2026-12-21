@@ -66,6 +66,41 @@ The plan had nine tasks, and the agent ran them subagent-driven: an implementer 
 - **Collections staged autonomy.** Deterministic code, not the model, decides whether a message can go without an officer. Everything has to hold: first miss, a pre-approved script, no hardship signal or high alert, an agent draft rather than a fallback, all policy checks passing, the kill switch on, and contact hours and the weekly limit checked again at send time. Otherwise it waits for an officer, with the reason shown.
 - **ADR-013.** An agent is defined by the work it owns and its autonomy level. Data Assembly's L3 work is done by deterministic code, and the record says why, including the 17-of-161 history.
 
+## Seven conditions, in code
+
+[ADR-013](https://github.com/freeman9844/ms-ama-04/blob/main/docs/adr/ADR-013-agent-autonomy-mapping.md) and the [design doc](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-12-02-agent-autonomy-gaps-design.md) write the auto-send conditions as seven lines: first miss, a pre-approved script (`check_in`, `payment_reminder` or `missed_payment`), no hardship signal, an agent draft, all policy checks passing, the switch on, and the send-time re-check. The first six are decided by one function in [`collections.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/agents/collections.py). Shortened, it reads:
+
+```python
+def autonomy_for(case, proposal, *, enabled):
+    reasons = []
+    if not enabled: reasons.append("auto_send_disabled")
+    if case.missed_count != 1: reasons.append("not_first_miss")
+    if proposal.get("script_id") not in AUTO_SEND_SCRIPTS: reasons.append("script_needs_officer")
+    reasons += [f"hardship_signal:{s}" for s in signals]  # hardship signals from the draft and the latest alert
+    if proposal.get("by") == "fallback": reasons.append("fallback_draft")
+    reasons += [f"check_failed:{k['id']}" for k in proposal.get("checks") or () if not k.get("ok")]
+    return {"mode": "officer" if reasons else "auto", "reasons": reasons}
+```
+
+What I noticed is the return value. It isn't a single "can't send" boolean but a list of reason codes. The console turns each code into a sentence, like "Hardship signal: sales_slump", under "Why officer approval". Hardship signals come from the draft's hardship category, the latest alert's primary and secondary causes (a sales slump, a settlement hold, a return spike, high-cost borrowing) and an alert severity of high. The seventh condition is checked again at the moment of sending: contact hours (08:00 to 21:00 Korean time) and a limit of seven contacts in seven days. If that blocks a message, `send_time_check:<code>` is added as the reason. The model never takes part in this decision. The agent's job ends at picking a draft from the approved scripts and writing the reason.
+
+The switch, `COLLECTIONS_AUTO_SEND`, is on by default; turning it off sends every contact back to officer approval. The ADR also says explicitly that this decision replaces the anti-goal from the November 11 design, "a collections message goes out without officer approval". The old rule wasn't changed quietly; the record says it was changed.
+
+## Consent whose purpose has ended
+
+On the consent side, one command was added on top of the lifecycle from [the post about when deletion is complete](../day-21/). When an application orchestration ends as declined, closed without a decision or failed, or when a post-loan replay ends with every installment paid, a `purpose_end` command goes onto the `consent-commands` queue. The lifecycle moves the expiry to whichever comes first, the original expiry or 30 days later, and on that day deletes through the existing path.
+
+```python
+CONSENT_TTL_DAYS = 365        # both underwriting and monitoring consent: one year
+PURPOSE_END_GRACE_DAYS = 30   # grace between purpose end and deletion
+```
+
+Why 30 days instead of deleting at once is in the ADR too. Immediate deletion is simplest, but the evidence for a dispute or a ledger check would disappear with it. The command isn't sent after approval or withdrawal: approval leads to a loan, and withdrawal is already on the deletion path. A fully repaid loan keeps a `repaid_at`, and an attempt to restart a replay on it is refused with 409.
+
+## Deploy and live check
+
+The live check had three scenes. First, a renewal notice was sent to a consent that had been running since before the deploy; 32 seconds later "Renewal notice" appeared. A lifecycle instance that was already running had handled the command under the new code. Consent lifecycle orchestrations live for close to a year until expiry, so whether a new deploy breaks old instances was the first thing to check. Next, a new application was declined, and the consent tab showed "Scheduled deletion: 2027-01-01 (purpose ended: Application declined)", exactly 30 days after December 2. Pressing the demo's `Expire now` turned the deletion proof to `Complete`. Last, a sales-slump seller's first collections case in week 13 of its replay arrived awaiting approval, with "Hardship signal: sales_slump" among the reasons. The rule had sent this case to a person, as intended.
+
 That was PR 49, deployed the same evening, and live checks passed. One thing in the live check looked off: a hardship seller's collections card said "Fallback draft (agent unavailable)". We put it down to the gateway's token limit and moved on. That guess turned out to be wrong, and it's the next post.
 
 ## Takeaway

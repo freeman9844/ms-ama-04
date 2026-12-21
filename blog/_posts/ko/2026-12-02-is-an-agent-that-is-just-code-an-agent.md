@@ -74,6 +74,41 @@ summary: "케이스 스터디의 에이전트 다섯 개가 어떻게 구현돼 
 - **Collections 단계 자율.** 심사역 없이 보낼 수 있는지는 모델이 아니라 결정론 코드가 정합니다. 첫 연체, 사전 승인 스크립트, 상환 곤란 신호나 high 경보 없음, 폴백이 아닌 에이전트 초안, 정책 검사 전부 통과, 킬 스위치 켜짐, 발송 시점의 연락 시간·주간 한도 재검사까지 모두 맞아야 합니다. 하나라도 어긋나면 사유를 보여주고 심사역을 기다립니다.
 - **ADR-013.** 에이전트는 맡은 업무와 자율 수준으로 정의합니다. Data Assembly의 L3 업무는 결정론 코드가 하고, 161건 중 17건 이력을 포함해 그 이유를 기록에 남겼습니다.
 
+## 일곱 가지 조건을 코드로
+
+[ADR-013](https://github.com/freeman9844/ms-ama-04/blob/main/docs/adr/ADR-013-agent-autonomy-mapping.md)과 [설계 문서](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-12-02-agent-autonomy-gaps-design.md)는 자동 발송 조건을 일곱 줄로 적습니다. 첫 연체, 사전 승인 스크립트(`check_in`·`payment_reminder`·`missed_payment`), 상환 곤란 신호 없음, 에이전트 초안, 정책 확인 전부 통과, 스위치 켜짐, 발송 시점 재검사 통과입니다. 앞의 여섯은 [`collections.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/agents/collections.py)의 함수 하나가 판정합니다. 줄여 옮기면 이렇습니다.
+
+```python
+def autonomy_for(case, proposal, *, enabled):
+    reasons = []
+    if not enabled: reasons.append("auto_send_disabled")
+    if case.missed_count != 1: reasons.append("not_first_miss")
+    if proposal.get("script_id") not in AUTO_SEND_SCRIPTS: reasons.append("script_needs_officer")
+    reasons += [f"hardship_signal:{s}" for s in signals]  # 초안·최근 경보에서 모은 곤란 신호
+    if proposal.get("by") == "fallback": reasons.append("fallback_draft")
+    reasons += [f"check_failed:{k['id']}" for k in proposal.get("checks") or () if not k.get("ok")]
+    return {"mode": "officer" if reasons else "auto", "reasons": reasons}
+```
+
+눈여겨본 건 반환값입니다. "보낼 수 없다"는 불리언 하나가 아니라 사유 코드 목록을 돌려줍니다. 콘솔은 이 코드를 "Hardship signal: sales_slump"처럼 사람이 읽는 문장으로 바꿔 "왜 심사역 승인이 필요한가" 아래에 보여 줍니다. 상환 곤란 신호는 초안의 곤란 분류, 최근 경보의 주·부 원인(매출 급감·정산 보류·반품 급증·고금리 차입), 그리고 경보 심각도 high에서 모읍니다. 일곱 번째 조건은 실제로 보내는 순간에 다시 봅니다. 연락 가능 시간(한국 시간 08\~21시)과 7일 7회 한도를 확인하고, 막히면 `send_time_check:<코드>`가 사유로 붙습니다. 모델은 이 판정에 한 번도 참여하지 않습니다. 에이전트가 하는 일은 승인된 스크립트 목록 안에서 초안을 고르고 이유를 쓰는 것까지입니다.
+
+스위치 `COLLECTIONS_AUTO_SEND`는 기본으로 켜져 있고, 끄면 모든 연락이 다시 심사역 승인으로 돌아갑니다. 이 결정이 11월 11일 설계의 반목표 "추심 메시지가 심사역 승인 없이 나간다"를 대체한다는 점도 ADR에 명시했습니다. 예전 규칙을 조용히 바꾸지 않고, 바꿨다고 적어 두는 겁니다.
+
+## 목적이 끝난 동의
+
+동의 쪽은 [삭제가 언제 끝나는지 따졌던 글](../day-21/)의 수명주기 위에 명령 하나를 더했습니다. 신청 오케스트레이션이 거절·결정 없이 종료·실패로 끝나거나, 사후 재생이 끝났는데 모든 회차가 상환됐으면 `consent-commands` 큐에 `purpose_end`를 넣습니다. 수명주기는 만료일을 "기존 만료와 30일 뒤 중 이른 날"로 당기고, 그날이 오면 기존 삭제 경로로 지웁니다.
+
+```python
+CONSENT_TTL_DAYS = 365        # 심사·사후 감시 동의 모두 1년
+PURPOSE_END_GRACE_DAYS = 30   # 목적 종료 뒤 삭제까지 유예
+```
+
+바로 지우지 않고 30일을 두는 이유도 ADR에 적었습니다. 즉시 삭제가 가장 단순하지만, 그러면 이의 제기나 장부 확인에 쓸 근거가 바로 사라집니다. 승인과 철회 뒤에는 이 명령을 보내지 않습니다. 승인은 대출로 이어지고, 철회는 이미 삭제 경로에 있기 때문입니다. 완납된 대출에는 `repaid_at`이 남고, 그 대출로 재생을 다시 시작하려 하면 409로 거절합니다.
+
+## 배포와 라이브 확인
+
+라이브 확인은 세 장면이었습니다. 먼저 배포 전부터 돌던 동의 하나에 갱신 안내를 보내 봤습니다. 32초 뒤 "Renewal notice"가 보였습니다. 이미 실행 중이던 수명주기 인스턴스가 새 코드에서 명령을 그대로 처리한 겁니다. 동의 수명주기 오케스트레이션은 만료까지 1년 가까이 살아 있으니, 새 배포가 옛 인스턴스를 깨지 않는지가 첫 번째 확인 대상이었습니다. 다음으로 새 신청을 거절하자 동의 탭에 "Scheduled deletion: 2027-01-01 (purpose ended: Application declined)"가 떴습니다. 12월 2일에서 정확히 30일 뒤입니다. 데모용 `Expire now`를 누르자 삭제 증명이 `Complete`가 됐습니다. 마지막으로 매출 급감 셀러의 재생 13주차 첫 추심 건이 승인 대기로 왔고, 사유에 "Hardship signal: sales_slump"가 보였습니다. 규칙이 의도대로 이 건을 사람에게 보낸 거죠.
+
 여기까지가 PR 49이고, 그날 저녁 배포해 라이브 확인도 통과했습니다. 다만 라이브 확인에서 하나가 이상했습니다. 상환 곤란 셀러의 추심 카드에 "Fallback draft (agent unavailable)"가 떠 있었습니다. 게이트웨이 토큰 한도 탓으로 보고 넘어갔는데, 그 추측은 틀렸습니다. 다음 글의 이야기입니다.
 
 ## 오늘의 교훈

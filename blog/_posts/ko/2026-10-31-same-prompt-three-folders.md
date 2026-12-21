@@ -56,7 +56,21 @@ summary: "같은 brainstorming 요청을 새 폴더 세 곳에 넣었더니 폴�
 
 **spec은 질문 하나로 충분했습니다.** 에이전트가 계층형 분류를 제안했습니다. 규칙 → 중복 제거 → 배치 LLM → 캐시. 저는 "이런 부분에서는 Microsoft-Decision-1 모델같은게 좋은 옵션이 될거 같습니다. (비용은 저렴하고 빠른 모델)"이라고 보탰고, 고친 spec은 규칙 → 중복 제거 → Microsoft-Decision-1 → mini LLM 폴백 → 캐시가 됐습니다. 평가 지표로 호출 수, 규칙 처리 비율, 캐시 적중률, 임계값별 정확도가 붙었고, 한국어 분류 품질과 Korea Central 배포 가능 여부는 아직 검증 전이라는 위험도 적혔습니다. 2시 7분에 승인했습니다. 아마 그 질문 하나가 그날 제가 쓴 것 중 꽤 쓸모 있는 축이었던 것 같습니다.
 
+질문이 왜 중요했는지는 세어 보면 보입니다. 6개월치 일별 거래면 신청 한 건에 수천 건이고, 거래마다 모델을 부르면 비용보다 먼저 배포별 분당 토큰(TPM) 한도에 닿습니다([할당량](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/quotas-limits)). 그날 커밋된 [spec](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md) 3.2절 변경을 줄여 옮기면 이렇습니다.
+
+```text
+변경 전: 대량 처리는 mini급 모델이 맡는다
+변경 후: 거래마다 LLM을 호출하지 않는다
+ 1. 규칙: 거래 유형 코드, 알려진 상대방(국세청·4대보험·카드사/PG 정산·금융기관 상환)
+ 2. 정규화·중복 제거: 거래가 수천 건이어도 고유 적요는 수백 개 수준
+ 3. Decision-1: 고유 적요마다 고정 선택지 중 하나, 선택지별 확률, 모르면 기권
+ 4. 확신이 낮거나 기권한 것만 mini LLM, 그래도 모르면 "미분류"로 심사역에게
+ 5. 캐시: 가명 토큰이 섞인 적요는 캐시하지 않음
+```
+
 **조사는 에이전트가 갈래를 나눠 했습니다.** 로컬 도메인 코어인 P1이 병합되고 제가 "진행해주세요"라고 하자, 에이전트는 인프라 조사를 다섯 갈래로 나눠 동시에 돌렸습니다. private Foundry agent 구성, Korea Central 모델 가용성, Container Apps 네트워킹, Durable Functions, Content Safety와 가격. 몇 분 뒤 Data Zone 갈래도 하나 더 보탰고요. 결과를 기다리는 동안에는 가만히 있지 않고 저에게 결정 두 가지를 먼저 물었습니다. 조사에서는 2026년 7월 9일에 GA된 아시아·태평양 Data Zone이 나왔는데, 우리 spec에 적힌 문장과 어긋나는 내용이었습니다. 에이전트는 기본값을 그쪽으로 바꾸자고 제안했고, 저는 "global"로 답했습니다. 이어서 제가 골랐던 네트워크 안대로면 오케스트레이터가 내부 서비스를 부를 수 없다는 걸 찾아내 Container Apps 환경을 두 개로 나누자고 했고, 저는 동의했습니다.
+
+Data Zone Standard는 요청을 정해진 지역 묶음 안에서만 처리하는 배포 유형입니다([배포 유형](https://learn.microsoft.com/en-us/azure/ai-foundry/foundry-models/concepts/deployment-types)). 그날 spec에 덧붙인 기록을 보면 아시아·태평양 묶음은 Korea Central, Japan East, Australia East, Southeast Asia, South India라 국내 처리 조건은 여전히 못 맞추고, gpt-5.4 할당량도 Global Standard(250K TPM)보다 작은 100K TPM이었습니다. 그래서 Global Standard를 유지하되 배포 SKU를 Bicep 파라미터로 빼 두었습니다. Container Apps 환경은 내부(VNet 안에서만 보임)와 외부 중 하나로 정해지기 때문에([네트워킹](https://learn.microsoft.com/en-us/azure/container-apps/networking)), [P2 인프라 계획](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-10-31-p2-azure-infra.md)은 Policy Engine·Mock API·smoke Job을 내부 환경에, 심사역 콘솔만 외부 환경에 두었습니다.
 
 **비용 승인은 따로따로 받았습니다.** 인프라 계획은 "T10 전에 멈춤"으로 승인했고, T10 차례에는 "문서만"을 골랐고, 그다음에야 배포하라고 했습니다. 배포에서 걸린 세 가지는 에이전트가 고쳤고, 테넌트 정책은 우회하지 않고 README에 적어 뒀습니다. 프로비저닝은 7.6분 걸렸고 VNet 안 smoke 점검 21개가 모두 통과했습니다. 이제 하루 약 $22씩 나가는 Service Bus Premium을 어떻게 할지 묻길래 pause를 골랐습니다.
 
@@ -65,6 +79,21 @@ summary: "같은 brainstorming 요청을 새 폴더 세 곳에 넣었더니 폴�
 폴더끼리 완전히 떨어져 있던 것도 아닙니다. 오후 4시 33분, 시도 3에 이렇게 요청했습니다. "기존 spec 에 다가 … 를 활용해서 업데이트 해주세요. … 특히 3 에이전트 설계 부분이 맘에 들어요." 가리킨 문서는 본선의 spec이었습니다. 그 파일이 시도 3 폴더 안에는 없었기 때문에, 에이전트는 짐작하지 않고 전체 경로를 알려 달라고 되물었습니다.
 
 밤 9시 20분, 본선의 실제 Azure smoke는 24/24 통과했고, 신청 1건이 52초 만에 approved까지 갔습니다.
+
+## 배포 기록에 남은 것들
+
+**걸린 세 군데.** 첫째, ARM은 리소스 이름에 "Microsoft"가 들어가면 예약어(`ContainsReservedWord`)로 거부해서, 모델 배포 이름에서 그 단어를 뺐습니다. 둘째, 모델 배포 직후 Foundry 계정이 아직 `Accepted` 상태라 동시에 만들던 [Private Endpoint](https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview)가 `AccountProvisioningStateInvalid`로 실패했고, 순서를 고정했습니다. 셋째, 예전 Assistants API(`/assistants`, `/threads/runs`)가 새 Foundry 프로젝트에서 `invalid_engine_error: Failed to resolve model info`로 실패해, smoke 점검을 prompt agent와 [Responses API](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/responses)로 바꿨습니다(`POST {project}/openai/v1/responses`에 `agent_reference`). 앞에 적은 테넌트 정책 때문에 제 PC에서 데이터를 건드리면 403이 나서, 데이터 작업은 VNet 안 Job이 맡았습니다.
+
+**월 비용 표**(커밋에 적힌 대략의 숫자):
+
+| 항목 | 월 비용 | 비고 |
+| --- | --- | --- |
+| Service Bus Premium 1 MU | 약 $677 | 안 쓸 때 pause(삭제 후 복구) |
+| AI Search Basic·ACR Premium | 약 $74·$50 | |
+| Private Endpoint 약 17개 | 약 $125 | 개당 약 $7.3 |
+| App Gateway WAF v2 | 약 $365 | 문서로만, 만들지 않음 |
+
+Service Bus Premium 하나가 나머지 합보다 컸습니다. 45\~60분으로 잡았던 `azd provision`은 성공 실행 기준 7.6분(초반 실패 두 번 포함 누적 약 28분)이었습니다.
 
 돌아보면, 같은 요청이 같은 프로젝트를 세 번 만들어 주지는 않았습니다. 질문이 달랐고, 제 답이 달랐고, 폴더에 남은 이력도 영향을 줬습니다. 아마 본선을 앞으로 밀어 준 건 요청 문장이 아니었을 겁니다. 에이전트가 쓴 걸 읽고, 거기에 평범한 질문을 하나 던진 것이었습니다.
 

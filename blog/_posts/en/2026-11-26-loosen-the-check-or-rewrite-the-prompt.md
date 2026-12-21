@@ -12,7 +12,18 @@ summary: "Most investigator answers were replaced by fixed text. We allowed week
 
 ## What a fallback does, and doesn't, change
 
-Some context first. Each week, rules turn bank, settlement and marketplace signals into a base stage: watch, medium, high or resolved. The investigator agent may move that stage by one step and write the explanation: why now, what to expect, and, when it raises an alert, a summary, a check for the officer and a sentence per signal. Deterministic code checks all of it. If the output fails, the week falls back to the base stage and a fixed English sentence with no digits in it.
+Some context first. Each week, rules turn bank, settlement and marketplace signals into a base stage: watch, medium, high or resolved. The investigator agent may move that stage by one step and write the explanation: why now, what to expect, and, when it raises an alert, a summary, a check for the officer and a sentence per signal. Deterministic code checks all of it. If the output fails, the week falls back to the base stage and a fixed English sentence with no digits in it. That's the fallback, recorded as `invalid_output`. The structure is in the [design](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-11-26-usd-postloan-agent-watch-design.md); the stage rules and the prompt live in [`usd_early_warning.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/agents/usd_early_warning.py).
+
+The replayed stage ladders all matched the design table:
+
+| Loan | Stage ladder (week) | Investigation calls | Alerts |
+| --- | --- | --- | --- |
+| Payout seller | medium 3 | 3 | 1 |
+| Camping gear | watch 11 → resolved 13 | 1 | 0 |
+| Sales-slump seller | watch 4 → medium 5 → high 7 | 7 | 2 |
+| Settlement-hold seller | watch 2 → medium 3 → resolved 8 → watch 11 → resolved 13 | 6 | 1 |
+| Return-spike seller | watch 3 → medium 4 → resolved 10 → watch 11 → resolved 13 | 3 | 1 |
+| Two new applications | watch 3 throughout / watch 6 → resolved 8 → watch 11 → resolved 13 | 4 / 2 | 0 / 0 |
 
 So the 76% was not a decision problem. A fallback week still gets the rule-based stage and alert. What the officer loses is the specific sentence: which source moved first, by how much, in which week. For three out of four investigation calls, the journal had only the generic version.
 
@@ -23,11 +34,17 @@ The first suspect was the English-language check. Then even the simplest alert t
 - **Cents.** Evidence stores money as integer cents, so `68869` means $688.69. The model sometimes wrote the raw cent figure instead, as in “68869 cents”, which the USD sentence check rejects.
 - **Week numbers.** The alert check only allowed numbers that appear as evidence values. The `3` in “week 3” isn't a metric value, so it counted as an ungrounded number.
 
-The first fix was narrow. Week numbers became allowed, but only those taken from the evidence rows for that loan and only on the USD path. The prompt asked for dollars with two decimals, converted from cents. One test pins the boundary with deliberately bad inputs, too: “Week 3 ratio 0.7.” must still fail because 0.7 is not in the evidence. The implementer chose 0.7 because 0.5 happened to be a real value in the test catalog and would have passed.
+The first fix was narrow. Week numbers became allowed, but only those taken from the evidence rows for that loan and only on the USD path. The 20:33 commit added this line to the alert check in [`early_warning.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/agents/early_warning.py):
+
+```python
+weeks = [row["week"] for row in ctx.rows if _is_num(row.get("week"))] if ctx.product else []
+```
+
+Those `weeks` were appended to the allowed numbers for the signal, summary and officer-check texts. They exist only when `ctx.product` is set, that is, for USD loans, so the KRW path's check is unchanged. The prompt asked for dollars with two decimals, converted from cents. One test pins the boundary with deliberately bad inputs, too: “Week 3 ratio 0.7.” must still fail because 0.7 is not in the evidence. The implementer chose 0.7 because 0.5 happened to be a real value in the test catalog and would have passed.
 
 ## The guard that also rejected good sentences
 
-The implementer then raised a concern. Even with dollars, “Settlement of $688.69 in week 3.” would still fail. The reason was a different check: the guard that stops the agent from proposing new credit terms, such as a counter-offer or a smaller loan. For USD text, once a `$` appears, every clause must match a narrow fact form such as “Settlement of $688.69.” Anything else around a dollar amount is treated as a possible proposal.
+The implementer then raised a concern. Even with dollars, “Settlement of $688.69 in week 3.” would still fail. The reason was a different check: the guard that stops the agent from proposing new credit terms, such as a counter-offer or a smaller loan (`has_proposal`). It applies the rule that [an AI opinion must not propose a loan amount](../day-20/) to monitoring text as well. For USD text, once a `$` appears, every clause must match a narrow fact form such as “Settlement of $688.69.” Anything else around a dollar amount is treated as a possible proposal.
 
 The easy move was to widen that pattern. The agent didn't, and I agreed. The guard exists because a monitoring note shouldn't suggest a new amount to the officer, and the case we were fixing was a sentence about past evidence. Loosening a safety check to make a journal sentence read better was the wrong trade. The fix went into the prompt instead.
 
@@ -47,11 +64,21 @@ The follow-up instruction contained a mistake of its own. It assumed that a fact
 
 The reviewer for this fix got one constraint I'd now write into every prompt change: *a prompt that tells the model to write something the validator rejects is a defect.* The reviewer ran the sentence check on every label the prompt lists (Settlement, Balance, Revenue, Sales, Deposit, Payment) in the `<Label> of $X.XX.` form and confirmed they pass. It also found two contradictions in our own wording. One line still said “Do not write week counts as digits” while another now said week numbers were allowed. And the prompt allowed money in fields where the guard would reject the result if anything else was written.
 
-The final wording is about where money is allowed, not just how to format it. Why-now, outlook, the reasons, the alert summary and the officer check must use ratios, percentages and week numbers. Money may appear only in a signal text, and that text must be exactly one `<Label> of $X.XX.` sentence. The guard itself wasn't changed.
+The final wording is about where money is allowed, not just how to format it. Why-now, outlook, the reasons, the alert summary and the officer check must use ratios, percentages and week numbers. Money may appear only in a signal text, and that text must be exactly one `<Label> of $X.XX.` sentence. The guard itself wasn't changed. In the 20:47 commit, that part of the prompt became:
+
+```text
+Never write cent values or the word "cents". why_now, outlook, adjust_reason, reason and the raise_alert summary and
+check_action must not cite money: use ratios (as the evidence value or a percentage) and week numbers instead. Money may
+appear only in a raise_alert signal text, and then that text must be exactly one short sentence of the form
+"<Label> of $X.XX." with Label Settlement, Balance, Revenue, Sales, Deposit or Payment, in dollars with two decimals
+converted from cent evidence values (68869 cents -> "Settlement of $688.69."). Never add other words to such a text.
+```
+
+The key change is that the earlier wording's preference, “Prefer ratios ... over money,” became a prohibition plus a list of the places money may appear. The outlook line's “Do not write week counts as digits” was likewise rewritten to allow only evidence weeks written as “week N.”
 
 ## What each check proves
 
-We redeployed only the orchestrator, because the console doesn't run the investigation, and replayed the same seven loans. Stage ladders, alerts and the two-step contact for the one high-risk loan matched the first replay. Fallbacks dropped to 6 of 26 calls (23%), mostly in weeks where the stage rises and an alert is raised. I accepted the remaining 23% as a known limitation, and we recorded it in the deploy history instead of adding a third round of prompt edits that night.
+We redeployed only the orchestrator, because the console doesn't run the investigation, and replayed the same seven loans. Agent definitions are stored in Foundry by name and version, and a changed instruction creates a new version at run time, so the prompt fix shipped with the orchestrator code without a separate agent deployment. Stage ladders, alerts and the two-step contact for the one high-risk loan matched the first replay. Fallbacks dropped to 6 of 26 calls (23%), mostly in weeks where the stage rises and an alert is raised: week 3 for the settlement-hold seller, week 3 for the payout seller, week 4 for the return-spike seller, weeks 7 and 8 for the sales-slump seller, plus that seller's week 13. An alert week needs a summary, an officer check and signal texts, so it has the most sentences to pass the validator. I accepted the remaining 23% as a known limitation, and we recorded it in the deploy history instead of adding a third round of prompt edits that night.
 
 The checks prove different things. The seven-case test proves the validator's boundary: weeks pass, cents and ungrounded numbers don't, and dollar amounts can't sit beside other words. The reviewer's probe proves the prompt asks only for text the validator accepts. Neither proves the model will comply; only the live replay measures that, on one run of seven scenes. The denominators are investigation calls, not loans, and the two runs didn't make the same number of calls. Unchanged ladders show that the fix didn't touch the decisions. The lower fallback rate shows that the journal now contains the agent's sentences more often.
 

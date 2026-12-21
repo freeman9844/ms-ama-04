@@ -22,13 +22,23 @@ summary: "새 시스템 상태 화면은 모든 게 멀쩡해 보이는데 criti
 
 문제는 화면이었습니다. 게이트웨이 노드는 평소 지표인 "429 0.0%"를 보여 주고 있었습니다. 업그레이드로 멈춘 노드에는 429도 없으니, 화면의 유일한 숫자는 건강해 보였습니다. 에이전트가 같은 공식으로 24시간 판정을 다시 계산해 보니 critical은 게이트웨이 노드 하나뿐이었고, 경보 4개는 하나도 발동하지 않았습니다.
 
+이 화면은 콘솔이 열릴 때 직접 조회합니다. [설계 문서](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-12-03-system-health-design.md)대로 콘솔이 Log Analytics KQL, [Resource Health](https://learn.microsoft.com/azure/service-health/resource-health-overview) REST, Cosmos를 병렬로 부르고 결과를 60초 동안 메모리에 둡니다. 콘솔 관리 ID에는 리소스 그룹 범위의 [Monitoring Reader](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/monitor) 역할 하나만 줬습니다. 쿼리와 Resource Health 읽기를 둘 다 덮기 때문입니다. 노드 판정 규칙은 이렇습니다.
+
+| 조건 | 노드 |
+|---|---|
+| Resource Health `Unavailable` | 이상(빨강) |
+| `Degraded`, 또는 요청 실패율 1% 초과(표본 20건 이상) | 주의(주황) |
+| `Unknown`, 데이터 없음 | 회색 |
+
+게이트웨이 노드는 첫 줄에 걸렸는데, 라벨은 둘째 줄에 쓰이는 비율만 보여 주고 있었던 겁니다. 판정의 이유가 화면에 없었습니다. 게이트웨이의 [티어별 기능 비교](https://learn.microsoft.com/azure/api-management/api-management-features)를 보면 Developer는 개발·평가용 티어입니다. 이런 중단은 그 선택에 따라오는 것이고, 화면은 그걸 숨기지 않고 보여 줘야 했습니다.
+
 ## 0.0%, 이것도 맞는 값
 
 화살표 숫자는 호출량이 아니라 실패율이었습니다. 24시간 동안 애플리케이션 게이트웨이에서 콘솔로 29,669건, 오케스트레이터에서 Foundry로 631건을 호출했고, 실패는 거의 없었습니다. 그래서 모든 화살표가 0.0%였고, 그건 "아무 일도 없었다"처럼 읽혔습니다.
 
 세 가지를 다 고쳐 달라고 했습니다. 7일 기간, 화살표의 호출 수, 노드에서 비율보다 상태를 먼저 보여 주기. 이제 화살표는 두 줄입니다. 위는 호출 수, 아래는 실패율이고, 마우스를 올리면 정확한 호출 수가 나옵니다. 상태가 `Unavailable`이나 `Degraded`인 노드는 그걸 먼저 보여 줍니다. 이게 PR 65이고, 새벽 1시 전에 병합·배포했습니다. 그때는 업그레이드가 끝나 게이트웨이가 `Available`로 돌아와 있었습니다.
 
-7일 배지는 주의(warn)였습니다. Foundry 실패 2.1%, 게이트웨이 429 5.5%.
+7일 배지는 주의(warn)였습니다. Foundry 실패 2.1%, 게이트웨이 429 5.5%. 7일 조회는 섹션마다 3\~5초가 걸렸습니다. 섹션마다 10초 제한이 있고, 넘으면 그 섹션만 회색 "조회 실패"로 그립니다. 큰 호출 수는 `x.xk`처럼 줄여 쓰고 정확한 값은 마우스를 올렸을 때 보여 줍니다.
 
 ## 일주일 치 429
 
@@ -38,13 +48,13 @@ summary: "새 시스템 상태 화면은 모든 게 멀쩡해 보이는데 criti
 
 에이전트는 로그를 읽었습니다. 게이트웨이는 8,707건 중 484건에 429를 돌려줬고, 원인은 세 가지였습니다.
 
-- 345건은 게이트웨이 정책에 우리가 정한 에이전트별 분당 토큰 한도였습니다. Azure 쿼터가 아닙니다.
+- 345건은 게이트웨이 정책에 우리가 정한 에이전트별 분당 토큰 한도([`llm-token-limit`](https://learn.microsoft.com/azure/api-management/llm-token-limit-policy))였습니다. Azure 쿼터가 아닙니다.
 - 111건은 Decision 모델 배포 자체에서 났습니다. 용량이 50이었고, 피크에는 1분에 118번 호출됐습니다.
-- 28건은 Decision API의 호출자별 한도(분당 120회)였습니다.
+- 28건은 Decision API의 호출자별 한도(분당 120회, [`rate-limit-by-key`](https://learn.microsoft.com/azure/api-management/rate-limit-by-key-policy))였습니다.
 
 Foundry의 2.1%는 실패 97건이었고, 모두 위의 게이트웨이 429가 에이전트의 모델 연결을 거쳐 돌아온 것이었습니다. 그리고 전체의 91%가 11월 28일의 18분에 몰려 있었습니다. 신청 44건을 한꺼번에 넣은 부하 시험이었습니다. 평소에는 거의 0건이었습니다.
 
-쿼터는 문제가 아니었습니다. 구독에는 모든 모델에 여유가 충분했습니다. 문제는 배포 용량과 우리가 정한 한도뿐이었습니다.
+쿼터는 문제가 아니었습니다. 구독에는 모든 모델에 여유가 충분했습니다. 문제는 배포 용량과 우리가 정한 한도뿐이었습니다. [쿼터](https://learn.microsoft.com/azure/ai-foundry/openai/how-to/quota)는 구독·지역·모델별로 배포들이 나눠 쓰는 상한이고, 실제로 요청을 막는 건 각 배포에 떼어 준 용량입니다. Decision 모델의 쿼터는 4,500이었고 배포에는 그중 50만 떼어 둔 상태였습니다. 사용한 만큼 내는 배포라 용량을 올려도 고정비는 늘지 않습니다.
 
 에이전트가 개선안 다섯 개를 내놓았고 저는 다 골랐습니다. 그런데 에이전트가 다시 확인하고 세 개를 물렸습니다. 토큰 한도 429는 모두 예전 상향 배포 전에만 났고, 그 뒤 48건 부하 시험에서는 0건이었습니다. 부하 시험 투입 속도도 이미 고쳐져 있었습니다. 근거 없이 한도를 더 올리면 비용만 늘고 평가 Job과 나눠 쓰는 용량만 줄어듭니다. 반면 Decision 429는 그 뒤 평가 때도 났습니다. 그래서 두 가지만 남겼습니다.
 
@@ -57,7 +67,22 @@ Foundry의 2.1%는 실패 97건이었고, 모두 위의 게이트웨이 429가 �
 
 두 번째 변경으로, 이제 화면은 같은 작업이 35초 안에 다시 시도한 429를 회복된 것으로 보고 실패에서 빼서 따로 보여 줍니다. 7일 데이터로 Foundry는 2.1%에서 0.4%가 됐습니다. 화살표에는 "0.4% · retried 77", 마우스를 올리면 "4,509 calls · 0.4% failed · 77 429s recovered by retry"가 나옵니다. 정말 실패한 요청은 20건입니다. 들여다볼 가치가 있는 건 그쪽입니다.
 
-이게 PR 70입니다. 같은 날 늦게 PR 71이 흐름도의 Foundry를 상자로 펼쳐 에이전트 10개를 타일로 보여 주게 했습니다. PR 70보다 먼저 갈라진 브랜치라 화살표를 그리는 코드에서 둘이 충돌했고, 에이전트는 병합에서 두 변경을 모두 살렸습니다.
+판정은 [`system_service.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/console/system_service.py)의 KQL 한 줄에서 합니다. 같은 작업(OperationId)의 같은 대상 호출을 시간순으로 늘어놓고, 429 바로 다음 줄이 35초 안의 같은 호출이면 재시도로 봅니다. 35초는 에이전트 런타임의 재시도 대기 상한 30초에 여유를 더한 값입니다. 앞 줄과 다음 줄을 비교하는 데는 Kusto의 [`next()`](https://learn.microsoft.com/kusto/query/next-function)를 썼습니다.
+
+```kusto
+AppDependencies
+| sort by OperationId asc, Name asc, TimeGenerated asc
+| extend retried = ResultCode == "429" and isnotempty(OperationId)
+    and next(OperationId) == OperationId and next(Name) == Name
+    and next(TimeGenerated) - TimeGenerated <= 35s
+| summarize total = count(), failed = countif(<실패> and not(retried)), retried = countif(retried) ...
+```
+
+여기서 `<실패>`는 전부터 쓰던 규칙입니다. `Success == false`이되, 429가 아닌 4xx는 클라이언트 오류라 노드 실패로 세지 않습니다. 화면을 만들던 3일 저녁, 이 규칙이 없을 때 콘솔은 24시간 요청 3,769건 중 960건이 실패로 잡혔고, 규칙을 넣은 뒤에는 3,790건 중 0건이었습니다. 이번 7일 데이터에서는 Foundry 실패 97건 중 77건이 런타임 재시도로 회복됐고, 남은 20건이 `GatewayThrottled`로 끝난 최종 실패였습니다. 재시도를 다 쓰고도 실패한 호출만 실패로 남은 셈입니다.
+
+게이트웨이 노드의 429 비율에는 회복된 건도 그대로 들어갑니다. 게이트웨이 입장에서는 그 순간 요청을 거절한 게 맞으니까요. 화면의 설명 목록에도 그렇게 적었습니다.
+
+이게 PR 70입니다. 같은 날 늦게 PR 71이 흐름도의 Foundry를 상자로 펼쳐 에이전트 10개를 타일로 보여 주게 했습니다. 타일은 심사·사후 감시·콘솔·미사용 네 줄로 놓이고, 누르면 아래 에이전트 표의 해당 행으로 갑니다. 콘솔에서 Foundry로 가는 화살표도 새로 생겼고, 흐름도와 에이전트 표는 기간마다 같은 게이트웨이 조회 결과를 나눠 씁니다([설계 문서](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-12-04-system-health-agent-flow-design.md)). PR 70보다 먼저 갈라진 브랜치라 화살표를 그리는 코드에서 둘이 충돌했고, 에이전트는 병합에서 두 변경을 모두 살렸습니다. 병합 뒤 테스트 1,211개가 통과했고, 배포 뒤 24시간 화면과 흐름도는 화살표 14개를 조회 실패 없이 그렸습니다.
 
 ## 오늘의 교훈
 

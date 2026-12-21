@@ -35,6 +35,8 @@ Rust 쪽은 바로 시작하지 않고 이유부터 물었습니다. 저는 짧�
 | 에이전트 단계 성공률(목표 99%) | 98.97%. 실패 1건은 의견서가 검토를 통과하지 못한 것 | 의견서 품질 |
 | 과부하 복원력 | [12월 9일에 넣은 재시도](../day-37/)는 실제 과부하에서 잰 적 없음. 무효 처리한 회차에서 59.8%까지 떨어진 적 있음 | 과부하 재현 시험 |
 
+표의 TPM은 분당 토큰 수입니다. 에이전트의 모델 호출은 모두 APIM 게이트웨이를 거치고, 게이트웨이는 [`llm-token-limit` 정책](https://learn.microsoft.com/en-us/azure/api-management/llm-token-limit-policy)으로 연결마다 1분에 쓸 토큰을 묶습니다(분석가는 250,000). 넘으면 429가 오고 에이전트는 기다렸다 다시 부릅니다. 신청이 몰릴 때 처리 시간을 정하는 건 코드 속도가 아니라 이 한도와 모델 응답 시간입니다.
+
 세 줄 어디에도 언어가 없습니다. 시간은 LLM 호출이 쓰고, 실패는 LLM과 외부 호출에서 납니다. 게다가 오케스트레이터는 Python Durable Functions 위에 있는데 Rust용 Durable SDK는 없고, Service Bus 같은 Azure SDK도 Rust에서는 베타이거나 아예 없었습니다. `src` 아래 약 2만 6천 줄을 옮겨도 이 세 숫자는 그대로였을 겁니다. 에이전트가 접근 셋을 내놓았고, 저는 "실제 원인 개선"을 골랐습니다.
 
 > 필요하면 Foundry 에서 서비스하는 최신 모델로 변경도 가능합니다.
@@ -47,9 +49,37 @@ Rust 쪽은 바로 시작하지 않고 이유부터 물었습니다. 저는 짧�
 
 에이전트는 고르는 순서도 제안했습니다. 먼저 품질(검토 통과율이 지금 이상, 근거 100%), 안전 지표, GA 여부를 통과해야 하고, 그 안에서 빠른 것, 그다음 싼 것입니다. 싸지만 기준에 못 미치는 모델은 검토 반려를 늘려서 오히려 덜 안정적이기 때문입니다. MAI-Thinking-1은 Preview라 비교만 하기로 했습니다. 예산 상한은 $80, 예상은 약 $55였고, 저는 "네"라고 했습니다.
 
+## 설계에 미리 적어 둔 선
+
+이 결정들은 [설계 문서](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-12-17-model-upgrade-resilience-design.md)와 [구현 계획](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-12-17-model-upgrade-resilience.md)으로 남았습니다. 설계 문서에는 "반목표"라는 칸이 따로 있습니다. 돌아가더라도 실패로 치는 것들로, 검토 기준을 느슨하게 해서 성공률을 올리기, 안전 지표가 나빠지는 교체, 재지 않은 개선 주장, 과부하 시험 뒤 TPM 한도를 되돌리지 않기입니다.
+
+교체 상한도 숫자로 박았습니다. 품질 관문을 넘은 후보라도 비용은 기준선의 2배 이하, 지연은 1.5배 이하여야 합니다. 단가는 Azure 소매 가격 API에서 가져왔습니다(100만 토큰당 달러).
+
+| 모델 | 입력 | 출력 |
+|---|---|---|
+| gpt-5.6-sol (기준선) | 4 | 20 |
+| gpt-6.2-sol | 2 | 10 |
+| gpt-6.2-astra | 8 | 40 |
+| gpt-6.1-terra | 1 | 5 |
+| gpt-6-luna | 0.10 | 0.50 |
+| MAI-Thinking-1 (Preview) | 2 | 8 |
+
+gpt-6.3-astra는 단가를 찾지 못했습니다. 평가용 배포는 모두 용량 250으로 만들었습니다.
+
 ## 여섯 후보가 모두 400
 
 17일 아침에 도구가 먼저 들어갔습니다(#128). 후보 모델을 고르는 평가 옵션, 빈 값을 0으로 치지 않는 비교 보고서, 그리고 분석가 게이트웨이 TPM을 10분의 1(25,000)로 낮춰 24건을 몰아넣고 끝나면 되돌리는 과부하 시나리오입니다. 라이브 점검에서 작은 버그도 하나 나왔습니다. APIM 정책을 조회하면 BOM이 붙은 XML이 돌아오는데, `az`가 그걸 한국어 콘솔에 찍다가 인코딩 오류로 죽었습니다. JSON으로 달라고 요청하게 고쳤습니다(#129).
+
+```python
+# 이전: BOM 붙은 XML이 와서 az가 cp949 콘솔에서 죽는다
+az(["az", "rest", "--method", "get", "--url", url, "--url-parameters", "format=rawxml"])
+# 이후: JSON으로 받아 properties.value(정책 XML)와 format을 읽는다
+raw = az(["az", "rest", "--method", "get", "--url", url, "--headers", "Accept=application/json"])
+props = json.loads(raw)["properties"]
+return props["format"], props["value"]
+```
+
+[`src/ops/overload.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/ops/overload.py)는 정책을 쓴 뒤 다시 읽어 TPM 값이 기대와 같은지 확인합니다. 한도를 되돌리지 못하는 일이 반목표였으니까요.
 
 그 사이 에이전트가 영어로 답하길래 한 줄 보냈습니다.
 
@@ -57,11 +87,25 @@ Rust 쪽은 바로 시작하지 않고 이유부터 물었습니다. 저는 짧�
 
 평가 세 회차의 결과는 한 줄로 요약됐습니다. 여섯 후보 모두 "호환 안 됨". gpt-6 계열은 분석 에이전트 호출마다 HTTP 400을 돌려줬습니다. 게이트웨이를 거치는 경로가 chat completions였는데, 함수 도구와 추론을 함께 쓰는 요청은 그 경로에서 받지 않고 `/v1/responses`를 쓰라는 거였습니다. MAI-Thinking-1은 200을 돌려줬지만 17건 모두 심사 결과를 만들지 못했고, 나중에 Responses 경로에서도 지원하지 않는다는 400이 났습니다.
 
+chat completions는 메시지 목록을 보내고 답 하나를 받는 오래된 API이고, [Responses API](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/responses)는 도구 호출과 추론 상태를 한 흐름에서 다루도록 나중에 나온 API입니다. 새 모델 계열이 옛 경로를 받지 않으면 모델 이름만 바꿔서는 교체가 안 됩니다. 400이라 토큰도 쓰지 않아서 chat 경로 세 회차의 모델 비용은 $0이었습니다. [11월 초](../day-11/)에 gpt-6.1-sol이 같은 경로에서 낸 400과 같은 벽이었습니다.
+
 ## 길을 하나 더 내고 다시 재기
 
 에이전트는 APIM에 Responses API 경로(`POST /openai/v1/responses`)와 Foundry 연결 하나를 더 만들고, gpt-6 계열만 그쪽으로 보내게 했습니다. 먼저 VNet 안에서 탐침을 돌렸습니다. 같은 요청이 기존 경로에서는 400, 새 경로에서는 gpt-6.2-sol, gpt-6-luna, gpt-5.6-sol 모두 200이었습니다.
 
-첫 재평가는 1시간 한도에 걸려 끝나지 못했습니다. 왜 이렇게 오래 걸리느냐고 묻자 이유가 나왔습니다. 평가는 호출을 하나씩 차례로 돌리고, 기준 평가도 47분 가운데 46분이 모델 응답 시간이었습니다. 한도를 7,200초로 올려 다시 돌렸고, 이번에는 $6.35로 끝났습니다.
+라우팅은 [`src/agents/gateway.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/agents/gateway.py)에서 정합니다. 에이전트와 모델 조합이 둘 다 목록에 있을 때만 새 연결 이름을 붙입니다.
+
+```python
+RESPONSES_CONNECTIONS = {"underwriting-analyst": "gw-analyst-v1"}
+RESPONSES_MODELS = frozenset({"gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-luna"})
+
+if model in RESPONSES_MODELS and agent in RESPONSES_CONNECTIONS:
+    return f"{RESPONSES_CONNECTIONS[agent]}/{model}"
+```
+
+APIM 작업은 [`apim.bicep`](https://github.com/freeman9844/ms-ama-04/blob/main/infra/modules/apim.bicep)에 들어갔습니다. 새 연결은 기존 분석가 연결과 같은 APIM 구독 키를 써서 TPM 한도 하나를 나눠 씁니다. 운영 모델 gpt-5.6-sol은 목록에 없으니 운영 호출은 예전 경로 그대로입니다.
+
+첫 재평가는 1시간 한도에 걸려 끝나지 못했습니다. 왜 이렇게 오래 걸리느냐고 묻자 이유가 나왔습니다. 평가는 호출을 하나씩 차례로 돌리고, 기준 평가도 47분 가운데 46분이 모델 응답 시간이었습니다. 한도를 7,200초로 올려 다시 돌렸고, 이번에는 $6.35로 끝났습니다. 떠 있는 Job에는 `az containerapp job update --replica-timeout 7200`으로 바로 반영했습니다.
 
 | 후보 | 검토 통과율 | 건당 비용 | 판정 |
 |---|---|---|---|
@@ -71,6 +115,8 @@ Rust 쪽은 바로 시작하지 않고 이유부터 물었습니다. 저는 짧�
 gpt-6-luna가 흥미로웠습니다. 검토 통과율은 지금 큰 모델의 12월 2일 기록(94.1%)과 같은 수준인데 비용은 훨씬 쌌습니다. 하지만 첫 라운드 의견서의 근거가 100%가 아니었고, 그건 이 시스템이 타협하지 않는 기준입니다. 저는 교체하지 않기로 했습니다. 분석 모델은 gpt-5.6-sol 그대로입니다(#130). 나머지 세 후보는 Responses 경로에서 다시 재지 않았습니다.
 
 과부하 시험은 건너뛰기로 했습니다. 그래서 12월 9일 재시도 경로는 여전히 실제 과부하에서 측정되지 않은 채 남았고, 문서에도 그렇게 적었습니다(#131). 이번 단계에 쓴 돈은 약 $9.4였고, 그중 $3.0은 끝나지 못한 실행의 추정치입니다.
+
+새로 낸 길은 지우지 않았습니다. `gw-analyst-v1`과 `responses` 작업은 gpt-6 계열만 쓰므로 운영 경로에 영향이 없고, 지우는 순서는 [배포 이력](https://github.com/freeman9844/ms-ama-04/blob/main/docs/runbook/deploy-history.md)에 적었습니다. Bicep은 이미 만든 Foundry 연결을 지우지 않으니 연결은 따로 삭제해야 한다는 점까지요.
 
 ## 오늘의 교훈
 

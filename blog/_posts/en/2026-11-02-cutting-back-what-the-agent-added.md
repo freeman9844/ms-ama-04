@@ -58,6 +58,14 @@ The third one is the interesting one, because the agent slowed down: "This isn't
 
 **The main attempt** had a quieter case. At 1:19 p.m. the agent asked me to score three underwriting explanations from its evaluation run, 1–5 on three criteria, as an underwriter would. I answered 5/5/5 for all three. Twenty-three minutes later, after a whole-branch review, it came back: "I had put 5/5/5 in as the default earlier, which may have influenced your judgment. Please look at the signals below and re-check the scores. You can leave them as they are." Two of the three explanations had failed the automatic evidence check. I can't tell from the records whether I read them closely the first time, and I don't see a new score afterwards; my next answer was "merge." This time the agent had added a default value, not a feature.
 
+## Where the 5/5/5 went: the main attempt's evaluation harness
+
+Knowing where that scoring ended up changes how the moment looks. That morning the main attempt was building an evaluation harness ([design](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-11-01-p6a-eval-harness-design.md), [plan](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-11-01-p6a-eval-harness.md)): a rig that runs the agents on real models across many cases and turns quality, safety and cost into numbers. This one was a "component evaluation." A Container Apps Job inside the VNet ([Learn](https://learn.microsoft.com/azure/container-apps/jobs)) calls the agent functions directly, sends only the model calls to real Azure, and keeps storage in memory so it never touches operational data. Its managed identity got Foundry, ACR and the report container, and nothing on Cosmos DB, Key Vault or the queues.
+
+A 10:58 a.m. commit added an HTTP transport that every model call passes through. It records model, tokens, latency, retries and PII types for each call (never the body) and prices them from a rate table. A budget guard, `EVAL_BUDGET_USD` (default $5), skips the remaining cases and marks the result `partial` once it's crossed. Because it checks before starting a case, the docs noted it can overshoot by one case in flight. The first run report, committed at 1:20 p.m., took 17.9 minutes: 341 model calls, $1.93. Before that report, the PII scan had mistaken the digits in Foundry response IDs (`resp_` followed by hex) for account numbers and flagged 50 of them; it was changed to skip service identifiers, and the count went to zero.
+
+The three human-review samples were one cell of that report. The README committed at 1:43 p.m. described that cell plainly: scored with a default of 5 already on the form, unchanged after seeing the automatic signals; two samples had failed the automatic evidence check, and the LLM judge had also flagged a figure that wasn't in the evidence; so the human scores are kinder than the automatic signals, and with one person and three samples they're a reference only. The agent didn't delete my 5/5/5, but it kept the conditions behind it right next to the number. Even what you don't cut can be written down so readers know how much weight to give it.
+
 ## A three-task plan, and a list of decisions made on my behalf
 
 **In Attempt 3, the agent did the cutting properly once I asked.** At 2:20 p.m. it recommended withdrawing the signature-and-hash design and switching to "human check plus a single deployment runner":
@@ -77,7 +85,21 @@ The smaller plan still got real scrutiny. Reviews found a confirmation window th
 
 The answer opened with: "This spec is very broad (five agents, eight cases, about 35 control tests, the full private-network infrastructure)." It proposed the deterministic core first, then one case end to end, then wider cases and infrastructure. When I asked about efficiency directly, the agent did talk about size. A minute later, though, I asked it to "expand each stage in more detail." The resulting plan had 16 tasks; I chose subagent-driven execution, and by 6:25 p.m. all 127 tests passed and phase 1 was merged. The records don't say why I opened a new folder for this.
 
-**In the main attempt, I changed how I delegated.** For the evaluation phase that morning I had taken the agent's recommendation of Native execution: it works through the plan itself, with one full review at the end. The ops-metrics plan at 5:12 p.m. was 14 tasks and 4,605 lines, and this time I chose "subagent": each task went to an implementer subagent, then to a separate reviewer. The first fix round came at 5:49 p.m., for a tracing span that could make every metered activity fail. By 6:17 p.m., tasks 1–9 were done, two of them after one fix round.
+**In the main attempt, I changed how I delegated.** For the evaluation phase that morning I had taken the agent's recommendation of Native execution: it works through the plan itself, with one full review at the end. The ops-metrics plan at 5:12 p.m. was 14 tasks and 4,605 lines, and this time I chose "subagent": each task went to an implementer subagent, then to a separate reviewer. The first fix round came at 5:49 p.m., for a tracing span that could make every metered activity fail. The 5:52 p.m. fix swallowed only telemetry failures and let the activity's own errors through (trimmed):
+
+```python
+@contextmanager
+def span(name, attributes):
+    """Swallow span create/start/end failures; let body exceptions propagate."""
+    try:
+        cm = trace.get_tracer("journey").start_as_current_span(name, attributes=attrs)
+        sp = cm.__enter__()
+    except Exception:
+        cm, sp = None, None
+    yield sp  # the real code also calls cm.__exit__ on body errors, swallowing only its failure
+```
+
+Instrumentation must never knock over what it measures: a small defect, but the kind that hurts on demo day. The plan measured SLOs (submission to officer queue at p95 under 10 minutes, agent step success at 99% or more), AI cost per application, and gaps in approval recommendations by industry, region and business age ([design](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-11-02-p6b-ops-metrics-design.md), [plan](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-11-02-p6b-ops-metrics.md)), with telemetry going to App Insights through OpenTelemetry ([Learn](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-enable)). By 6:17 p.m., tasks 1–9 were done, two of them after one fix round.
 
 Before the merge at 9:07 p.m., the agent listed eight "decisions I made on your behalf," each with its cost if wrong; one was running subagents on the harness default model, which "may increase token cost." I picked "merge," and 878 tests passed. Looking back, that list is what I had been missing at 1:56 p.m.: every addition in one place, while I could still say no.
 

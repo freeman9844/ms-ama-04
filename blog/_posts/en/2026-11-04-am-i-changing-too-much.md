@@ -51,7 +51,7 @@ I think that's when I wobbled. At 2:40 p.m. I asked:
 
 The answer was yes, with steps, and with a catch. The same heartbeat code existed in the old MVP too, so a rollback couldn't guarantee the error would go away.
 
-Three minutes later I noticed something else: "The UI looks different too, doesn't it?" It did. The sidebar, dashboard and style improvements had been *uncommitted* changes in the original folder. The new worktree was built from commits, so it never had them. The agent was direct about it: telling me earlier that it would use the existing UI as it was had been inaccurate, and it apologized.
+Three minutes later I noticed something else: "The UI looks different too, doesn't it?" It did. The sidebar, dashboard and style improvements had been *uncommitted* changes in the original folder. The new worktree was built from commits, so it never had them. A git worktree checks out a branch into its own folder from the same repository ([git docs](https://git-scm.com/docs/git-worktree)); because the new folder starts from committed content, edits that were saved but never committed in the original folder don't come along. The agent was direct about it: telling me earlier that it would use the existing UI as it was had been inaccurate, and it apologized.
 
 ## A narrow port instead of a rollback, and a named phase in the main attempt
 
@@ -74,6 +74,25 @@ The same day, the main attempt went in the opposite direction, and I was the one
 - realistic post-loan data
 
 Before any code, the agent said the requests together would change policy rules and message contracts, so it called them "architectural" and grouped them into one phase, P9, with a spec first. For the six-month limit it asked how far to apply it, warning that monthly payments would roughly double. I kept 12 months. Then came a plan of 15 tasks and one whole-branch review over 117 files. Three Important issues were fixed, and by 11:56 p.m. it was merged and deployed with 1,350 tests passing.
+
+## What went into the named phases
+
+Reading the main attempt's day back through its commits and the [deploy history](https://github.com/freeman9844/ms-ama-04/blob/main/docs/runbook/deploy-history.md), every change landed somewhere with a name on it.
+
+Around 1 a.m., the [plan](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-11-03-p8-small-loan-sellers.md) for P8 (small loans for online sellers), designed the night before, was carried out: policy limits, synthetic amounts scaled to one sixth, ten seller industries, 48 load-test applicants, a 5,400-second wait for the measurement job and an $8 budget guard. The deploy record went up at 11 a.m., and the afternoon re-measurement snagged on one thing. In transaction classification, every model filed courier payments under "other operating," when the right answer was supplier. For an online seller with no shop, delivery fees are a main supplier cost, but the category wording assumed a physical store. The 2:24 p.m. fix wasn't code; it was two lines of criteria ([`src/agents/txn_classify.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/agents/txn_classify.py), translated here):
+
+```diff
+-    "supplier": "payments to suppliers for raw materials, goods, ingredients, etc.",
++    "supplier": "payments to suppliers for raw materials, goods, ingredients, packaging, etc.; courier and logistics fees",
+-    "rent": "shop rent",
++    "rent": "business premises rent: shop, office, warehouse, etc. (monthly rent)",
+```
+
+According to the deploy history, the classification eval dropped to two failures after the fix. The same measurement showed a 25.0-point gap in approval recommendations across industries, which raised a fairness alert. The record suggested it could come from how short-history applicants were spread unevenly across industries in the test grid.
+
+The 4:35 p.m. policy override looked like a small feature but had careful edges. An officer (CreditOfficer or CreditManager) can approve an application the policy declined or couldn't evaluate, but only through a browser confirmation, with `policy_override` and a reason, and never above the product maximum. Applications the policy found eligible are still blocked by `amount_exceeds_policy` above the policy limit. It kept the rule that the deterministic policy engine holds the final limits ([ADR-003](https://github.com/freeman9844/ms-ama-04/blob/main/docs/adr/ADR-003-deterministic-policy.md)) and opened only a path for a human exception.
+
+P9's [spec](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-11-04-p9-customer-intake-and-officer-ux-design.md) was written at 5:42 p.m., marked approved two minutes later, amended at 6:01 p.m. with seller data, detail tabs and post-loan forecasts, and followed by a [plan](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-11-04-p9-customer-intake-and-officer-ux.md) at 9:23 p.m. Implementation commits ran from 9:30 to 9:49 p.m.: a 12-month term cap, conditional approval removed, policy rules v2 with a product limit of 10 million won, a customer page `/apply` that collects three consents, pause/resume/stop for the post-loan replay on a restructuring request, a seller data engine with business-day calendars and per-channel settlement, and `projected_shortfall`, a four-week balance forecast. Even the deploy order had a reason written down: deploy the orchestrator *before* the console, because the console sends a new field. In that night's 48-application re-measurement the industry gap fell to 12.5 points, clearing P8's alert, and AI cost per application was $0.0589.
 
 That change was not small either. The difference, I think, was visibility. In the main attempt every addition came back to me as a question and landed in a named phase. In Attempt 7 the scope grew inside a stream of "go" replies, and I saw the total only when I asked.
 

@@ -8,13 +8,13 @@ days: "2026-11-25"
 permalink: /en/day-22/
 summary: "A loan approved because settlements reconciled was monitored only on bank deposits. The reason for approval could disappear without a single alert."
 ---
-[The last entry](../day-21/) ended on the evening of the English/USD cutover, with the deletion-proof rule setting the order of a demo data reset. This time the story is about underwriting and post-loan monitoring. A synthetic seller had too thin a cash buffer to pass on bank records alone. The new USD rules let fast, fully reconciled marketplace settlements stand in for that buffer, so the loan was approved. From the third week the seller started selling its main platform's payouts to an early-payout lender. The advance reached the bank account labelled "Marketplace payout," and deposits barely dropped. A monitor that looked only at the bank account saw nothing unusual for thirteen weeks, even though the fact we'd approved the loan on was gone.
+[The last entry](../day-21/) ended on the evening of the English/USD cutover, with the deletion-proof rule setting the order of a demo data reset. This time the story is about underwriting and post-loan monitoring. A synthetic seller had too thin a cash buffer to pass on bank records alone. The new USD rules let fast, fully reconciled marketplace settlements stand in for that buffer, so the loan was approved. From the third week the seller started selling its main platform's payouts to an early-payout lender. Early payout is financing where a marketplace seller sells payouts that haven't settled yet and gets the cash now. Once sold, the money the platform sends on payout day belongs to the lender, not the seller. The advance reached the bank account labelled "Marketplace payout," and deposits barely dropped. A monitor that looked only at the bank account saw nothing unusual for thirteen weeks, even though the fact we'd approved the loan on was gone.
 
 ## The same data on both sides of the loan
 
 That day I asked for capstone scenes showing how settlement and marketplace data change bank-statement lending. Underwriting got new substitution rules. Then I asked whether post-loan monitoring should change as well. Of the ideas the agent proposed, I picked three: watch the approval basis, compare early detection, and suppress false alarms.
 
-The design fixed the comparison before any code was written. Every week the monitor computes two sets of triggers from the same transactions: a **bank-only track** using the existing detector formula, and a **full track** that adds the settlement ledger, marketplace orders and the approval basis. Same weeks, same thresholds; the full track gets no thresholds of its own. Only the full track raises alerts and calls the investigating agent. We rejected running the agent on the bank-only track as well: it would double model calls on a deployment already prone to 429s, and the comparison would differ on every run.
+The [design](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/specs/2026-11-25-usd-postloan-alt-data-monitoring-design.md) fixed the comparison before any code was written. Every week the monitor computes two sets of triggers from the same transactions: a **bank-only track** using the existing detector formula, and a **full track** that adds the settlement ledger, marketplace orders and the approval basis. Same weeks, same thresholds; the full track gets no thresholds of its own. Only the full track raises alerts and calls the investigating agent. We rejected running the agent on the bank-only track as well: it would double model calls on a deployment already prone to 429s, and the comparison would differ on every run.
 
 So the bank-only column shows what the old detector *would have flagged*, not what an officer or agent would have decided.
 
@@ -34,6 +34,33 @@ S003 required a reconciliation ratio of at least 0.98 at approval; the monitorin
 
 A breach of S003 or S005 points to a new cause, `settlement_assigned`, unless a settlement hold appears that same week. We didn't fold it into the existing hold cause. A hold means the money arrives late; an assignment means it goes to another creditor. The officer has to do something different about each.
 
+## Three rules that changed decisions
+
+The substitutions themselves are a few lines in [`usd-v2.yaml`](https://github.com/freeman9844/ms-ama-04/blob/main/src/policy/rulesets/usd-v2.yaml). As [ADR-003](https://github.com/freeman9844/ms-ama-04/blob/main/docs/adr/ADR-003-deterministic-policy.md) requires, a deterministic rule engine makes the decision and no model takes part. S003 looks like this:
+
+```yaml
+  - code: S003
+    message: "Fast, fully reconciled settlements offset a thin cash buffer"
+    replaces: R103
+    outcome: pass
+    when:
+      - {field: pg_reconciliation_ratio, op: ge, threshold: 0.98}
+      - {field: pg_cash_conversion_days, op: le, threshold: 10}
+```
+
+It turns R103, the thin-cash-buffer rule, into a pass for sellers whose reconciliation ratio is at least 0.98 and whose settlements turn into cash within ten days. S004 passes revenue volatility (R102) with at least 24 months on the marketplace, 300 reviews and a 4.5 rating. S005 softens the tax-filing mismatch (R004) from decline to refer with a 0.95 ratio and at least 12 months on the marketplace.
+
+After deployment we submitted scene applications from the console, 90 seconds apart, to see the decisions move:
+
+| Scene | Bank records only | usd-v2 | Outcome |
+|---|---|---|---|
+| Payout seller | refer R103 | approvable, S003 | approved $5,000 |
+| Camping gear | refer R102 | approvable, S004 | approved $5,000 |
+| Under-reported tax filings | decline R004 | refer S005, limit $5,000 | awaiting officer |
+| Pop-up seller | limit $6,100 | limit $7,900 | approved $7,900 |
+
+The last row is a limit boost, not a substitution: usd-v2 counts 80% of net pending settlements toward the limit (`pending_settlement_ratio: 0.8` under `limit_boost`). [Pending settlements still aren't cash](../day-18/), so that limit rests on payouts yet to arrive.
+
 ## An explanation must not erase a slump
 
 The opposite scene was a camping-gear seller whose sales peak in autumn. Over a winter loan, deposits fall week after week and the bank-only track flags `inflow_drop`. The full track may mark that drop "explained" only if both of these hold:
@@ -43,7 +70,7 @@ The opposite scene was a camping-gear seller whose sales peak in autumn. Over a 
 
 The second condition is what makes this safe. Without it, the rule would be a polite way to delete a real sales slump. During implementation we added one more guard: no explanation in any week where the full track itself raises `sales_slump`. A due-date shortfall is never explained. And the existing post-loan cause tests had to pass unchanged.
 
-The design first named a surf-and-ski apparel seller. It didn't work: winter is peak season for ski wear, so sales *rose* right after the loan and there was no drop to explain. The plan switched to camping gear, whose sales fall sharply from December to February, and recorded the change.
+The design first named a surf-and-ski apparel seller. It didn't work: winter is peak season for ski wear, so sales *rose* right after the loan and there was no drop to explain. The plan switched to camping gear, whose sales fall sharply from December to February, and recorded the change in the [plan](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-11-25-usd-postloan-alt-data-monitoring.md).
 
 ## Where the scene broke, and what we didn't touch
 
@@ -53,7 +80,9 @@ I count this as fixing the data generator, not tuning the detector. A real lende
 
 ## What each check showed
 
-Offline, scene tests pin the first trigger week for each track. One test proves the bank-only track equals the old detector when no ledger is present. After the merge we deployed and replayed the scene loans one at a time in Azure:
+Offline, scene tests pin the first trigger week for each track. One test proves the bank-only track equals the old detector when no ledger is present. After the merge we deployed and replayed the scene loans one at a time in Azure.
+
+The deploy order followed the change. New USD applications were blocked first (`USD_ORIGINATION_ENABLED=false`); then the orchestrator Functions app, the console, the mock API and the policy service went out in turn, and intake reopened. The new policy produces the `approval_basis`, and the orchestrator stores it on the loan and watches it. Because the two move as a pair, the runbook says to roll back the orchestrator and the policy together. After the replays, the payout seller's loan carried S003 (floor 0.95) as its approval basis and the camping-gear loan carried S004 (floor 0.75).
 
 | Scene | Bank-only | Full track |
 |---|---|---|

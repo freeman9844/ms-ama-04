@@ -12,6 +12,17 @@ This series is a diary of building AMALend, an agentic cash-flow lending demo on
 
 It starts with me coming back to an environment that had failed at login. Before trying the old fix, I had the agent check whether authentication still failed at all. Only then could I see that what actually blocked the deployment was model capacity and a Spark dependency, two separate problems that had nothing to do with login.
 
+## A short map for first-time readers
+
+A lot of Azure names show up in this post, so here is a quick map.
+
+- **Microsoft Foundry**: the Azure service for deploying models and building agents. Each deployment has a type: Global Standard can process in any region and usually has more capacity; regional Standard stays in its region ([deployment types](https://learn.microsoft.com/en-us/azure/ai-foundry/foundry-models/concepts/deployment-types)).
+- **TPM quota**: a tokens-per-minute ceiling tracked per subscription, region, model and deployment type; if it's used up, a new deployment gets zero ([quota](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/quota)).
+- **Microsoft Fabric**: a data platform with OneLake and lakehouses, Spark notebooks and SQL in one workspace. Its compute is a capacity; F2 is the smallest, billed by the hour while active and stopped when paused ([SKUs](https://learn.microsoft.com/en-us/fabric/enterprise/licenses), [pause](https://learn.microsoft.com/en-us/fabric/enterprise/pause-resume)).
+- **Fabric Environment**: bundles the libraries a notebook uses. If the runtime's preinstalled versions differ from the app's pinned ones, they can collide ([runtime](https://learn.microsoft.com/en-us/fabric/data-engineering/runtime), [Environment](https://learn.microsoft.com/en-us/fabric/data-engineering/create-and-use-environment)).
+
+This series calls the multiple-choice question that GitHub Copilot CLI ([about](https://docs.github.com/en/copilot/concepts/agents/about-copilot-cli)) raises before anything that costs money or changes a system an "approval prompt."
+
 ## A day of work before the records begin
 
 Day one is not really day one. The repository for what I'll call Attempt 1 already had its first commits from the day before: the case study, a Korean translation, and a document explaining the capstone. The commit history for the 26th also shows a full working day before any conversation I have on record: a requirements analysis and a database design in the morning, a short "two-agent MVP" spec and plan in mid-afternoon, then six feature commits by about 6 p.m. Fixed test data and a mock API, workflow storage in Fabric SQL, Foundry and Fabric clients, notebook calculations, two guarded agents, and a presenter wizard.
@@ -61,11 +72,19 @@ For the rest of the evening, my side of the conversation was mostly that word. S
 4. Installing ODBC Driver 18 on my Windows machine got its own question, because it changes a shared system.
 5. Only then, the paid deployment. I approved it with one word: "approve."
 
+The numbers are worth spelling out. An F2 at about $0.42 an hour costs $1.68 for four hours and $306.60 if it stays on for a month (about 730 hours). A few demo hours and "forgot to turn it off for a month" differ by more than 180 times, so deciding when the capacity runs was the cost decision.
+
+The [what-if](https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/deploy-what-if) in step 3 previews what a deployment would create, change or delete without deploying anything, and [Checkov](https://www.checkov.io/) is an open-source tool that scans IaC files for insecure settings. [ODBC Driver 18](https://learn.microsoft.com/en-us/sql/connect/odbc/download-odbc-driver-for-sql-server), in step 4, is a SQL driver that installs machine-wide.
+
 **For the lost notebook, it asked before recovering.** Rather than create it again, the agent proposed linking the existing notebook's ID (`<notebook-id>`) into its recovery record, after checking the ownership marker and that the code matched. It reminded me the F2 was now active and billing. I approved.
 
 **For Spark, it brought a narrow fix with a price tag.** One dedicated Fabric Environment inside the existing workspace, pinned dependencies published to it, attached to both notebooks, with the notebook code left as it was. I approved, and at 10:39 p.m. the normal path passed end to end: Foundry → OneLake → normalize and underwrite notebooks → SQL.
 
+"Narrow" meant that workspace defaults and notebook code stayed untouched: the pinned versions went into one Environment, and only the notebooks attached to it used them ([manage libraries](https://learn.microsoft.com/en-us/fabric/data-engineering/environment-manage-library)).
+
 The day ended with a review. I think the agent handed the whole branch to a fresh reviewer agent: the log shows an English brief I never typed, asking for a read-only review. The reviewer found nothing critical and two important issues, both about restarts. A restart could strand a workflow whose lease hadn't expired yet, and it could take over a submission whose outcome was unknown. The last commit of the day, at 11:41 p.m., is titled "fix: recover stopped workflows without repeating unknown submissions." I think that was the answer to those findings.
+
+A lease is a lock with an expiry ("someone is working on this"), so if it outlives a dead process, a restart can skip that work. Blindly resending a submission whose outcome is unknown can make the same thing happen twice. Both only show up when something stops midway and starts again.
 
 Looking back, I came in ready to fight a login error, and that fight never happened. What saved time was letting the agent check the present state before I tried to describe the past from memory. What kept me comfortable was that every decision with a cost came back to me as a clear question. If you're about to try this for the first time: your first message doesn't need to be perfect. It needs to ask for the current state.
 

@@ -14,6 +14,8 @@ summary: "The officer console's login was blocking my own demo, so I asked for i
 
 In the main attempt, the morning's job was the officer console: the screen where a credit officer reviews an application and decides. On paper it was well guarded. Entra ID login with three app roles (CreditOfficer, CreditManager, Auditor), plus an IP allow list.
 
+The login piece was Container Apps' built-in authentication, usually called "Easy Auth" ([Learn](https://learn.microsoft.com/azure/container-apps/authentication)). The platform enforces sign-in in front of the app and passes the signed-in user to it in request headers, so the app doesn't implement login itself. App roles are roles defined on the Entra app registration and assigned to users ([Learn](https://learn.microsoft.com/entra/identity-platform/howto-add-app-roles-in-apps)). Even the app registration and role assignment were in code, through the Bicep Graph extension ([`infra/modules/console-auth.bicep`](https://github.com/freeman9844/ms-ama-04/blob/main/infra/modules/console-auth.bicep)).
+
 Before writing the plan, the agent probed and reported that one way of wiring login through a managed identity was still unofficial, and that a documented alternative used ID tokens only, with no client secret. From its approval prompt I picked a minimal scope and the ID-token login. By 10:38 a.m. the plan was committed: seven tasks, 517 passing tests, and eleven review points, among them CSRF, XSS and "IP fail-closed." I chose to run it inline in the same session, with a real deploy.
 
 By 11:32 a.m. the console was live, and the smoke test had passed all 25 checks. One of them confirmed that an anonymous request gets sent to the Entra login screen. What was left was the part only I could do: open it in a browser, log in, submit an application, make a decision.
@@ -28,7 +30,7 @@ The screen was an admin approval page. The agent granted the login permissions (
 
 ## A fixed login, stalled infrastructure, and a screen with no model
 
-**The login was fixed, and the button still didn't work.** At 11:40 a.m. the agent explained the first wall. The tenant blocks users from consenting to apps on their own, and my account only had a read-only directory role, so I couldn't grant admin consent either. Its workaround, a manual grant through the Graph API, was flagged plainly: not in Bicep yet, to be added before redeploying and recorded in its ledger. Login and the list page now worked. The role was confirmed too, because the new-application screen opened, and that screen needs CreditOfficer.
+**The login was fixed, and the button still didn't work.** At 11:40 a.m. the agent explained the first wall. The tenant blocks users from consenting to apps on their own, and my account only had a read-only directory role, so I couldn't grant admin consent either. Whether users may consent to apps themselves is a tenant setting that administrators control ([Learn](https://learn.microsoft.com/entra/identity/enterprise-apps/configure-user-consent)), so this wasn't something the app could fix. Its workaround, a manual grant through the Graph API, was flagged plainly: not in Bicep yet, to be added before redeploying and recorded in its ledger. Login and the list page now worked. The role was confirmed too, because the new-application screen opened, and that screen needs CreditOfficer.
 
 But submitting still returned 403. The POST never showed up in the app's logs, so something in front of the app blocked it. When the app itself returns 403, there's an error body; what I saw was the browser's bare default page. It was about to ask me for my browser's request headers to dig further.
 
@@ -61,6 +63,37 @@ The code was committed at 11:48 a.m. with 532 tests passing. Partway through the
 Looking back, I think the most useful part came next. The agent handed the branch to a fresh reviewer, with a brief I never typed. The brief singled out demo mode. Does an unset switch still enforce Easy Auth everywhere? Can demo mode be entered by accident? Does switching back actually restore login? Is there any other way this could fail open? The reviewer found nothing Critical or Important. Demo mode starts only on the exact string `false`; `False` or `0` keep login on, and an unknown mode value stops the app from starting. One Minor finding was that the demo role setting never reached the container. The agent raised it to Important, because in an auditor demo it would expose real names, and fixed it test-first before the merge.
 
 When I asked "What's the current state?" at 12:30 p.m., the answer included what I think is the most important line of the day. To go back to Entra login, set `azd env set CONSOLE_AUTH_ENABLED true`, then run `ops window open --acr` and `close`.
+
+## Inside the switch
+
+Reading that day's commits and the [deploy history](https://github.com/freeman9844/ms-ama-04/blob/main/docs/runbook/deploy-history.md) again, the switch turned out to be small. On the app side, the core was one function in [`src/console/adapters.py`](https://github.com/freeman9844/ms-ama-04/blob/main/src/console/adapters.py) (as of the 11:48 a.m. commit, trimmed; the error message translated):
+
+```python
+def demo_principal(env):
+    mode = env.get("CONSOLE_AUTH_MODE", "easyauth")
+    if mode == "easyauth":
+        return None
+    if mode != "demo":
+        raise ValueError(f"CONSOLE_AUTH_MODE must be easyauth or demo: {mode}")
+    role = env.get("CONSOLE_DEMO_ROLE", CREDIT_OFFICER)
+    if role not in CONSOLE_ROLES:
+        raise ValueError(...)
+    return Principal(user_id="demo-operator", name="Demo user", roles=frozenset({role}))
+```
+
+The default is `easyauth`, so with nothing set you get login, and an unknown value stops the app from starting. That's what "fails closed" looked like in code. The Bicep adds `CONSOLE_AUTH_MODE=demo` to the container's environment only when `CONSOLE_AUTH_ENABLED` is false.
+
+What caught my eye was that the Easy Auth configuration wasn't deleted. According to the deploy history, the `authConfigs` resource stayed and only `platform.enabled` flipped to `false`. An incremental deployment doesn't delete resources that disappear from the template, so dropping the setting from the template would have left login switched on in Azure. "Off" had to be written down explicitly to actually be off. In demo mode the app also stops trusting the user headers Easy Auth used to add.
+
+The reviewer's Minor finding makes more sense in that light. The README said you could change the role with `CONSOLE_DEMO_ROLE`, but nothing passed that value to the container. A fix at 12:26 p.m. passed the value through, and it was merged two minutes later.
+
+The remaining gate, the IP allow list, followed the same rule. Container Apps ingress IP restrictions let in only the listed addresses ([Learn](https://learn.microsoft.com/azure/container-apps/ip-restrictions)). The Bicep allows only `192.0.2.0/32`, an address reserved for documentation, when no operator IP is set. Forget the IP, and the result is "nobody gets in," not "everyone does." The smoke test's console check changed for demo mode too: 403 means the IP is blocked, any redirect means Easy Auth is still on, and only 200 passes.
+
+Per the deploy history, switching to demo mode took 4.0, 4.2 and 4.3 minutes to open the window, deploy and close it.
+
+Flipping one switch took more than eight minutes of opening and closing the deploy window alone. Switching back would cost the same, which is one more reason to have the way back written down in advance. The reasoning behind demo mode is in [ADR-007](https://github.com/freeman9844/ms-ama-04/blob/main/docs/adr/ADR-007-demo-auth-mode.md), and the day's tasks are in the [P4b plan](https://github.com/freeman9844/ms-ama-04/blob/main/docs/superpowers/plans/2026-11-01-p4b-officer-console.md).
+
+## That evening, and three choices
 
 Later that evening, during the consent phase's browser check, I pushed back on scope once more: "It looks normal, but the mid-way consent revocation scenario seems unnecessary." The agent moved straight on to its final review, and the day's records don't show what became of that remark.
 
