@@ -7,7 +7,9 @@
 금융 데이터 평면은 외부 노출을 최소화해야 한다. 상위 Spec §2.2(네트워크 토폴로지)는 모든 PaaS 리소스를 Private Endpoint로만 접근하고 평상시 public network access를 끄도록 한다(`docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md` §2.2). 그런데 운영자 PC에서 코드 배포·이미지 빌드·시드 적재 같은 데이터 평면 작업은 직접 접근이 필요하다. 상시 공개나 점프박스는 비용·운영 부담이 크다.
 
 ## 결정
-평상시 Foundry·Cosmos·Storage·AI Search·Key Vault·Service Bus·ACR·Functions의 public network access는 모두 꺼져 있고 Private Endpoint·Private DNS로만 접근한다. 운영자 데이터 평면 작업은 **배포 창** 동안에만 연다: `operatorIp` 파라미터가 있을 때만 Functions의 `publicNetworkAccess`를 `Enabled`로 바꾸고 기본 거부 + 운영자 IP 허용 규칙을 넣는다(`infra/modules/functions.bicep:19`·`:43`·`:47-49`, `windowOpen = !empty(operatorIp)`). ACR는 `az acr build` 에이전트가 IP 규칙 밖이라 빌드 창 동안 `acrPublic`으로 전체 공개한다. 창 조작은 `src/ops/window.py`(`python -m ops window open [--acr] | status | close`)가 `azd provision`으로 수행한다. **콘솔은 예외**다: 상시 열려 있고 App Gateway WAF의 운영자 IP 규칙(`CONSOLE_IP`, 창을 닫아도 유지, [ADR-011](ADR-011-appgw-waf-entry.md))으로만 막으며 배포 창 토글과 무관하다.
+평상시 Foundry·Cosmos·Storage·AI Search·Key Vault·Service Bus·ACR의 public network access는 모두 꺼져 있고 Private Endpoint·Private DNS로만 접근한다. 운영자 데이터 평면 작업은 **배포 창** 동안에만 연다: `operatorIp` 파라미터가 있을 때만 Foundry 계정의 `publicNetworkAccess`를 `Enabled`로 바꾸고 기본 거부 + 운영자 IP 허용 규칙을 넣는다(`infra/modules/foundry/account.bicep`, `windowOpen = !empty(operatorIp)`). ACR는 `az acr build` 에이전트가 IP 규칙 밖이라 빌드 창 동안 `acrPublic`으로 전체 공개한다. 창 조작은 `src/ops/window.py`(`python -m ops window open [--acr] | status | close`)가 `azd provision`으로 수행한다. **콘솔은 예외**다: 상시 열려 있고 App Gateway WAF의 운영자 IP 규칙(`CONSOLE_IP`, 창을 닫아도 유지, [ADR-011](ADR-011-appgw-waf-entry.md))으로 막으며 배포 창 토글과 무관하다. 테스트 기간에는 이 규칙을 끄고 데모 비밀번호로 대신한다(ADR-011 "테스트 기간 예외").
+
+> **이력(2026-12-19 전):** 배포 창은 Functions 앱의 `publicNetworkAccess`도 열었다(옛 `infra/modules/functions.bicep`, 코드 배포용). Service Bus·ACA 전환([ADR-014](ADR-014-servicebus-aca-runtime.md))으로 Functions를 지운 뒤에는 코드가 모두 ACR 이미지로 배포되므로 창이 여는 대상은 Foundry 계정과(빌드 시) ACR뿐이다.
 
 ## 검토한 대안
 | 대안 | 장점 | 기각 이유 |
@@ -26,6 +28,6 @@
 - 운영자 IP 고정이 가능해져 임시 IP 보완이 불필요할 때.
 
 ## 근거
-- 구현: `infra/modules/functions.bicep:43`(`publicNetworkAccess`), `src/ops/window.py`, `infra/modules/appgw.bicep`(콘솔 운영자 IP 규칙).
+- 구현: `infra/modules/foundry/account.bicep`(`publicNetworkAccess`·`ipRules`), `infra/main.bicepparam`(`OPERATOR_IP`·`ACR_PUBLIC`), `src/ops/window.py`, `infra/modules/appgw.bicep`(콘솔 운영자 IP 규칙). 2026-12-19 전 구현은 커밋 `4e6e154`의 `infra/modules/functions.bicep`.
 - 실측 소요: [../runbook/deploy-history.md](../runbook/deploy-history.md), 운영 안내 [../runbook/deploy.md](../runbook/deploy.md).
 - 상위 Spec: `docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md` §2.2.
