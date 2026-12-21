@@ -1,7 +1,7 @@
 # ADR-014: 에이전트 런타임 — Service Bus + Container Apps 워커(Durable Functions 대체)
 
 ## 상태
-채택(2026-12-19 KST 전환, `python -m ops cutover`) · as-built. [ADR-001](ADR-001-orchestration.md)을 대체한다. Functions 앱 `func-*`는 전환 때 정지했고, Functions·Durable·Storage 큐 코드와 Bicep(옛 `function_app.py`, `journey/orchestration.py`, `functions.bicep`)은 계획 Task 17에서 지웠다. **Durable로 되돌리는 경로는 없다.** Azure에 남은 리소스 정리는 [배포 런북](../runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)에 있다.
+채택(2026-12-19 KST 전환, `python -m ops cutover`) · as-built. [ADR-001](ADR-001-orchestration.md)을 대체한다. Functions 앱 `func-*`는 전환 때 정지했고, Functions·Durable·Storage 큐 코드와 Bicep(옛 `function_app.py`, `journey/orchestration.py`, `functions.bicep`)은 계획 Task 17에서 지웠다. **Durable로 되돌리는 경로는 없다.** Azure에 남은 리소스 정리는 [배포 런북](../runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)에 있다. Functions 앱·플랜과 Durable 작업 허브(테이블·큐·컨테이너)는 2026-12-19 PR #136 배포 뒤 지웠다([배포 기록](../runbook/deploy-history.md#2026-12-19-functionsdurable-제거-배포와-남은-리소스-정리pr-136-082640b)).
 
 ## 맥락
 [ADR-001](ADR-001-orchestration.md) 구성에서는 Azure Functions Flex Consumption(FC1) 앱 하나 안에서 Durable Functions가 신청 여정과 동의 수명주기를 돌렸고, 에이전트 호출(`src/agents/runtime.py`)은 Durable 활동 안에서 실행됐다. 사용자는 이것을 "좀 더 에이전트 운영환경 같은 구성", 곧 **서버리스에 필요할 때 부하에 따라 자동 확장되는 구성**으로 바꾸기를 원했다(설계 `docs/superpowers/specs/2026-12-18-durable-to-servicebus-aca-design.md` §1). 기존 구성의 한계는 셋이었다.
@@ -93,6 +93,12 @@ pause 중에는 버스가 없어도 동의 철회·만료가 멈추면 안 된�
 - 장점: 단계별 독립 확장(0→N→0 실측), 상태 그래프가 데이터·코드 상수로 드러남, Durable 재생 분기 제거, pause 중에도 동의 철회·만료가 계속된다.
 - 대가: 타이머·멱등·동시성을 직접 구현했다. 운영 절차가 늘었다(드레인·펜스 pause, resume 직후 콘솔 배포, 전환·되돌리기). 서킷 브레이커는 여전히 프로세스(워커 복제본) 단위다. `wk-monitoring`은 상태 기계 없이 옛 핸들러를 옮겼다. 콘솔 `/system` 흐름도의 Orchestrator 노드는 워커가 `AppRequests`를 내지 않아 워커·`job-wake`의 리소스 상태와 의존성 호출로 판정한다. 남은 공백은 [한계](../limitations.md#service-bus--aca-런타임-전환2026-12-19)에 있다.
 - Functions·Durable·Storage 큐 코드·Bicep과 `ops deploy orchestrator`·`ops cutover`는 T17에서 지웠다. `azd provision`은 증분 배포라 Azure의 Function 앱·Storage 큐·DNS zone 등은 따로 지운다([배포 런북](../runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)). `snet-functions`는 그 정리 뒤 2026-12-20에 Bicep에서 뺐다.
+
+### 2026-12-20 이후
+- 역할별 ID(PR #142, [배포 기록](../runbook/deploy-history.md#2026-12-20-워커-역할별-관리-id엔터티-범위-service-bus-rbac-배포pr-141142-7f7df3d)): 공용 `id-orch`를 지우고 워커는 역할 ID 5개와 `id-wake`를 쓴다. 배포 뒤 Service Bus 역할 할당은 큐 범위 30개(Receiver 9·Sender 21)와 토픽·구독 범위 9개(Receiver 2·Sender 7)이고, 네임스페이스 범위는 Sender 4개와 Owner 1개(`id-keda`)만 남았다. 사용자 할당 관리 ID는 14개다.
+- 추적 전파(PR #142): 워커가 메시지의 `traceparent`·`tracestate`·`Diagnostic-Id`를 이어받아 처리 스팬을 만든다(`src/runtime/worker.py:187` `_trace_carrier`). 배포 뒤 1시간 동안 `ServiceBus.process` 스팬 33개가 모두 부모를 가졌고, 26개는 다른 워커의 송신 스팬과 연결됐다. 한 추적이 8개 역할에 걸쳐 이어졌다.
+- 단계 메시지 검증(PR #145): `step`이 문자열이 아니면 거부한다(`src/orchestrator/journey/agent_steps.py:75`).
+- 단계 결과 선기록 유지(PR #148, [배포 기록](../runbook/deploy-history.md#2026-12-20-에이전트-단계-결과-선기록-유지원천-오류-본문-제거-배포pr-148-22477734)): 낡은 실행 표시로 교대 워커가 먼저 `run.result`를 남기면, 늦게 끝난 이전 워커는 그 결과를 덮어쓰지 않는다(`agent_steps.py:123` `_record`). Mock API 오류의 `SourceError`에는 응답 본문 대신 `HTTP <status>`만 남긴다(`src/orchestrator/journey/adapters.py:109`·`:130`).
 
 ## 재검토 조건
 - KEDA 목표가 4를 넘는 부하에서 R21 상한(동시 8)의 429·SLO2를 직접 측정했을 때, 또는 `gw-analyst` TPM을 올릴 때.

@@ -25,6 +25,7 @@
 ## 결과
 - 장점: 원천 PII는 삭제·증명되고(멱등·검증), 판단은 파생값·근거 ID로 설명 가능하다. 삭제가 실패하면 증명이 미완료로 남아 재시도된다. 실측: smoke `consent`가 승인 신청의 심사 동의를 `expire_now`로 끝내 삭제 증명 `complete`·동의 `expired`·신청 문서 보존을 확인([../runbook/deploy-history.md](../runbook/deploy-history.md) P5b).
 - 대가: 원천이 지워진 뒤에는 사후 재생(모니터링)을 시작할 수 없다(프로필 원천 데이터 소실, deploy-history P5b "알려진 제약"). Durable 실행 기록은 지우지 않는다(동의 ID·상태만, 개인정보 없음). 데모 Mock 동의 레지스트리는 메모리라 재시작하면 발급 기록이 사라지지만, 형식이 맞는 동의 ID의 철회는 받아 `revoked`로 기록한다(2026-11 리뷰 반영, 이전에는 `absent`).
+- 2026-12-19(ADR-014 전환·PR #136): 결정 절의 `consent_lifecycle` 오케스트레이션과 5분 `repair_consent_deletions` 타이머는 이력이다. 지금은 `consents.lifecycle` 상태 기계(`src/orchestrator/journey/consent_graph.py`, `wk-consent`·job-wake)가 같은 순서로 `delete_consent_data`를 부르고, 미완료 삭제는 job-wake(1분 cron)의 `sweep_raw_repairs`가 다시 처리한다. Durable 작업 허브(실행 기록 테이블·큐·컨테이너)는 PR #136 배포 뒤 지웠으므로 "Durable 실행 기록은 지우지 않는다"는 대가도 더는 없다([배포 기록](../runbook/deploy-history.md#2026-12-19-functionsdurable-제거-배포와-남은-리소스-정리pr-136-082640b)).
 
 ## 재검토 조건
 - 보존 기간·삭제 범위에 대한 실데이터 규제 요건이 확정될 때(법률 검토는 이 데모가 대신하지 않음).
@@ -32,7 +33,7 @@
 - 삭제 증명을 외부 감사기관에 제출하는 포맷·서명 요건이 생길 때.
 
 ## 근거
-- 구현: `src/orchestrator/journey/consent.py`(`delete_consent_data`, `deletion_proofs`, `retained`의 `application_record`).
+- 구현: `src/orchestrator/journey/consent.py`(`delete_consent_data` `:332`, `PROOFS_CONTAINER = "deletion_proofs"` `:24`, `retained`의 `application_record` `:382`, 삭제 복구 `sweep_raw_repairs` `:183`), `src/orchestrator/journey/consent_graph.py`(수명주기 상태 기계), `src/orchestrator/journey/wake.py`(job-wake). 2026-12-19 전 `consent_lifecycle`·`repair_consent_deletions`는 커밋 `4e6e154` 기준 `consent.py`와 옛 `function_app.py`(Functions 진입점)에 있다.
 - 순서·검증·제약: [../runbook/deploy-history.md](../runbook/deploy-history.md) "동의 수명주기·삭제 증명·이의제기(P5b)".
 - 상위 Spec: `docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md` §4.1.
 - 사후·동의 흐름: [../architecture.md](../architecture.md).

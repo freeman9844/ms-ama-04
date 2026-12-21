@@ -68,6 +68,7 @@
 - `gpt-5.4` GlobalStandard 배포 용량을 50 → 200(1K TPM 단위, 쿼터 250)으로 올렸다. APIM 한도가 모델 용량보다 크면 의미가 없기 때문이다. 종량제라 고정비 변화는 없다.
 - 부하 48건 SLO2(에이전트 단계 성공률)는 분석가 한도에 따라 50K에서 92.4%(429 236건, 피크 59.7K), 100K에서 98.6%(429 56건, 피크 110.6K), 150K에서 100%(144/144)로 올랐다.
 - Decision API의 백엔드 429(평가 중 14건)는 게이트웨이 정책이 아니라 모델 배포 용량 문제라 그대로 두었고 평가 재시도가 흡수한다.
+- 2026-12-21 확인: 위 표에는 나중에 더한 연결이 빠져 있다. `gw-officer-chat` 200,000과 `gw-translator` 50,000(콘솔 즉시 번역·워커 사전 번역 공유)은 합쳐 `gpt-6-luna` 배포 250K에 맞췄고(`infra/resources.bicep:973-974`, `infra/main.bicep:112`·`:129`), Responses 연결 `gw-analyst-v1`은 `gw-analyst` 한도를 함께 쓴다(아래 Responses 경로).
 
 **평가·SLO·비용 비교(직접 호출 기준선 P9와 게이트웨이 최종)**
 | 항목 | P9 직접 호출 | 게이트웨이(최종) |
@@ -87,6 +88,7 @@
 - `gateway_model`(`src/agents/gateway.py`)은 `underwriting-analyst`의 gpt-6 계열 모델만 이 연결로 보낸다. 운영 분석가(`gpt-5.6-sol`)는 기존 chat completions 경로 그대로다.
 
 **기타**
+- 2026-12-20(PR #142): decision API가 받는 호출자(`allowedAppIds`, `appid` 클레임)를 공유 `id-orch`·`id-eval`에서 워커 역할별 ID 6개(`id-wk-journey`·`-assemble`·`-assess`·`-consent`·`-monitoring`, `id-wake`)와 `id-eval`로 바꿨다(`infra/resources.bicep:992-1000`, 정책 `infra/modules/apim.bicep:277-287`). 호출 수 제한(`appid`별 60초 300회)과 `decision-calls` 지표의 `caller` 차원도 역할별로 나뉜다. 에이전트 연결(`gw-*`)은 구독 키를 쓰므로 바뀌지 않았다.
 - 고정비 약 $51/월 추가. 공인 IP 없음.
 - LLM 요청·응답 본문은 게이트웨이 로그에 남기지 않는다.
 - 한계: Developer 티어는 SLA가 없고 `ApiManagement` 범주는 공식적으로 Standard v2·Premium 대상이다. 자세한 항목은 [한계와 운영 전환](../limitations.md#에이전트모델)에 있다.

@@ -16,7 +16,7 @@
 - `ops deploy`가 "ACR 빌드 창" 오류: `python -m ops window open --acr` 후 다시 실행합니다. (P3)
 - `health:*`가 404: 앱이 아직 자리표시 이미지입니다. `azd env get-value SERVICE_POLICY_IMAGE_NAME`을 확인하고
   `python -m ops deploy policy`(또는 `mockapi`)를 다시 실행합니다. (P3)
-- 운영자 PC 공인 IP가 연결마다 바뀌어 Foundry 접근이 403: `ops window status`의 IP를 확인하고 `window open --ip <현재 IP>`로 다시 엽니다. 콘솔이 403이면 App Gateway WAF가 막은 것이라 `window open --ip <현재 IP>`로 `CONSOLE_IP`를 갱신합니다([deploy](deploy.md#운영자-ip가-바뀔-때)). (P6b)
+- 운영자 PC 공인 IP가 연결마다 바뀌어 Foundry 접근이 403: `ops window status`의 IP를 확인하고 `window open --ip <현재 IP>`로 다시 엽니다. 콘솔이 403이면 App Gateway WAF가 막은 것입니다. `window open`은 `CONSOLE_IP`가 비어 있을 때만 정하므로 `python -m ops waf ip-filter on --ip <현재 IP>`로 갱신합니다([deploy](deploy.md#운영자-ip가-바뀔-때)). (P6b, 2026-12 갱신)
 
 ## 신청 여정·오케스트레이터
 
@@ -55,10 +55,39 @@
 - **pause 중 동의 철회가 처리되지 않음:** `job-wake`가 Cosmos `consent_commands`(동의 명령 inbox)의 `processed_at`이 빈 문서를 1분마다 읽습니다. `job-wake` 실행 기록과 로그(`job-wake 완료` 요약의 `inbox` 수)를 봅니다.
 - **job-wake 로그가 많음:** `azure.*` 로거를 WARNING으로 낮춘 이미지(`d97edc3` 이후)인지 봅니다. 남는 opentelemetry "already instrumented" WARNING과 세션 큐 유휴 `OperationTimeoutError`(INFO)는 오류가 아닙니다.
 
+### `alert-runtime-exceptions` 경보가 울렸을 때
+
+이 경보는 워커(`wk-*`)·`job-wake`의 `AppExceptions`가 1시간에 3건 이상이면 울립니다(15분 주기, `src/shared/ops_alerts.json`). Azure SDK가 재시도할 때마다 예외를 1건씩 기록하므로, 재시도로 회복된 일시 장애도 3건을 채워 경보가 납니다. 2026-12-21 12:13 KST 경보가 그런 경우였습니다. `job-wake`가 시작할 때 Cosmos 계정 조회가 연결 시간 초과(3초, `urllib3.exceptions.ConnectTimeoutError`)로 3번 실패했고(03:13:22\~29 UTC), SDK 재시도로 회복한 뒤 호출은 정상이었습니다(아래 2번 쿼리 기준 03:10 구간 실패 6건, 이후 0건)([아키텍처](../architecture.md#관측경보)). 실제 장애인지 아래 순서로 가립니다.
+
+1. 어떤 예외인지 봅니다(Log Analytics, 경보 시각 앞뒤).
+   ```kusto
+   AppExceptions
+   | where TimeGenerated between (datetime(<경보 시각>) - 1h .. datetime(<경보 시각>) + 15m)
+   | where AppRoleName startswith "wk-" or AppRoleName == "job-wake"
+   | summarize n = count(), first_seen = min(TimeGenerated), last_seen = max(TimeGenerated), sample = take_any(OuterMessage) by AppRoleName, ExceptionType
+   | order by n desc
+   ```
+2. 예외가 한 역할·짧은 시간(몇 초\~1분)에 몰려 있고 종류가 연결 시간 초과(`urllib3.exceptions.ConnectTimeoutError`, 메시지 `timed out`)라면, 그 뒤 같은 역할의 Cosmos 호출이 성공했는지 봅니다. 경보 시각이 든 5분 구간에만 `failed`가 있고 그 뒤 구간이 0이면 재시도로 회복된 일시 장애이므로 조치하지 않고 경보가 풀리기를 기다립니다(창이 1시간이라 최대 1시간 남음).
+   ```kusto
+   AppDependencies
+   | where TimeGenerated between (datetime(<경보 시각>) - 1h .. datetime(<경보 시각>) + 30m)
+   | where AppRoleName == "job-wake" and Target contains "documents.azure.com"
+   | summarize calls = count(), failed = countif(Success == false) by bin(TimeGenerated, 5m)
+   ```
+   `job-wake` 실행 기록도 확인합니다. 그 실행과 다음 실행이 `Succeeded`면 회복된 것입니다.
+   ```powershell
+   az containerapp job execution list -g <resource-group> -n <wake-job> --query "[0:10].{name:name, status:properties.status, start:properties.startTime}" -o table
+   ```
+3. 다음이면 실제 장애로 보고 원인을 찾습니다.
+   - 다음 주기(15분)에도 경보 조건이 계속 충족되거나, 여러 실행·여러 역할에 걸쳐 같은 예외가 이어집니다.
+   - 2번 쿼리의 `failed`가 계속 0이 아니거나, `job-wake` 실행이 `Failed`입니다.
+   - 연결 시간 초과가 이어지면 Cosmos 사설 엔드포인트·사설 DNS(`privatelink.documents.azure.com`)와 Cosmos 계정 상태(Resource Health)를 봅니다. 403이면 해당 역할 관리 ID(`id-wake`, `id-wk-*`)의 Cosmos SQL 역할 할당을, Service Bus 오류면 위 항목들을 봅니다.
+4. 예외 종류가 연결 오류가 아니면(코드 예외 등) 해당 워커 로그(`ContainerAppConsoleLogs_CL`)와 `OperationId`로 추적을 따라가 원인을 찾습니다.
+
 ## 에이전트·Foundry
 
-- `decision`이 401/403: Function·smoke 관리 ID에 Foundry 계정 `Cognitive Services User` 역할이 필요할 수 있습니다
-  (운영자 계정은 `Azure AI User`로 동작 확인). 역할을 추가하고 5분 뒤 다시 실행합니다. (P4a)
+- `decision`이 401/403: smoke 관리 ID(`id-smoke`)에 Foundry 계정 `Cognitive Services User` 역할이 필요할 수 있습니다
+  (운영자 계정은 `Azure AI User`로 동작 확인). 역할을 추가하고 5분 뒤 다시 실행합니다. 당시(P4a)는 Function 관리 ID도 대상이었고, 지금 신청 여정은 워커 역할별 ID(`id-wk-*`)가 처리합니다. (P4a)
 - 신청이 `failed`(오류 `assess_credit: 에이전트 평가 없음(2회 시도): …`): 평가가 두 번 모두 비었다. 오류 문구에 마지막 에이전트 오류가 남는다. `HTTP 400 … Function tools with reasoning_effort are not supported`면 그 모델은 게이트웨이(chat completions)에서 함수 도구를 못 쓴다 — `ANALYST_MODEL`을 게이트웨이에서 동작하는 모델로 바꾼다(2026-11-07 `gpt-6.1-sol` 사례).
 - `journey`가 "심사 에이전트 결과 없음": 결과의 `flags`에 `assessment_unavailable`이 있으면 App Insights `traces`에서
   `assess_credit` 오류를 찾습니다. 근거 검사·검토를 3라운드 안에 통과하지 못하면 `assessment`는 남지만
@@ -68,12 +97,16 @@
 
 ## 콘솔
 
-- 콘솔이 403(빈 화면): 현재 공인 IP가 `CONSOLE_IP`와 다릅니다. `python -m ops window open` → `window close`. (P4b)
+- 콘솔 URL이 응답하지 않음(연결 시간 초과, 403 아님): App Gateway가 멈춰 있을 가능성이 큽니다. 테넌트 비용 자동화가 매일 밤 멈추고, 2026-12-20부터는 데모 사이에도 멈춰 둡니다. `az network application-gateway show -g <rg> -n <게이트웨이> --query operationalState`가 `Stopped`이면 `python -m ops smoke`를 돌립니다. smoke가 게이트웨이를 시작하고(약 6분) 콘솔 관문까지 확인합니다([deploy](deploy.md#app-gateway-야간-정지)).
+- 콘솔이 403(빈 화면): 현재 공인 IP가 WAF 허용 IP `CONSOLE_IP`와 다릅니다. `python -m ops waf ip-filter on --ip <현재 IP>`로 갱신합니다. IP가 자주 바뀌는 기간이면 `python -m ops waf ip-filter off`로 IP 규칙을 끄고 데모 비밀번호로 막습니다([deploy](deploy.md#콘솔-테스트-기간에-ip-규칙-끄기)). `ops smoke`의 콘솔 관문 오류 문구는 아직 `window open` → `window close`를 안내하지만(`src/ops/console_gate.py`), `window open`은 `CONSOLE_IP`가 비어 있을 때만 바꾸므로 위 명령을 씁니다. 상태는 `python -m ops waf ip-filter status`로 봅니다. (P4b, 2026-12 갱신)
+- 데모 로그인이 403 "로그인 화면이 만료되었습니다"(The sign-in form expired): 로그인 CSRF 토큰(쿠키 `ama_login_csrf`, 1시간)이 없거나 맞지 않습니다. `/login`을 새로 열어 다시 입력합니다. 스크립트로 로그인할 때는 `GET /login`의 쿠키와 폼의 `login_csrf` 값을 함께 보내야 합니다(2026-12-20, `src/console/auth.py`).
+- 데모 로그인이 429 "로그인 시도가 너무 많습니다": 같은 클라이언트 주소에서 10분 안에 10번 틀렸습니다. 10분 기다립니다. 비밀번호는 `azd env get-value CONSOLE_DEMO_PASSWORD`로 확인합니다.
+- 로그아웃 링크가 405: 로그아웃은 `POST /logout`만 받습니다(2026-12-20). 화면의 로그아웃 버튼을 씁니다.
 - 로그인 시 "관리자 승인 필요": 테넌트가 사용자 동의를 막았습니다. 관리자가 앱에 관리자 동의(openid·profile·email)를 하거나,
   운영자 본인에 대한 위임 권한 부여(`oauth2PermissionGrants`, consentType `Principal`)를 만들거나, 데모 모드를 씁니다. (P4b)
 - 로그인 후 `AADSTS50105`(역할 미할당): 엔터프라이즈 애플리케이션에서 사용자에게 앱 역할을 할당합니다. (P4b)
 - 로그인 후 `AADSTS50011`(redirect URI 불일치): `azd provision`이 Container Apps 기본 도메인으로 redirect URI를 다시 씁니다.
-  `ops window open`/`close` 중 하나를 다시 실행하세요. (P4b)
+  `python -m ops window open --provision`(또는 `close --provision`)으로 다시 프로비저닝하세요. 빠른 경로의 `window open`/`close`는 프로비저닝하지 않습니다. (P4b)
 - 로그인은 되지만 403 "역할 없음": 토큰에 `roles` 클레임이 없습니다. 역할을 할당한 뒤 로그아웃(`/.auth/logout`)하고 다시 로그인합니다. (P4b)
 - 상세 화면의 실명이 "원천 데이터 없음": 동의 컨테이너(`consent-<동의 ID>`)가 없거나 만료 처리되었습니다(가명 그대로 표시). (P4b)
 

@@ -30,7 +30,7 @@
 
 ### T-1일 (전날)
 
-1. **App Gateway 실행 확인.** 테넌트 거버넌스가 `agw-amalend`를 멈춘 일이 있습니다(2026-11-27·28·30, `docs/runbook/deploy-history.md`). 읽기 확인 `az network application-gateway show -g rg-amalend -n agw-amalend --query operationalState -o tsv`가 `Running`이 아니면 `az network application-gateway start -g rg-amalend -n agw-amalend`(6\~10분)로 켭니다.
+1. **App Gateway 시작.** `agw-amalend`는 평소 `Stopped`입니다. 테넌트 비용 자동화가 밤마다 멈추고(`src/ops/console_access.py`의 `ensure_gateway_running` 주석), 2026-12-20부터는 데모 사이 대기 비용을 줄이려고 일부러 멈춰 둡니다(PR #150, 2026-12-21 01:20 다시 정지, `docs/runbook/deploy-history.md`). 그래서 콘솔 주소는 시작하기 전에는 열리지 않습니다. `python -m ops smoke`가 멈춘 게이트웨이를 시작하고(약 6분) App Gateway를 거친 콘솔 관문까지 확인합니다. 수동으로는 읽기 확인 `az network application-gateway show -g rg-amalend -n agw-amalend --query operationalState -o tsv`가 `Running`이 아니면 `az network application-gateway start -g rg-amalend -n agw-amalend`(6\~10분)로 켭니다. 밤을 넘기면 다시 멈출 수 있으니 T-30분에 다시 확인합니다.
 2. **신규 USD 접수 열기.** 접수는 기본으로 닫혀 있습니다: `infra/main.bicepparam:27`이 azd 환경 변수 `USD_ORIGINATION_ENABLED`가 정확히 `true`일 때만 켜고, `infra/resources.bicep:663`이 이를 `ca-console` 컨테이너 환경 변수로 넣고, 콘솔은 시작할 때 `src/console/adapters.py:368`에서 한 번 읽습니다. 닫혀 있으면 `/apply`에 "New USD applications are not open yet."이 보이고 `Apply` 버튼이 비활성이며, POST는 503입니다(`src/console/app.py`). 이미 접수된 건의 결정·사후 감시·동의 만료·삭제는 열림 여부와 상관없이 동작합니다.
    1. 현재 값 확인(읽기 전용):
       ```powershell
@@ -43,11 +43,14 @@
       azd env set USD_ORIGINATION_ENABLED true
       azd provision --no-prompt   # 또는 python -m ops deploy console --provision
       ```
-      프로비저닝 전에 azd 환경의 이미지 값과 실행 중 리비전 이미지가 같은지 확인합니다. `az containerapp update`로만 바꾼 값은 프로비저닝이 되돌립니다(2026-11-27 드리프트 기록, `docs/runbook/deploy-history.md`). 프로비저닝은 WAF 허용 IP를 `CONSOLE_IP`로 되돌리므로 3번(IP 허용)은 **마지막 프로비저닝 뒤**에 합니다.
+      프로비저닝 전에 azd 환경의 이미지 값과 실행 중 리비전 이미지가 같은지 확인합니다. `az containerapp update`로만 바꾼 값은 프로비저닝이 되돌립니다(2026-11-27 드리프트 기록, `docs/runbook/deploy-history.md`). 프로비저닝은 WAF 허용 IP를 `CONSOLE_IP`로 되돌리므로(azd 환경 `WAF_IP_FILTER=false`면 규칙을 끈 채로 둠) IP 규칙을 쓸 때는 3번(IP 허용)을 **마지막 프로비저닝 뒤**에 합니다.
    3. 1번 명령으로 새 리비전 값이 `true`인지, 로그인 뒤 `/apply?applicant_id=seller-snackbox-22`의 `Apply` 버튼이 활성인지 확인합니다.
    4. 데모가 끝나고 닫아야 하면 `azd env set USD_ORIGINATION_ENABLED false` 뒤 같은 방법으로 프로비저닝합니다.
-   - 실제 고객 파일럿의 접수 개시는 승인·독립 진입 차단 절차가 붙은 [USD cutover runbook](../runbook/usd-cutover.md)을 따릅니다. 합성 데이터 데모 환경에서는 위 플래그 열기·닫기만 씁니다.
-3. **WAF 허용 IP.** WAF 정책 `waf-amalend`의 사용자 규칙 `allowOperatorOnly`가 허용 IP 밖의 요청을 403으로 막습니다([ADR-011](../adr/ADR-011-appgw-waf-entry.md)). 상태는 `python -m ops waf ip-filter status`. 발표 장소의 공인 IP를 미리 알면 `python -m ops waf ip-filter on --ip <IP>`로 영구 반영합니다(프로비저닝, 실측 약 4분 23초). 당일에 알게 되면 T-30분의 임시 추가를 씁니다. 절차 원문은 [배포 — 운영자 IP가 바뀔 때](../runbook/deploy.md#운영자-ip가-바뀔-때)입니다.
+   - 접수 개시 승인 절차를 적은 [USD cutover runbook](../runbook/usd-cutover.md)은 2026-11-29부터 이력 문서입니다(원화 보관본 삭제). 합성 데이터 데모 환경에서는 위 플래그 열기·닫기만 씁니다.
+3. **WAF 진입 방식 확인.** WAF 정책 `waf-amalend`의 사용자 규칙 `allowOperatorOnly`는 켜져 있으면 허용 IP 밖의 요청을 403으로 막습니다([ADR-011](../adr/ADR-011-appgw-waf-entry.md)). 2026-11 말부터 운영 기록은 이 IP 규칙을 끄고(`Disabled`) 데모 비밀번호 로그인으로 막는 모드를 유지했다고 적습니다(`docs/runbook/deploy-history.md`). 2026-12-20·21 기록에는 WAF 언급이 없으니 `python -m ops waf ip-filter status`로 지금 모드를 확인합니다(azd 환경 값은 `azd env get-value WAF_IP_FILTER`, `false`면 꺼짐). 이 모드는 [ADR-011](../adr/ADR-011-appgw-waf-entry.md)의 "테스트 기간 예외"이고, 구축이 끝나면 `ip-filter on`으로 되돌리는 것이 원칙입니다([배포](../runbook/deploy.md#콘솔-테스트-기간에-ip-규칙-끄기)).
+   - **IP 규칙 꺼짐(데모 비밀번호 모드):** 발표 장소 IP와 상관없이 들어옵니다. IP 작업은 필요 없고 T-30분 2번을 건너뜁니다.
+   - **IP 규칙 켜짐:** 발표 장소의 공인 IP를 미리 알면 `python -m ops waf ip-filter on --ip <IP>`로 영구 반영합니다(프로비저닝, 실측 약 4분 23초). 당일에 알게 되면 T-30분의 임시 추가를 씁니다. 회사 NAT처럼 출구 IP가 바뀌는 곳이면 `python -m ops waf ip-filter off`(데모 비밀번호 모드 전환, Entra 로그인 모드에서는 거부)를 씁니다.
+   - 절차 원문은 [배포 — 운영자 IP가 바뀔 때](../runbook/deploy.md#운영자-ip가-바뀔-때)입니다.
 4. **사전 준비 건 확인·생성.** [fallback의 사전 준비 건](fallback.md#사전-준비-건-usd) 표의 각 건을 콘솔에서 열어 "기대 상태"와 같은지 확인합니다. 특히:
    - O3(`app-20261203-27598c`)·R2(`app-20261203-b91f8b`)가 아직 `Awaiting officer`인지. 결정 없이 대기한 신청은 **7일(`close_hours` 168시간) 뒤 `Closed undecided`(미결 종료)**로 닫혀 결정할 수 없으니, 발표일 7일 안에 만든 건이 아니면 fallback의 방법으로 O3·R1·R2·R3를 다시 만들고 ID를 바꿉니다(2026-11-25\~26 건은 2026-12-03에 닫혔습니다).
    - 사전 대출 L1을 만들고, 재생을 돌려 **추심 제안이 `Awaiting officer approval`(심사역 승인 대기)인 채로 재생이 멈춘** 상태로 둡니다(만드는 법은 fallback 표). 26주 재생은 주마다 최소 3초(`REPLAY_WEEK_SECONDS`)에 에이전트 시간이 더해져 2분 안에 라이브로 보일 수 없습니다. 제안 이유가 "(기본 규칙)" 계열(`Why officer approval`에 `Fallback draft`)이면 모델 한도에 걸린 것이니 L1을 다시 만듭니다.
@@ -59,14 +62,14 @@
 
 ### T-30분
 
-1. App Gateway `Running` 재확인(위 1번 명령). 멈춰 있으면 켜는 6\~10분 동안 [fallback](fallback.md#전체-장애-시)의 녹화본 경로를 준비합니다.
-2. 발표 PC의 공인 IP를 WAF에 임시 추가합니다(1분 안에 반영, 다음 프로비저닝 때 사라짐):
+1. App Gateway `Running` 재확인(위 1번 명령). 밤사이 다시 멈췄으면 3번의 `python -m ops smoke`가 켭니다. 켜는 6\~10분 동안 [fallback](fallback.md#전체-장애-시)의 녹화본 경로를 준비합니다.
+2. (WAF IP 규칙이 켜져 있을 때만) 발표 PC의 공인 IP를 WAF에 임시 추가합니다(1분 안에 반영, 다음 프로비저닝 때 사라짐). 데모 비밀번호 모드면 건너뜁니다:
    ```powershell
    az network application-gateway waf-policy custom-rule match-condition add -g rg-amalend --policy-name waf-amalend -n allowOperatorOnly --match-variables RemoteAddr --operator IPMatch --values <발표 PC 공인 IP>/32 --negate true
    ```
    회사 NAT처럼 출구 IP가 바뀌면 403이 반복되니 IP마다 `/32`를 더합니다.
-3. `python -m ops resume`(Service Bus를 지워 둔 경우만, 약 8분, 2026-12-19 실측 466초. 2026-12-19 전환 뒤에는 pause 상태면 신청·결정·재생이 503(Paused)이라 반드시 먼저 합니다. resume 뒤 콘솔이 응답하지 않으면 `python -m ops deploy console`), `python -m ops smoke` 통과, `python -m ops fault status`가 `source: off`, `policy: off`인지 확인합니다. (`source`가 `flaky`면 사후 재생이 실패합니다.)
-4. 로그인: `azd env get-value CONSOLE_URL`로 콘솔 주소를 확인해 `/login`을 엽니다. `User ID`는 `demo.officer`, `Password`는 `azd env get-value CONSOLE_DEMO_PASSWORD`(컨테이너 앱 `ca-console` 비밀 `console-demo-password`와 같은 값)로 화면 밖에서 붙여 넣습니다. 고객 콘솔(`/apply`, `/borrower`)도 같은 로그인 세션을 씁니다. 자체 서명 인증서 경고가 뜨면 넘깁니다.
+3. `python -m ops resume`(Service Bus를 지워 둔 경우만, 약 8분, 2026-12-19 실측 444초. 2026-12-19 Service Bus·ACA 워커 전환([ADR-014](../adr/ADR-014-servicebus-aca-runtime.md)) 뒤에는 pause 상태면 신청·결정·재생이 503(Paused)이고 smoke의 신청·동의 점검도 실패하므로 반드시 먼저 합니다. resume 뒤 콘솔이 응답하지 않으면 `python -m ops deploy console`), `python -m ops smoke` 통과(멈춘 App Gateway도 여기서 켜짐), `python -m ops fault status`가 `source: off`, `policy: off`인지 확인합니다. (`source`가 `flaky`면 사후 재생이 실패합니다.)
+4. 로그인: `azd env get-value CONSOLE_URL`(App Gateway 주소, `https://<APPGW_FQDN>`)로 콘솔 주소를 확인해 `/login`을 엽니다. 인증서가 자체 서명이라 브라우저 경고가 뜨면 넘깁니다. `User ID`는 `demo.officer`, `Password`는 `azd env get-value CONSOLE_DEMO_PASSWORD`(컨테이너 앱 `ca-console` 비밀 `console-demo-password`와 같은 값)로 화면 밖에서 붙여 넣습니다. 고객 콘솔(`/apply`, `/borrower`)도 같은 로그인 세션을 씁니다(8시간 유지). 2026-12-20(PR #146)부터 로그인 화면은 열 때마다 일회용 토큰을 심으므로, 로그인 화면을 1시간 넘게 열어 두었거나 다른 탭에서 다시 열었으면 "The sign-in form expired."(403)가 납니다. 이때는 `/login`을 새로 열어 다시 넣습니다. 비밀번호를 10분 안에 10번 틀리면 429로 잠시 막힙니다. 로그아웃은 사이드바의 `Sign out` 버튼(`POST /logout`)만 동작합니다.
 5. 발표 언어를 정합니다(기본 영어, 한국어면 `한국어` 클릭 한 번).
 6. 브라우저 탭을 이 순서로 엽니다:
 
@@ -84,6 +87,11 @@
 7. 탭 5의 O3가 아직 `Awaiting officer`, 탭 6의 추심 제안이 아직 `Awaiting officer approval`, 탭 7에 `Sent by agent (auto, pre-approved script)`, 탭 8이 `Complete`인지 봅니다.
 8. 현재 시각이 08:00\~21:00(KST) 밖이면 S3의 발송 결과가 `Deferred`(`Outside contact hours`)로 끝난다는 것을 알고 대사를 준비합니다.
 9. 라이브 신청 ID를 적을 메모를 준비합니다.
+
+### 데모 뒤
+
+1. 같은 날 데모·녹화가 더 없으면 App Gateway를 다시 멈춥니다: `az network application-gateway stop -g rg-amalend -n agw-amalend`(30일 실측 약 $195로 `rg-amalend`에서 가장 큰 항목, [운영](../runbook/operate.md)). 콘솔 주소가 닫히고, 다음에는 `python -m ops smoke`가 다시 켭니다.
+2. WAF IP 규칙에 임시 IP를 더했다면 다음 프로비저닝이 `CONSOLE_IP`로 되돌립니다. 장애 주입을 켰다면 `python -m ops fault status`가 `source: off`, `policy: off`인지 확인합니다.
 
 ## S1 · 0:00\~0:15 고객 신청 (15초, 라이브)
 
@@ -163,7 +171,7 @@
 - **AI 게이트웨이**([ADR-010](../adr/ADR-010-ai-gateway.md)): "모든 에이전트의 모델 호출은 API Management 게이트웨이를 지납니다. 에이전트마다 분당 토큰 한도가 있고, 프롬프트 인젝션은 콘텐츠 안전 검사가 막습니다."
   - 에이전트별 토큰: Log Analytics AppMetrics의 `Total Tokens`를 `Properties.agent`로 나눠 1분 합계를 봅니다.
   - 429·403 재현: `python -m ops gateway probe --mode throttle`(토큰 한도 429)와 `--mode unsafe`(콘텐츠 차단 403)를 미리 돌려 `eval/reports/<실행>/probe.json`을 보여 줍니다. 기존 실행은 `eval/reports/job-eval-5zu5jnw`(`ok → rate_limited`)와 `eval/reports/job-eval-aw9qy70`(APIM 403)입니다.
-  - 신청 상세의 `AI gateway` 줄에 `Content blocked · <단계>` 배지가 있으면 그 단계 호출이 콘텐츠 안전(403)에 막힌 것입니다. 429는 배지가 없고 게이트웨이 로그(`ApiManagementGatewayLogs`)에서 봅니다. 데모를 계속해야 하면 `azd env set AI_GATEWAY_ROUTING false` → `azd provision --no-prompt`로 게이트웨이를 우회합니다([배포](../runbook/deploy.md#ai-게이트웨이-켜기끄기)). 프로비저닝 뒤에는 WAF 임시 IP를 다시 넣습니다.
+  - 신청 상세의 `AI gateway` 줄에 `Content blocked · <단계>` 배지가 있으면 그 단계 호출이 콘텐츠 안전(403)에 막힌 것입니다. 429는 배지가 없고 게이트웨이 로그(`ApiManagementGatewayLogs`)에서 봅니다. 데모를 계속해야 하면 `azd env set AI_GATEWAY_ROUTING false` → `azd provision --no-prompt`로 게이트웨이를 우회합니다([배포](../runbook/deploy.md#ai-게이트웨이-켜기끄기)). 프로비저닝 뒤에는 WAF IP 규칙이 켜져 있으면 임시 IP를 다시 넣습니다.
 
 ## 이력
 
@@ -173,3 +181,4 @@
 - 2026-12-02: 추심 단계 자율과 동의 목적 종료([ADR-013](../adr/ADR-013-agent-autonomy-mapping.md)). S3 카드에 `Why officer approval` 줄, S4에 거절 건 예정 삭제일(보조)을 더했습니다.
 - 2026-12-02: 자동 발송 장면 S3b(사전 대출 A1, `seller-petcare-16` `missed_debit` 시나리오)를 더하고 S1·S2·S3를 줄였습니다. 먼저 밝힐 한계, L1·A1 준비 전후 재생·평가 금지를 더했습니다.
 - 2026-12-03: 사전 건을 다시 만들었습니다(O3·R1·R2·R3, L1·A1·P). 미결 신청 7일 자동 종료, L1 준비 중 9주차 고객 응답 대기(셀프 상환 플랜)를 적었습니다.
+- 2026-12-21: 콘솔 접속 절차를 현행화했습니다. App Gateway는 데모 사이 멈춰 두고(`ops smoke`가 켬, 데모 뒤 다시 정지), WAF는 `ip-filter status`로 모드를 확인해 데모 비밀번호 모드면 IP 작업을 건너뜁니다. 로그인 CSRF·시도 제한·`POST /logout`(PR #146)과 Service Bus·ACA 워커 런타임의 pause 영향을 적었습니다. 사전 건 ID는 2026-12-03 그대로이며 발표 전날 다시 확인합니다.
