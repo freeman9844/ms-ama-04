@@ -21,6 +21,8 @@ FAULT_MODES = ("none", "unavailable")
 def create_app(fault: str = "none") -> FastAPI:
     if fault not in FAULT_MODES:
         raise ValueError(f"FAULT_MODE: {fault}")
+    # 규칙 저장소 환경 변수 설정 실수는 기동 시점에 ValueError로 드러나게 한다.
+    default_store()
     app = FastAPI(title="Policy Engine")
 
     if fault == "unavailable":

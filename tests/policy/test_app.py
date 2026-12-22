@@ -127,6 +127,15 @@ def test_unknown_fault_mode_is_rejected():
         create_app(fault="weird")
 
 
+@pytest.mark.parametrize("name", ["RULES_APPCONFIG_ENDPOINT", "RULES_BLOB_CONTAINER_URL"])
+def test_half_configured_rules_store_fails_app_creation(monkeypatch, name):
+    for var in ("RULES_APPCONFIG_ENDPOINT", "RULES_BLOB_CONTAINER_URL"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv(name, "https://example.invalid")
+    with pytest.raises(ValueError, match="must be set together"):
+        create_app()
+
+
 def test_main_reads_fault_mode(monkeypatch):
     monkeypatch.setenv("FAULT_MODE", "unavailable")
     monkeypatch.delenv("APPLICATIONINSIGHTS_CONNECTION_STRING", raising=False)
