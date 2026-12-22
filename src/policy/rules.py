@@ -180,7 +180,8 @@ def is_usd_rules(version: object) -> bool:
 def current_usd_rules(product_version: str) -> UsdRuleSet:
     """USD 상품 버전의 현행 규칙. 모르는 상품 버전이거나 USD 규정이 아니면 ValueError.
 
-    규칙 저장소를 읽지 못하면 `RulesUnavailable`, 내용이 게시 해시와 다르면 `RulesIntegrityError`가 날 수 있다.
+    규칙 저장소를 읽지 못하면 `RulesUnavailable`이 난다. 내용이 게시 해시와 다르면 경고 로그를 남기고 그 규칙을 쓰지 않으므로
+    (`RulesIntegrityError`를 올리지 않는다) 마지막 정상본이 있으면 그것을, 없으면 `RulesUnavailable`로 끝난다.
     """
     from policy.store import default_store
 

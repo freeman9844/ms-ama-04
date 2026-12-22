@@ -109,8 +109,10 @@ def usd_baseline(uw):
 
 
 def _monitor_specs(policy: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """The decision's own monitors. A decision saved before `monitor_basis` existed gets them from its rules version."""
-    if "monitor_basis" in policy:
+    """The decision's own monitors. A decision saved before `monitor_basis` existed (or saved empty by an older policy
+    image while substitutions were applied) gets them from its rules version."""
+    substitutions = policy.get("applied_substitutions") or ()
+    if "monitor_basis" in policy and (policy["monitor_basis"] or not substitutions):
         return list(policy["monitor_basis"] or ())
     from policy.rules import rules_for_version
 
@@ -118,8 +120,7 @@ def _monitor_specs(policy: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     if rules is None:
         return []
     monitors = {s.code: s.monitor for s in rules.substitutions if s.monitor}
-    return [{"code": code, **monitors[code].model_dump()}
-            for code in policy.get("applied_substitutions") or () if code in monitors]
+    return [{"code": code, **monitors[code].model_dump()} for code in substitutions if code in monitors]
 
 
 def approval_basis(policy: Mapping[str, Any], features: Mapping[str, Any]) -> list[dict]:

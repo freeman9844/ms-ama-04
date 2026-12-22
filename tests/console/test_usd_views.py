@@ -1197,6 +1197,21 @@ def test_v2_change_names_new_marketplace_risk():
     assert "Marketplace cancel rate 13.0% · Threshold above 8.0%" in policy
 
 
+def test_policy_tab_renders_without_rules_when_store_is_unavailable(monkeypatch):
+    from policy.store import RuleStore, RulesUnavailable
+
+    deps = _v2_bakery(cash_buffer_days=6.0, pg_reconciliation_ratio=1.0, pg_cash_conversion_days=6.0,
+                      pg_top_platform_share=0.6, mkt_tenure_months=30)
+
+    def down(self, version):
+        raise RulesUnavailable("down")
+
+    monkeypatch.setattr(RuleStore, "for_version", down)
+    policy = detail_panels(page_for(deps, "en"))["tab-policy"]
+    assert "Why the decision changed" not in policy
+    assert "usd-v2" in policy
+
+
 def test_v2_change_explains_settlement_limit():
     deps = _v2_bakery(avg_monthly_inflow_cents=200_000, requested_amount_cents=800_000,
                       mkt_pending_settlement_cents=1_000_000)

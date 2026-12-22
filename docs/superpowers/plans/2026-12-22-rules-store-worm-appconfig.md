@@ -440,7 +440,7 @@ def test_main_dispatches_ops_task(monkeypatch):
   - `ops.rules.preflight(version: str, *, git: Callable[[list[str]], str], rulesets_dir: Path = RULESETS_DIR) -> None` — `git status --porcelain` 비어 있음, `git merge-base --is-ancestor HEAD origin/main` 성공, 로컬 해시 = `published_hashes()[version]`. 실패 시 `OpsError`(한국어 메시지).
   - `ops.rules.publish(runner, version: str, current: str | None, *, sleep=time.sleep, git=...) -> dict` / `ops.rules.status(runner, *, sleep=time.sleep) -> dict` — `RULES_JOB_NAME`이 env에 없으면 `OpsError("azd 환경에 RULES_JOB_NAME이 없습니다…")`. overrides: publish `{"OPS_TASK":"rules-publish","RULES_VERSION":v}` + `current`면 `"RULES_CURRENT_PRODUCT"`; status `{"OPS_TASK":"rules-status"}`. `RULESRESULT` 줄의 JSON을 반환, `error` 키가 있으면 `OpsError`.
   - CLI: `python -m ops rules publish <version> [--current <product_version>]`, `python -m ops rules status` — 결과 JSON을 들여쓰기 출력.
-  - `teardown`: RG 삭제 전 `RULES_STORE_NAME`이 있으면 `az storage container immutability-policy show --account-name <n> --container-name rulesets --auth-mode login`으로 etag를 얻어 `... delete --if-match <etag>`(not-found 무시). 끝에서 `set_env(runner, "RULES_STORE_ENABLED", "false")`.
+  - `teardown`: RG 삭제 전 `RULES_STORE_NAME`이 있으면 `az storage container immutability-policy show --account-name <n> --container-name rulesets -g <AZURE_RESOURCE_GROUP>`으로 etag를 얻어 `... delete --if-match <etag>`(not-found 무시). 끝에서 `set_env(runner, "RULES_STORE_ENABLED", "false")`.
 
 - [ ] **Step 1: 실패 테스트 작성**
 

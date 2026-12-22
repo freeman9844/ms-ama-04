@@ -492,9 +492,24 @@ def test_teardown_drops_unlocked_rules_policy_before_group_and_resets_flag(fake_
     call = runner.calls[delete]
     assert call[call.index("--account-name") + 1] == "strulx"
     assert call[call.index("--container-name") + 1] == "rulesets"
-    assert call[call.index("--auth-mode") + 1] == "login"
+    assert call[call.index("-g") + 1] == "rg-amalend"
     assert call[call.index("--if-match") + 1] == '"0x8D"'
+    # immutability-policy는 관리 평면 명령이라 --auth-mode를 받지 않는다(실제 CLI는 exit 2).
+    for cmd in (runner.calls[show], call):
+        assert "--auth-mode" not in cmd
+    assert runner.calls[show][runner.calls[show].index("-g") + 1] == "rg-amalend"
     assert runner.env["RULES_STORE_ENABLED"] == "false"
+
+
+@pytest.mark.parametrize("shown", ["", "{}", '{"etag": null}', '{"etag": ""}'])
+def test_teardown_skips_delete_when_policy_show_has_no_etag(fake_runner, shown):
+    runner = (fake_runner({**ENV, "RULES_STORE_NAME": "strulx"})
+              .on("az", "rest", "--method", "get", results=[NOT_FOUND])
+              .on("az", "storage", "container", "immutability-policy", "show", results=[shown]))
+    teardown(runner, "rg-amalend", sleep=lambda s: None)
+    assert len(runner.commands("az", "storage", "container", "immutability-policy", "show")) == 1
+    assert runner.commands("az", "storage", "container", "immutability-policy", "delete") == []
+    assert len(runner.commands("az", "group", "delete")) == 1
 
 
 def test_teardown_tolerates_missing_rules_policy(fake_runner):

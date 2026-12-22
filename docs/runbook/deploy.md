@@ -305,8 +305,9 @@ WORM은 처음에 **unlocked**(시간 기반 보존 1,825일)로 둡니다. 잠�
 
 ```powershell
 $acct = azd env get-value RULES_STORE_NAME
-$etag = az storage container immutability-policy show --account-name $acct --container-name rulesets --auth-mode login --query etag -o tsv
-az storage container immutability-policy lock --account-name $acct --container-name rulesets --auth-mode login --if-match $etag
+$rg = azd env get-value AZURE_RESOURCE_GROUP
+$etag = az storage container immutability-policy show --account-name $acct --container-name rulesets -g $rg --query etag -o tsv
+az storage container immutability-policy lock --account-name $acct --container-name rulesets -g $rg --if-match $etag
 azd env set RULES_WORM_LOCKED true
 ```
 

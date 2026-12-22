@@ -316,18 +316,18 @@ def _remove_sre(runner: Runner, az: Runner, env: dict[str, str], sleep: Callable
 def _drop_rules_policy(az: Runner, env: dict[str, str]) -> None:
     """규칙 컨테이너의 unlocked 보존 정책을 지운다. 정책이 있으면 블롭이 삭제되지 않아 RG 삭제가 막힌다.
 
+    관리 평면 명령이라 --auth-mode를 받지 않고 -g로 계정을 찾는다.
     locked 정책은 지울 수 없어 오류가 그대로 올라온다(runbook: 보존 기간이 끝난 뒤에야 삭제 가능).
     """
     account = env.get("RULES_STORE_NAME")
     if not account:
         return
-    base = ["--account-name", account, "--container-name", RULES_CONTAINER]
+    base = ["--account-name", account, "--container-name", RULES_CONTAINER,
+            "-g", env["AZURE_RESOURCE_GROUP"]]
     try:
-        etag = json.loads(az(["az", "storage", "container", "immutability-policy", "show", *base,
-                              "--auth-mode", "login"]) or "{}").get("etag")
+        etag = json.loads(az(["az", "storage", "container", "immutability-policy", "show", *base]) or "{}").get("etag")
         if etag:
-            az(["az", "storage", "container", "immutability-policy", "delete", *base, "--auth-mode", "login",
-                "--if-match", etag])
+            az(["az", "storage", "container", "immutability-policy", "delete", *base, "--if-match", etag])
     except OpsError as err:
         if not is_not_found(err):
             raise

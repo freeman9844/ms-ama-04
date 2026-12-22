@@ -144,7 +144,7 @@ class RuleStore:
             return {"source": self.source.name, "stale": any(c.stale for c in self._current.values())}
 
     def for_version(self, version: object) -> UsdRuleSet | None:
-        """규정 버전의 규칙. 모르는 버전·형식 오류·무결성 불일치면 None, 저장소 통신 실패면 RulesUnavailable."""
+        """규정 버전의 규칙. 모르는 버전·형식 오류·무결성 불일치(경고 로그만 남김)면 None, 저장소 통신 실패면 RulesUnavailable."""
         loaded = self._load(version)
         return loaded[0] if loaded else None
 

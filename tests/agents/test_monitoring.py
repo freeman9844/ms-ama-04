@@ -119,6 +119,23 @@ def test_approval_basis_falls_back_to_rules_version():
     assert approval_basis({"rules_version": "usd-v1", "applied_substitutions": ["S001"]}, {}) == []
 
 
+def test_approval_basis_empty_stored_basis_with_substitutions_falls_back_to_rules():
+    from agents.usd_monitoring import approval_basis
+
+    # 전환 창(옛 policy 응답)이나 policy 롤백 중 저장된 `monitor_basis: []`
+    stored = {"rules_version": "usd-v2", "applied_substitutions": ["S003", "S005"], "monitor_basis": []}
+    assert [(b["code"], b["floor"]) for b in approval_basis(stored, {"pg_reconciliation_ratio": .99})] == [
+        ("S003", 0.95), ("S005", 0.90)]
+
+
+def test_approval_basis_empty_stored_basis_without_substitutions_stays_empty():
+    from agents.usd_monitoring import approval_basis
+
+    for subs in ([], None):
+        policy = {"rules_version": "usd-v2", "monitor_basis": [], "applied_substitutions": subs}
+        assert approval_basis(policy, {"pg_reconciliation_ratio": .99}) == []
+
+
 def test_basis_breach_signal_cites_stored_metric():
     from agents.usd_monitoring import signal_list
 
