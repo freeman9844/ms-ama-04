@@ -19,6 +19,8 @@ _chat_log.addHandler(logging.StreamHandler(sys.stdout))
 _translate_log = logging.getLogger("console.translate")
 _translate_log.setLevel(logging.INFO)
 _translate_log.addHandler(logging.StreamHandler(sys.stdout))
+# 규정 해설 검색의 manual_retrieval 이벤트는 `console` 로거의 OTel 핸들러로 App Insights에 간다. INFO만 열면 된다.
+logging.getLogger("console.manual").setLevel(logging.INFO)
 
 app = create_app(build_deps())
 

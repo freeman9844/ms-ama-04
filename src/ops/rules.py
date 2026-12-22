@@ -1,6 +1,7 @@
-"""규칙셋 게시·상태 명령: job-rules(OPS_TASK=rules-publish|rules-status)를 시작해 결과 한 줄을 읽는다.
+"""규칙셋·해설 게시·상태 명령: job-rules(OPS_TASK=rules-publish|rules-manual|rules-index|rules-status)를 시작해
+결과 한 줄을 읽는다.
 
-운영자 PC에서는 게시 전 편의 검사(preflight)만 하고, 신뢰 경계는 Job이 이미지 동봉 YAML만 올리는 데 있다.
+운영자 PC에서는 게시 전 편의 검사(preflight)만 하고, 신뢰 경계는 Job이 이미지 동봉 YAML·해설만 올리는 데 있다.
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from pathlib import Path
 from ops.azcli import OpsError, Runner, subprocess_runner, subscription_runner
 from ops.azdenv import get_env
 from ops.jobs import log_hint, result_line, start_job, wait_status
+from policy.manual import MANUALS_DIR, manual_published, read_manual
 from policy.rules import RULESETS_DIR, rules_sha256
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,10 +26,7 @@ def _git(args: list[str]) -> str:
     return subprocess_runner(["git", "-C", str(ROOT), *args])
 
 
-def preflight(version: str, *, git: Callable[[list[str]], str] = _git, rulesets_dir: Path = RULESETS_DIR) -> None:
-    """실수를 일찍 잡는 검사: 작업 트리가 깨끗하고, HEAD가 origin/main에 있고, 로컬 YAML 해시가 published.json과 같다."""
-    if not _VERSION_RE.fullmatch(version):
-        raise OpsError(f"규칙 버전 형식이 아닙니다: {version!r} (예: usd-v2)")
+def _git_ready(git: Callable[[list[str]], str]) -> None:
     if git(["status", "--porcelain", "--untracked-files=no"]).strip():
         raise OpsError("작업 트리에 커밋하지 않은 변경이 있습니다. 커밋하거나 정리한 뒤 다시 실행하세요.")
     try:
@@ -35,6 +34,23 @@ def preflight(version: str, *, git: Callable[[list[str]], str] = _git, rulesets_
     except OpsError as err:
         raise OpsError("HEAD가 origin/main에 없습니다. 병합·푸시한 커밋에서 실행하세요"
                        "(origin/main이 오래됐다면 `git fetch origin main` 후 다시 실행).") from err
+
+
+def _check_manual(version: str, published: dict[str, dict], manuals_dir: Path) -> None:
+    if not (manuals_dir / f"{version}.md").is_file():
+        raise OpsError(f"{version}.md가 {manuals_dir}에 없습니다.")
+    expected = published[version]["sha256"]
+    actual = rules_sha256(read_manual(version, manuals_dir))
+    if actual != expected:
+        raise OpsError(f"{version}.md의 sha256({actual})이 manuals/published.json({expected})과 다릅니다.")
+
+
+def preflight(version: str, *, git: Callable[[list[str]], str] = _git, rulesets_dir: Path = RULESETS_DIR,
+              manuals_dir: Path = MANUALS_DIR) -> None:
+    """실수를 일찍 잡는 검사: 작업 트리가 깨끗하고, HEAD가 origin/main에 있고, 로컬 YAML·해설 해시가 published.json과 같다."""
+    if not _VERSION_RE.fullmatch(version):
+        raise OpsError(f"규칙 버전 형식이 아닙니다: {version!r} (예: usd-v2)")
+    _git_ready(git)
     path = rulesets_dir / f"{version}.yaml"
     if not path.is_file():
         raise OpsError(f"{path.name}이 {rulesets_dir}에 없습니다.")
@@ -42,6 +58,18 @@ def preflight(version: str, *, git: Callable[[list[str]], str] = _git, rulesets_
     actual = rules_sha256(path.read_bytes())
     if actual != expected:
         raise OpsError(f"{path.name}의 sha256({actual})이 published.json({expected})과 다릅니다.")
+    published = manual_published(manuals_dir)
+    if version in published:
+        _check_manual(version, published, manuals_dir)
+
+
+def preflight_manual(version: str, *, git: Callable[[list[str]], str] = _git, manuals_dir: Path = MANUALS_DIR) -> None:
+    """해설만 게시하기 전의 검사: git 상태와 해설 해시를 본다."""
+    _git_ready(git)
+    published = manual_published(manuals_dir)
+    if version not in published:
+        raise OpsError(f"{version!r}의 해설이 manuals/published.json에 없습니다.")
+    _check_manual(version, published, manuals_dir)
 
 
 def _run(runner: Runner, overrides: dict[str, str], *, sleep: Callable[[float], None], poll_wait: float = 15,
@@ -84,6 +112,18 @@ def publish(runner: Runner, version: str, current: str | None, *, sleep: Callabl
     if current:
         overrides["RULES_CURRENT_PRODUCT"] = current
     return _run(runner, overrides, sleep=sleep, **job_kw)
+
+
+def manual(runner: Runner, version: str, *, sleep: Callable[[float], None] = time.sleep,
+           git: Callable[[list[str]], str] = _git, **job_kw) -> dict:
+    """해설만 Blob(WORM)에 게시하고 색인한다. 규칙 Blob과 포인터는 건드리지 않는다."""
+    preflight_manual(version, git=git)
+    return _run(runner, {"OPS_TASK": "rules-manual", "RULES_VERSION": version}, sleep=sleep, **job_kw)
+
+
+def index(runner: Runner, version: str, *, sleep: Callable[[float], None] = time.sleep, **job_kw) -> dict:
+    """WORM Blob에서 해설을 다시 색인한다. 로컬 원문을 올리지 않으므로 git 검사는 하지 않는다."""
+    return _run(runner, {"OPS_TASK": "rules-index", "RULES_VERSION": version}, sleep=sleep, **job_kw)
 
 
 def status(runner: Runner, *, sleep: Callable[[float], None] = time.sleep, **job_kw) -> dict:

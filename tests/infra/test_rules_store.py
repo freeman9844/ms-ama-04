@@ -97,7 +97,10 @@ def test_rules_identity_grants(closed):
         if found:
             grants[module["name"]] = {a or b for a, b in found}
     # App Configuration Owner는 appconfig 모듈 안에서 줍니다(위 테스트).
-    assert grants == {"storage-rules": {"blobContributor"}, "acr": {"acrPull"}, "monitoring": {"metricsPublisher"}}
+    assert grants == {"storage-rules": {"blobContributor"}, "acr": {"acrPull"}, "monitoring": {"metricsPublisher"},
+                      # 정책 해설 색인(tests/infra/test_manual_search.py)
+                      "search": {"searchIndexContributor", "searchServiceContributor"},
+                      "foundry-account": {"openAiUser"}}
     names = {r["name"] for r in closed.of_type("Microsoft.ManagedIdentity/userAssignedIdentities")}
     assert "id-rules-amatest" in names
 

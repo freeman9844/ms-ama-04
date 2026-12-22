@@ -146,12 +146,22 @@ var role = {
   acrPush: '8311e382-0749-4cb8-b61a-304f252e45ec'
   metricsPublisher: '3913510d-42f4-4e42-8a64-420c390055eb'
   monitoringReader: '43d0d8ad-25c7-4714-9337-8ba259a9fe05'
+  searchIndexReader: '1407120a-92aa-4202-b7e9-c0e197c71c8f'
+  searchIndexContributor: '8ebe5a00-799e-43f5-93ac-243d3dce84a7'
+  searchServiceContributor: '7ca78c08-252a-4471-8644-bb5ff32d4ba0'
 }
 var sp = 'ServicePrincipal'
 var hasOperator = !empty(operatorPrincipalId)
 var evalReportsContainer = 'eval-reports'
 // 분석 에이전트 모델. 운영(ANALYST_MODEL)과 평가 full 구성(EVAL_FULL_MODEL)이 같은 값을 써야 기준선이 맞으므로 한 곳에서 바꿉니다.
 var analystModel = 'gpt-5.6-sol'
+// 정책 해설 검색(agents.manual_search). 콘솔(읽기)과 job-rules(색인)만 받습니다.
+var manualEnv = [
+  { name: 'MANUAL_SEARCH_ENDPOINT', value: 'https://${names.search}.search.windows.net' }
+  { name: 'MANUAL_INDEX', value: 'policy-manual' }
+  { name: 'EMBEDDING_DEPLOYMENT', value: 'text-embedding-3-small' }
+  { name: 'EMBEDDING_ENDPOINT', value: 'https://${names.ais}.openai.azure.com' }
+]
 
 // ── 네트워크와 Private DNS (T1) ─────────────────────────────────────────
 module network 'modules/network.bicep' = {
@@ -425,6 +435,12 @@ module search 'modules/search.bicep' = {
     tags: tags
     peSubnetId: subnetId['snet-pe']
     zoneId: zoneId['privatelink.search.windows.net']
+    // 해설 인덱스: 앱 ID 중에서는 id-rules만 만들고 쓰며 콘솔은 읽기만. Foundry 프로젝트 MI도 쓰기 가능(modules/foundry/roles-pre.bicep).
+    roleAssignments: [
+      { principalId: identities.outputs.rulesPrincipalId, roleId: role.searchIndexContributor, principalType: sp }
+      { principalId: identities.outputs.rulesPrincipalId, roleId: role.searchServiceContributor, principalType: sp }
+      { principalId: identities.outputs.consolePrincipalId, roleId: role.searchIndexReader, principalType: sp }
+    ]
   }
 }
 
@@ -458,6 +474,8 @@ module aiAccount 'modules/foundry/account.bicep' = {
       { principalId: identities.outputs.evalPrincipalId, roleId: role.openAiUser, principalType: sp }
       { principalId: identities.outputs.consolePrincipalId, roleId: role.foundryUser, principalType: sp }
       { principalId: identities.outputs.consolePrincipalId, roleId: role.openAiUser, principalType: sp }
+      // 해설 색인의 임베딩 호출
+      { principalId: identities.outputs.rulesPrincipalId, roleId: role.openAiUser, principalType: sp }
     ], hasOperator ? [
       { principalId: operatorPrincipalId, roleId: role.foundryUser, principalType: 'User' }
       { principalId: operatorPrincipalId, roleId: role.openAiUser, principalType: 'User' }
@@ -831,7 +849,7 @@ module caConsole 'modules/container-app.bicep' = {
       { name: 'MONITOR_APPI_ID', value: monitoring.outputs.appiId }
       { name: 'MONITOR_WORKBOOK_ID', value: opsInsights.outputs.workbookId }
       { name: 'MONITOR_APIM_ID', value: resourceId('Microsoft.ApiManagement/service', names.apim) }
-    ], consoleAuthEnabled ? [] : [
+    ], manualEnv, consoleAuthEnabled ? [] : [
       { name: 'CONSOLE_AUTH_MODE', value: 'demo' }
       { name: 'CONSOLE_DEMO_ROLE', value: consoleDemoRole }
       // 데모 장면용 로그인 화면(/login). 인증이 아니며 접근 차단은 WAF 운영자 IP 규칙입니다(ADR-007).
@@ -923,7 +941,7 @@ module smokeJob 'modules/smoke-job.bicep' = {
       // 드레인(R16) 중에는 smoke도 생산자이므로 버스 송신 검사를 건너뜁니다.
       servicebus_host: producerBus ? serviceBusFqdn : ''
       servicebus_topic: 'flow.updated'
-      chat_models: map(filter(modelDeployments, m => m.format == 'OpenAI'), m => m.name)
+      chat_models: map(filter(modelDeployments, m => m.format == 'OpenAI' && !(m.?embedding ?? false)), m => m.name)
       agent_model: 'gpt-5.6-luna'
       private_hosts: smokePrivateHosts
       cosmos_database: cosmos.outputs.databaseName
@@ -1044,7 +1062,7 @@ module rulesJob 'modules/eval-job.bicep' = {
     containerName: 'rules'
     command: [ '/opt/venv/bin/python', '-m', 'opsjob' ]
     replicaTimeout: 600
-    envVars: [
+    envVars: concat([
       { name: 'OPS_TASK', value: 'rules-status' }
       { name: 'RULES_APPCONFIG_ENDPOINT', value: appConfigEndpoint }
       { name: 'RULES_BLOB_CONTAINER_URL', value: rulesBlobContainerUrl }
@@ -1052,7 +1070,7 @@ module rulesJob 'modules/eval-job.bicep' = {
       { name: 'RULES_SOURCE_IMAGE', value: evalImage }
       { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
       { name: 'OTEL_SERVICE_NAME', value: 'rules' }
-    ]
+    ], manualEnv)
   }
   dependsOn: [ stRules, appConfig ]
 }

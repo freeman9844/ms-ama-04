@@ -129,6 +129,9 @@ class FakeAzure:
         elif "rank" in question and payload["facts"]["marketplace.truncated"]["value"]:
             answer = "The platform list is incomplete, so a full ranking is not possible."
             paths = ["marketplace.truncated"]
+        elif "rule r108" in question:
+            section = "verify" if "verify" in question else "purpose"
+            answer = f"The policy manual explains this: [[e:manual.R108.{section}]]."
         else:
             answer = "The requested amount is [[e:application.requested_amount_cents]]."
             if "term" in question:

@@ -121,6 +121,54 @@ def test_status_starts_status_task(fake_runner, started):
     assert _started_env(started)["OPS_TASK"] == "rules-status"
 
 
+def test_manual_starts_manual_task(fake_runner, started):
+    payload = {"version": VERSION, "documents": 3}
+    out = rules.manual(_runner(fake_runner, payload), VERSION, sleep=lambda s: None, git=fake_git())
+    assert out == payload
+    assert _started_env(started) == {"OPS_MODE": "x", "OPS_TASK": "rules-manual", "RULES_VERSION": VERSION}
+
+
+@pytest.mark.parametrize("command", [
+    lambda runner: rules.manual(runner, VERSION, sleep=lambda s: None, git=fake_git()),
+    lambda runner: rules.publish(runner, VERSION, None, sleep=lambda s: None, git=fake_git()),
+], ids=["manual", "publish"])
+def test_manual_hash_mismatch_never_starts_job(fake_runner, monkeypatch, command):
+    monkeypatch.setattr("ops.rules.read_manual", lambda version, manuals_dir: b"edited")
+    runner = _runner(fake_runner, {"version": VERSION})
+    with pytest.raises(OpsError, match=f"{VERSION}.md의 sha256"):
+        command(runner)
+    assert runner.commands("az") == []
+
+
+def test_preflight_manual_checks_git():
+    with pytest.raises(OpsError, match="작업 트리"):
+        rules.preflight_manual(VERSION, git=fake_git(status=" M x"))
+    with pytest.raises(OpsError, match="origin/main"):
+        rules.preflight_manual(VERSION, git=fake_git(on_main=False))
+
+
+def test_manual_is_required_only_by_preflight_manual(tmp_path):
+    (tmp_path / "published.json").write_text("{}", encoding="utf-8")
+    rules.preflight(VERSION, git=fake_git(), manuals_dir=tmp_path)
+    with pytest.raises(OpsError, match="해설"):
+        rules.preflight_manual(VERSION, git=fake_git(), manuals_dir=tmp_path)
+
+
+def test_preflight_manual_rejects_missing_source(tmp_path):
+    (tmp_path / "published.json").write_text(json.dumps({VERSION: {"revision": 1, "sha256": "0"}}), encoding="utf-8")
+    with pytest.raises(OpsError, match=f"{VERSION}.md"):
+        rules.preflight_manual(VERSION, git=fake_git(), manuals_dir=tmp_path)
+
+
+def test_index_starts_index_task_without_git(fake_runner, started, monkeypatch):
+    def no_git(args):
+        raise AssertionError(f"git을 부르면 안 됩니다: {args}")
+
+    monkeypatch.setattr("ops.rules.subprocess_runner", no_git)
+    rules.index(_runner(fake_runner, {"version": VERSION}), VERSION, sleep=lambda s: None)
+    assert _started_env(started) == {"OPS_MODE": "x", "OPS_TASK": "rules-index", "RULES_VERSION": VERSION}
+
+
 def test_requires_rules_job_in_azd_env(fake_runner):
     runner = fake_runner({k: v for k, v in ENV.items() if k != "RULES_JOB_NAME"})
     with pytest.raises(OpsError, match="RULES_JOB_NAME"):
@@ -144,6 +192,14 @@ def test_cli_parses_rules_commands():
     args = cli.build_parser().parse_args(["rules", "publish", "usd-v3", "--current", "usd-v1"])
     assert (args.version, args.current) == ("usd-v3", "usd-v1")
     assert cli.build_parser().parse_args(["rules", "status"]).action == "status"
+
+
+@pytest.mark.parametrize("action", ["manual", "index"])
+def test_cli_routes_manual_commands(monkeypatch, action):
+    monkeypatch.setattr(f"ops.rules.{action}", lambda runner, version, **kw: {"ran": action, "version": version})
+    out = io.StringIO()
+    assert cli.main(["rules", action, "usd-v2"], runner=lambda *a, **k: "", out=out) == 0
+    assert json.loads(out.getvalue()) == {"ran": action, "version": "usd-v2"}
 
 
 def test_cli_prints_result_as_indented_json(monkeypatch):

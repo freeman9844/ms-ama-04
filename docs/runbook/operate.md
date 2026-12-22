@@ -67,6 +67,19 @@ azd 환경에 이전 `AI_ACCOUNT_NAME`이 남아 있어, `ops window/pause/resum
 - 콘솔 관문은 `src/ops/console_gate.py`가 확인합니다(운영자 IP가 `CONSOLE_IP`와 다르면 403. WAF IP 규칙을 끈 데모 비밀번호 모드에서는 로그인 화면이 열림).
 - 실패 원인별 대응은 [troubleshooting](troubleshooting.md)을 봅니다.
 
+## 규칙·규정 해설 게시
+
+VNet 안 `job-rules`가 실행합니다. eval 이미지에 든 원문만 올리므로 원문을 바꿨으면 먼저 `python -m ops deploy eval`을 합니다.
+
+| 명령 | 용도 |
+|------|------|
+| `python -m ops rules publish <version> [--current <product_version>]` | 규칙 게시. `MANUAL_SEARCH_ENDPOINT`가 있으면 해설도 WORM에 올리고 색인합니다. 포인터를 옮긴 뒤 해설 단계가 실패하면 게시 결과를 출력한 뒤 종료 코드 1로 끝나고 오류에 포인터 변경 내용이 담깁니다 |
+| `python -m ops rules manual <version>` | 해설만 개정 게시·색인(`published.json`의 `revision`·해시를 PR로 먼저 올림). 규칙 Blob·포인터는 건드리지 않습니다 |
+| `python -m ops rules index <version>` | 인덱스를 잃었거나 어긋났을 때 WORM의 현재 개정 Blob에서 다시 색인합니다(Blob은 쓰지 않음) |
+| `python -m ops rules status` | 규칙은 카탈로그와 `published.json` 해시만 비교하고(Blob·포인터는 목록 출력), 해설은 Blob·개정·문서 수(코드 수 × 3)를 비교해 `drift`에 보고합니다. 해설 점검이 실패하면 `manual.error`에 담고 규칙 상태는 그대로 출력합니다 |
+
+`publish`와 `manual`의 사전 점검은 추적 변경 없음·HEAD ⊆ `origin/main`·로컬 해시와 `published.json` 일치입니다. 해설 검색이 어긋나도 판정과 채팅은 막히지 않습니다(해설 없이 답하고 `officer_chat manual_unavailable` 로그). 처음 켜는 순서는 [deploy](deploy.md#규정-해설-최초-전환)입니다.
+
 ## 평가(eval)
 
 - **결과**: `eval/reports/<실행 이름>/`의 `summary.json`(전체 수치), `report.md`(한국어 리포트, 실패 유형 카탈로그, 사람 검토 표본, 한계),

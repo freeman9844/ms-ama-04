@@ -113,7 +113,7 @@ def test_extended_and_officer_reports(tmp_path):
 
     summary, lines = _run(tmp_path, "--suite", "officer_chat", "--emit")
     assert not summary["partial"] and set(summary["suites"]) == {"officer_chat"}
-    assert summary["dataset"]["officer_chat"]["cases"] == 11
+    assert summary["dataset"]["officer_chat"]["cases"] == 14
     assert "underwriting" not in summary["dataset"]
     chat = summary["suites"]["officer_chat"]
     config = chat["configs"][summary["models"]["chat"]]
@@ -124,10 +124,10 @@ def test_extended_and_officer_reports(tmp_path):
     files = reassemble(lines, summary["run_id"])
     assert files == {name: (tmp_path / name).read_bytes() for name in report.FILES}
     md = files["report.md"].decode("utf-8")
-    assert "모델 질문 8건" in md and "결정적" in md and "3/3" in md
-    assert "필수 근거 인용" in md and "8/8" in md and "6/6" in md and "1/1" in md and "2/2" in md
-    assert "검증 반려" in md and "0/8" in md and "배선" in md
-    assert "단가 미확인 16회" not in md and "$0.0000" not in md
+    assert "모델 질문 11건" in md and "결정적" in md and "3/3" in md
+    assert "필수 근거 인용" in md and "11/11" in md and "6/6" in md and "1/1" in md and "2/2" in md
+    assert "검증 반려" in md and "0/11" in md and "배선" in md
+    assert "단가 미확인 22회" not in md and "$0.0000" not in md
     assert "심사 17건" not in md and "케이스당 1회" not in md
 
 
@@ -196,7 +196,7 @@ def test_extended_without_judge_does_not_count_missing_scores():
         assert c["metric_counts"]["tax_mismatch_detection_rate"] == {"numerator": 0, "denominator": 0}
 
 
-@pytest.mark.parametrize(("suite", "skipped"), [("underwriting_extended", 58), ("officer_chat", 8)])
+@pytest.mark.parametrize(("suite", "skipped"), [("underwriting_extended", 58), ("officer_chat", 11)])
 def test_opt_in_zero_budget(tmp_path, suite, skipped):
     summary, _ = _run(tmp_path, "--suite", suite, "--budget", "0")
     assert summary["partial"] and not summary["errors"] and not summary["by_model"]
@@ -209,7 +209,7 @@ def test_opt_in_zero_budget(tmp_path, suite, skipped):
         assert "비교 불가" in md and "29건" in md and "0/0" not in md
     else:
         assert result["deterministic"]["passed"] == 3
-        assert "3/3" in md and "모델 질문 8건" in md
+        assert "3/3" in md and "모델 질문 11건" in md
 
 
 def test_early_warning_usd_is_an_alias_of_early_warning():

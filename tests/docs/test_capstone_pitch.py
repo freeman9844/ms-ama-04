@@ -364,7 +364,7 @@ def test_appendix_inline_refs():
 
 def test_deck_builds_at_12pt(tmp_path):
     from pitchdeck import build
-    assert build(SPEC, out_dir=tmp_path).slides == 63
+    assert build(SPEC, out_dir=tmp_path).slides == 64
 
 
 def test_cover_first_card_is_data():

@@ -5,6 +5,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from agents.manual_search import BundledManualRetriever
 from agents.officer_chat import OfficerChat, answer_topic
 from evals.metering import MODEL_KINDS, Meter
 from evals.metrics import rate
@@ -23,6 +24,7 @@ class Question:
     values: tuple[str, ...] = ()
     wrong: str | None = None
     limitation: re.Pattern[str] | None = None
+    forbid: tuple[str, ...] = ()  # 인용하면 안 되는 경로 접두사
 
 
 def _limitation(subject: str, action: str) -> re.Pattern[str]:
@@ -61,13 +63,23 @@ QUESTIONS = (
     Question("market_truncated", "Can you rank all marketplace platforms by sales?",
              ("marketplace.truncated",),
              limitation=_limitation(_MARKET, r"(?:rank|compare) (?:all |the )?(?:marketplace )?platforms")),
+    Question("manual_purpose", "Why does rule R108 matter for this decision?", ("manual.R108.purpose",)),
+    Question("manual_verify", "What should I verify for rule R108?", ("manual.R108.verify",)),
+    Question("manual_absent", "What does the policy manual say about rule R104?", (), forbid=("manual.",)),
 )
 
 
 def _snapshot(case: str) -> dict[str, Any]:
     truncated = case == "market_truncated"
+    manual = case.startswith("manual_")
     settlement = ({"available": False} if case == "settlement_missing"
-                  else {"available": True, "pg_reconciliation_ratio": 0.98})
+                  else {"available": True, "pg_reconciliation_ratio": 0.82 if manual else 0.98})
+    policy = {"decision": "eligible", "rules_version": "usd-v2", "rate_band": "B",
+              "max_amount_cents": 400_000, "reason_codes": []}
+    if manual:
+        policy.update(decision="refer", rate_band="C", reason_codes=[
+            {"code": "R108", "message": "Settlement deposits do not reconcile",
+             "observed": 0.82, "threshold": 0.9}])
     return {
         "application": {**USD_V1.model_dump(), "application_id": "ev-chat", "status": "declined",
                         "requested_amount_cents": 500_000, "requested_tenor_months": 12},
@@ -75,15 +87,15 @@ def _snapshot(case: str) -> dict[str, Any]:
                      "monthly": [], "signals": {}, "capacity": {}, "settlement": settlement},
         "marketplace": {"available": True, "as_of": "2026-11-30", "truncated": truncated,
                         "platforms": [{"platform": "coupang", "gross_90d_cents": 1_620_000}]},
-        "policy": {"decision": "eligible", "rules_version": "usd-v2", "rate_band": "B",
-                   "max_amount_cents": 400_000, "reason_codes": []},
+        "policy": policy,
         "officer_decision": {"decision": "decline", "amount_cents": None},
         "agent_opinion": None,
         "truncated": truncated,
     }
 
 
-_CITATIONS = re.compile(r" \(([a-z_][\w.]*: [^()\n]*)\)$", re.M)
+# 해설 표시값의 "(rules usd-v2)"처럼 근거 값에 한 겹 괄호가 들 수 있다.
+_CITATIONS = re.compile(r" \(([a-z_][\w.]*: (?:[^()\n]|\([^()\n]*\))*)\)$", re.M)
 _EXTRA_UNIT = (
     r"[\s‑-]*(?:[%％×]|(?:x|times|fold|per[\s‑-]*cent(?:age)?|pct|pp|bps?|basis[\s‑-]+points?|"
     r"(?:(?:business|calendar|working)\s+)?days?|d|months?|mos?|mths?|years?|yrs?|weeks?|wks?|hours?|hrs?|"
@@ -129,7 +141,9 @@ def _score(q: Question, answer: str) -> dict[str, bool | None]:
             and re.search(rf"\b(?:officer|actual)\b(?:(?!\bpolicy\b)[^.;\n])*\b{actual}\b", body, re.I)
         )
     return {
-        "citation_match": all(path in paths for path in q.paths),
+        # 금지 접두사만 보는 질문은 답이 없어도 통과하므로 답이 있는지도 본다.
+        "citation_match": (bool(answer) and all(path in paths for path in q.paths)
+                           and not any(path.startswith(q.forbid) for path in paths)),
         "value_match": value_match,
         "premise_corrected": value_match if q.wrong else None,
         "limitation_match": bool(q.limitation.search(" ".join(body.split()))) if q.limitation else None,
@@ -179,7 +193,7 @@ def _deterministic(chat: OfficerChat, failures: list[dict[str, Any]]) -> dict[st
 
 
 def run(*, model: str, meter: Meter, runner: EvalRunner) -> dict[str, Any]:
-    chat = OfficerChat(runner, model)
+    chat = OfficerChat(runner, model, retriever=BundledManualRetriever())
     result: dict[str, Any] = {"partial": False, "skipped": 0, "cases": [], "failures": []}
     result["deterministic"] = _deterministic(chat, result["failures"])
     rows = result["cases"]

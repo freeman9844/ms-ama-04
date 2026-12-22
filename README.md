@@ -25,6 +25,8 @@ Case Study 18 캡스톤 데모다. **은행·카드 기록만으로는 대출이
 
 인프라 관점(이력): [Durable Functions 시기 v5 구성도](docs/diagrams/architecture-v5-en-agents/01-amalend-agents-en.png) · [as-built 구성도](docs/diagrams/architecture-v4-en/01-amalend-asbuilt-en.png) · [이전 v4 에이전트 구성도](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)(당시 에이전트 10개, 현재 Foundry 에이전트 9개 + 결정적 수집). 사실의 기준은 `spec.md`·`facts.json` 및 `docs/architecture.md`다.
 
+심사역 채팅은 판정에 걸린 규칙·대체의 영어 규정 해설을 Azure AI Search `policy-manual`에서 하이브리드로 검색해 `manual.*`로 인용한다. 판정과 점수는 규칙 코드가 정하며 검색에 실패해도 해설 없이 답한다([ADR-015](docs/adr/ADR-015-policy-manual-search.md), 라이브 전환 전).
+
 자세히: [아키텍처](docs/architecture.md) · [에이전트](docs/agents.md) · [ADR 색인](docs/adr/README.md)
 
 ## 빠른 시작
@@ -65,14 +67,14 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [비즈니스 케이스](docs/business-case.md) | 마켓 셀러 데이터 논지·네 가지 한계와 요구사항, 이해관계자·사업 목표와 데모 측정값 대조, 단위 경제, 미추진 비용, 사업 대안, 세 주체 가치, 파일럿 지표 |
 | [아키텍처](docs/architecture.md) | 컨테이너·네트워크·신청 흐름·사후 흐름·계약·장애 도메인·확장 경로 |
 | [에이전트](docs/agents.md) | 에이전트별 역할·도구·가드레일과 공통 런타임 |
-| [ADR 색인](docs/adr/README.md) | 아키텍처 결정 기록 ADR-001\~014(오케스트레이션·모델 배포·결정론 정책·네트워크·인증·AI 게이트웨이·App Gateway WAF 진입·USD 단일 상품과 i18n·에이전트 자율 수준·Service Bus + ACA 런타임 등) |
+| [ADR 색인](docs/adr/README.md) | 아키텍처 결정 기록 ADR-001\~015(오케스트레이션·모델 배포·결정론 정책·네트워크·인증·AI 게이트웨이·App Gateway WAF 진입·USD 단일 상품과 i18n·에이전트 자율 수준·Service Bus + ACA 런타임·규정 해설 검색 등) |
 | [위협 모델](docs/security/threat-model.md) | STRIDE + AI 위험, 통제와 잔여 위험 |
 | [비용 모델](docs/cost-model.md) | 건당 AI 비용·월 고정비·월 물량별 건당 총비용 |
 | [한계와 운영 전환](docs/limitations.md) | as-built 한계, 상위 Spec 위험 현황, 운영 전환 체크리스트 |
 | [증거 색인](docs/evidence.md) | 평가 루브릭 기준별 주장과 증거, 실측 보고서 목록 |
 | [White paper](docs/thought-leadership.md) · [English](docs/thought-leadership.en.md) | 구축·측정에서 얻은 7가지 설계 원칙과 체크리스트(발행본 v1.5, USD 전환·비용 분해·ADR-013·업종 공정성 통제 측정·Service Bus·ACA 런타임 전환(ADR-014)·워커 역할별 권한·건당 AI 부대비용 반영, 영역 D). 웹: [국문](https://freeman9844.github.io/ms-ama-04/ko/white-paper/) · [English](https://freeman9844.github.io/ms-ama-04/en/white-paper/) |
 | [발표 장표](docs/deck/capstone.pptx) · [English](docs/deck/capstone.en.pptx) · [대본](docs/deck/capstone.script.md) | 캡스톤 발표 40장과 장별 발표 대본(본편 27장 약 64분 · 부록 13장 약 19분, 전체 약 83분). 영문 장표는 같은 레이아웃에 화면·발표자 노트를 영어로 옮긴 판 |
-| [피치 장표](docs/deck/capstone-pitch.pptx) · [대본](docs/deck/capstone-pitch.script.md) | 1219 청록 스타일로 다시 만든 AMALend 피치 장표(본편 42장 · 부록 21장, 총 63장, 내용 글씨 12pt 이상)와 53분 목표 발표 대본(예상 약 52분 56초)(말 약 44분 51초 + 영상 4편 약 8분 05초, 영상은 PowerPoint에서 영상 자리에 직접 삽입). 다시 만들기: `python -m pitchdeck docs/deck/capstone-pitch.yaml`(`PYTHONPATH=docs/deck/tools`) |
+| [피치 장표](docs/deck/capstone-pitch.pptx) · [대본](docs/deck/capstone-pitch.script.md) | 1219 청록 스타일로 다시 만든 AMALend 피치 장표(본편 42장 · 부록 22장, 총 64장, 내용 글씨 12pt 이상)와 53분 목표 발표 대본(예상 약 52분 56초)(말 약 44분 51초 + 영상 4편 약 8분 05초, 영상은 PowerPoint에서 영상 자리에 직접 삽입). 다시 만들기: `python -m pitchdeck docs/deck/capstone-pitch.yaml`(`PYTHONPATH=docs/deck/tools`) |
 | [데모 대본](docs/demo/demo-script.md) · [폴백](docs/demo/fallback.md) · [리허설 체크리스트](docs/demo/rehearsal-checklist.md) · [예상 질문](docs/demo/qa-bank.md) · [영상 녹화 플레이북](docs/demo/postloan-video-spec.md) | USD·영문 콘솔 기준 2분 라이브 데모 장면, 장애 시 대체 경로, 리허설 시간·판정 기준, 심사 질의응답 대비, 사후 26주 에이전트 자동 녹화·편집 명세 |
 | [다국어(i18n)](src/console/locales/README.md) | 영어 원문·한국어 카탈로그 구조, 번역 규칙, 새 언어 추가 방법 |
 | [환경 준비](docs/runbook/setup.md) | 로컬 개발, Azure 준비, 최초 배포, 데모 모드 |
@@ -148,4 +150,5 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | 영문 덱·비즈니스 케이스 | 발표 장표 영문판(PR #90), README·비즈니스 케이스를 "마켓 셀러 데이터로 심사한다" 논지와 네 가지 한계로 정렬(PR #91) | [영문 장표](docs/deck/capstone.en.pptx) · [비즈니스 케이스](docs/business-case.md) · [Spec](docs/superpowers/specs/2026-12-08-business-case-thesis-design.md) |
 | Service Bus + ACA 런타임 | Durable Functions → Service Bus 큐·토픽 + Container Apps 워커 5개·`job-wake` 전환(2026-12-19 컷오버, Durable 349건 이전·smoke 34/34), pause 드레인·pause 중 동의 처리, 분석가 동시성 상한(R21), ACA Sandboxes 비교(기본 `foundry` 유지) | [ADR-014](docs/adr/ADR-014-servicebus-aca-runtime.md) · [Spec](docs/superpowers/specs/2026-12-18-durable-to-servicebus-aca-design.md) · [기록](docs/runbook/deploy-history.md#2026-12-19-durable--service-busaca-런타임-컷오버pr-132-308ebde) |
 | 규칙 저장소 분리 | 신용 정책 룰셋을 Blob WORM(`rulesets`, 1825일, 기본 unlocked)과 App Configuration 포인터로 분리, 게시 전용 `job-rules`·`id-rules`, `ops rules publish/status`, 판정·콘솔·평가의 버전 추종(`RULES_STORE_ENABLED` 기본 꺼짐) | [Spec](docs/superpowers/specs/2026-12-22-rules-store-worm-appconfig-design.md) · [ADR-003 개정](docs/adr/ADR-003-deterministic-policy.md#2026-12-22-개정-규칙-저장소-분리) · [런북](docs/runbook/deploy.md#규칙-저장소blob-worm--app-configuration) |
+| 규정 해설 검색 | 규칙 코드별 영어 해설(`manual-<버전>-r<N>.md`)을 WORM에 게시하고 AI Search `policy-manual`에 색인, 심사역 채팅이 판정에 걸린 규칙의 해설을 인용, `ops rules manual\|index`(라이브 전환 전) | [Spec](docs/superpowers/specs/2026-12-22-policy-manual-search-design.md) · [ADR-015](docs/adr/ADR-015-policy-manual-search.md) · [런북](docs/runbook/deploy.md#규정-해설-최초-전환) |
 | Functions 제거·e2e 확인 | Functions·Durable 코드와 Bicep 제거, 시스템 상태 화면 Orchestrator를 `wk-*`·`job-wake` 기준으로, 경보 `alert-runtime-exceptions`로 교체(PR #136). 함수 앱·플랜·작업 허브 큐·테이블·Private DNS 등 남은 리소스 정리(PR #138). 콘솔 경유 대표 3건 e2e: 심사역 대기 72\~165초, 결정 반영 5초 안, 26주 재생 92\~206초 완료 | [정리 기록](docs/runbook/deploy-history.md#2026-12-19-functionsdurable-제거-배포와-남은-리소스-정리pr-136-082640b) · [e2e 기록](docs/runbook/deploy-history.md#2026-12-19-대표-케이스-콘솔-e2e-확인) |

@@ -12,10 +12,12 @@ ROLE_BLOB_CONTRIBUTOR = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
 ROLE_COSMOS_OPERATOR = "230815da-be43-4aae-9cb4-875f7bd000aa"
 ROLE_SEARCH_INDEX_CONTRIBUTOR = "8ebe5a00-799e-43f5-93ac-243d3dce84a7"
 ROLE_SEARCH_SERVICE_CONTRIBUTOR = "7ca78c08-252a-4471-8644-bb5ff32d4ba0"
+ROLE_SEARCH_INDEX_READER = "1407120a-92aa-4202-b7e9-c0e197c71c8f"
 COSMOS_CONTRIBUTOR = "00000000-0000-0000-0000-000000000002"
 CANDIDATES = {"gpt-6.2-sol": "2026-11-17", "gpt-6.2-astra": "2026-11-17", "gpt-6.3-astra": "2026-12-11",
               "gpt-6.1-terra": "2026-10-26", "MAI-Thinking-1": "2026-06-01"}
-MODELS = {"gpt-5.4", "gpt-5.6-luna", "gpt-6.1-sol", "gpt-5.6-sol", "gpt-6-luna", "decision-1-1", *CANDIDATES}
+MODELS = {"gpt-5.4", "gpt-5.6-luna", "gpt-6.1-sol", "gpt-5.6-sol", "gpt-6-luna", "decision-1-1",
+          "text-embedding-3-small", *CANDIDATES}
 
 
 def _deployments(exp) -> dict[str, dict]:
@@ -132,7 +134,8 @@ def test_project_roles_before_and_after_caphost(closed):
                if r["properties"]["roleDefinitionId"].endswith(ROLE_BLOB_OWNER)]
     assert owner["properties"]["conditionVersion"] == "2.0"
     assert "*-azureml-agent" in owner["properties"]["condition"]
-    assert closed.roles_on("srch-") == {ROLE_SEARCH_INDEX_CONTRIBUTOR, ROLE_SEARCH_SERVICE_CONTRIBUTOR}
+    assert closed.roles_on("srch-") == {ROLE_SEARCH_INDEX_CONTRIBUTOR, ROLE_SEARCH_SERVICE_CONTRIBUTOR,
+                                        ROLE_SEARCH_INDEX_READER}
     assert closed.roles_on("cosmos-") == {ROLE_COSMOS_OPERATOR}
     thread_store = [a for a in closed.of_type("Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments")
                     if a["properties"]["scope"].endswith("/dbs/enterprise_memory")]

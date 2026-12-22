@@ -6,9 +6,11 @@ import pytest
 from agents.gateway import GatewayRunner
 from agents.officer_answers import AnswerBlock, AnswerDraft
 from agents.officer_chat import (
-    OFFICER_AGENT, OfficerChat, ReviewIssue, ReviewResult, answer_topic, officer_spec, review_spec,
+    INSTRUCTIONS, OFFICER_AGENT, REVIEW_INSTRUCTIONS, OfficerChat, ReviewIssue, ReviewResult, answer_topic,
+    manual_codes, officer_spec, review_spec,
 )
 from agents.runtime import AgentError, AgentRun, GatewayBlocked, GatewayThrottled
+from policy.manual import ManualPassage
 from shared.contracts import USD_V1
 
 
@@ -248,3 +250,121 @@ def test_opinion_topic_explains_reviewed_recommendation_only():
 
 def test_missing_topic_evidence_does_not_fall_back_to_full_request():
     assert answer_topic({}, "market") == "No verified evidence is available for this topic."
+
+
+def _passage(code="R108", section="verify", content="Match deposits to settlements. Then check the lender."):
+    return ManualPassage("usd-v2", code, section, "Settlement gap", content)
+
+
+def _with_codes(codes, **policy):
+    return {"policy": {"decision": "refer", "rules_version": "usd-v2",
+                       "reason_codes": [{"code": code, "message": "hit"} for code in codes], **policy}}
+
+
+class FakeRetriever:
+    def __init__(self, passages=(), error=None):
+        self.passages, self.error, self.calls = tuple(passages), error, []
+
+    def retrieve(self, rules_version, codes, question):
+        return self._answer(rules_version, codes, question)
+
+    def lookup(self, rules_version, codes, section):
+        return self._answer(rules_version, codes, section)
+
+    def _answer(self, *call):
+        self.calls.append(call)
+        if self.error:
+            raise self.error
+        return self.passages
+
+
+def test_manual_passages_become_citable_facts_for_generator_and_reviewer():
+    retriever = FakeRetriever([_passage()])
+    runner = FakeRunner(result=_run("manual.R108.verify"))
+    reply = OfficerChat(runner, "m", retriever).ask(_with_codes(["R108"]), [], "What should I verify?")
+    generated, reviewed = runner.calls[0][1], runner.calls[1][1]
+    assert generated["manual"] == [{"path": "manual.R108.verify", "content": _passage().content}]
+    assert generated["facts"]["manual.R108.verify"] == {
+        "path": "manual.R108.verify", "value": "usd-v2-R108-verify", "unit": "text", "label": "Policy manual",
+        "display": "R108 Settlement gap — What to verify (rules usd-v2)"}
+    assert reviewed["manual"] == generated["manual"] and reviewed["facts"] == generated["facts"]
+    assert retriever.calls == [("usd-v2", ("R108",), "What should I verify?")]
+    assert not reply.verification_failed and "What to verify (rules usd-v2)" in reply.answer
+
+
+def test_manual_retrieval_uses_masked_question():
+    retriever = FakeRetriever()
+    OfficerChat(FakeRunner(result=_run()), "m", retriever).ask(
+        _with_codes(["R108"]), [], "Is Private Store fine?", mask=lambda t: t.replace("Private Store", "[[B]]"))
+    assert retriever.calls == [("usd-v2", ("R108",), "Is [[B]] fine?")]
+
+
+def test_no_codes_means_no_manual_retrieval():
+    retriever, runner = FakeRetriever([_passage()]), FakeRunner(result=_run())
+    chat = OfficerChat(runner, "m", retriever)
+    chat.ask(_with_codes([]), [], "Why?")
+    assert retriever.calls == [] and runner.calls[0][1]["manual"] == []
+    assert chat.topic_manual(_with_codes([])) == () and chat.topic_manual({}) == ()
+
+
+def test_opinion_question_early_return_skips_manual_retrieval():
+    retriever = FakeRetriever([_passage()])
+    OfficerChat(FakeRunner(), "m", retriever).ask(_with_codes(["R108"]), [], "What is the recommendation?")
+    assert retriever.calls == []
+
+
+def test_uninjected_manual_path_is_rejected():
+    draft = _draft("Verify it.", ["manual.R104.purpose"])
+    runner = FakeRunner(sequence=[draft, draft])
+    reply = OfficerChat(runner, "m", FakeRetriever([_passage()])).ask(_with_codes(["R108"]), [], "Why?")
+    assert reply.verification_failed and "invalid_evidence" in reply.issue_codes
+
+
+def test_manual_retrieval_failure_answers_without_manual(caplog):
+    runner = FakeRunner(result=_run())
+    chat = OfficerChat(runner, "m", FakeRetriever(error=TimeoutError("private detail")))
+    reply = chat.ask(_with_codes(["R108"]), [], "Why?")
+    assert not reply.verification_failed and runner.calls[0][1]["manual"] == []
+    assert "officer_chat manual_unavailable reason=TimeoutError" in caplog.text
+    assert "private detail" not in caplog.text
+
+
+def test_topic_manual_looks_up_verify_sections_and_survives_failure(caplog):
+    retriever = FakeRetriever([_passage()])
+    assert OfficerChat(None, "m", retriever).topic_manual(_with_codes(["R108"])) == (_passage(),)
+    assert retriever.calls == [("usd-v2", ("R108",), "verify")]
+    failing = OfficerChat(None, "m", FakeRetriever(error=ConnectionError()))
+    assert failing.topic_manual(_with_codes(["R108"])) == ()
+    assert "officer_chat manual_unavailable reason=ConnectionError" in caplog.text
+    assert OfficerChat(None, "m").topic_manual(_with_codes(["R108"])) == ()
+
+
+def test_manual_codes_add_applied_substitutions_without_duplicates():
+    substitutions = [{"code": "S001", "applied": True}, {"code": "S002", "applied": True},
+                     {"code": "S003", "applied": False}]
+    snapshot = _with_codes(["R108", "S001"], trace={"substitutions": substitutions})
+    assert manual_codes(snapshot) == ("R108", "S001", "S002")
+    assert manual_codes(_with_codes([], trace=None)) == () and manual_codes({"policy": None}) == ()
+
+
+def test_answer_topic_appends_manual_first_sentence():
+    text = answer_topic(_with_codes(["R108"]), "policy", manual=[_passage()])
+    assert text.splitlines()[-1] == "Policy manual: R108 — Match deposits to settlements."
+    single = answer_topic(_with_codes(["R108"]), "policy", manual=[_passage(content="Match deposits.")])
+    assert "Policy manual: R108 — Match deposits." in single.splitlines()
+
+
+def test_answer_topic_caps_manual_lines_at_three():
+    passages = [_passage(code) for code in ("R101", "R102", "R103", "R104")]
+    lines = answer_topic(_with_codes(["R101"]), "policy", manual=passages).splitlines()
+    assert [line.split()[2] for line in lines if line.startswith("Policy manual:")] == ["R101", "R102", "R103"]
+
+
+def test_answer_topic_without_evidence_has_no_manual_lines():
+    assert answer_topic({}, "checks", manual=[_passage()]) == "No verified evidence is available for this topic."
+
+
+def test_instructions_constrain_manual_use():
+    assert "cite its manual.* path in evidence_paths" in INSTRUCTIONS
+    assert "never establishes a fact about this application" in INSTRUCTIONS
+    assert "Manual passages may support only a rule's purpose or verification steps" in REVIEW_INSTRUCTIONS

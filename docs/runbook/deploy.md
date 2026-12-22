@@ -272,7 +272,7 @@ az resource delete -g $rg -n alert-function-failures --resource-type Microsoft.I
 2. `python -m ops window open --acr` → `python -m ops deploy eval`(게시 Job과 평가가 쓰는 eval 이미지에 새 YAML이 들어 있어야 합니다) → `python -m ops window close`.
 3. `python -m ops rules publish <version> [--current <product_version>]`. 예: `usd-v3 --current usd-v1`은 상품 버전 `usd-v1`의 현행 규칙을 `usd-v3`로 바꿉니다. `--current`를 생략하면 Blob과 카탈로그 키만 올리고 현행 포인터는 건드리지 않습니다.
 4. 정책·콘솔·런타임은 재배포하지 않습니다. 60초(`RULES_REFRESH_S`) 안에 포인터 변경이 반영됩니다.
-5. `python -m ops rules status`로 Blob·카탈로그·포인터·`published.json` 해시가 일치하는지, `/healthz`의 `rules_version`이 바뀌었는지 확인합니다.
+5. `python -m ops rules status`에서 `drift`가 없고(카탈로그와 `published.json` 해시 비교) Blob·포인터 목록에 새 버전이 보이는지, `/healthz`의 `rules_version`이 바뀌었는지 확인합니다.
 
 게시 전 사전 점검은 추적 중인 변경이 없고(추적하지 않는 파일은 무시), HEAD가 `origin/main` 안에 있으며, 로컬 YAML 해시가 `published.json`과 같을 때만 통과합니다. 통과하지 못하면 Job을 시작하지 않습니다. Job은 `RULESRESULT {json}` 한 줄로 결과를 출력하고 같은 버전·같은 해시를 다시 게시해도 멱등입니다. 같은 버전에 다른 내용을 올리면 WORM(`If-None-Match: *`)이 거부하므로 버전을 올립니다. 게시 권한은 코드 배포 권한(ACR push + Container Apps 갱신)과 같고 `id-rules`만 쓰기 권한을 가집니다.
 
@@ -297,7 +297,7 @@ teardown 뒤 환경을 다시 만들면 `RULES_STORE_ENABLED`는 `false`로 시�
 
 - `rules_unavailable`(policy 503): 신규 신청은 오케스트레이터가 fail-closed로 `awaiting_officer`에 보냅니다. App Configuration·Blob의 PE·DNS(`privatelink.azconfig.io`·blob)와 `id-apps` 읽기 역할을 확인합니다.
 - `rules_stale=true`: 마지막 정상본으로 계속 판정하지만 포인터·Blob을 새로 읽지 못하는 중입니다. 같은 확인을 하고, App Configuration Developer SKU는 SLA가 없고 시간당 약 6,000건 요청 한도가 있다는 점을 기억합니다.
-- 해시 불일치(`rules integrity check failed` 로그): 저장소 내용이 카탈로그와 다릅니다. 임의로 고치지 말고 `ops rules status`로 어느 버전인지 보고 새 버전으로 다시 게시합니다.
+- 해시 불일치(`rules integrity check failed` 로그): 저장소 내용이 카탈로그와 다릅니다. 임의로 고치지 말고 `ops rules status`의 포인터·카탈로그로 어느 버전인지 보고(Blob 본문 해시는 비교하지 않습니다) 새 버전으로 다시 게시합니다.
 
 ### WORM 잠금
 
@@ -317,6 +317,20 @@ azd env set RULES_WORM_LOCKED true
 ### 철거(teardown)
 
 `python -m ops teardown`은 unlocked WORM이면 먼저 컨테이너 보존 정책을 지우고(`immutability-policy delete --if-match <etag>`) 리소스 그룹을 삭제한 뒤 azd 환경의 `RULES_STORE_ENABLED`를 `false`로 되돌립니다. 정책이 남아 있으면 Blob을 지울 수 없어 리소스 그룹 삭제가 막히기 때문입니다. **locked 정책은 지울 수 없으므로** 보존 기간이 끝날 때까지 규칙 계정·리소스 그룹 삭제가 실패합니다. App Configuration은 소프트 삭제를 켜지 않았습니다.
+
+## 규정 해설 최초 전환
+
+심사역 채팅의 [규정 해설 검색](../architecture.md#규정-해설-검색2026-12-22)([ADR-015](../adr/ADR-015-policy-manual-search.md))을 라이브에 켜는 순서입니다. 규칙 저장소 전환(`RULES_STORE_ENABLED`)과는 독립입니다.
+
+1. `python -m ops window open --acr` → `python -m ops deploy console`, `python -m ops deploy eval`(`job-rules`가 쓰는 이미지에 해설 원문이 들어 있어야 합니다). 설정이 없으면 새 콘솔도 해설 없이 동작합니다.
+2. `python -m ops deploy --provision`(또는 `azd provision`)으로 임베딩 배포 `text-embedding-3-small`, 검색 역할(`id-console` 읽기, `id-rules` 색인), `ca-console`·`job-rules`의 `MANUAL_SEARCH_ENDPOINT` 등 환경 변수를 만듭니다.
+3. 해설을 게시·색인합니다.
+   ```powershell
+   python -m ops rules manual usd-v1
+   python -m ops rules manual usd-v2
+   python -m ops rules status   # drift [], 문서 수 = 코드 수 × 3
+   ```
+4. 콘솔에서 R108에 걸린 신청의 심사 도우미에 "What should I verify for R108?"를 물어 `manual.R108.verify` 인용을 확인하고, App Insights에서 `customEvents | where name == "manual_retrieval"`을 봅니다. 끝나면 `python -m ops window close`.
 
 ## Service Bus 구독 규칙 확인
 

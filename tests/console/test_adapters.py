@@ -418,3 +418,14 @@ def test_build_chat_wires_runtime(gateway, routed):
     inner = runner._inner if routed else runner
     assert isinstance(inner, FoundryAgents)
     assert inner._token() == "tok" and cred.scopes == [FOUNDRY_SCOPE] == ["https://ai.azure.com/.default"]
+
+
+def test_build_chat_wires_manual_retriever(monkeypatch):
+    from agents import manual_search
+    from console.adapters import build_chat
+
+    calls = []
+    monkeypatch.setattr(manual_search, "build_retriever",
+                        lambda env, credential: calls.append((env, credential)) or "retriever")
+    env, cred = {"AI_PROJECT_ENDPOINT": "https://p", "CHAT_MODEL": "gpt-6-luna"}, FakeCredential()
+    assert build_chat(env, cred)._retriever == "retriever" and calls == [(env, cred)]

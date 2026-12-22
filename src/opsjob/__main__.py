@@ -8,8 +8,8 @@ from opsjob.run import config_from_env, run
 from opsmetrics.prices import load_prices
 from shared import otel
 
-# 게시 Job 작업은 Service Bus·Cosmos 없이 규칙 저장소만 쓴다.
-RULES_TASKS = frozenset({"rules-publish", "rules-status"})
+# 게시 Job 작업은 Service Bus·Cosmos 없이 규칙 저장소와 해설 색인만 쓴다.
+RULES_TASKS = frozenset({"rules-publish", "rules-status", "rules-manual", "rules-index"})
 
 
 def main() -> int:

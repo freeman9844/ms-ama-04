@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
-from agents.officer_chat import answer_topic
+from agents.officer_chat import MANUAL_TOPICS, answer_topic
 from agents.pretranslate import translation_scope
 from agents.runtime import AgentError, GatewayBlocked, GatewayThrottled
 from console import i18n
@@ -228,9 +228,11 @@ def register(app: FastAPI, ctx: RouteContext) -> None:
             return JSONResponse({"answer": text, "html": html})
 
         if topic is not None:
+            manual = (await run_in_threadpool(deps.chat.topic_manual, snapshot)
+                      if topic in MANUAL_TOPICS else ())
             chat_log.info("officer_chat application_id=%s result=ok topic=%s latency_ms=0 input_tokens=0 output_tokens=0",
                           application_id, topic)
-            return await chat_reply(answer_topic(snapshot, topic, "en"))
+            return await chat_reply(answer_topic(snapshot, topic, "en", manual))
         started = time.monotonic()
         result, answer = "ok", None
         failed_usage = (0, 0)

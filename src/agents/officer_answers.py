@@ -2,7 +2,7 @@
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agents.officer_facts import counteroffer, evidence_menu
 from agents.officer_topics import scoped
 from agents.usd_language import english
+from policy.manual import ManualPassage
 from shared.money import format_usd
 from shared.sellers import USD_CHANNEL_NAMES
 
@@ -46,6 +47,13 @@ class AnswerDraft(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     blocks: list[AnswerBlock] = Field(min_length=1, max_length=5)
+
+
+def manual_facts(passages: Sequence[ManualPassage]) -> dict[str, EvidenceFact]:
+    return {p.path: EvidenceFact(path=p.path, value=p.id,
+                                 display=f"{p.code} {p.title} — {p.heading} (rules {p.rules_version})",
+                                 unit="text", label="Policy manual")
+            for p in passages}
 
 
 def answer_facts(snapshot: Mapping[str, Any]) -> dict[str, EvidenceFact]:

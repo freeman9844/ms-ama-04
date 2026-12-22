@@ -130,6 +130,8 @@ var tags = {
 // 2026-12-03 7일 분석: 부하 중 decision 호출이 분당 최대 118회였고 백엔드(용량 50) 429가 111건(1분 최대 36건)이라
 // 제자리에서 150으로 올립니다(쿼터 4,500, 종량제라 고정비 없음). 배포 뒤 응답 헤더 x-ratelimit-limit-requests로
 // 실제 한도가 바뀌었는지 확인합니다(runbook/deploy-history.md).
+// text-embedding-3-small 50 = 정책 해설 색인·검색. SKU는 chatModelSku를 따릅니다.
+// embedding: true는 채팅 호출을 하는 smoke와 게이트웨이 연결 목록에서 뺍니다.
 var modelDeployments = concat([
   { name: 'gpt-5.4', format: 'OpenAI', version: '2026-03-05', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 200 : 100 }
   { name: 'gpt-5.6-luna', format: 'OpenAI', version: '2026-07-09',   sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 300 : 100 }
@@ -141,6 +143,7 @@ var modelDeployments = concat([
   { name: 'gpt-6.3-astra', format: 'OpenAI', version: '2026-12-11', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 250 : 100 }
   { name: 'gpt-6.1-terra', format: 'OpenAI', version: '2026-10-26', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 250 : 100 }
   { name: 'Microsoft-Decision-1.1', deploymentName: 'decision-1-1', format: 'Microsoft', version: '1', sku: decisionModelSku, capacity: 150 }
+  { name: 'text-embedding-3-small', format: 'OpenAI', version: '1', sku: chatModelSku, capacity: 50, embedding: true }
 ], chatModelSku == 'GlobalStandard' ? [
   { name: 'MAI-Thinking-1', format: 'Microsoft', version: '2026-06-01', sku: 'GlobalStandard', capacity: 250, gateway: true }
 ] : [])

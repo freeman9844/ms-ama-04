@@ -113,12 +113,15 @@ def build_parser() -> argparse.ArgumentParser:
     deployer.add_argument("target", nargs="?", default="all", choices=deploy_module.TARGETS)
     deployer.add_argument("--provision", action="store_true",
                           help="이미지만 바꾸지 않고 전체 프로비저닝(Bicep 변경을 함께 반영할 때)")
-    rules = commands.add_parser("rules", help="판정 규칙셋 게시·상태(Blob WORM + App Configuration)")
+    rules = commands.add_parser("rules", help="판정 규칙셋·해설 게시·상태(Blob WORM + App Configuration + AI Search)")
     rules_actions = rules.add_subparsers(dest="action", required=True)
     rules_publish = rules_actions.add_parser("publish", help="이미지에 동봉된 규칙셋을 게시(job-rules)")
     rules_publish.add_argument("version", help="게시할 규칙 버전(예: usd-v2)")
     rules_publish.add_argument("--current", metavar="PRODUCT_VERSION",
                                help="이 상품 버전의 현행 규칙 포인터도 게시한 버전으로 옮김")
+    for action, text in (("manual", "규정 해설만 게시하고 색인(job-rules)"),
+                         ("index", "WORM Blob에서 규정 해설을 다시 색인(job-rules)")):
+        rules_actions.add_parser(action, help=text).add_argument("version", help="규칙 버전(예: usd-v2)")
     rules_actions.add_parser("status", help="포인터·카탈로그·블롭·보존 정책·해시 불일치 조회(job-rules)")
     destroy = commands.add_parser("teardown", help="환경 전체 삭제")
     destroy.add_argument("--confirm", required=True, help="삭제할 리소스 그룹 이름")
@@ -259,6 +262,10 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
             progress = lambda m: print(m, file=sys.stderr)  # noqa: E731 - 결과 JSON만 stdout에 둔다.
             if args.action == "publish":
                 result = rules_module.publish(runner, args.version, args.current, progress=progress)
+            elif args.action == "manual":
+                result = rules_module.manual(runner, args.version, progress=progress)
+            elif args.action == "index":
+                result = rules_module.index(runner, args.version, progress=progress)
             else:
                 result = rules_module.status(runner, progress=progress)
             print(json.dumps(result, ensure_ascii=False, indent=2), file=out)
