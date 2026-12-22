@@ -50,6 +50,7 @@ flowchart TB
     policy["Policy Engine"]
     mock["Mock API<br/>(외부 기관 대역, 복제본 1)"]
     smoke["smoke / eval / ops Job"]
+    rulesjob["job-rules<br/>(규칙 게시, 수동)"]
   end
   foundry["Foundry Agent Service<br/>프롬프트 에이전트 + 모델"]
   apim["API Management<br/>AI 게이트웨이 (내부 모드)"]
@@ -57,6 +58,7 @@ flowchart TB
   acr["Container Registry"]
   cosmos["Cosmos DB (NoSQL)<br/>상태의 원천"]
   blob["Blob Storage"]
+  rules["규칙 저장소<br/>Blob WORM(strul) + App Configuration"]
   sb["Service Bus (Premium)<br/>평상시 pause"]
   kv["Key Vault"]
   obs["App Insights / Log Analytics<br/>(+ AGWAccessLogs·AGWFirewallLogs)"]
@@ -75,6 +77,9 @@ flowchart TB
   apim -->|MI 인증, 모델 배포| foundry
   foundry -.->|벡터 저장소| search
   workers --> policy
+  policy -.->|규칙·현행 포인터 읽기, 60초| rules
+  console -.->|규칙 읽기(신호등·판정 설명)| rules
+  rulesjob -->|동봉 YAML 게시| rules
   workers -->|동의 발급, Bearer 토큰 조회| mock
   workers -->|상태 문서 ETag 조건부 저장| cosmos
   workers --> blob
@@ -94,16 +99,17 @@ flowchart TB
 | Journey Orchestrator(Service Bus 워커) | Container Apps internal `cae-int`, 앱 5개 `wk-journey`·`wk-agent-assemble`·`wk-agent-assess`(최대 4, R21)·`wk-consent`·`wk-monitoring`, KEDA Service Bus 스케일러로 0→N. 이미지 하나(`src/runtime/Dockerfile`)를 역할 인수로 나눔 | 신청 건별 상태 그래프([상태 그래프](#상태-그래프)), HITL 대기, 재시도·보상, 단계 계약 검증, 계량, 동의 수명주기, 사후 모니터링 핸들러 | Cosmos(상태의 원천, ETag 조건부 저장), Blob, Service Bus | 역할별 Managed Identity(`id-wk-journey`·`id-wk-assemble`·`id-wk-assess`·`id-wk-consent`·`id-wk-monitoring`; Service Bus는 역할이 받는 큐·구독(Data Receiver)과 보내는 큐·토픽(Data Sender) 범위만, `infra/resources.bicep` `workerBusGrants`, 2026-12-20. 그 전에는 공유 ID `id-orch`에 네임스페이스 범위), KEDA는 `id-keda` | `src/runtime/worker.py`, `src/orchestrator/journey/graph.py`, `src/orchestrator/journey/driver.py`, `src/orchestrator/journey/consent_graph.py` |
 | job-wake | Container Apps Job internal `cae-int`(cron 1분) | 만기 타이머 발송, 발행 대기(outbox) 재전송, 낡은 실행 표시(30분) 재전송, 동의 inbox·동의 타이머 처리(버스와 무관), 사전 번역 요청 보충, 삭제 복구. 운영 작업 `outbox-pending`도 인수만 바꿔 실행 | Cosmos, Blob, Service Bus | Managed Identity(`id-wake`; Service Bus는 보내는 큐·토픽 범위 Data Sender만) | `src/orchestrator/journey/wake.py`, `infra/modules/wake-job.bicep` |
 | Sandbox Group(선택) | ACA Sandboxes `sbx-amalend`(공개 프리뷰, 환경 미연결) | 분석가 `run_python` 계산(`ANALYST_CODE_RUNTIME=sandbox`일 때만, 기본 `foundry`) | 없음(egress Deny·Full·Enforced) | 워커·job-wake 관리 ID와 `id-eval`(Sandbox Data Owner) | `src/agents/sandbox.py`, `infra/modules/sandbox-group.bicep` |
-| Policy Engine | Container Apps internal `cae-int` | 버전드 YAML 규칙으로 자격·한도·금리 구간 판정, reason code 반환(순수 함수) | 없음 | Managed Identity(`id-apps`), 환경 내부 ingress(`internal: true`) | `src/policy/app.py`, `src/policy/engine.py`, `src/policy/rules.py` |
+| Policy Engine | Container Apps internal `cae-int` | 버전드 YAML 규칙으로 자격·한도·금리 구간 판정, reason code 반환(순수 함수). 규칙은 동봉 YAML 또는 [규칙 저장소](#규칙-저장소2026-12-22)에서 읽는다. 규칙을 못 읽으면 503 `rules_unavailable`(fail-closed) | 규칙 저장소(읽기) | Managed Identity(`id-apps`), 환경 내부 ingress(`internal: true`) | `src/policy/app.py`, `src/policy/engine.py`, `src/policy/rules.py`, `src/policy/store.py` |
+| 규칙 저장소 | Blob 계정 `strul<sfx>`(컨테이너 `rulesets`, WORM)와 App Configuration `appcs-<sfx>`(Developer), 둘 다 PE 전용·로컬 인증 끔. 게시 Job `job-rules` | 규칙 YAML 불변 보관(`<version>.yaml`), 해시 카탈로그와 상품별 현행 포인터. 상세는 [규칙 저장소](#규칙-저장소2026-12-22) | 규칙 YAML·카탈로그·포인터 | 읽기 `id-apps`·`id-console`·`id-eval`, 쓰기 `id-rules`만 | `infra/modules/appconfig.bicep`, `infra/modules/storage.bicep`, `src/opsjob/rules.py`, `src/ops/rules.py` |
 | Mock API | Container Apps internal `cae-int`(복제본 1) | 합성 원천 데이터 제공, 동의 발급·철회, 토큰 범위·만료·활성 상태 확인, 대출 후 흐름 재생과 장애 주입(`FAULT_MODE`) | 합성 데이터(시드로 생성), Blob `consent-authority`(ID별 상태) | Managed Identity(`id-mockapi`), 환경 내부 ingress, `MOCK_CONSENT_SECRET` | `src/mockapis/app.py`, `src/mockapis/consent.py`, `src/mockapis/postloan.py` |
 | 에이전트(9종) | Foundry Agent Service(standard setup, capability host) | 단계 안 자율 판단. 사내 도구는 오케스트레이터가 실행(function tool) | 도구 경유 | 워커 관리 ID(`id-wk-*`; 콘솔 보조 2종은 `id-console`) → `Azure AI User`/`Cognitive Services OpenAI User` | `src/agents/` |
 | AI 게이트웨이 | API Management Developer, 내부 VNet 모드(`snet-apim`) | 에이전트별 TPM 한도, 콘텐츠 안전(Prompt Shields), 토큰 지표(agent·model) | 없음(본문 미기록) | 에이전트별 구독 키(Foundry 연결) → APIM MI로 Foundry 호출 | `infra/modules/apim.bicep`, `infra/modules/foundry/gateway-connections.bicep`, `src/agents/gateway.py` |
 | AI Search | Azure AI Search Basic + PE | Foundry 벡터 저장소 연결(지식 인덱스) | 인덱스 | System-assigned MI, `publicNetworkAccess: disabled` | `infra/modules/search.bicep` |
 | Container Registry | Azure Container Registry + PE | 콘솔·Policy·Mock·Job 컨테이너 이미지 | 이미지 | MI `AcrPull`, 배포 창에 운영자 push | `infra/modules/acr.bicep` |
-| smoke/eval/ops Job | Container Apps Job internal `cae-int` | 배포 후 스모크, 분류·심사 평가, 운영 리포트 생성 | id-eval: Blob `eval-reports`(쓰기)·Foundry/OpenAI; id-ops: Cosmos(읽기)·큐; id-smoke: Cosmos·Blob(읽기)·큐·Service Bus(송신)·Key Vault(비밀 목록만, Key Vault Reader)·Foundry(전 경로 점검) | Managed Identity(`id-smoke`/`id-eval`/`id-ops`) | `infra/modules/smoke-job.bicep`, `infra/modules/eval-job.bicep` |
+| smoke/eval/ops Job | Container Apps Job internal `cae-int` | 배포 후 스모크, 분류·심사 평가(현행 규칙 버전 기준), 운영 리포트 생성. 규칙 게시·상태는 전용 `job-rules`(`id-rules`, 수동 트리거, eval 이미지, `OPS_TASK=rules-publish`·`rules-status`) | id-eval: Blob `eval-reports`(쓰기)·Foundry/OpenAI·규칙 저장소(읽기); id-rules: 규칙 Blob(쓰기)·App Configuration(Data Owner); id-ops: Cosmos(읽기)·큐; id-smoke: Cosmos·Blob(읽기)·큐·Service Bus(송신)·Key Vault(비밀 목록만, Key Vault Reader)·Foundry(전 경로 점검) | Managed Identity(`id-smoke`/`id-eval`/`id-ops`) | `infra/modules/smoke-job.bicep`, `infra/modules/eval-job.bicep` |
 | Service Bus | Service Bus Premium + PE | `consent.events`·`flow.updated`·`alert.raised`·`repayment.updated`·`grievance` 토픽, 워커 큐 `journey`·`consent`(세션)·`agent-assemble`·`agent-assess`·`grievances`·`grievance-decisions`·`monitoring-replay`·`restructure-decisions`·`pretranslate`(중복 감지 1시간), DLQ 경보 `alert-sb-deadletter`. 평상시 pause(드레인 뒤 네임스페이스 삭제) | 없음 | Managed Identity. 네임스페이스 범위에는 Data Sender 4개(`id-apps`·`id-smoke`·`id-console`·`id-ops`)와 KEDA 스케일러 `id-keda`(Data Owner)만 남고, 워커·job-wake는 엔터티 범위(2026-12-20) | `infra/modules/servicebus.bicep`, `src/ops/lifecycle.py` |
-| 데이터 저장소 | Cosmos DB(NoSQL), Blob Storage | 신청(`run` 상태)·동의(`lifecycle` 상태)·동의 명령 inbox·분류·대출·경보·삭제 증명·이의, 원천 데이터·리포트 | — | Cosmos SQL RBAC, Storage Entra RBAC | `infra/modules/cosmos.bicep`, `infra/modules/storage.bicep` |
-| 플랫폼 | Key Vault, Managed Identity, App Insights, Log Analytics | 비밀·무키 인증·관측성([관측·경보](#관측경보)). 사용자 할당 관리 ID는 14개(`id-wk-*` 5·`id-wake`·`id-apps`·`id-smoke`·`id-mockapi`·`id-console`·`id-eval`·`id-ops`·`id-keda`·`id-appgw`, 2026-12-20 `id-orch` 삭제 뒤. SRE 그룹의 `id-sre-<env>`는 별도) | — | RBAC | `infra/modules/keyvault.bicep`, `infra/modules/identities.bicep`, `infra/modules/monitoring.bicep` |
+| 데이터 저장소 | Cosmos DB(NoSQL), Blob Storage(계정 4개: 에이전트·데이터·동의 기관 `stAuthority`·규칙 `strul`), App Configuration | 신청(`run` 상태)·동의(`lifecycle` 상태)·동의 명령 inbox·분류·대출·경보·삭제 증명·이의, 원천 데이터·리포트. 규칙 YAML·포인터는 별도 계정과 App Configuration에 둔다(쓰기 주체를 `id-rules` 하나로 좁히려고 데이터 계정과 분리) | — | Cosmos SQL RBAC, Storage Entra RBAC | `infra/modules/cosmos.bicep`, `infra/modules/storage.bicep` |
+| 플랫폼 | Key Vault, Managed Identity, App Insights, Log Analytics | 비밀·무키 인증·관측성([관측·경보](#관측경보)). 사용자 할당 관리 ID는 15개(`id-wk-*` 5·`id-wake`·`id-apps`·`id-smoke`·`id-mockapi`·`id-console`·`id-eval`·`id-ops`·`id-keda`·`id-appgw`, 2026-12-20 `id-orch` 삭제 뒤. 2026-12-22 규칙 게시 전용 `id-rules` 추가. SRE 그룹의 `id-sre-<env>`는 별도) | — | RBAC | `infra/modules/keyvault.bicep`, `infra/modules/identities.bicep`, `infra/modules/monitoring.bicep` |
 | Azure SRE Agent(선택) | 별도 그룹 `rg-<env>-sre`의 `Microsoft.App/agents@2025-05-01-preview`(프리뷰), 데이터 평면 `azuresre.dev` | Sev0\~2 경보 자동 조사(Review 모드, 실행 전 사람 승인)·일일 상태 점검. 있는 동안 상시 과금이라 `ops sre down`으로 지울 수 있다 | 본 그룹 App Insights·Log Analytics(읽기) | 사용자 할당 ID `id-sre-<env>` + 시스템 ID. 본 그룹에 Reader·Log Analytics Reader(기본 Low, High일 때만 Contributor) | `infra/sre-agent/`, `src/ops/sre_agent.py` |
 
 **경계 원칙:** 구성요소 사이에는 `src/shared/contracts.py`의 버전드 Pydantic 계약만 오간다. 에이전트는 서로 직접 호출하지 않고, handoff는 오케스트레이터나 이벤트로만 일어난다. 사내 도구(Mock API·Policy·데이터 조회)는 Foundry가 아니라 VNet 안 오케스트레이터가 실행해 감사 로그에 남긴다.
@@ -153,7 +159,22 @@ flowchart TB
 | `snet-appgw` | `192.168.7.0/24` | 예 | Application Gateway WAF v2(`Microsoft.Network/applicationGateways` 위임(네트워크 격리 필수), `nsg-appgw`(GatewayManager·AzureLoadBalancer·Internet 80/443 허용; IP 제한은 WAF 사용자 지정 규칙)) |
 | `snet-apim` | `192.168.6.0/27` | 아니오 | APIM 내부 모드(게이트웨이 사설 IP, 공인 IP 없음) |
 
-주소·프리픽스는 `infra/modules/network.bicep`의 템플릿 값이다. 서브넷마다 Bicep이 소유한 NSG가 하나씩 붙어 NSG도 5개다: `snet-appgw`는 `nsg-appgw`, `snet-apim`은 `nsg-apim`(APIM 관리·LB·VNet 443과 Storage·SQL·Key Vault·Monitor 아웃바운드), 나머지 세 서브넷은 `nsg-agents`·`nsg-pe`·`nsg-apps-int`(사용자 규칙 없이 Azure 기본 규칙만: VNet·AzureLoadBalancer 인바운드 허용, 인터넷 인바운드 거부). 테넌트 정책이 NSG 없는 서브넷에 빈 NSG를 붙이지만 Bicep이 소유하지 않으면 프로비저닝마다 연결이 풀려 "NSG 없는 서브넷" 경고가 뜨므로 직접 둔다(2026-11-10). 옛 Functions VNet 통합 서브넷 `snet-functions`(`192.168.2.0/26`)와 `nsg-functions`는 2026-12-20에 Bicep과 Azure에서 뺐다([Functions 제거 뒤 정리](runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)). Private Endpoint·DNS zone은 `infra/modules/pe.bicep`와 `infra/modules/dns.bicep`로 리소스별(`infra/resources.bicep` 호출부)에 붙는다. Private Endpoint는 9개다: Key Vault, Storage blob(계정 3개: 에이전트·데이터·동의 기관용 `stAuthority`), Cosmos, AI Search, Foundry 계정, Service Bus, ACR. 사설 DNS 영역은 11개다: `dns.bicep`의 10개(privatelink 9개와 APIM `azure-api.net`)와 internal 환경 기본 도메인(`infra/modules/aca-dns.bicep`). 옛 Functions 저장소 계정은 이름(`stfn*`)을 유지한 채 2026-12-20부터 Bicep 기호가 `stAuthority`(azd 환경 `AUTHORITY_STORAGE_NAME`, 그 전 `FUNC_STORAGE_NAME`)이고, 지금은 목업 동의 기관 blob `consent-authority`만 담는다.
+주소·프리픽스는 `infra/modules/network.bicep`의 템플릿 값이다. 서브넷마다 Bicep이 소유한 NSG가 하나씩 붙어 NSG도 5개다: `snet-appgw`는 `nsg-appgw`, `snet-apim`은 `nsg-apim`(APIM 관리·LB·VNet 443과 Storage·SQL·Key Vault·Monitor 아웃바운드), 나머지 세 서브넷은 `nsg-agents`·`nsg-pe`·`nsg-apps-int`(사용자 규칙 없이 Azure 기본 규칙만: VNet·AzureLoadBalancer 인바운드 허용, 인터넷 인바운드 거부). 테넌트 정책이 NSG 없는 서브넷에 빈 NSG를 붙이지만 Bicep이 소유하지 않으면 프로비저닝마다 연결이 풀려 "NSG 없는 서브넷" 경고가 뜨므로 직접 둔다(2026-11-10). 옛 Functions VNet 통합 서브넷 `snet-functions`(`192.168.2.0/26`)와 `nsg-functions`는 2026-12-20에 Bicep과 Azure에서 뺐다([Functions 제거 뒤 정리](runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)). Private Endpoint·DNS zone은 `infra/modules/pe.bicep`와 `infra/modules/dns.bicep`로 리소스별(`infra/resources.bicep` 호출부)에 붙는다. Private Endpoint는 11개다(Service Bus가 pause면 10개): Key Vault, Storage blob(계정 4개: 에이전트·데이터·동의 기관용 `stAuthority`·규칙용 `strul`), Cosmos, AI Search, Foundry 계정, Service Bus, ACR, App Configuration. 규칙 저장소 PE·DNS는 `RULES_STORE_ENABLED`와 관계없이 항상 만든다. 사설 DNS 영역은 12개다: `dns.bicep`의 11개(privatelink 10개(`privatelink.azconfig.io` 포함, blob 영역은 규칙 계정과 공유)와 APIM `azure-api.net`)와 internal 환경 기본 도메인(`infra/modules/aca-dns.bicep`). 옛 Functions 저장소 계정은 이름(`stfn*`)을 유지한 채 2026-12-20부터 Bicep 기호가 `stAuthority`(azd 환경 `AUTHORITY_STORAGE_NAME`, 그 전 `FUNC_STORAGE_NAME`)이고, 지금은 목업 동의 기관 blob `consent-authority`만 담는다.
+
+## 규칙 저장소(2026-12-22)
+
+신용 정책 규칙셋은 이제 코드 이미지에 박힌 파일만이 아니라 **Git YAML → 게시 Job → Blob WORM + App Configuration 포인터** 경로로도 공급된다([ADR-003 개정](adr/ADR-003-deterministic-policy.md#2026-12-22-개정-규칙-저장소-분리)). `RULES_STORE_ENABLED`(azd 환경, 기본 `false`)가 꺼져 있으면 기존대로 동봉 YAML(`rules_source=bundled`)을 쓴다.
+
+| 항목 | 내용 |
+|---|---|
+| 불변 보관 | 저장소 계정 `strul<sfx>`의 컨테이너 `rulesets`, **컨테이너 수준 WORM**(시간 기반 보존 1,825일, 처음에는 unlocked). Blob 이름 `<version>.yaml`, 메타데이터 `sha256`·`source_image`. 덮어쓰기·삭제는 보존 기간 동안 거부된다(`allowProtectedAppendWrites: false`) |
+| 포인터 | App Configuration `appcs-<sfx>`(Developer SKU). `policy:ruleset:<version>`은 `{sha256, published_at, source_image}`, `policy:current:<product_version>`은 `{rules_version, sha256}`. 앱은 포인터가 가리키는 Blob을 읽고 해시가 다르면 거부한다 |
+| 읽는 쪽 | policy·콘솔·eval이 60초(`RULES_REFRESH_S`)마다 포인터를 확인한다. 마지막 정상본을 유지하며 읽지 못하면 `rules_stale`로 표시한다. policy는 규칙을 한 번도 못 읽었거나 해시가 맞지 않으면 503 `rules_unavailable`을 돌려주고 오케스트레이터는 fail-closed로 `awaiting_officer`에 보낸다. 포인터가 없는 상품 버전은 400 `unsupported_product_version`이다. `/healthz`는 `rules_version`·`rules_source`(`bundled`\|`azure`)·`rules_stale`을 보여 준다 |
+| 쓰는 쪽 | 전용 Job `job-rules`(`id-rules`)만 쓴다. 입력은 자기 이미지에 든 YAML뿐이라 임의 내용을 넣을 수 없고, `If-None-Match: *`로 올려 멱등이다. 결과는 `RULESRESULT {json}`으로 출력한다 |
+| 네트워크 | Blob·App Configuration 모두 `publicNetworkAccess: disabled`, 로컬(키) 인증 끔, PE 전용. App Configuration 감사 로그는 Log Analytics로 보낸다 |
+| 파생 값 | 콘솔 신호등 기준과 조기경보 하한은 결정이 기록한 `rules_version`을 따른다(`signal_rules(rules_version)`, `monitor_basis`). 평가는 현행 버전 기준으로 채점한다(버전별 `UW_EXPECTED`) |
+
+게시는 `python -m ops rules publish <version> [--current <product_version>]`로 하며, 사전 점검이 추적 변경 없음·HEAD가 origin/main 안에 있음·`src/policy/rulesets/published.json` 해시 일치를 요구한다. 상태는 `python -m ops rules status`로 본다. 절차·잠금·철거는 [런북](runbook/deploy.md#규칙-저장소blob-worm--app-configuration), 위협은 [위협 모델](security/threat-model.md#stride), 한계는 [한계](limitations.md#규칙-저장소)에 있다. 코드는 `src/policy/store.py`, `src/opsjob/rules.py`, `src/ops/rules.py`, `infra/modules/appconfig.bicep`다.
 
 ## AI 게이트웨이
 

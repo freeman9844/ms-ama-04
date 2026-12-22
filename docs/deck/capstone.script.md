@@ -259,7 +259,7 @@ _1분 57초 · 737자_
 
 신원, 데이터, 오케스트레이션 세부는 부록 20장부터 25장에 두고, 다음 본편에서는 Foundry와 AI 게이트웨이 선택을 보겠습니다.
 
-질의응답 참고: 구성 값은 infra/modules/network.bicep 기준(사설 엔드포인트 9개, Private DNS 11개) · 배포 창 ADR-004, WAF 예외 ADR-011
+질의응답 참고: 구성 값은 infra/modules/network.bicep 기준(사설 엔드포인트 11개, Private DNS 12개) · 배포 창 ADR-004, WAF 예외 ADR-011
 
 ## 20. 무키 인증·권한 — 키 대신 관리 ID 14개 — 역할마다 필요한 권한만 따로 준다
 _1분 32초 · 617자_

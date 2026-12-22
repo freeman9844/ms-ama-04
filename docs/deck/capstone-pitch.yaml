@@ -842,8 +842,8 @@ slides:
               - ["층", "통제"]
               - ["진입", "App Gateway WAF v2 하나 · Prevention, OWASP DRS 2.1 · 운영자 IP 제한"]
               - ["앱", "internal Container Apps · APIM 내부 모드 — 공인 IP 없음"]
-              - ["데이터", "Cosmos·Blob·Key Vault 공용 접근·키 인증 끔 · Private Endpoint 9개"]
-              - ["이름·경계", "Private DNS 11개 영역 · 서브넷 5개마다 NSG"]
+              - ["데이터", "Cosmos·Blob·Key Vault 공용 접근·키 인증 끔 · Private Endpoint 11개"]
+              - ["이름·경계", "Private DNS 12개 영역 · 서브넷 5개마다 NSG"]
               - ["배포 창", "Foundry·ACR은 작업 동안만 열고 다시 닫음"]
           - type: table
             widths: [1.7, 2.4]
@@ -942,7 +942,7 @@ slides:
               - "모델을 바꿔도 판정은 그대로"
     value: "감사·규제 질문에 그 시점의 규칙과 입력 지표로 답할 수 있고, 모델이 바뀌어도 판정은 바뀌지 않습니다"
     notes: |
-      아키텍처에서 판정은 Policy Engine 한 곳이라고 말씀드렸죠. 이 장의 요점은 신용 판정을 LLM이 아니라 대출 기관이 버전 관리하는 규칙이 내린다는 겁니다.
+      아키텍처에서 판정은 Policy Engine 한 곳이라고 말씀드렸죠. 이 장의 요점은 신용 판정을 LLM이 아니라 대출 기관이 버전 관리하는 규칙이 내린다는 겁니다. 게시된 규칙은 변경 불가(WORM) Blob에 보관합니다.
 
       표를 위에서부터 보시면, 첫 줄은 거래 이력이 짧거나 상환 여력이 부족한 경우의 거절 규칙이에요. 둘째 줄은 매출 변동성이나 채널 편중, 정산 대사, 취소율 같은 신호가 걸리면 자동 승인 대신 사람에게 보내는 규칙입니다. 고비용 대부 이용 같은 신호도 여기에 들어가고, 지표가 없으면 그 규칙은 적용하지 않아요. 셋째 줄이 AMALend다운 부분인데요, 마켓과 정산 이력이 충분하면 일부 거절을 심사역 확인으로 대체하고, 그때 한도는 5,000달러로 묶어 둡니다. 콘솔에서 본 R004가 S005로 대체된 장면이 바로 이거죠. 마지막 줄은 DSCR 구간별 금리 밴드와 100달러부터 1만 달러까지의 상품 범위입니다. 수치는 모두 데모용이고, 기관이 자기 기준으로 바꿔 넣는 자리예요.
 
@@ -1604,7 +1604,7 @@ slides:
     optional: true
     section: "네트워크"
     title: "네트워크: 평상시 닫고, 배포 창에만 잠시 엽니다"
-    lead: "VNet 192.168.0.0/16 · 서브넷 5 · NSG 5 · Private DNS 11 — PaaS는 Private Endpoint로만 닿습니다"
+    lead: "VNet 192.168.0.0/16 · 서브넷 5 · NSG 5 · Private DNS 12 — PaaS는 Private Endpoint로만 닿습니다"
     body:
       left:
         - type: box
@@ -1613,7 +1613,7 @@ slides:
           items: ["Prevention · OWASP DRS 2.1", "운영자 IP만 통과(테스트 기간 해제 가능)", "IP 값이 비면 192.0.2.0/32만 → fail-closed", "인증서는 자체 서명 → 운영 전환 때 공인 CA(ADR-011)"]
         - type: box
           title: "데이터 평면: PE 전용"
-          items: ["Cosmos·Blob·Key Vault 공용 접근·로컬 인증 차단", "PaaS 7종에 Private Endpoint 9개", "Private DNS 11개 영역으로 사설 이름 해석", "서브넷마다 NSG(5개)"]
+          items: ["Cosmos·Blob·Key Vault 공용 접근·로컬 인증 차단", "PaaS 8종에 Private Endpoint 11개", "Private DNS 12개 영역으로 사설 이름 해석", "서브넷마다 NSG(5개)"]
         - type: box
           style: warn
           title: "배포 창 (ADR-004)"
@@ -1624,13 +1624,13 @@ slides:
           rows:
             - ["서브넷", "주소", "용도"]
             - ["snet-agents", "192.168.0.0/24", "Foundry Agent Service 전용(위임)"]
-            - ["snet-pe", "192.168.1.0/24", "Private Endpoint 9개"]
+            - ["snet-pe", "192.168.1.0/24", "Private Endpoint 11개"]
             - ["snet-apps-int", "192.168.4.0/24", "internal Container Apps: 콘솔·Service Bus 워커 5·job-wake·Policy·Mock·Job"]
             - ["snet-appgw", "192.168.7.0/24", "App Gateway WAF v2 — 유일한 공용 진입"]
             - ["snet-apim", "192.168.6.0/27", "APIM 내부 모드(공인 IP 없음)"]
     value: "인터넷 진입은 WAF 하나이고, 배포 창은 작업 동안만 운영자 IP에 엽니다"
     notes: |
-      질의응답 요지입니다. VNet 192.168.0.0/16에 서브넷 5개와 NSG 5개, Private DNS 11개를 두고 PaaS는 Private Endpoint로만 닿습니다. 옛 Functions 통합 서브넷과 NSG는 2026-12-20에 뺐습니다. 인터넷 진입은 WAF 하나이고, 배포 창은 작업 동안만 운영자 IP를 엽니다. ACR은 빌드 에이전트 IP를 알 수 없어 빌드 중에만 전체 공개합니다. 인증서는 자체 서명이고 운영 전환 때 공인 CA와 Entra 단일 진입(ADR-011)으로 바꿉니다.
+      질의응답 요지입니다. VNet 192.168.0.0/16에 서브넷 5개와 NSG 5개, Private DNS 12개를 두고 PaaS는 Private Endpoint로만 닿습니다(11개, 규칙 저장소 포함). 옛 Functions 통합 서브넷과 NSG는 2026-12-20에 뺐습니다. 인터넷 진입은 WAF 하나이고, 배포 창은 작업 동안만 운영자 IP를 엽니다. ACR은 빌드 에이전트 IP를 알 수 없어 빌드 중에만 전체 공개합니다. 인증서는 자체 서명이고 운영 전환 때 공인 CA와 Entra 단일 진입(ADR-011)으로 바꿉니다.
 
   - id: ap-keyless
     kind: content
@@ -1647,7 +1647,7 @@ slides:
           - ["id-wake", "job-wake(1분 cron)", "보내는 큐·토픽 Data Sender만, Cosmos·Blob", "타이머·outbox 재전송 전용"]
           - ["id-keda", "KEDA 스케일러", "Service Bus Data Owner(대기 메시지 수 읽기)", "스케일러 요구라 범위가 넓음(공개)"]
           - ["id-console", "심사역·고객 콘솔", "Cosmos 읽기·동의 명령 inbox 쓰기, Service Bus 송신, 도우미 Foundry", "쓰기는 명령 전송과 동의 inbox뿐"]
-          - ["id-apps", "Policy Engine", "Key Vault 권한 없음(Cosmos·Blob 데이터 역할 보유)", "판정기는 비밀 불필요 · 범위 축소는 전환 과제"]
+          - ["id-apps", "Policy Engine", "규칙 저장소 읽기 · Key Vault 권한 없음(Cosmos·Blob 데이터 역할 보유)", "판정기는 비밀 불필요 · 규칙 쓰기는 id-rules만"]
           - ["id-mockapi", "Mock 외부 API", "Blob consent-authority", "외부 기관 대역의 최소 권한"]
           - ["id-appgw", "App Gateway WAF", "Key Vault 인증서 비밀 하나만 읽기", "진입 TLS 전용"]
           - ["id-eval · id-ops", "평가 · 운영 리포트 Job", "모델 호출 + Blob 쓰기 · 신청 메시지 송신 + Cosmos 읽기", "Key Vault 권한 없음"]
@@ -1658,7 +1658,7 @@ slides:
         title: "키 인증은 끔"
         items: ["Cosmos·Storage·Key Vault·AI Search 키 인증 끔(PE 전용)", "Key Vault 비밀은 비밀 단위로 워커·콘솔·게이트웨이 ID만 읽음"]
     notes: |
-      질의응답 요지입니다. 자격 증명 문자열을 앱에 두지 않고 역할별 사용자 할당 관리 ID 14개로 권한을 나눴습니다. 워커는 자기 큐·토픽만 송수신하고, KEDA 스케일러의 Data Owner와 id-smoke의 점검 범위가 가장 넓어 엄밀한 최소 권한은 아니라고 위협 모델에 적었습니다. azd 환경 파일에 비밀이 평문으로 있는 점은 한계 장에 있습니다.
+      질의응답 요지입니다. 자격 증명 문자열을 앱에 두지 않고 역할별 사용자 할당 관리 ID 15개로 권한을 나눴습니다. 신용 규칙 저장소는 읽기와 쓰기 ID를 나눴습니다. 워커는 자기 큐·토픽만 송수신하고, KEDA 스케일러의 Data Owner와 id-smoke의 점검 범위가 가장 넓어 엄밀한 최소 권한은 아니라고 위협 모델에 적었습니다. azd 환경 파일에 비밀이 평문으로 있는 점은 한계 장에 있습니다.
 
   - id: ap-components
     kind: content
@@ -1673,7 +1673,7 @@ slides:
           - ["구성요소", "호스팅", "책임", "데이터·인증"]
           - ["심사역·고객 콘솔", "Container Apps(cae-int)", "신청 목록·탭 상세·승인/거절·사후 재생", "Cosmos 읽기·Service Bus 명령 · id-console"]
           - ["Journey Orchestrator", "Service Bus 워커 5개(KEDA 0→N) + job-wake", "상태 그래프·HITL 대기·재시도·계약 검증", "Cosmos·Blob·Service Bus · id-wk-* · id-wake"]
-          - ["Policy Engine", "Container Apps(내부)", "버전드 YAML 규칙 순수 판정, reason code", "저장소 없음 · id-apps"]
+          - ["Policy Engine", "Container Apps(내부)", "버전드 YAML 규칙 순수 판정, reason code", "규칙 저장소(WORM + App Config) 읽기 · id-apps"]
           - ["Mock API", "Container Apps(복제본 1)", "합성 원천·동의 발급/철회·장애 주입", "consent-authority · id-mockapi"]
           - ["에이전트 9종", "Foundry Agent Service", "단계 안 자율 판단, 도구는 워커가 실행", "도구 경유 · id-wk-*"]
           - ["AI 게이트웨이", "APIM Developer(내부)", "에이전트별 TPM·Prompt Shields·토큰 지표", "본문 미기록 · APIM MI"]
@@ -1796,7 +1796,7 @@ slides:
           - ["Service Bus 워커 + KEDA · job-wake", "워커 5개(assess 최대 4) · 1분 cron Job", "0→N 확장, 유휴 시 0(ADR-014)", "Service Bus 정지 중 신청 처리 멈춤"]
           - ["Container Apps(internal)", "콘솔·Policy·Mock·워커·Job", "이미지 단위 배포, VNet Job(ADR-008)", "환경 하나로 통합(ADR-006→011)"]
           - ["App Gateway WAF v2", "유일한 공용 진입", "L7 방어를 IaC로 고정(ADR-011)", "24일 청구 $142.34, 자체 서명 인증서"]
-          - ["VNet·NSG·PE·Private DNS", "서브넷 5 · NSG 5 · PE 9 · DNS 11", "평상시 공용 접근 차단(ADR-004)", "구성 복잡도·PE 비용"]
+          - ["VNet·NSG·PE·Private DNS", "서브넷 5 · NSG 5 · PE 11 · DNS 12", "평상시 공용 접근 차단(ADR-004)", "구성 복잡도·PE 비용"]
           - ["Key Vault", "TLS 인증서 PFX, 소수 비밀", "비밀 단일 저장·RBAC", "purge protection 끔(수용한 예외)"]
           - ["Managed Identity", "역할별 사용자 할당 14개", "자격 증명 없음, 권한을 IaC로 감사", "id-keda·id-smoke가 가장 넓음"]
           - ["Container Registry", "이미지 5종 + PE", "사설 레지스트리, MI AcrPull", "배포 창에서만 push"]
