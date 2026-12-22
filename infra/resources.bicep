@@ -50,6 +50,8 @@ param appGwCertSecretId string
 param rulesStoreEnabled bool = false
 @description('규칙 Blob 컨테이너(rulesets)의 시간 기반 보존 일수(unlocked WORM).')
 param rulesRetentionDays int = 1825
+@description('true면 rulesets 보존 정책이 이미 잠겨 있어 템플릿이 immutabilityPolicies를 배포하지 않습니다.')
+param rulesWormLocked bool = false
 
 var sfx = uniqueString(subscription().id, resourceGroup().id, environmentName)
 
@@ -348,6 +350,7 @@ module stRules 'modules/storage.bicep' = {
     peSubnetId: subnetId['snet-pe']
     endpoints: [ { groupId: 'blob', zoneId: zoneId[blobZone] } ]
     wormContainers: [ { name: rulesContainer, retentionDays: rulesRetentionDays } ]
+    wormPolicyManaged: !rulesWormLocked
     roleAssignments: [
       { principalId: identities.outputs.appsPrincipalId, roleId: role.blobReader, principalType: sp }
       { principalId: identities.outputs.consolePrincipalId, roleId: role.blobReader, principalType: sp }

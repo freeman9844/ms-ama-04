@@ -18,3 +18,5 @@ param evalImage = 'acramatest.azurecr.io/eval:v1'
 param runtimeImage = 'acramatest.azurecr.io/runtime:v1'
 param aiGatewayRouting = false
 param rulesStoreEnabled = true
+// 운영자가 보존 정책을 잠근 뒤의 재프로비저닝(템플릿이 immutabilityPolicies를 배포하지 않음).
+param rulesWormLocked = true

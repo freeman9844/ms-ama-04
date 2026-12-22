@@ -100,6 +100,9 @@ param rulesStoreEnabled bool = false
 @description('규칙 Blob 컨테이너(rulesets)의 시간 기반 보존 일수(unlocked WORM, 기본 5년).')
 param rulesRetentionDays int = 1825
 
+@description('true면 rulesets 보존 정책이 이미 잠겨(Locked) 있다는 뜻으로, 템플릿이 정책을 더는 PUT하지 않습니다(azd env RULES_WORM_LOCKED). 잠긴 정책은 연장만 되므로 재프로비저닝 실패를 막습니다.')
+param rulesWormLocked bool = false
+
 var tags = {
   'azd-env-name': environmentName
   project: 'ama-cashflow-lending'
@@ -182,6 +185,7 @@ module resources 'resources.bicep' = {
     appGwCertSecretId: appGwCertSecretId
     rulesStoreEnabled: rulesStoreEnabled
     rulesRetentionDays: rulesRetentionDays
+    rulesWormLocked: rulesWormLocked
   }
 }
 

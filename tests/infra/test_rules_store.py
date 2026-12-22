@@ -41,6 +41,21 @@ def test_rules_container_has_unlocked_worm(closed):
     assert "state" not in pol["properties"]
 
 
+def _rules_policies(exp) -> list[dict]:
+    return [p for p in exp.of_type(f"{ST}/blobServices/containers/immutabilityPolicies") if p["name"].startswith("strul")]
+
+
+def test_locked_worm_policy_is_left_alone(variant, expand_azd):
+    # 잠긴 정책은 ARM PUT으로 바꿀 수 없으므로, 잠근 뒤(RULES_WORM_LOCKED=true)에는 정책을 배포하지 않고 컨테이너만 둡니다.
+    assert variant.root_parameters()["rulesWormLocked"] is True
+    assert _rules_policies(variant) == []
+    containers = [c["name"] for c in variant.of_type(f"{ST}/blobServices/containers") if c["name"].startswith("strul")]
+    assert [c.split("/")[-1] for c in containers] == ["rulesets"]
+    locked = expand_azd({"AZURE_ENV_NAME": "amatest", "OPERATOR_IP": "closed", "RULES_WORM_LOCKED": "true"})
+    assert locked.root_parameters()["rulesWormLocked"] is True
+    assert _rules_policies(locked) == []
+
+
 def test_rules_storage_is_private_keyless(closed):
     props = closed.one(ST, "strul")["properties"]
     assert props["allowSharedKeyAccess"] is False and props["publicNetworkAccess"] == "Disabled"

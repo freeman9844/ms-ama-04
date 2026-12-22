@@ -34,3 +34,5 @@ param aiGatewayRouting = readEnvironmentVariable('AI_GATEWAY_ROUTING', 'true') =
 param appGwCertSecretId = readEnvironmentVariable('APPGW_CERT_SECRET_ID', '')
 param rulesStoreEnabled = readEnvironmentVariable('RULES_STORE_ENABLED', 'false') == 'true'
 // rulesRetentionDays는 main.bicep 기본값(1825일)을 씁니다.
+// 보존 정책을 잠갔으면(az storage container immutability-policy lock) RULES_WORM_LOCKED=true로 두어 템플릿이 정책을 건드리지 않게 합니다.
+param rulesWormLocked = readEnvironmentVariable('RULES_WORM_LOCKED', 'false') == 'true'

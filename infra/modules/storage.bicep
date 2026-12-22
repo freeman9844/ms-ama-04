@@ -10,6 +10,8 @@ param endpoints array
 param containers array = []
 @description('[{ name, retentionDays }] 시간 기반 보존(unlocked WORM)을 거는 컨테이너. 잠금은 운영자가 따로 합니다.')
 param wormContainers array = []
+@description('false면 wormContainers의 보존 정책을 배포하지 않습니다(이미 잠긴 정책은 ARM PUT으로 바꿀 수 없음). 컨테이너는 그대로 둡니다.')
+param wormPolicyManaged bool = true
 @description('blob soft delete 보존 일수. 0이면 끕니다(원천 데이터 삭제 증명용).')
 param softDeleteDays int = 7
 @description('[{ principalId, roleId, principalType }]')
@@ -55,14 +57,14 @@ resource blobContainers 'Microsoft.Storage/storageAccounts/blobServices/containe
 }]
 
 // unlocked 정책의 PUT은 If-Match(ETag)를 요구하지 않으므로 재프로비저닝에서도 그대로 다시 적용됩니다.
-// 잠긴(Locked) 정책은 기간 연장만 되므로 템플릿에서 잠그지 않습니다.
+// 잠긴(Locked) 정책은 기간 연장만 되므로 템플릿에서 잠그지 않고, 운영자가 잠근 뒤에는 wormPolicyManaged=false로 정책 관리를 멈춥니다.
 resource wormBlobContainers 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = [for c in wormContainers: {
   parent: blobService
   name: c.name
   properties: { publicAccess: 'None' }
 }]
 
-resource wormPolicies 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies@2023-05-01' = [for (c, i) in wormContainers: {
+resource wormPolicies 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies@2023-05-01' = [for (c, i) in wormContainers: if (wormPolicyManaged) {
   parent: wormBlobContainers[i]
   name: 'default'
   properties: {
