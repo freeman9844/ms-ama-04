@@ -5,6 +5,7 @@
 
 import json
 import re
+import traceback
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -205,8 +206,19 @@ def main_rules(environ: Mapping[str, str]) -> int:
         if task == "rules-publish":
             result = publish(clients, version, environ.get("RULES_CURRENT_PRODUCT") or None,
                              source_image=source_image, now=datetime.now(UTC))
-            result["manual"] = "skipped" if manual is None else manual_index.publish_manual(
-                clients, *manual, version, source_image=source_image)
+            result["manual"] = "skipped"
+            if manual is not None:
+                try:
+                    result["manual"] = manual_index.publish_manual(
+                        clients, *manual, version, source_image=source_image)
+                except Exception as e:
+                    # 규칙은 이미 게시됐으므로 바뀐 내용(이전 포인터 포함)을 잃지 않게 결과에 남긴다.
+                    traceback.print_exc()
+                    result["manual"] = "failed"
+                    result["error"] = (
+                        f"rules {version} were published but the manual step failed: {type(e).__name__}: {e} "
+                        f"(blob={result['blob']}, catalog={result['catalog']}, "
+                        f"pointer={json.dumps(result['pointer'])})")
         elif task == "rules-status":
             result = status(clients)
             result["manual"] = None
@@ -226,4 +238,4 @@ def main_rules(environ: Mapping[str, str]) -> int:
         print(RESULT_PREFIX + json.dumps({"error": str(e)}))
         return 1
     print(RESULT_PREFIX + json.dumps(result))
-    return 0
+    return 1 if "error" in result else 0

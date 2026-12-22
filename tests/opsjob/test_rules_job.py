@@ -2,6 +2,7 @@ import json
 import shutil
 from datetime import UTC, datetime
 
+import httpx
 import pytest
 
 from opsjob import __main__ as opsjob_main
@@ -213,6 +214,25 @@ def test_main_rules_routes_manual_tasks(monkeypatch, capsys, fake_clients):
     assert code == 0 and result["manual"] == {"usd-v2": {"documents": 0}} and result["drift"] == [drift]
     assert calls == [("publish", "idx", "emb", "usd-v2", "img"), ("index", "idx", "emb", "usd-v2"),
                      ("publish", "idx", "emb", "usd-v2", "img")]
+
+
+def test_main_rules_keeps_publish_result_when_manual_step_fails(monkeypatch, capsys, fake_clients):
+    class TimingOutEmbedder:
+        def embed(self, texts):
+            raise httpx.ReadTimeout("embedding timed out")
+
+    fake_clients.keys["policy:current:usd-v1"] = {"rules_version": "usd-v1", "sha256": "0" * 64}
+    monkeypatch.setattr(opsjob_rules, "build_clients", lambda env: fake_clients)
+    monkeypatch.setattr(manual_index, "build_manual", lambda env, credential: (None, TimingOutEmbedder()))
+
+    code, result = _run_main(capsys, {"OPS_TASK": "rules-publish", "RULES_VERSION": "usd-v2",
+                                      "RULES_CURRENT_PRODUCT": "usd-v1"})
+
+    pointer = {"product": "usd-v1", "previous": "usd-v1", "rules_version": "usd-v2"}
+    assert code == 1 and result["manual"] == "failed"
+    assert (result["blob"], result["catalog"], result["pointer"]) == ("uploaded", "written", pointer)
+    # CLI는 error 문자열만 보여 준다.
+    assert "ReadTimeout: embedding timed out" in result["error"] and json.dumps(pointer) in result["error"]
 
 
 def test_main_rules_without_manual_search_endpoint(monkeypatch, capsys, fake_clients):
