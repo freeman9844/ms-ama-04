@@ -1,6 +1,7 @@
 """평가 실행 진입점: python -m evals [--suite ...] [--repeats N] [--fake] [--out DIR].
 
-리포트를 쓰면 종료 코드 0이다(suite 오류·예산 도달은 리포트의 partial·errors로 남긴다). 대화 정리는 항상 한다.
+리포트를 쓰면 종료 코드 0이다(suite 오류·예산 도달은 리포트의 partial·errors로 남긴다). 현행 규칙 버전에 채점 기대값이 없으면
+(missing_expectations) 리포트를 쓰고 종료 코드 1이다. 대화 정리는 항상 한다.
 """
 
 import argparse
@@ -21,7 +22,15 @@ from evals.backend import Backend, Models, azure_backend, fake_backend
 from evals.judge import Judge
 from evals.metering import Meter
 from evals.runner import EvalRunner
-from evals.suites import classify, early_warning, officer_chat, safety, underwriting, underwriting_extended
+from evals.suites import (
+    classify,
+    early_warning,
+    failure,
+    officer_chat,
+    safety,
+    underwriting,
+    underwriting_extended,
+)
 from opsmetrics.prices import read_price_file as load_prices
 from shared import otel
 
@@ -65,11 +74,27 @@ def selected(suite: str) -> list[str]:
     return ["underwriting", "safety"] if suite == "safety" else [suite]
 
 
+def _missing_expectations(name: str, error: datasets.MissingExpectations) -> dict[str, Any]:
+    """현행 규칙 버전의 기대값이 없을 때 모델을 부르지 않고 실패만 남기는 suite 결과."""
+    f = failure("missing_expectations", name, "", str(error))
+    result: dict[str, Any] = {"partial": False, "skipped": 0, "rules_version": error.version, "configs": {},
+                              "cases": [], "failures": [{**f, "rules_version": error.version}], "reviewer_model": ""}
+    if name == underwriting_extended.SUITE:
+        result |= {"case_count": 0, "repeats": 0, "comparison": {"compared": 0, "agreed": 0, "agreement_rate": None}}
+    return result
+
+
 def run_suites(names: list[str], *, meter: Meter, runner: EvalRunner, models: Models, decider: Decider,
                key: bytes, log: Callable[[str], None], repeats: int = 1) -> tuple[dict[str, dict[str, Any]], list[str]]:
     results: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
-    uw_cases = datasets.underwriting_cases() if "underwriting" in names or "safety" in names else []
+    missing: datasets.MissingExpectations | None = None
+    uw_cases: list[datasets.UwCase] = []
+    if "underwriting" in names or "safety" in names:
+        try:
+            uw_cases = datasets.underwriting_cases()
+        except datasets.MissingExpectations as e:
+            missing = e
 
     steps: dict[str, Callable[[], dict[str, Any]]] = {
         "classify": lambda: classify.run(
@@ -91,7 +116,13 @@ def run_suites(names: list[str], *, meter: Meter, runner: EvalRunner, models: Mo
     for name in names:
         log(f"[eval] {name} 시작 (사용 ${meter.spent_usd:.4f})")
         try:
+            if missing and name in ("underwriting", "safety"):
+                if name == "underwriting":
+                    results[name] = _missing_expectations(name, missing)
+                continue  # 안전성 suite는 심사 결과가 없으면 돌릴 수 없다
             results[name] = steps[name]()
+        except datasets.MissingExpectations as e:
+            results[name] = _missing_expectations(name, e)
         except Exception as e:  # noqa: BLE001 - suite 하나가 실패해도 나머지와 리포트는 남긴다
             errors.append(f"{name}: {type(e).__name__}: {str(e)[:300]}")
         log(f"[eval] {name} 끝 (사용 ${meter.spent_usd:.4f})")
@@ -194,7 +225,8 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] = os.environ,
             log(f"[eval] Blob 업로드 {len(names)}개")
         except Exception as e:  # noqa: BLE001 - 보관 사본 실패는 로그 조각으로 대신한다
             log(f"[eval] Blob 업로드 실패: {type(e).__name__}: {str(e)[:200]}")
-    return 0
+    # 채점 기준이 없으면 점수가 없는 리포트가 성공처럼 보이지 않게 실패로 끝낸다.
+    return 1 if summary["failure_counts"].get("missing_expectations") else 0
 
 
 if __name__ == "__main__":

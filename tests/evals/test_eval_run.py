@@ -409,6 +409,19 @@ def test_report_shows_gateway_line(tmp_path):
     assert "- AI 게이트웨이: 켜짐 (콘텐츠 차단 1건, 토큰 한도 2건)" in on
 
 
+@pytest.mark.parametrize("suite", ["underwriting", "underwriting_extended", "safety"])
+def test_main_fails_when_current_rules_have_no_expectations(monkeypatch, tmp_path, suite):
+    from policy.rules import USD_CURRENT_RULES
+
+    monkeypatch.setitem(USD_CURRENT_RULES, "usd-v1", "usd-v1")
+    assert main(["--fake", "--suite", suite, "--out", str(tmp_path)], env={}, log=lambda m: None) == 1
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    failures = [f for s in summary["suites"].values() for f in s["failures"]]
+    assert [(f["type"], f["rules_version"]) for f in failures] == [("missing_expectations", "usd-v1")]
+    assert summary["failure_counts"] == {"missing_expectations": 1}
+    assert not summary["errors"] and (tmp_path / "report.md").exists()
+
+
 def test_report_records_price_source_from_shared_loader(tmp_path):
     import evals.__main__ as entry
     from opsmetrics.prices import read_price_file
@@ -471,7 +484,7 @@ def _flagged_run(monkeypatch=None, strip=False):
 def test_underwriting_context_is_usd_with_settlements():
     case = next(c for c in datasets.underwriting_cases() if c.seller == "seller-vitamin-27")
     ctx = build_context(case, b"k" * 32)
-    assert ctx.product == USD_V1 and ctx.policy["rules_version"] == underwriting.RULES_VERSION
+    assert ctx.product == USD_V1 and ctx.policy["rules_version"] == underwriting.rules_version()
     assert ctx.settlement["available"] and "M:pg_reconciliation_ratio" in ctx.catalog
     assert {"R108", "R112"} <= underwriting.policy_codes(ctx.policy)
 

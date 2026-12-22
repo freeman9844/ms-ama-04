@@ -3,6 +3,8 @@
 import ast
 from pathlib import Path
 
+import pytest
+
 from agents.classify import Category, classify
 from agents.features import compute_usd_underwriting
 from evals import datasets
@@ -16,10 +18,11 @@ from evals.datasets import (
     summary,
     underwriting_cases,
 )
+from evals.suites import underwriting as uw_suite
 from evals.suites.underwriting import build_context
 from evals.usd_scenes import AMOUNT_CENTS, TENOR_MONTHS
 from policy.engine import evaluate
-from policy.rules import rules_for_version
+from policy.rules import USD_CURRENT_RULES, rules_for_version
 from shared.contracts import USD_V1
 from shared.product_context import require_product
 from shared.sellers import USD_SELLERS
@@ -102,6 +105,27 @@ def test_underwriting_expectations_match_usd_v2():
     assert decisions == {"eligible", "refer", "ineligible"}
     covered = {code for c in uw for code in c.codes}
     assert {"S003", "S004", "S005", "R111", "R112", "R113"} <= covered
+
+
+def test_uw_expectations_are_keyed_by_rules_version():
+    assert set(datasets.UW_EXPECTED) == {"usd-v2"}
+    assert [c.seller for c in underwriting_cases() if not c.injected] == list(datasets.UW_EXPECTED["usd-v2"])
+    assert [c.seller for c in underwriting_cases("usd-v2") if not c.injected] == list(datasets.UW_EXPECTED["usd-v2"])
+
+
+def test_underwriting_follows_current_pointer(monkeypatch):
+    monkeypatch.setitem(USD_CURRENT_RULES, "usd-v1", "usd-v1")
+    assert uw_suite.rules_version() == "usd-v1"
+
+
+def test_missing_expectations_for_unscored_version(monkeypatch):
+    monkeypatch.setitem(USD_CURRENT_RULES, "usd-v1", "usd-v1")
+    with pytest.raises(datasets.MissingExpectations) as raised:
+        underwriting_cases()
+    assert raised.value.version == "usd-v1" and isinstance(raised.value, ValueError)
+    with pytest.raises(datasets.MissingExpectations):
+        datasets.extended_underwriting_cases()
+    assert underwriting_cases("usd-v2")  # 버전을 직접 지정하면 포인터와 무관하다
 
 
 def test_extended_sources_and_policy():
