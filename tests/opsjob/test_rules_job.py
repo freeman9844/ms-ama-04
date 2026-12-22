@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from opsjob import __main__ as opsjob_main
+from opsjob import manual_index
 from opsjob import rules as opsjob_rules
 from opsjob.rules import PublishError, publish, status
 from policy.rules import RULESETS_DIR, published_hashes
@@ -140,11 +141,12 @@ def test_status_reports_drift(fake_clients):
     assert s["immutability"] == {"has_immutability_policy": True}
 
 
-def test_main_dispatches_ops_task(monkeypatch):
+@pytest.mark.parametrize("task", ["rules-status", "rules-manual", "rules-index"])
+def test_main_dispatches_ops_task(monkeypatch, task):
     called = {}
     monkeypatch.setattr(opsjob_rules, "main_rules", lambda env: called.setdefault("t", env["OPS_TASK"]) and 0)
-    monkeypatch.setenv("OPS_TASK", "rules-status")
-    assert opsjob_main.main() == 0 and called["t"] == "rules-status"
+    monkeypatch.setenv("OPS_TASK", task)
+    assert opsjob_main.main() == 0 and called["t"] == task
 
 
 def test_main_rejects_unknown_ops_task(monkeypatch):
@@ -174,3 +176,52 @@ def test_main_rules_status_does_not_need_version(monkeypatch, capsys, fake_clien
     monkeypatch.setattr(opsjob_rules, "build_clients", lambda env: fake_clients)
     assert opsjob_rules.main_rules({"OPS_TASK": "rules-status"}) == 0
     assert "RULESRESULT " in capsys.readouterr().out
+
+
+def _run_main(capsys, env):
+    code = opsjob_rules.main_rules(env)
+    line = capsys.readouterr().out.strip().splitlines()[-1]
+    return code, json.loads(line.removeprefix("RULESRESULT "))
+
+
+def test_main_rules_routes_manual_tasks(monkeypatch, capsys, fake_clients):
+    calls = []
+
+    def publish_manual(clients, index, embedder, version, *, source_image):
+        calls.append(("publish", index, embedder, version, source_image))
+        return {"documents": 1}
+
+    def index_manual(clients, index, embedder, version):
+        calls.append(("index", index, embedder, version))
+        return {"documents": 2}
+
+    drift = {"kind": "manual", "version": "usd-v2", "issue": "blob"}
+    monkeypatch.setattr(opsjob_rules, "build_clients", lambda env: fake_clients)
+    monkeypatch.setattr(manual_index, "build_manual", lambda env, credential: ("idx", "emb"))
+    monkeypatch.setattr(manual_index, "publish_manual", publish_manual)
+    monkeypatch.setattr(manual_index, "index_manual", index_manual)
+    monkeypatch.setattr(manual_index, "manual_status",
+                        lambda clients, index: ({"usd-v2": {"documents": 0}}, [drift]))
+    env = {"RULES_VERSION": "usd-v2", "RULES_SOURCE_IMAGE": "img"}
+
+    assert _run_main(capsys, env | {"OPS_TASK": "rules-manual"}) == (0, {"documents": 1})
+    assert _run_main(capsys, env | {"OPS_TASK": "rules-index"}) == (0, {"documents": 2})
+    assert not fake_clients.blobs and not fake_clients.keys
+    code, result = _run_main(capsys, env | {"OPS_TASK": "rules-publish"})
+    assert code == 0 and result["manual"] == {"documents": 1} and result["blob"] == "uploaded"
+    code, result = _run_main(capsys, {"OPS_TASK": "rules-status"})
+    assert code == 0 and result["manual"] == {"usd-v2": {"documents": 0}} and result["drift"] == [drift]
+    assert calls == [("publish", "idx", "emb", "usd-v2", "img"), ("index", "idx", "emb", "usd-v2"),
+                     ("publish", "idx", "emb", "usd-v2", "img")]
+
+
+def test_main_rules_without_manual_search_endpoint(monkeypatch, capsys, fake_clients):
+    monkeypatch.setattr(opsjob_rules, "build_clients", lambda env: fake_clients)
+
+    code, result = _run_main(capsys, {"OPS_TASK": "rules-publish", "RULES_VERSION": "usd-v2"})
+    assert code == 0 and result["manual"] == "skipped"
+    code, result = _run_main(capsys, {"OPS_TASK": "rules-status"})
+    assert code == 0 and result["manual"] is None and result["drift"] == []
+    for task in ("rules-manual", "rules-index"):
+        code, result = _run_main(capsys, {"OPS_TASK": task, "RULES_VERSION": "usd-v2"})
+        assert code == 1 and "MANUAL_SEARCH_ENDPOINT" in result["error"]

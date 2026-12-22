@@ -1,6 +1,6 @@
-"""동봉 규칙셋 게시·상태 Job 작업(`OPS_TASK=rules-publish|rules-status`).
+"""동봉 규칙셋·해설 게시·상태 Job 작업(`OPS_TASK=rules-publish|rules-manual|rules-index|rules-status`).
 
-이미지에 동봉된 YAML만 Blob(WORM)과 App Configuration에 게시한다. 임의 내용을 받는 입력은 없다.
+이미지에 동봉된 YAML과 해설만 Blob(WORM)·App Configuration·AI Search에 게시한다. 임의 내용을 받는 입력은 없다.
 """
 
 import json
@@ -191,15 +191,35 @@ def build_clients(environ: Mapping[str, str]) -> RulesClients:
 
 
 def main_rules(environ: Mapping[str, str]) -> int:
+    from azure.identity import ManagedIdentityCredential
+
+    from opsjob import manual_index  # manual_index가 이 모듈을 import하므로 여기서 불러온다.
+
     task = environ.get("OPS_TASK")
     try:
         clients = build_clients(environ)
+        manual = manual_index.build_manual(
+            environ, ManagedIdentityCredential(client_id=environ.get("AZURE_CLIENT_ID")))
+        version = environ.get("RULES_VERSION") or ""
+        source_image = environ.get("RULES_SOURCE_IMAGE") or "unknown"
         if task == "rules-publish":
-            result = publish(
-                clients, environ.get("RULES_VERSION") or "", environ.get("RULES_CURRENT_PRODUCT") or None,
-                source_image=environ.get("RULES_SOURCE_IMAGE") or "unknown", now=datetime.now(UTC))
+            result = publish(clients, version, environ.get("RULES_CURRENT_PRODUCT") or None,
+                             source_image=source_image, now=datetime.now(UTC))
+            result["manual"] = "skipped" if manual is None else manual_index.publish_manual(
+                clients, *manual, version, source_image=source_image)
         elif task == "rules-status":
             result = status(clients)
+            result["manual"] = None
+            if manual is not None:
+                result["manual"], extra = manual_index.manual_status(clients, manual[0])
+                result["drift"] += extra
+        elif task in ("rules-manual", "rules-index"):
+            if manual is None:
+                raise PublishError(f"MANUAL_SEARCH_ENDPOINT is required for {task}")
+            if task == "rules-manual":
+                result = manual_index.publish_manual(clients, *manual, version, source_image=source_image)
+            else:
+                result = manual_index.index_manual(clients, *manual, version)
         else:
             raise PublishError(f"unknown rules task: {task!r}")
     except PublishError as e:
