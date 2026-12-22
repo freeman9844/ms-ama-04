@@ -1,5 +1,7 @@
 """버전드 YAML 정책 규칙 모델과 로더."""
 
+import hashlib
+import json
 import re
 from functools import cache
 from pathlib import Path
@@ -8,7 +10,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from shared.contracts import MKT_FEATURES, UsdCashFlowFeatures, UsdRulesVersion
+from shared.contracts import MKT_FEATURES, MonitorMetric, UsdCashFlowFeatures, UsdRulesVersion
 
 _USD_RULES_RE = re.compile(r"usd-v\d+")
 
@@ -59,12 +61,20 @@ class SubCondition(_Model):
     threshold: float
 
 
+class Monitor(_Model):
+    """대체 규칙을 운영에서 감시하는 지표. feature는 recon_ratio처럼 특징 하나를 읽을 때만 쓴다."""
+    metric: MonitorMetric
+    feature: FeatureName | None = None
+    floor: float
+
+
 class Substitution(_Model):
     code: str = Field(pattern=r"^S\d{3}$")
     message: str = Field(min_length=1)
     replaces: str = Field(pattern=r"^R\d{3}$")
     outcome: Literal["refer", "pass"]
     when: tuple[SubCondition, ...] = Field(min_length=1)
+    monitor: Monitor | None = None
 
 
 class UsdLimits(_Model):
@@ -127,12 +137,25 @@ class UsdRuleSet(_Model):
         return self
 
 
+def parse_rules(data: bytes) -> UsdRuleSet:
+    """YAML 바이트를 규칙셋으로 검증한다. 형식이 틀리면 ValidationError."""
+    return UsdRuleSet.model_validate(yaml.safe_load(data))
+
+
+def rules_sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def published_hashes() -> dict[str, str]:
+    """이미지에 박힌 게시 해시 목록(`published.json`): 버전 → YAML 바이트의 sha256."""
+    return json.loads((RULESETS_DIR / "published.json").read_text(encoding="utf-8"))
+
+
 def load_rules(version: str) -> UsdRuleSet:
     """USD 규정 버전(`usd-v<N>`)의 동봉 규칙을 읽는다. 패턴 불일치면 ValueError, 파일이 없으면 FileNotFoundError."""
     if not is_usd_rules(version):
         raise ValueError(f"unsupported rules version: {version}")
-    with open(RULESETS_DIR / f"{version}.yaml", encoding="utf-8") as f:
-        return UsdRuleSet.model_validate(yaml.safe_load(f))
+    return parse_rules((RULESETS_DIR / f"{version}.yaml").read_bytes())
 
 
 def bundled_versions() -> tuple[str, ...]:

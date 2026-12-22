@@ -1,0 +1,2 @@
+# 게시 해시(published.json)는 YAML 바이트 기준이므로 줄바꿈을 LF로 고정한다.
+src/policy/rulesets/*.yaml text eol=lf

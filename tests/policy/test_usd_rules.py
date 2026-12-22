@@ -4,7 +4,7 @@ from pydantic import ValidationError
 
 from policy.engine import evaluate, explain
 from policy.rules import (RULESETS_DIR, USD_CURRENT_RULES, UsdRuleSet, bundled_versions, current_usd_rules,
-                          is_usd_rules, load_rules, rules_for_version)
+                          is_usd_rules, load_rules, parse_rules, published_hashes, rules_for_version, rules_sha256)
 from shared.contracts import MKT_FEATURES, USD_V1, Decision, UsdPolicyDecision
 from tests.policy.conftest import usd_features
 
@@ -17,6 +17,27 @@ def _codes(decision):
 
 def _data():
     return yaml.safe_load((RULESETS_DIR / "usd-v2.yaml").read_text(encoding="utf-8"))
+
+
+def test_published_hashes_pin_every_bundled_yaml():
+    assert set(published_hashes()) == set(bundled_versions())
+    for v in bundled_versions():
+        assert published_hashes()[v] == rules_sha256((RULESETS_DIR / f"{v}.yaml").read_bytes()), v
+
+
+def test_usd_v2_monitor_values_match_former_basis_metrics():
+    subs = {s.code: s.monitor for s in load_rules("usd-v2").substitutions}
+    assert (subs["S003"].metric, subs["S003"].feature, subs["S003"].floor) == ("recon_ratio", "pg_reconciliation_ratio", 0.95)
+    assert (subs["S005"].metric, subs["S005"].feature, subs["S005"].floor) == ("recon_ratio", "pg_reconciliation_ratio", 0.90)
+    assert (subs["S004"].metric, subs["S004"].feature, subs["S004"].floor) == ("orders_vs_prior_year", None, 0.75)
+    assert all(s.monitor is None for s in load_rules("usd-v1").substitutions)
+
+
+def test_parse_rules_matches_load_rules_and_rejects_bad_metric():
+    raw = (RULESETS_DIR / "usd-v2.yaml").read_bytes()
+    assert parse_rules(raw) == load_rules("usd-v2")
+    with pytest.raises(ValidationError):
+        parse_rules(raw.replace(b"recon_ratio", b"mystery_ratio", 1))
 
 
 def test_only_usd_rulesets_load():

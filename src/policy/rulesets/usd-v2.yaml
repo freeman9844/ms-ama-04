@@ -55,6 +55,10 @@ substitutions:
   - code: S003
     message: "Fast, fully reconciled settlements offset a thin cash buffer"
     replaces: R103
+    monitor:
+      metric: recon_ratio
+      feature: pg_reconciliation_ratio
+      floor: 0.95
     outcome: pass
     when:
       - {field: pg_reconciliation_ratio, op: ge, threshold: 0.98}
@@ -62,6 +66,9 @@ substitutions:
   - code: S004
     message: "Long marketplace track record explains seasonal revenue swings"
     replaces: R102
+    monitor:
+      metric: orders_vs_prior_year
+      floor: 0.75
     outcome: pass
     when:
       - {field: mkt_tenure_months, op: ge, threshold: 24}
@@ -70,6 +77,10 @@ substitutions:
   - code: S005
     message: "Settlement ledger confirms revenue that tax filings under-report"
     replaces: R004
+    monitor:
+      metric: recon_ratio
+      feature: pg_reconciliation_ratio
+      floor: 0.90
     outcome: refer
     when:
       - {field: pg_reconciliation_ratio, op: ge, threshold: 0.95}
