@@ -1,13 +1,16 @@
 """버전드 YAML 정책 규칙 모델과 로더."""
 
+import re
 from functools import cache
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from shared.contracts import MKT_FEATURES, UsdCashFlowFeatures, UsdRulesVersion
+
+_USD_RULES_RE = re.compile(r"usd-v\d+")
 
 RESERVED_CODES = frozenset({"R900", "R901"})
 # 상환 능력(R002)과 플랫폼 제재(R003)는 셀러 평판으로 덮지 않는다.
@@ -125,16 +128,21 @@ class UsdRuleSet(_Model):
 
 
 def load_rules(version: str) -> UsdRuleSet:
-    """USD 규정 버전(`usd-v1`·`usd-v2`)의 규칙을 읽는다. 다른 버전이면 ValueError."""
+    """USD 규정 버전(`usd-v<N>`)의 동봉 규칙을 읽는다. 패턴 불일치면 ValueError, 파일이 없으면 FileNotFoundError."""
     if not is_usd_rules(version):
         raise ValueError(f"unsupported rules version: {version}")
     with open(RULESETS_DIR / f"{version}.yaml", encoding="utf-8") as f:
         return UsdRuleSet.model_validate(yaml.safe_load(f))
 
 
+def bundled_versions() -> tuple[str, ...]:
+    """이미지에 동봉된 규정 버전(rulesets 디렉터리의 `usd-v*.yaml`), 정렬."""
+    return tuple(sorted(p.stem for p in RULESETS_DIR.glob("usd-v*.yaml")))
+
+
 @cache
 def _rulesets() -> dict[str, UsdRuleSet]:
-    return {v: load_rules(v) for v in get_args(UsdRulesVersion)}
+    return {v: load_rules(v) for v in bundled_versions()}
 
 
 def rules_for_version(version: object) -> UsdRuleSet | None:
@@ -147,7 +155,7 @@ USD_CURRENT_RULES: dict[str, str] = {"usd-v1": "usd-v2"}
 
 
 def is_usd_rules(version: object) -> bool:
-    return isinstance(version, str) and version in get_args(UsdRulesVersion)
+    return isinstance(version, str) and _USD_RULES_RE.fullmatch(version) is not None
 
 
 def current_usd_rules(product_version: str) -> UsdRuleSet:

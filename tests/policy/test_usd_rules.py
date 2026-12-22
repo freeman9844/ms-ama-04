@@ -3,8 +3,8 @@ import yaml
 from pydantic import ValidationError
 
 from policy.engine import evaluate, explain
-from policy.rules import (RULESETS_DIR, USD_CURRENT_RULES, UsdRuleSet, current_usd_rules, is_usd_rules, load_rules,
-                          rules_for_version)
+from policy.rules import (RULESETS_DIR, USD_CURRENT_RULES, UsdRuleSet, bundled_versions, current_usd_rules,
+                          is_usd_rules, load_rules, rules_for_version)
 from shared.contracts import MKT_FEATURES, USD_V1, Decision, UsdPolicyDecision
 from tests.policy.conftest import usd_features
 
@@ -27,7 +27,7 @@ def test_only_usd_rulesets_load():
 
 
 def test_rules_for_version_knows_only_usd_rulesets():
-    assert sorted(p.stem for p in RULESETS_DIR.glob("*.yaml")) == list(USD_VERSIONS)
+    assert sorted(p.stem for p in RULESETS_DIR.glob("*.yaml")) == list(bundled_versions()) == list(USD_VERSIONS)
     for v in USD_VERSIONS:
         assert rules_for_version(v).version == v
     assert rules_for_version("2026.11-v4") is None and rules_for_version(None) is None
@@ -124,6 +124,14 @@ def test_usd_v1_is_unchanged_and_current_rules_map_to_v2():
     assert rules_for_version("usd-v1").alt_data_features is None
     assert current_usd_rules("usd-v1").version == "usd-v2"
     assert is_usd_rules("usd-v1") and is_usd_rules("usd-v2") and not is_usd_rules("2026.11-v4")
+    assert is_usd_rules("usd-v9") and not is_usd_rules("2026.11-v4") and not is_usd_rules(None)
+
+
+def test_load_rules_distinguishes_bad_pattern_from_missing_file():
+    with pytest.raises(ValueError):
+        load_rules("2026.11-v4")
+    with pytest.raises(FileNotFoundError):
+        load_rules("usd-v9")
 
 
 def test_current_usd_rules_rejects_unknown_product_version(monkeypatch):
