@@ -1,14 +1,15 @@
 import json
 import logging
 import sys
+import threading
 import types
 
 import pytest
 from azure.core.exceptions import ResourceNotFoundError
 
 from policy.rules import RULESETS_DIR, bundled_versions, current_usd_rules, published_hashes, rules_for_version
-from policy.store import (AzureSource, Pointer, RulesUnavailable, RuleStore, default_store, reset_default_store,
-                          store_from_env)
+from policy.store import (CLIENT_OPTIONS, AzureSource, Pointer, RulesUnavailable, RuleStore, default_store,
+                          reset_default_store, store_from_env)
 
 
 class FakeSource:
@@ -116,6 +117,40 @@ def test_loaded_versions_are_cached_forever(fake, clock):
     assert fake.fetch_calls == {"usd-v2": 1}
 
 
+def test_cached_reads_do_not_wait_on_slow_refresh(fake, clock):
+    store = RuleStore(fake, refresh_s=60, clock=clock)
+    store.current("usd-v1")
+    entered, release, served = threading.Event(), threading.Event(), threading.Event()
+    hung = fake.pointer
+
+    def slow_pointer(product_version):
+        entered.set()
+        release.wait(5)
+        return hung(product_version)
+
+    fake.pointer = slow_pointer
+    clock.advance(61)
+    refresher = threading.Thread(target=store.current, args=("usd-v1",))
+    refresher.start()
+    try:
+        assert entered.wait(5)
+        results = []
+
+        def read_cached():
+            results.extend([store.current("usd-v1").version, store.for_version("usd-v2").version, store.status()])
+            served.set()
+
+        threading.Thread(target=read_cached).start()
+        # 갱신이 멈춰 있는 동안에도 다른 스레드는 캐시를 바로 받는다(갱신은 하나만 돈다).
+        assert served.wait(2)
+        assert results == ["usd-v2", "usd-v2", {"source": "azure", "stale": False}]
+        assert fake.pointer_calls == 1
+    finally:
+        release.set()
+        refresher.join(5)
+    assert fake.pointer_calls == 2 and not refresher.is_alive()
+
+
 def test_pointer_sha_must_match_catalog(fake, clock):
     fake.pointers["usd-v1"] = Pointer("usd-v2", "0" * 64)
     with pytest.raises(RulesUnavailable):
@@ -160,8 +195,8 @@ def _fake_azure_sdk(monkeypatch, settings, blobs):
     calls = {}
 
     class AppConfig:
-        def __init__(self, base_url, credential):
-            calls["appconfig"] = (base_url, credential)
+        def __init__(self, base_url, credential, **kwargs):
+            calls["appconfig"] = (base_url, credential, kwargs)
 
         def get_configuration_setting(self, key):
             if key not in settings:
@@ -177,8 +212,8 @@ def _fake_azure_sdk(monkeypatch, settings, blobs):
 
     class Container:
         @classmethod
-        def from_container_url(cls, url, credential):
-            calls["container"] = (url, credential)
+        def from_container_url(cls, url, credential, **kwargs):
+            calls["container"] = (url, credential, kwargs)
             return cls()
 
         def download_blob(self, name):
@@ -202,8 +237,9 @@ def test_azure_source_reads_appconfig_keys_and_blob_names(monkeypatch):
     )
     cred = object()
     src = AzureSource("https://x.azconfig.io", "https://x.blob.core.windows.net/rulesets", cred)
-    assert calls == {"appconfig": ("https://x.azconfig.io", cred),
-                     "container": ("https://x.blob.core.windows.net/rulesets", cred)}
+    assert calls == {"appconfig": ("https://x.azconfig.io", cred, CLIENT_OPTIONS),
+                     "container": ("https://x.blob.core.windows.net/rulesets", cred, CLIENT_OPTIONS)}
+    assert CLIENT_OPTIONS["retry_total"] <= 1 and CLIENT_OPTIONS["read_timeout"] <= 5
     assert src.name == "azure"
     assert src.pointer("usd-v1") == Pointer("usd-v2", sha) and src.pointer("usd-v9") is None
     assert src.catalog_sha("usd-v2") == sha and src.catalog_sha("usd-v9") is None

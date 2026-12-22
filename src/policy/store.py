@@ -65,6 +65,8 @@ class BundledSource:
 
 POINTER_KEY = "policy:current:{}"
 RULESET_KEY = "policy:ruleset:{}"
+# 사설 엔드포인트가 응답 없이 막혀도 한 번의 갱신이 수 분씩 걸리지 않게 SDK 기본값(긴 대기·여러 번 재시도)을 줄인다.
+CLIENT_OPTIONS = {"connection_timeout": 3, "read_timeout": 5, "retry_total": 1}
 
 
 class AzureSource:
@@ -79,8 +81,9 @@ class AzureSource:
         from azure.storage.blob import ContainerClient
 
         self._not_found = ResourceNotFoundError
-        self._appconfig = AzureAppConfigurationClient(base_url=appconfig_endpoint, credential=credential)
-        self._container = ContainerClient.from_container_url(container_url, credential=credential)
+        self._appconfig = AzureAppConfigurationClient(base_url=appconfig_endpoint, credential=credential,
+                                                      **CLIENT_OPTIONS)
+        self._container = ContainerClient.from_container_url(container_url, credential=credential, **CLIENT_OPTIONS)
 
     def _setting(self, key: str) -> str | None:
         try:
@@ -115,21 +118,26 @@ class AzureSource:
             return None
 
 
-@dataclass
+@dataclass(frozen=True)
 class _Current:
-    pointer: Pointer | None = None
-    checked_at: float | None = None
+    pointer: Pointer
+    rules: UsdRuleSet
+    checked_at: float
     stale: bool = False
 
 
 class RuleStore:
+    """원격 읽기는 잠금 밖에서 한다. 정상 포인터가 있으면 상품마다 갱신 하나만 돌고 나머지는 캐시를 쓴다."""
+
     def __init__(self, source: RuleSource, *, refresh_s: float = 60, clock: Callable[[], float] = time.monotonic):
         self.source = source
         self.refresh_s = refresh_s
         self._clock = clock
         self._lock = threading.Lock()
         self._loaded: dict[str, tuple[UsdRuleSet, str]] = {}
+        # 성공한 상품만 남겨, 모르는 상품 버전 요청이 상태를 늘리지 않게 한다.
         self._current: dict[str, _Current] = {}
+        self._refreshing: set[str] = set()
 
     def status(self) -> dict:
         with self._lock:
@@ -137,26 +145,33 @@ class RuleStore:
 
     def for_version(self, version: object) -> UsdRuleSet | None:
         """규정 버전의 규칙. 모르는 버전·형식 오류·무결성 불일치면 None, 저장소 통신 실패면 RulesUnavailable."""
-        with self._lock:
-            loaded = self._load(version)
+        loaded = self._load(version)
         return loaded[0] if loaded else None
 
     def current(self, product_version: str) -> UsdRuleSet:
         """상품 버전의 현행 규칙. 모르는 상품이면 ValueError, 한 번도 못 읽었으면 RulesUnavailable."""
         with self._lock:
-            # 성공한 상품만 남겨, 모르는 상품 버전 요청이 상태를 늘리지 않게 한다.
-            entry = self._current.get(product_version) or _Current()
+            entry = self._current.get(product_version)
             now = self._clock()
-            if entry.pointer is None or entry.checked_at is None or now - entry.checked_at >= self.refresh_s:
-                self._refresh(product_version, entry, now)
-                self._current[product_version] = entry
-            return self._loaded[entry.pointer.rules_version][0]
+            if entry is not None:
+                if now - entry.checked_at < self.refresh_s or product_version in self._refreshing:
+                    return entry.rules
+                self._refreshing.add(product_version)
+        try:
+            pointer, loaded, reason = self._read_pointer(product_version)
+            with self._lock:
+                return self._apply(product_version, now, pointer, loaded, reason)
+        finally:
+            if entry is not None:
+                with self._lock:
+                    self._refreshing.discard(product_version)
 
     def _load(self, version: object) -> tuple[UsdRuleSet, str] | None:
         if not is_usd_rules(version):
             return None
-        if version in self._loaded:
-            return self._loaded[version]
+        with self._lock:
+            if version in self._loaded:
+                return self._loaded[version]
         try:
             expected = self.source.catalog_sha(version)
             body = self.source.fetch(version) if expected else None
@@ -177,44 +192,47 @@ class RuleStore:
         if rules.version != version:
             log.warning("rules %s declares version %s", version, rules.version, extra={"rules_version": version})
             return None
-        self._loaded[version] = (rules, actual)
-        return self._loaded[version]
+        with self._lock:
+            # 동시에 같은 버전을 읽었으면 먼저 들어간 값을 쓴다(게시 버전은 불변이라 내용이 같다).
+            return self._loaded.setdefault(version, (rules, actual))
 
-    def _refresh(self, product_version: str, entry: _Current, now: float) -> None:
-        previous = entry.pointer
-        pointer = None
+    def _read_pointer(self, product_version: str) -> tuple[Pointer | None, tuple[UsdRuleSet, str] | None, str | None]:
+        """잠금 밖에서 포인터와 규칙을 읽는다. (포인터, 로드 결과, 실패 사유|None)."""
         try:
             pointer = self.source.pointer(product_version)
             if pointer is None:
-                reason = "pointer missing"
-            else:
-                loaded = self._load(pointer.rules_version)
-                if loaded is None:
-                    reason = f"{pointer.rules_version} could not be loaded"
-                elif pointer.sha256 is not None and pointer.sha256 != loaded[1]:
-                    reason = f"{pointer.rules_version} pointer sha256 does not match catalog"
-                else:
-                    reason = None
+                return None, None, "pointer missing"
+            loaded = self._load(pointer.rules_version)
         except Exception as e:
-            reason = f"pointer read failed: {type(e).__name__}"
+            return None, None, f"pointer read failed: {type(e).__name__}"
+        if loaded is None:
+            return pointer, None, f"{pointer.rules_version} could not be loaded"
+        if pointer.sha256 is not None and pointer.sha256 != loaded[1]:
+            return pointer, None, f"{pointer.rules_version} pointer sha256 does not match catalog"
+        return pointer, loaded, None
+
+    def _apply(self, product_version: str, now: float, pointer: Pointer | None,
+               loaded: tuple[UsdRuleSet, str] | None, reason: str | None) -> UsdRuleSet:
+        """잠금 안에서 읽은 결과를 반영하고 쓸 규칙을 돌려준다."""
+        previous = self._current.get(product_version)
         if reason is None:
-            entry.pointer, entry.checked_at, entry.stale = pointer, now, False
-            if previous != pointer:
+            self._current[product_version] = _Current(pointer, loaded[0], now)
+            if previous is None or previous.pointer != pointer:
+                prev = previous.pointer.rules_version if previous else None
                 log.info(
-                    "rules pointer %s -> %s (previous %s)", product_version, pointer.rules_version,
-                    previous.rules_version if previous else None,
+                    "rules pointer %s -> %s (previous %s)", product_version, pointer.rules_version, prev,
                     extra={"product_version": product_version, "rules_version": pointer.rules_version,
-                           "sha256": self._loaded[pointer.rules_version][1],
-                           "previous": previous.rules_version if previous else None},
+                           "sha256": loaded[1], "previous": prev},
                 )
-            return
+            return loaded[0]
         if previous is None:
             if reason == "pointer missing":
                 raise ValueError(f"no current USD ruleset for product_version: {product_version}")
             raise RulesUnavailable(f"no rules for {product_version}: {reason}")
-        entry.checked_at, entry.stale = now, True
-        log.warning("rules refresh failed for %s, keeping %s: %s", product_version, previous.rules_version, reason,
-                    extra={"product_version": product_version, "rules_version": previous.rules_version})
+        self._current[product_version] = _Current(previous.pointer, previous.rules, now, stale=True)
+        log.warning("rules refresh failed for %s, keeping %s: %s", product_version, previous.pointer.rules_version,
+                    reason, extra={"product_version": product_version, "rules_version": previous.pointer.rules_version})
+        return previous.rules
 
 
 def _credential(client_id: str | None) -> Any:
