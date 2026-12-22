@@ -1,4 +1,4 @@
-// AI Search Basic. Foundry 벡터 저장소 연결용. 항상 비공개(에이전트는 VNet injection으로 접근).
+// AI Search Basic. 정책 해설 색인(policy-manual)과 Foundry 벡터 저장소 연결용. 항상 비공개(Private Endpoint·VNet injection으로 접근).
 param name string
 param location string
 param tags object
@@ -6,6 +6,8 @@ param peSubnetId string
 param zoneId string
 @description('감사 로그를 보낼 Log Analytics 작업 영역 ID')
 param lawId string
+@description('[{ principalId, roleId, principalType }]')
+param roleAssignments array = []
 
 resource search 'Microsoft.Search/searchServices@2024-06-01-preview' = {
   name: name
@@ -24,6 +26,16 @@ resource search 'Microsoft.Search/searchServices@2024-06-01-preview' = {
     semanticSearch: 'disabled'
   }
 }
+
+resource ra 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for a in roleAssignments: {
+  scope: search
+  name: guid(search.id, a.principalId, a.roleId)
+  properties: {
+    principalId: a.principalId
+    principalType: a.principalType
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', a.roleId)
+  }
+}]
 
 module pe 'pe.bicep' = {
   name: 'pe-${name}'

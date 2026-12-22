@@ -1,6 +1,5 @@
 import json
 import logging
-import sys
 from types import SimpleNamespace
 
 import httpx
@@ -38,16 +37,6 @@ class FakeSearch:
             if doc["id"] == key:
                 return doc
         raise ResourceNotFoundError("missing")
-
-
-@pytest.fixture(autouse=True)
-def _search_sdk(monkeypatch):
-    """SDK가 없는 환경에서도 VectorizedQuery의 인자를 검사할 수 있게 한다."""
-    try:
-        import azure.search.documents.models  # noqa: F401
-    except ImportError:
-        stub = SimpleNamespace(VectorizedQuery=SimpleNamespace)
-        monkeypatch.setitem(sys.modules, "azure.search.documents.models", stub)
 
 
 @pytest.fixture
