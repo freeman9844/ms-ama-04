@@ -480,6 +480,39 @@ def test_teardown_order_and_group_retry(fake_runner):
     assert runner.env["DEPLOY_CAPHOST"] == "true"
 
 
+def test_teardown_drops_unlocked_rules_policy_before_group_and_resets_flag(fake_runner):
+    runner = (fake_runner({**ENV, "RULES_STORE_NAME": "strulx", "RULES_STORE_ENABLED": "true"})
+              .on("az", "rest", "--method", "get", results=[NOT_FOUND])
+              .on("az", "storage", "container", "immutability-policy", "show", results=['{"etag": "\\"0x8D\\""}']))
+    teardown(runner, "rg-amalend", sleep=lambda s: None)
+
+    show = runner.index("az", "storage", "container", "immutability-policy", "show")
+    delete = runner.index("az", "storage", "container", "immutability-policy", "delete")
+    assert show < delete < runner.index("az", "group", "delete")
+    call = runner.calls[delete]
+    assert call[call.index("--account-name") + 1] == "strulx"
+    assert call[call.index("--container-name") + 1] == "rulesets"
+    assert call[call.index("--auth-mode") + 1] == "login"
+    assert call[call.index("--if-match") + 1] == '"0x8D"'
+    assert runner.env["RULES_STORE_ENABLED"] == "false"
+
+
+def test_teardown_tolerates_missing_rules_policy(fake_runner):
+    runner = (fake_runner({**ENV, "RULES_STORE_NAME": "strulx"})
+              .on("az", "rest", "--method", "get", results=[NOT_FOUND])
+              .on("az", "storage", "container", "immutability-policy", "show", results=[NOT_FOUND]))
+    teardown(runner, "rg-amalend", sleep=lambda s: None)
+    assert runner.commands("az", "storage", "container", "immutability-policy", "delete") == []
+    assert len(runner.commands("az", "group", "delete")) == 1
+
+
+def test_teardown_without_rules_store_still_resets_flag(fake_runner):
+    runner = fake_runner(ENV).on("az", "rest", "--method", "get", results=[NOT_FOUND])
+    teardown(runner, "rg-amalend", sleep=lambda s: None)
+    assert runner.commands("az", "storage") == []
+    assert runner.env["RULES_STORE_ENABLED"] == "false"
+
+
 def test_teardown_removes_sre_group_before_main_resources(fake_runner):
     runner = (fake_runner({**ENV, "AZURE_ENV_NAME": "amalend"})
               .on("az", "group", "exists", results=["true\n"])
