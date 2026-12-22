@@ -1840,3 +1840,18 @@ python -m ops smoke
   - `ops smoke` 성공(`job-smoke-57rib5l`). 정지 상태였던 App Gateway를 smoke가 다시 시작했습니다.
 - **배포 뒤 확인:** 워커 5개·`job-wake`가 `runtime:20261220155034`를, `job-eval`·`job-ops`가 `eval:20261220160232`를 씁니다.
 - **끝 상태:** 창 닫힘. 대기 비용을 줄이려고 01:20 App Gateway `agw-amalend`를 다시 정지했습니다(`Stopped`).
+## 2026-12-23 규정 해설 하이브리드 검색 배포(PR #165, `00db5cd6`)
+
+시각은 KST입니다. 심사 도우미가 규칙 버전별 규정 해설을 Azure AI Search 하이브리드 검색으로 찾아 인용합니다([ADR-015](../adr/ADR-015-policy-manual-search.md)).
+
+- **배포:**
+  - `ops window open --acr`.
+  - 07:33 `ops deploy console`(`console:20261222223333`), 07:36 `ops deploy eval`(`eval:20261222223614`).
+  - `ops deploy --provision`(5분 26초): 임베딩 배포 `text-embedding-3-small`, Search 역할, `MANUAL_*`·`EMBEDDING_*` 환경 변수. 콘솔 리비전 `ca-console--0000119`, 트래픽 100%, Healthy.
+  - `ops rules manual usd-v1`(42문서), `ops rules manual usd-v2`(63문서). WORM blob `manual-usd-v1-r1.md`·`manual-usd-v2-r1.md`.
+  - `ops window close`, `ops smoke` 성공(`job-smoke-ng7j78o`).
+- **배포 뒤 확인:**
+  - `ops rules status`: `drift` `[]`, 해설 문서 수가 기대값과 같고(42·63) 인덱스 sha256이 blob과 같습니다.
+  - 정지 상태였던 App Gateway를 시작했습니다. `app-20261219-036e08`(vitamin-27, R107·R108·R112)에 "What should I verify for R108?" → `manual.R108.verify`·`manual.R108.purpose` 인용. App Insights `manual_retrieval`: `usd-v2-R108-purpose,usd-v2-R108-false_signals,usd-v2-R108-verify`, 562ms.
+  - 걸린 코드가 없는 신청(`app-20261219-79cab4`)은 설계대로 검색하지 않고 규칙 목록만 인용합니다.
+- **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 실행 중.
