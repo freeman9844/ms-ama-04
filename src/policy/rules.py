@@ -3,7 +3,6 @@
 import hashlib
 import json
 import re
-from functools import cache
 from pathlib import Path
 from typing import Literal
 
@@ -163,17 +162,14 @@ def bundled_versions() -> tuple[str, ...]:
     return tuple(sorted(p.stem for p in RULESETS_DIR.glob("usd-v*.yaml")))
 
 
-@cache
-def _rulesets() -> dict[str, UsdRuleSet]:
-    return {v: load_rules(v) for v in bundled_versions()}
-
-
 def rules_for_version(version: object) -> UsdRuleSet | None:
-    """판정에 적힌 규정 버전의 규칙을 돌려준다. 모르는 버전이면 None."""
-    return _rulesets().get(version) if isinstance(version, str) else None
+    """판정에 적힌 규정 버전의 규칙을 돌려준다. 모르는 버전이면 None. 규칙 저장소(`policy.store`)에 위임한다."""
+    from policy.store import default_store
+
+    return default_store().for_version(version)
 
 
-# 상품 버전 → 새 신청을 판정하는 현행 규정 버전. 저장된 판정은 자기 rules_version으로 다시 설명한다.
+# 동봉 모드의 상품 버전 → 새 신청을 판정하는 현행 규정 버전. 저장된 판정은 자기 rules_version으로 다시 설명한다.
 USD_CURRENT_RULES: dict[str, str] = {"usd-v1": "usd-v2"}
 
 
@@ -182,9 +178,10 @@ def is_usd_rules(version: object) -> bool:
 
 
 def current_usd_rules(product_version: str) -> UsdRuleSet:
-    """USD 상품 버전의 현행 규칙. 모르는 상품 버전이거나 USD 규정이 아니면 ValueError."""
-    version = USD_CURRENT_RULES.get(product_version)
-    rules = rules_for_version(version) if version else None
-    if not isinstance(rules, UsdRuleSet):
-        raise ValueError(f"no current USD ruleset for product_version: {product_version}")
-    return rules
+    """USD 상품 버전의 현행 규칙. 모르는 상품 버전이거나 USD 규정이 아니면 ValueError.
+
+    규칙 저장소를 읽지 못하면 `RulesUnavailable`, 내용이 게시 해시와 다르면 `RulesIntegrityError`가 날 수 있다.
+    """
+    from policy.store import default_store
+
+    return default_store().current(product_version)
