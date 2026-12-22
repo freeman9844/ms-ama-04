@@ -129,7 +129,7 @@
 | 항목 | 월 비용(초기 추정) | 비고 |
 |---|---|---|
 | Service Bus Premium 1 MU | 약 $677 | 2026-12-19부터 런타임의 메시지 경로(워커 큐·토픽)라 `ops pause`로 내리면 그동안 신청·결정·재생이 멈춘다. 12월 실측 몫은 7일 $96.46(월 환산 약 $413, 12-01\~07)이다 |
-| AI Search Basic | 약 $74 | Foundry 벡터 저장소 |
+| AI Search Basic | 약 $74 | Foundry 벡터 저장소·규정 해설 색인 |
 | ACR Premium | 약 $50 | Private Endpoint 필요 |
 | API Management Developer | 약 $51 | AI 게이트웨이, SLA 없음([ADR-010](adr/ADR-010-ai-gateway.md)). 이전 측정 고정비($304.73)는 도입 전 값이라 빠져 있고, $1,195.40·$1,253.15·최신 $1,206.97에는 들어 있다 |
 | Private Endpoint 약 17개 | 약 $125 | 개당 약 $7.3. 2026-12-19 Functions 사이트·Storage 큐·테이블 Private Endpoint를 지워 현행은 9개다 |

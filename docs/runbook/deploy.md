@@ -318,6 +318,20 @@ azd env set RULES_WORM_LOCKED true
 
 `python -m ops teardown`은 unlocked WORM이면 먼저 컨테이너 보존 정책을 지우고(`immutability-policy delete --if-match <etag>`) 리소스 그룹을 삭제한 뒤 azd 환경의 `RULES_STORE_ENABLED`를 `false`로 되돌립니다. 정책이 남아 있으면 Blob을 지울 수 없어 리소스 그룹 삭제가 막히기 때문입니다. **locked 정책은 지울 수 없으므로** 보존 기간이 끝날 때까지 규칙 계정·리소스 그룹 삭제가 실패합니다. App Configuration은 소프트 삭제를 켜지 않았습니다.
 
+## 규정 해설 최초 전환
+
+심사역 채팅의 [규정 해설 검색](../architecture.md#규정-해설-검색2026-12-22)([ADR-015](../adr/ADR-015-policy-manual-search.md))을 라이브에 켜는 순서입니다. 규칙 저장소 전환(`RULES_STORE_ENABLED`)과는 독립입니다.
+
+1. `python -m ops window open --acr` → `python -m ops deploy console`, `python -m ops deploy eval`(`job-rules`가 쓰는 이미지에 해설 원문이 들어 있어야 합니다). 설정이 없으면 새 콘솔도 해설 없이 동작합니다.
+2. `python -m ops deploy --provision`(또는 `azd provision`)으로 임베딩 배포 `text-embedding-3-small`, 검색 역할(`id-console` 읽기, `id-rules` 색인), `ca-console`·`job-rules`의 `MANUAL_SEARCH_ENDPOINT` 등 환경 변수를 만듭니다.
+3. 해설을 게시·색인합니다.
+   ```powershell
+   python -m ops rules manual usd-v1
+   python -m ops rules manual usd-v2
+   python -m ops rules status   # drift [], 문서 수 = 코드 수 × 3
+   ```
+4. 콘솔에서 R108에 걸린 신청의 심사 도우미에 "What should I verify for R108?"를 물어 `manual.R108.verify` 인용을 확인하고, App Insights에서 `customEvents | where name == "manual_retrieval"`을 봅니다. 끝나면 `python -m ops window close`.
+
 ## Service Bus 구독 규칙 확인
 
 `ops resume`이나 프로비저닝(`window close`·`window open` 등) 뒤에 Service Bus 모드 사후 재생을 쓸 거라면 두 구독에 `subject-label` 규칙만 남아 있는지 확인합니다. 2026-11-03 리허설에서 Bicep이 `$Default` 이름으로 PUT한 CorrelationFilter가 남지 않고 자동 `1=1` 규칙도 사라져 구독 규칙이 0개가 되었고, 그 결과 재생 메시지가 모두 버려졌습니다. 이를 고치려고 `subject-label`(label = 토픽 이름) CorrelationFilter 규칙을 추가했습니다(커밋 `8cfe7d1`). 이름은 `azd env get-values`의 `AZURE_RESOURCE_GROUP`과 Service Bus 네임스페이스에서 읽습니다.
