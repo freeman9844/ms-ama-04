@@ -239,6 +239,17 @@ def test_v2_bank_only_strips_settlement_and_market_but_v1_keeps_settlement():
     assert v1.cash_only.decision == "refer" and v1.applied_substitutions == ()
 
 
+def test_monitor_basis_follows_applied_substitutions_with_monitor():
+    f = usd_features(cash_buffer_days=6.0, pg_reconciliation_ratio=0.98, pg_cash_conversion_days=10.0)
+    d = explain(f, rules_for_version("usd-v2")).decision
+    assert d.applied_substitutions == ("S003",)
+    assert [m.model_dump() for m in d.monitor_basis] == [
+        {"code": "S003", "metric": "recon_ratio", "feature": "pg_reconciliation_ratio", "floor": 0.95}]
+    # usd-v1과 대체가 없는 판정은 모니터링 기준이 없다
+    assert explain(f, rules_for_version("usd-v1")).decision.monitor_basis == ()
+    assert explain(usd_features(), rules_for_version("usd-v2")).decision.monitor_basis == ()
+
+
 def test_s005_refers_tax_gap_and_caps_limit():
     f = usd_features(tax_bank_match_ratio=0.4, pg_reconciliation_ratio=1.0, mkt_tenure_months=20,
                      requested_amount_cents=1_000_000)

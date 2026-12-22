@@ -4,7 +4,9 @@ import sys
 import pytest
 from fastapi.testclient import TestClient
 
+from policy import store as store_mod
 from policy.app import create_app
+from policy.store import RulesIntegrityError, RulesUnavailable
 from shared.contracts import UsdPolicyDecision
 from tests.policy.conftest import usd_features_payload
 
@@ -19,8 +21,41 @@ def test_usd_application_is_judged_with_current_usd_rules(client):
     assert body["rules_version"] == "usd-v2" and "applied_substitutions" in body
 
 
-def test_healthz_reports_rules_version(client):
-    assert client.get("/healthz").json() == {"status": "ok", "rules_version": "usd-v2"}
+def _raise(exc):
+    def fail(self, *args, **kwargs):
+        raise exc
+    return fail
+
+
+def test_healthz_reports_source_and_stale(client):
+    assert client.get("/healthz").json() == {"status": "ok", "rules_version": "usd-v2",
+                                             "rules_source": "bundled", "rules_stale": False}
+
+
+def test_healthz_is_200_with_null_version_when_rules_unavailable(client, monkeypatch):
+    monkeypatch.setattr(store_mod.RuleStore, "current", _raise(RulesUnavailable("down")))
+    r = client.get("/healthz")
+    assert r.status_code == 200 and r.json()["rules_version"] is None and r.json()["status"] == "ok"
+
+
+@pytest.mark.parametrize("exc", [RulesUnavailable("down"), RulesIntegrityError("sha")])
+def test_rules_failure_returns_503(client, monkeypatch, exc):
+    monkeypatch.setattr(store_mod.RuleStore, "current", _raise(exc))
+    r = client.post("/v1/decisions", json=usd_features_payload())
+    assert (r.status_code, r.json()) == (503, {"code": "rules_unavailable"})
+
+
+def test_unknown_product_stays_400_even_with_invalid_features(client):
+    r = client.post("/v1/decisions", json={**usd_features_payload(), "product_version": "usd-v9", "dscr": -1})
+    assert r.status_code == 400 and r.json()["code"] == "unsupported_product_version"
+
+
+def test_decision_carries_monitor_basis_for_applied_substitutions(client):
+    payload = usd_features_payload(cash_buffer_days=6.0, pg_reconciliation_ratio=0.98, pg_cash_conversion_days=10.0)
+    body = client.post("/v1/decisions", json=payload).json()
+    assert body["applied_substitutions"] == ["S003"]
+    assert body["monitor_basis"] == [{"code": "S003", "metric": "recon_ratio",
+                                      "feature": "pg_reconciliation_ratio", "floor": 0.95}]
 
 
 def test_decision_roundtrip(client):

@@ -11,7 +11,8 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from policy.engine import decision_payload, evaluate
-from policy.rules import USD_CURRENT_RULES, current_usd_rules
+from policy.rules import current_usd_rules
+from policy.store import RulesIntegrityError, RulesUnavailable, default_store
 from shared.contracts import USD_V1, UsdCashFlowFeatures
 
 FAULT_MODES = ("none", "unavailable")
@@ -31,18 +32,33 @@ def create_app(fault: str = "none") -> FastAPI:
             return await call_next(request)
 
     @app.get("/healthz")
-    def healthz() -> dict[str, str]:
-        return {"status": "ok", "rules_version": current_usd_rules(USD_V1.product_version).version}
+    def healthz() -> dict[str, Any]:
+        # 규칙 저장소 장애로 헬스 프로브가 컨테이너를 재시작시키지 않게 항상 200을 준다.
+        try:
+            version = current_usd_rules(USD_V1.product_version).version
+        except (RulesUnavailable, RulesIntegrityError, ValueError):
+            version = None
+        status = default_store().status()
+        return {"status": "ok", "rules_version": version, "rules_source": status["source"],
+                "rules_stale": status["stale"]}
 
     @app.post("/v1/decisions")
     def decide(payload: dict[str, Any] = Body(...)):
         version = payload.get("product_version")
-        if not isinstance(version, str) or version not in USD_CURRENT_RULES:
-            return JSONResponse({"code": "unsupported_product_version", "product_version": version}, status_code=400)
+        unsupported = JSONResponse({"code": "unsupported_product_version", "product_version": version},
+                                   status_code=400)
+        if not isinstance(version, str):
+            return unsupported
+        try:
+            rules = current_usd_rules(version)
+        except ValueError:
+            return unsupported
+        except (RulesUnavailable, RulesIntegrityError):
+            return JSONResponse({"code": "rules_unavailable"}, status_code=503)
         try:
             features = UsdCashFlowFeatures.model_validate(payload)
         except ValidationError as e:
             raise RequestValidationError(e.errors(include_url=False)) from e
-        return decision_payload(evaluate(features, current_usd_rules(features.product_version)))
+        return decision_payload(evaluate(features, rules))
 
     return app
