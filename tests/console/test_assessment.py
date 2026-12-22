@@ -1,7 +1,7 @@
 import pytest
 
 from console import i18n
-from console.assessment import SIGNAL_RULES, SIGNALS, assessment_panels
+from console.assessment import SIGNALS, assessment_panels, signal_rules
 from console.views import detail_view
 from policy.rules import load_rules
 from shared.contracts import USD_V1
@@ -16,7 +16,7 @@ def view(make_doc, features=None, policy="keep", claims=(), **doc_overrides):
     doc = make_doc(**doc_overrides)
     if features is not None:
         doc["underwriting"] = {**doc["underwriting"], "features": features}
-    pol = doc["policy"] if policy == "keep" else policy
+    pol = {**doc["policy"], "rules_version": "usd-v1"} if policy == "keep" else policy
     return {"doc": doc, "policy": pol, "assessment": doc.get("assessment"),
             "features": (doc.get("underwriting") or {}).get("features") or {}, "claims": list(claims)}
 
@@ -25,16 +25,31 @@ def by_field(panels):
     return {s["field"]: s for s in panels["signals"]}
 
 
-def test_signal_thresholds_match_policy_rules():
-    # 신호등 기준값은 usd-v1 규칙과 같다. usd-v2가 더한 R004·R111~R113은 신호등에 없다.
-    rules = load_rules("usd-v1")
-    expected = {c.field: ("knockout", c.threshold) for c in rules.knockouts}
-    expected |= {c.field: ("refer", c.threshold) for c in rules.refers}
-    expected |= {"tax_bank_match_ratio": ("watch", 0.7)}  # v3에서 R101 삭제, 참고 지표로만 표시
-    assert SIGNAL_RULES == expected
-    ops = {c.field: c.op for c in (*rules.knockouts, *rules.refers)} | {"tax_bank_match_ratio": "lt"}
-    assert {field: direction for field, _, direction, _, _ in SIGNALS} == {
-        f: "min" if op == "lt" else "max" for f, op in ops.items()}
+@pytest.mark.parametrize("version", ["usd-v1", "usd-v2"])
+def test_signal_thresholds_follow_decision_rules(version):
+    rules = load_rules(version)
+    got = signal_rules(version)
+    signal_fields = {s[0] for s in SIGNALS}
+    for c in rules.knockouts:
+        if c.field in signal_fields:
+            assert got[c.field] == ("knockout", c.threshold)
+    for c in rules.refers:
+        if c.field in signal_fields and c.field not in {k.field for k in rules.knockouts}:
+            assert got[c.field] == ("refer", c.threshold)
+    ops = {c.field: c.op for c in (*rules.knockouts, *rules.refers)}
+    for field, _, direction, _, _ in SIGNALS:
+        if field in ops:
+            assert direction == ("min" if ops[field] in ("lt", "le") else "max"), field
+
+
+def test_usd_v2_shows_tax_match_as_knockout_v1_as_watch():
+    assert signal_rules("usd-v2")["tax_bank_match_ratio"] == ("knockout", 0.5)
+    assert signal_rules("usd-v1")["tax_bank_match_ratio"] == ("watch", 0.7)
+
+
+def test_missing_rules_leave_signals_unknown(make_doc):
+    s = by_field(assessment_panels(view(make_doc, STRONG, policy={"rules_version": "usd-v99"})))
+    assert {x["state"] for x in s.values()} == {"unknown"} and all(x["threshold"] is None for x in s.values())
 
 
 def test_traffic_lights_colour_strength_and_plain_text(make_doc):
@@ -44,7 +59,7 @@ def test_traffic_lights_colour_strength_and_plain_text(make_doc):
         ("dscr", "red", False), ("cash_buffer_days", "amber", False), ("revenue_volatility", "green", False),
         ("tax_bank_match_ratio", "green", True), ("business_age_months", "green", True),
         ("months_of_history", "green", True)]
-    assert s["dscr"]["text"] == "DSCR 0.9 — 벌어들이는 돈이 매달 갚을 돈의 0.9배입니다(기준 1.0 이상)."
+    assert s["dscr"]["text"] == "DSCR 0.9 — 벌어들이는 돈이 매달 갚을 돈의 0.9배입니다(기준 1 이상)."
     assert s["revenue_volatility"]["text"] == "매출 변동성 0.4 — 월 매출이 평균에서 약 40% 흔들립니다(기준 0.5 이하)."
     assert s["dscr"]["bar"] == {"fill": 72.0, "mark": 80.0}
 
@@ -57,7 +72,7 @@ def test_missing_feature_is_grey_and_not_strength(make_doc):
 
 def test_strengths_and_risks_cover_violations_reason_codes_and_flags(make_doc):
     features = {**STRONG, "tax_bank_match_ratio": 0.6}
-    policy = {"decision": "ineligible", "max_amount_krw": 0, "reason_codes": [
+    policy = {"decision": "ineligible", "max_amount_krw": 0, "rules_version": "usd-v1", "reason_codes": [
         {"code": "R101", "message": "신고매출과 계좌매출 불일치", "field": "tax_bank_match_ratio"},
         {"code": "R900", "message": "산출 한도가 상품 최소 금액 미만", "field": "max_amount_krw"}]}
     p = assessment_panels(view(make_doc, features, policy, flags=["data_incomplete"]))
