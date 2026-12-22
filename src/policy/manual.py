@@ -42,9 +42,13 @@ class ManualPassage:
 
 def parse_manual(version: str, raw: bytes) -> tuple[ManualPassage, ...]:
     """`## <code> — <title>` 절을 파일 순서대로 하위 절 단위 단락으로 나눈다. 첫 `## ` 전의 내용은 버린다."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ManualError(f"{version}: manual is not valid UTF-8") from error
     passages: list[ManualPassage] = []
     seen: set[str] = set()
-    for block in re.split(r"(?m)^## ", raw.decode("utf-8"))[1:]:
+    for block in re.split(r"(?m)^## ", text)[1:]:
         head, _, body = block.partition("\n")
         code, separator, title = head.strip().partition(" \u2014 ")
         title = title.strip()
@@ -58,6 +62,9 @@ def parse_manual(version: str, raw: bytes) -> tuple[ManualPassage, ...]:
         if lead.strip() or [label.strip() for label, _, _ in subsections] != [label for _, label in SECTIONS]:
             raise ManualError(f"{version}: {code} must have exactly the subsections {[s for _, s in SECTIONS]}")
         for (section, _), (_, _, content) in zip(SECTIONS, subsections):
+            # 형식이 틀린 제목이 앞 본문에 섞여 색인되지 않게 한다.
+            if re.search(r"(?m)^#", content):
+                raise ManualError(f"{version}: {code} {section} has an unexpected heading")
             content = content.strip()
             if not content:
                 raise ManualError(f"{version}: {code} {section} is empty")

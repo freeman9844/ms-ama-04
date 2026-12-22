@@ -110,7 +110,7 @@ Sends the case to officer review when the share of settlement ledger payouts fou
 Review the unmatched settlements, ask where those payouts went and check for holds, another receiving account or an early-payout arrangement.
 
 ### Common false signals
-Holds, clawbacks, partial payments and bundled deposits can break exact matching even when the money arrives. Payouts too recent to have reached the account are left out.
+Clawbacks, partial payments and bundled deposits can break exact matching even when the money arrives. Payouts too recent to have reached the account are left out.
 
 ## R109 — High recent return rate
 

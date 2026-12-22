@@ -1,4 +1,4 @@
 {
-  "usd-v1": {"revision": 1, "sha256": "693b7b5d1b3d7ef8eafcd6b4c5053ae035afed4dd0d4a53dc8cc8e4c246cb918"},
-  "usd-v2": {"revision": 1, "sha256": "01ca30426893ced46bf9153210e79608fa3975997b4213257cef2118d623cf01"}
+  "usd-v1": {"revision": 1, "sha256": "0a73b125d360869b1fa479f3e479b0d68cb10802d3d355f3f7eafc0703101b83"},
+  "usd-v2": {"revision": 1, "sha256": "b8ed4a151fc8a1973958e3a3c23f5d8c2226d7fe937044040ef29a88a49be311"}
 }

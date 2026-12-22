@@ -48,7 +48,12 @@ def test_parse_rejects_missing_or_reordered_sections():
     _manual("R001", purpose="  "),
     b"## R001 - T\n" + _manual("R001").split(b"\n", 1)[1],
     b"## R001 \xe2\x80\x94 T\nStray text.\n" + _manual("R001").split(b"\n", 1)[1],
-], ids=["duplicate", "bad-code", "empty-body", "no-em-dash", "text-before-subsection"])
+    _manual("R001") + b"##R002 \xe2\x80\x94 x\n",
+    _manual("R001") + b"#### Note\n",
+    _manual("R001") + b"# Stray\n",
+    _manual("R001") + b"\xff\n",
+], ids=["duplicate", "bad-code", "empty-body", "no-em-dash", "text-before-subsection",
+        "h2-without-space", "h4", "stray-h1", "invalid-utf8"])
 def test_parse_rejects_malformed_sections(raw):
     with pytest.raises(ManualError):
         parse_manual("usd-v1", raw)
