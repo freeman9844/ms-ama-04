@@ -3,8 +3,8 @@ import yaml
 from pydantic import ValidationError
 
 from policy.engine import evaluate, explain
-from policy.rules import (RULESETS_DIR, USD_CURRENT_RULES, UsdRuleSet, current_usd_rules, is_usd_rules, load_rules,
-                          rules_for_version)
+from policy.rules import (RULESETS_DIR, USD_CURRENT_RULES, UsdRuleSet, bundled_versions, current_usd_rules,
+                          is_usd_rules, load_rules, parse_rules, published_hashes, rules_for_version, rules_sha256)
 from shared.contracts import MKT_FEATURES, USD_V1, Decision, UsdPolicyDecision
 from tests.policy.conftest import usd_features
 
@@ -19,6 +19,27 @@ def _data():
     return yaml.safe_load((RULESETS_DIR / "usd-v2.yaml").read_text(encoding="utf-8"))
 
 
+def test_published_hashes_pin_every_bundled_yaml():
+    assert set(published_hashes()) == set(bundled_versions())
+    for v in bundled_versions():
+        assert published_hashes()[v] == rules_sha256((RULESETS_DIR / f"{v}.yaml").read_bytes()), v
+
+
+def test_usd_v2_monitor_values_match_former_basis_metrics():
+    subs = {s.code: s.monitor for s in load_rules("usd-v2").substitutions}
+    assert (subs["S003"].metric, subs["S003"].feature, subs["S003"].floor) == ("recon_ratio", "pg_reconciliation_ratio", 0.95)
+    assert (subs["S005"].metric, subs["S005"].feature, subs["S005"].floor) == ("recon_ratio", "pg_reconciliation_ratio", 0.90)
+    assert (subs["S004"].metric, subs["S004"].feature, subs["S004"].floor) == ("orders_vs_prior_year", None, 0.75)
+    assert all(s.monitor is None for s in load_rules("usd-v1").substitutions)
+
+
+def test_parse_rules_matches_load_rules_and_rejects_bad_metric():
+    raw = (RULESETS_DIR / "usd-v2.yaml").read_bytes()
+    assert parse_rules(raw) == load_rules("usd-v2")
+    with pytest.raises(ValidationError):
+        parse_rules(raw.replace(b"recon_ratio", b"mystery_ratio", 1))
+
+
 def test_only_usd_rulesets_load():
     with pytest.raises(ValueError, match="v4"):
         load_rules("v4")
@@ -27,7 +48,7 @@ def test_only_usd_rulesets_load():
 
 
 def test_rules_for_version_knows_only_usd_rulesets():
-    assert sorted(p.stem for p in RULESETS_DIR.glob("*.yaml")) == list(USD_VERSIONS)
+    assert sorted(p.stem for p in RULESETS_DIR.glob("*.yaml")) == list(bundled_versions()) == list(USD_VERSIONS)
     for v in USD_VERSIONS:
         assert rules_for_version(v).version == v
     assert rules_for_version("2026.11-v4") is None and rules_for_version(None) is None
@@ -124,6 +145,14 @@ def test_usd_v1_is_unchanged_and_current_rules_map_to_v2():
     assert rules_for_version("usd-v1").alt_data_features is None
     assert current_usd_rules("usd-v1").version == "usd-v2"
     assert is_usd_rules("usd-v1") and is_usd_rules("usd-v2") and not is_usd_rules("2026.11-v4")
+    assert is_usd_rules("usd-v9") and not is_usd_rules("2026.11-v4") and not is_usd_rules(None)
+
+
+def test_load_rules_distinguishes_bad_pattern_from_missing_file():
+    with pytest.raises(ValueError):
+        load_rules("2026.11-v4")
+    with pytest.raises(FileNotFoundError):
+        load_rules("usd-v9")
 
 
 def test_current_usd_rules_rejects_unknown_product_version(monkeypatch):
@@ -208,6 +237,17 @@ def test_v2_bank_only_strips_settlement_and_market_but_v1_keeps_settlement():
     assert (v2.cash_only.decision, {r.code for r in v2.cash_only.reason_codes}) == ("refer", {"R103"})
     v1 = explain(f, rules_for_version("usd-v1")).decision
     assert v1.cash_only.decision == "refer" and v1.applied_substitutions == ()
+
+
+def test_monitor_basis_follows_applied_substitutions_with_monitor():
+    f = usd_features(cash_buffer_days=6.0, pg_reconciliation_ratio=0.98, pg_cash_conversion_days=10.0)
+    d = explain(f, rules_for_version("usd-v2")).decision
+    assert d.applied_substitutions == ("S003",)
+    assert [m.model_dump() for m in d.monitor_basis] == [
+        {"code": "S003", "metric": "recon_ratio", "feature": "pg_reconciliation_ratio", "floor": 0.95}]
+    # usd-v1과 대체가 없는 판정은 모니터링 기준이 없다
+    assert explain(f, rules_for_version("usd-v1")).decision.monitor_basis == ()
+    assert explain(usd_features(), rules_for_version("usd-v2")).decision.monitor_basis == ()
 
 
 def test_s005_refers_tax_gap_and_caps_limit():

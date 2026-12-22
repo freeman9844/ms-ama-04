@@ -665,8 +665,7 @@ def register_monitoring(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     usd_installments(date.fromisoformat(payload["decided_at"][:10]), payload["amount_cents"], payload["tenor_months"])
     terms = {
         **product.model_dump(), "amount_cents": payload["amount_cents"], "baseline": usd_baseline(uw),
-        "approval_basis": approval_basis((application.get("policy") or {}).get("applied_substitutions") or (),
-                                         uw["features"]),
+        "approval_basis": approval_basis(application.get("policy") or {}, uw["features"]),
     }
     deps.store.create_if_absent(
         LOANS_CONTAINER,

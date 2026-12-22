@@ -475,3 +475,19 @@ def test_policy_decision_cash_only_optional():
                    "reason_codes": [{"code": "R001", "message": "m"}]},
     )
     assert d2.cash_only.decision is Decision.INELIGIBLE
+
+
+def test_usd_rules_version_is_a_pattern():
+    for ok in ("usd-v1", "usd-v2", "usd-v3", "usd-v12"):
+        assert UsdPolicyDecision(**{**ELIGIBLE, "rules_version": ok}).rules_version == ok
+    for bad in ("v4", "2026.11-v4", "usd-v", "USD-v3"):
+        with pytest.raises(ValidationError):
+            UsdPolicyDecision(**{**ELIGIBLE, "rules_version": bad})
+
+
+def test_monitor_basis_defaults_empty_and_round_trips():
+    assert UsdPolicyDecision(**ELIGIBLE).monitor_basis == ()
+    basis = {"code": "S003", "metric": "recon_ratio", "feature": "pg_reconciliation_ratio", "floor": 0.95}
+    d = UsdPolicyDecision(**ELIGIBLE, monitor_basis=[basis])
+    assert d.model_dump(mode="json")["monitor_basis"] == [basis]
+

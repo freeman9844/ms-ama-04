@@ -17,7 +17,7 @@ from agents.usd_early_warning import fallback_stage
 from agents.usd_monitoring import approval_basis, observe_usd, usd_baseline
 from mockapis import demo, postloan
 from policy.engine import explain
-from policy.rules import rules_for_version
+from policy.rules import current_usd_rules
 from shared.contracts import USD_V1
 from shared.usd_source import UsdMarketFlow, UsdPgFlow
 
@@ -71,7 +71,7 @@ def prepare(seller: str, *, as_of: date = AS_OF, basis: list[dict] | None = None
     `scenario`·`seed`·`weeks`·`onset_shift`는 선행 일수 백테스트(`evals.usd_lead_time`)만 바꾼다."""
     uw = underwrite_at(seller, as_of)
     stored = {"features": uw.features.model_dump(mode="json"), "monthly": uw.monthly}
-    decision = explain(uw.features, rules_for_version("usd-v2")).decision
+    decision = explain(uw.features, current_usd_rules("usd-v1")).decision
     case = case_at(seller, as_of)
     flow = postloan.generate_usd_postloan(case, as_of, seed, loan_id=LOAN_ID, amount_cents=AMOUNT_CENTS,
                                           installment_cents=INSTALLMENT_CENTS, scenario=scenario,
@@ -80,7 +80,7 @@ def prepare(seller: str, *, as_of: date = AS_OF, basis: list[dict] | None = None
                    prior_year_orders=flow.prior_year_orders if prior_year else ())
     mkt = UsdMarketFlow(**USD_V1.model_dump(), weeks=flow.market_weeks) if market else None
     loan = {"monitoring": {"flow_start": flow.start.isoformat(), "weeks": []}, "baseline": usd_baseline(stored),
-            "approval_basis": approval_basis(decision.applied_substitutions, stored["features"])
+            "approval_basis": approval_basis(decision.model_dump(mode="json"), stored["features"])
             if basis is None else basis}
     return Scene(loan, flow, pg, mkt, case.profile.industry)
 

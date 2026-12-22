@@ -57,7 +57,7 @@ def run(
     if len(analyst_models) != 2 or len(set(analyst_models)) != 2:
         raise ValueError("확장 심사에는 서로 다른 분석가 모델이 정확히 두 개 필요합니다.")
     result: dict[str, Any] = {
-        "partial": False, "skipped": 0, "reviewer_model": reviewer_model, "rules_version": underwriting.RULES_VERSION,
+        "partial": False, "skipped": 0, "reviewer_model": reviewer_model, "rules_version": underwriting.rules_version(),
         "case_count": len(cases), "repeats": repeats, "configs": {}, "cases": [], "failures": [],
     }
     compared = agreed = 0

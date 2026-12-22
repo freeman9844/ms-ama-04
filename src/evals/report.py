@@ -28,6 +28,7 @@ FAILURE_ACTIONS = {
     "verification_failed": "해당 질문의 검증 사유 코드를 확인한다",
     "officer_mismatch": "필수 근거 경로와 표시값·전제 정정·자료 부족 기준을 대조한다",
     "deterministic_mismatch": "모델 없는 응답의 정책·한도·현행 의견 조건을 확인한다",
+    "missing_expectations": "evals/datasets.py의 UW_EXPECTED에 현행 규칙 버전의 셀러별 기대 판정·사유 코드를 추가한다",
 }
 
 

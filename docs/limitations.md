@@ -11,6 +11,7 @@
 - 측정 표본이 작아(SLO 최신 48건, 평가 케이스 소수) 수치는 경향으로만 읽고, 공정성 경보 하나는 표본 잡음일 수 있다.
 - 동의·삭제·이의제기 수명주기는 구현했으나 갱신·재조정·회신은 기록·시뮬레이션에 그치고, 데모 시나리오에 동의 철회 장면은 없다.
 - 운영 전환 과제(Entra 복원·공인 인증서·분산 서킷·다중 리전·모델 처리 위치)는 아래 체크리스트와 [아키텍처#운영 아키텍처](architecture.md#운영-아키텍처)에 모았다.
+- 신용 규칙 저장소(Blob WORM + App Configuration, 2026-12-22)는 WORM을 잠그지 않았고 편집 GUI가 없으며 새 버전 게시에 eval 이미지 배포가 필요하다([규칙 저장소](#규칙-저장소)).
 - 모든 LLM 호출은 SLA 없는 APIM Developer(AI 게이트웨이)를 지나고, 1만 자 초과 프롬프트에는 Prompt Shields가 적용되지 않는다. 11월 `gpt-5.4` 48건 두 시험에서 건당 AI 비용이 직접 호출 $0.0589, 게이트웨이 경유 $0.0939(약 59% 차이)였다. 게이트웨이만 바꾼 통제 실험은 아니다([ADR-010](adr/ADR-010-ai-gateway.md)).
 - 2026-12-20\~21 변경(PR #142·#145·#146·#148·#150)으로 워커 Service Bus 권한 범위, 콘솔 CSRF·조회 상한, `X-Forwarded-For` 위조, App Gateway의 Key Vault 권한 범위는 해소했다. 새로 드러난 한계는 워커 데이터 평면(Cosmos·Foundry 등) 권한 공유, 이전 정의로 잰 macro F1, 늦은 워커 경합·R21 상한의 라이브 미검증, 재시도로 회복된 일시 장애에도 울리는 런타임 예외 경보, App Gateway 야간 정지, 전환 뒤 고정비 7일 측정 미실시(2026-12-27 이후), 시간을 잰 리허설 없음이다(아래 각 절).
 
@@ -40,7 +41,7 @@
 - 데모 인증(Easy Auth 꺼짐 + WAF 운영자 IP 규칙 + 공유 데모 비밀번호)은 모든 결정을 고정 주체 `demo-operator`로 기록해 감사 추적에 실제 신원이 없다. 복원은 환경 변수로 끝나지 않고 `window open` → `deploy console` → `window close` 재배포(실측 약 12분, `docs/runbook/deploy-history.md:250`)와 테넌트 관리자 동의가 선행돼야 한다([ADR-007](adr/ADR-007-demo-auth-mode.md), `src/console/adapters.py:229`).
 - Foundry는 배포 창 동안만 운영자 IP에 공용 접근을 연다. ACR는 빌드 창(`window open --acr`) 동안 IP 제한 없이 전체 공개(`defaultAction: Allow`)된다(`infra/modules/acr.bicep`, [ADR-004](adr/ADR-004-private-network-deploy-window.md)).
 - 운영 Job의 광범위 읽기는 `id-smoke`에 한정돼 있어 엄격한 최소 권한은 아니다(`docs/security/threat-model.md:80`, [ADR-008](adr/ADR-008-vnet-jobs-for-eval-ops.md)).
-- **워커 데이터 평면 권한은 아직 역할 간 공유다.** 2026-12-20(PR #142)에 워커를 역할별 관리 ID 5개와 `id-wake`로 나누고(사용자 할당 ID 모두 14개) Service Bus 권한을 역할이 쓰는 큐·토픽·구독 범위로 줄였다(큐 범위 30개, 토픽·구독 9개). 워커가 네임스페이스 전체에 보내고 받던 한계는 해소했다(2026-12-20, PR #142, [배포 기록](runbook/deploy-history.md#2026-12-20-워커-역할별-관리-id엔터티-범위-service-bus-rbac-배포pr-141142-7f7df3d)). 그러나 여섯 워커 ID의 Cosmos·Blob·Foundry·Sandbox·`pseudonym-key` 권한은 같은 목록(`infra/resources.bicep`의 `workerPrincipalIds`)으로 주므로, 한 워커가 탈취되면 다른 역할의 저장 데이터도 읽고 쓸 수 있다. 네임스페이스 범위에는 Sender 4개(`id-apps`·`id-smoke`·`id-console`·`id-ops`)와 KEDA용 Owner 1개(`id-keda`)가 남는다(워커 컨테이너는 `id-keda` 토큰을 얻지 못한다, `infra/modules/worker-app.bicep:59`). 데이터 평면 분리는 운영 전환 과제다(`docs/security/threat-model.md:179`).
+- **워커 데이터 평면 권한은 아직 역할 간 공유다.** 2026-12-20(PR #142)에 워커를 역할별 관리 ID 5개와 `id-wake`로 나누고(사용자 할당 ID 모두 15개, 규칙 저장소 `id-rules` 포함) Service Bus 권한을 역할이 쓰는 큐·토픽·구독 범위로 줄였다(큐 범위 30개, 토픽·구독 9개). 워커가 네임스페이스 전체에 보내고 받던 한계는 해소했다(2026-12-20, PR #142, [배포 기록](runbook/deploy-history.md#2026-12-20-워커-역할별-관리-id엔터티-범위-service-bus-rbac-배포pr-141142-7f7df3d)). 그러나 여섯 워커 ID의 Cosmos·Blob·Foundry·Sandbox·`pseudonym-key` 권한은 같은 목록(`infra/resources.bicep`의 `workerPrincipalIds`)으로 주므로, 한 워커가 탈취되면 다른 역할의 저장 데이터도 읽고 쓸 수 있다. 네임스페이스 범위에는 Sender 4개(`id-apps`·`id-smoke`·`id-console`·`id-ops`)와 KEDA용 Owner 1개(`id-keda`)가 남는다(워커 컨테이너는 `id-keda` 토큰을 얻지 못한다, `infra/modules/worker-app.bicep:59`). 데이터 평면 분리는 운영 전환 과제다(`docs/security/threat-model.md:179`).
 - 고객 신청 페이지(`/apply`)는 같은 진입 통제(WAF 운영자 IP 규칙, 데모 비밀번호가 설정돼 있으면 데모 로그인 세션도)를 받고, Easy Auth 모드에서는 CreditOfficer·CreditManager 역할이 있어야 대리로 들어간다(그 외 403). 고객 본인 인증·사업자 실명 확인은 범위 밖이라 고객 콘솔 첫 화면(`/borrower`)에서 데모 셀러(장면 셀러 29곳 중 시연 장면이 있는 16곳이 목록에 보임, `src/console/app.py`의 `SCENE_APPLICANTS`) 중 하나를 고르고 그 사업자로만 신청하며(사업자 없는 `/apply`는 선택 화면으로 돌아감), 진행 현황(`/apply/{id}`)은 신청번호만 알면 고객 콘솔에 들어온 사용자 누구나 본다(고객 신청 건만, 내부 근거 없이). 운영 설계는 고객용 Entra External ID와 신청-사용자 바인딩이다. (P9)
 
 ## 데이터·외부 연동
@@ -239,6 +240,17 @@
 - **resume 직후 오류:** resume 뒤 1\~2분 job-wake에 `ServiceBusConnectionError`·`ServiceBusAuthenticationError`가 일시로 났다(네임스페이스·권한 준비 전). 문서는 남아 다음 주기에 다시 보냈고 첫 정상 주기 뒤 12초에 밀린 일이 반영됐다. 전환 전후 콘솔 새 리비전은 콘솔 배포 전까지 `KeyError: 'QUEUE_ENDPOINT'`로 떴다([운영 실행 기록](runbook/deploy-history.md)).
 - **ACA Sandboxes(preview):** `ANALYST_CODE_RUNTIME=sandbox`는 비교용이고 기본값은 `foundry`다(분석가 비교에서 sandbox 쪽 코드 도구 호출 0건, [ADR-014](adr/ADR-014-servicebus-aca-runtime.md)). Sandbox 그룹은 우리 VNet에 붙지 않는다(설계와 다른 점). 환경 연결은 Express 환경만 받는데 `cae-int`는 Consumption 환경이라 `AdcEnvironmentNotExpress`로 거부됐다. 격리 탐침(`ops/reports/sandbox-probe-20261219080207`)은 비-HTTP TCP 차단까지 통과했지만 포트 80 HTTP는 프록시가 가로채 403을 돌려주고, 사설 엔드포인트·IMDS 탐침에는 양성 대조가 없다.
 
+## 규칙 저장소
+
+신용 규칙을 Blob WORM + App Configuration에 두는 구조(2026-12-22, [ADR-003 개정](adr/ADR-003-deterministic-policy.md#2026-12-22-개정-규칙-저장소-분리), [아키텍처](architecture.md#규칙-저장소2026-12-22), [런북](runbook/deploy.md#규칙-저장소blob-worm--app-configuration))에서 남은 한계:
+
+- **WORM은 unlocked:** 보존 정책(1,825일)은 처음에 잠그지 않았다. 충분한 권한의 관리자는 정책을 지우고 게시본을 바꿀 수 있다. 잠그면(`az storage container immutability-policy lock`, 잠근 뒤 `RULES_WORM_LOCKED=true`) 되돌릴 수 없고 보존 기간 동안 규칙 계정과 리소스 그룹을 지울 수 없으므로, 승인된 운영 전환 때까지 미룬다. 잠금은 자동화하지 않았다.
+- **편집 GUI 없음:** 규칙은 코드 저장소의 YAML을 PR로 바꾸고 `ops rules publish`로 게시해서만 바뀐다. 포털에서 값을 고치는 경로는 일부러 두지 않았고, 비개발 담당자가 임계값을 직접 조정할 수 없다.
+- **새 버전 게시는 eval 이미지 배포가 필요:** 게시 Job(`job-rules`)은 자기 이미지에 든 YAML만 올리고 평가도 그 이미지의 버전별 기대치(`UW_EXPECTED`)로 채점한다. 그래서 새 규칙 버전은 eval 이미지를 먼저 배포해야 게시할 수 있다(policy·콘솔·런타임은 재배포하지 않음).
+- **App Configuration Developer SKU:** SLA가 없고 시간당 약 6,000건 요청 한도가 있다(하루 3,000건 포함량 초과분은 과금). policy·콘솔·eval이 60초마다 포인터를 읽으므로 여유가 크지 않다. 읽지 못하면 마지막 정상본으로 판정하고 `rules_stale`로 알리며, 최초 로드 실패·해시 불일치에서는 503 `rules_unavailable`로 닫혀 신청이 `awaiting_officer`로 간다. 운영 전환 시 Standard 이상을 검토한다. 소프트 삭제는 켜지 않았다.
+- **게시 권한 = 배포 권한:** 게시 Job은 이미지 안 YAML만 올리지만, 이미지를 배포할 수 있는 사람은 새 버전을 게시할 수 있다. 정당성은 PR·머지 승인과 `ops rules publish` 사전 점검(HEAD ⊆ origin/main)에 기댄다([위협 모델](security/threat-model.md#stride) T6).
+- **라이브 미실측:** 규칙 저장소 전환(위 런북의 절차)은 단위·인프라 테스트로 확인했고, 라이브 `rg-amalend` 전환 결과는 이 절에 아직 없다.
+
 ## 상위 Spec 위험(§7)
 
 상위 Spec `docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md` §7의 위험별 현재 상태:
@@ -265,6 +277,7 @@
 - [ ] 분산 서킷 브레이커(인스턴스별 → 공유 상태).
 - [ ] 워커 데이터 평면 권한 분리: Service Bus는 역할별 엔터티 범위로 나눴지만(2026-12-20, PR #142), Cosmos 컨테이너·Blob·Foundry·`pseudonym-key` 권한도 워커 역할별로 줄인다(`infra/resources.bicep`의 `workerPrincipalIds`).
 - [ ] 다중 리전 DR(현재 단일 리전).
+- [ ] 규칙 저장소 운영 전환: WORM 보존 정책 잠금(승인 뒤 한 번, 되돌릴 수 없음)과 `RULES_WORM_LOCKED=true`, App Configuration을 SLA가 있는 SKU로 올리기, 규칙 변경 승인 절차(2인 결재·편집 도구 필요 여부) 결정([런북](runbook/deploy.md#worm-잠금)).
 - [ ] 단일 리전 안의 가용성·송신 통제: 비용 때문에 ACA 환경·ACR의 영역 중복을 껐고(`infra/modules/aca-env.bicep:33`, `infra/modules/acr.bicep:26`), App Gateway 자동 확장 최소는 0(`infra/modules/appgw.bicep:104`), 콘솔 등 일반 앱은 1복제본 고정이다(`infra/modules/container-app.bicep:79`). 서브넷 NSG는 Azure 기본 규칙만 써 인터넷 아웃바운드가 열려 있다(Sandbox만 egress Deny). 운영 전환 시 영역 중복·최소 2인스턴스와 Azure Firewall(또는 NAT + NSG) 송신 허용 목록을 둔다.
 - [ ] 실데이터 투입 전 법률·규제 검토(실제 마이데이터·홈택스·PG 연동, 개인신용정보 처리). 법령별 통제·공백과 파일럿 관문 G1\~G5는 [위협 모델의 규제 매핑](security/threat-model.md#규제--통제--증거--공백-매핑).
 - [ ] 공정성 표본 확대: 균형 48건 재측정(`load-20261128132033`)에서 지역 18.8%p(임계값 이내), 업종 25.0%p 경보. USD 균형 48건은 11/30 세 축 모두 7.1%p였지만 12/08·09에 업종 25.0%p·37.5%p 경보가 다시 났다(세 회차 합산 업종 17.4%p, 패션의류 최저). 2026-12-09 매개 분석에서 DSCR·신고 불일치 원형을 통제하면 업종 고유 효과의 통계적 증거는 없었다(p = 0.27·0.24, 격자 교란). 업종별 매출·요청액 분포를 맞춘 통제 격자 반복 측정과 실데이터 매개 분석으로 재확인.

@@ -19,6 +19,8 @@ def _diag_for(expanded, scope_fragment: str) -> dict:
     ("/stagt", STORAGE_AUDIT),
     ("/stdat", STORAGE_AUDIT),
     ("/stfn", STORAGE_AUDIT),
+    ("/strul", STORAGE_AUDIT),
+    ("/appcs-", {"Audit"}),
 ])
 def test_audit_logs_go_to_workspace(closed, scope_fragment, categories):
     props = _diag_for(closed, scope_fragment)
@@ -27,7 +29,7 @@ def test_audit_logs_go_to_workspace(closed, scope_fragment, categories):
     assert {log["category"] for log in props["logs"] if log["enabled"]} == categories
 
 
-@pytest.mark.parametrize("prefix", ["stagt", "stdat", "stfn"])
+@pytest.mark.parametrize("prefix", ["stagt", "stdat", "stfn", "strul"])
 def test_storage_audit_targets_blob_service(closed, prefix):
     diags = [d for d in closed.of_type("Microsoft.Insights/diagnosticSettings")
              if f"/{prefix}" in d.get("scope", "") + "/" + d["name"]]

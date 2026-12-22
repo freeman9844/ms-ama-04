@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Literal
 
 from policy.rules import NON_SUBSTITUTABLE, Condition, SubCondition, UsdRuleSet
-from shared.contracts import USD_V1, UsdCashFlowFeatures, UsdCashOnlyDecision, UsdPolicyDecision
+from shared.contracts import USD_V1, MonitorBasis, UsdCashFlowFeatures, UsdCashOnlyDecision, UsdPolicyDecision
 from shared.contracts import MKT_FEATURES, Decision, ReasonCode
 
 _OPS = {"lt": operator.lt, "le": operator.le, "gt": operator.gt, "ge": operator.ge}
@@ -159,13 +159,16 @@ def explain(features: UsdCashFlowFeatures, rules: UsdRuleSet) -> Explanation:
     refer_hits = [t.reason() for t in applied if t.outcome == "refer"]
     refer_hits += [c.reason() for c in refers if c.result == "hit"]
     cash_only = _cash_only(features, rules)
+    monitors = {s.code: s.monitor for s in rules.substitutions if s.monitor}
     decision = UsdPolicyDecision(
         **USD_V1.model_dump(),
         application_id=features.application_id,
         decision=Decision.INELIGIBLE if ko_hits else Decision.REFER if refer_hits else Decision.ELIGIBLE,
         rate_band=None if ko_hits else band, reason_codes=tuple(ko_hits + refer_hits),
         rules_version=rules.version, cash_only=cash_only, max_amount_cents=0 if ko_hits else limit,
-        applied_substitutions=tuple(t.code for t in applied))
+        applied_substitutions=tuple(t.code for t in applied),
+        monitor_basis=tuple(MonitorBasis(code=t.code, **monitors[t.code].model_dump())
+                            for t in applied if t.code in monitors))
     return Explanation(rules.version, checks, limit_trace, band_trace, decision, traces)
 
 

@@ -17,6 +17,7 @@ OUTBOX_PENDING = "OUTBOX_PENDING"  # runtime.worker.OUTBOX_PENDING_PREFIX와 같
 # infra/resources.bicep names.wakeJob·wk*. 컷오버 전(워커·job-wake 없음)인지 가리는 데 쓴다.
 WAKE_JOB = "job-wake"
 WORKER_PREFIX = "wk-"
+RULES_CONTAINER = "rulesets"  # infra/resources.bicep의 규칙 Blob 컨테이너 이름.
 
 
 def _ignore_not_found(action: Callable[[], object]) -> None:
@@ -312,6 +313,26 @@ def _remove_sre(runner: Runner, az: Runner, env: dict[str, str], sleep: Callable
         sre_agent.down(runner, group, sleep=sleep)
 
 
+def _drop_rules_policy(az: Runner, env: dict[str, str]) -> None:
+    """규칙 컨테이너의 unlocked 보존 정책을 지운다. 정책이 있으면 블롭이 삭제되지 않아 RG 삭제가 막힌다.
+
+    관리 평면 명령이라 --auth-mode를 받지 않고 -g로 계정을 찾는다.
+    locked 정책은 지울 수 없어 오류가 그대로 올라온다(runbook: 보존 기간이 끝난 뒤에야 삭제 가능).
+    """
+    account = env.get("RULES_STORE_NAME")
+    if not account:
+        return
+    base = ["--account-name", account, "--container-name", RULES_CONTAINER,
+            "-g", env["AZURE_RESOURCE_GROUP"]]
+    try:
+        etag = json.loads(az(["az", "storage", "container", "immutability-policy", "show", *base]) or "{}").get("etag")
+        if etag:
+            az(["az", "storage", "container", "immutability-policy", "delete", *base, "--if-match", etag])
+    except OpsError as err:
+        if not is_not_found(err):
+            raise
+
+
 def teardown(runner: Runner, confirm: str, *, sleep: Callable[[float], None] = time.sleep,
              group_retries: int = 4, retry_wait: float = 300, poll_wait: float = 15,
              poll_limit: int = 120) -> None:
@@ -340,6 +361,7 @@ def teardown(runner: Runner, confirm: str, *, sleep: Callable[[float], None] = t
                                       "-n", account]))
         _ignore_not_found(lambda: az(["az", "cognitiveservices", "account", "purge", "-g", group,
                                       "-n", account, "-l", location]))
+    _drop_rules_policy(az, env)
     for attempt in range(1, group_retries + 1):
         try:
             az(["az", "group", "delete", "-n", group, "--yes"])
@@ -354,3 +376,4 @@ def teardown(runner: Runner, confirm: str, *, sleep: Callable[[float], None] = t
     if keyvault:
         _ignore_not_found(lambda: az(["az", "keyvault", "purge", "-n", keyvault, "-l", location]))
     set_env(runner, "DEPLOY_CAPHOST", "true")  # 다음 새 배포에서는 caphost를 다시 만듭니다.
+    set_env(runner, "RULES_STORE_ENABLED", "false")  # 규칙 저장소도 함께 사라졌으므로 다음 배포는 꺼진 채로 시작합니다.

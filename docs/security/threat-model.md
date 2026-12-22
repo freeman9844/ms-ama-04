@@ -31,8 +31,9 @@ flowchart TB
   subgraph VNET["경계: VNet 내부 (무키·Private Endpoint)"]
     CONSOLE["콘솔 ca-console\n(cae-int, 데모는 Easy Auth 꺼짐)"]
     FUNC["cae-int Service Bus 워커\n오케스트레이터(wk-*)·Mock API"]
-    INT["cae-int (internal)\n평가·운영 Job"]
-    PE["Private Endpoint 리소스\nCosmos·Blob·Key Vault·Search·Service Bus"]
+    INT["cae-int (internal)\nPolicy·평가·운영·규칙 게시 Job"]
+    PE["Private Endpoint 리소스\nCosmos·Blob·Key Vault·Search·Service Bus·ACR·App Configuration"]
+    RULES["규칙 저장소\nBlob WORM(strul) + App Configuration 포인터\n쓰기: job-rules(id-rules)만"]
   end
   subgraph EXT["경계: 외부 모델 평면"]
     FOUNDRY["Foundry 추론\nGlobal Standard (ADR-002)"]
@@ -43,11 +44,16 @@ flowchart TB
   CONSOLE -->|판단 기록·실명 복원 조회| PE
   FUNC --> PE
   INT --> PE
+  INT -->|규칙 게시: 이미지에 든 YAML만| RULES
+  RULES -.->|읽기 전용, 해시 검증| CONSOLE
+  RULES -.->|읽기 전용, 해시 검증| INT
   FUNC -->|가명화 payload| FOUNDRY
   INT -->|가명화 payload| FOUNDRY
 ```
 
 경계 근거: 콘솔은 internal 환경 `cae-int`에 있어 VNet 밖에서 직접 닿지 않고, 인터넷 진입은 공용 IP의 Application Gateway WAF v2뿐이다(`infra/modules/appgw.bicep`, [ADR-011](../adr/ADR-011-appgw-waf-entry.md)). WAF 사용자 지정 규칙 `allowOperatorOnly`는 `CONSOLE_IP` 밖의 요청을 막고, 비어 있으면 `192.0.2.0/32`만 허용해 fail-closed다. 데모 모드에서는 Easy Auth를 꺼 고정 주체로 동작하고, 데모 로그인(`/login`)이 공유 비밀번호(`CONSOLE_DEMO_PASSWORD`) 하나만 확인한다(`infra/resources.bicep:763` `CONSOLE_AUTH_MODE=demo`, [ADR-007](../adr/ADR-007-demo-auth-mode.md); 운영은 Entra Easy Auth 복원). 내부 Job은 `cae-int`(`infra/resources.bicep:585`), Foundry 계정의 공개 접근은 배포 창에만 연다(`infra/modules/foundry/account.bicep:31`). 저장 리소스는 Private Endpoint로만 닿지만 콘솔은 실명 복원을 위해 Cosmos·Blob을 직접 읽는다(`src/console/adapters.py:5`).
+
+**게시 신뢰 경계(2026-12-22):** 신용 규칙은 코드 저장소(PR·머지 승인) → 이미지 빌드·배포 → 게시 Job `job-rules`(`id-rules`) → 규칙 저장소(Blob WORM + App Configuration 포인터) → 읽기 전용 소비자(policy·콘솔·eval) 순으로 넘어가며, 각 경계에서 통제가 다르다. 게시 Job은 자기 이미지에 든 YAML만 올리므로 게시 권한은 코드를 배포할 권한(ACR push + Container Apps 갱신)과 같다. 즉 이 경계가 막는 것은 배포 뒤 저장소의 위·변조와 소리 없는 덮어쓰기이고, 배포 권한자가 새 버전을 정당한 절차 없이 게시하는 위험은 PR·머지 승인과 사전 점검(HEAD ⊆ origin/main)에 기댄다(T6, [ADR-003](../adr/ADR-003-deterministic-policy.md#2026-12-22-개정-규칙-저장소-분리)).
 
 ## 자산
 
@@ -60,6 +66,7 @@ flowchart TB
 | 모델 프롬프트·트레이스 | Foundry(`genAIContent`) | 높음 | 입력은 가명화 값, 대화는 삭제, 트레이스 잔존은 잔여 위험 |
 | 실명(복원값) | 콘솔 런타임(Blob에서 복원) | 높음 | WAF 운영자 IP 규칙 안의 데모 역할이 상세 화면에서 조회(`src/console/adapters.py:5`) — 잔여 위험 |
 | 게이트웨이 TLS 인증서 | Key Vault 비밀 `appgw-console`(PFX) | 높음(개인 키 포함) | 제어면 PUT으로만 쓰고 게이트웨이 ID는 그 비밀 범위의 Secrets User만 가진다(볼트 범위 아님, 가명 키는 못 읽음, 2026-12-20). 만료 30일 전 갱신 |
+| 신용 규칙 본문·현행 포인터 | Blob `rulesets`(WORM, `strul<sfx>`)·App Configuration `appcs-<sfx>` | 중간(변조 시 결정 기준이 바뀜) | 쓰기는 `id-rules`만, 게시본은 WORM·sha256 검증, PE 전용·로컬 인증 끔(T6) |
 
 ## STRIDE
 
@@ -76,6 +83,7 @@ flowchart TB
 | T3 | Tampering | 의존성·베이스 이미지·CI 액션 변조(공급망) | 빌드·CI | pip는 `==` 고정, 베이스 이미지는 digest, 액션은 커밋 SHA로 고정하고 Dependabot이 주간 갱신 PR을 연다. 이미지는 CI에서 빌드해 Trivy로 스캔(수정판 있는 CRITICAL·HIGH 실패). CI 잡은 읽기 권한만, 비밀 없음 | `tests/ci/test_supply_chain.py`, `.github/dependabot.yml`, `.github/workflows/images.yml` | 검증 |
 | T4 | Tampering | 표시 시간(30분)을 넘겨 실행 중 표시를 넘겨준 이전 워커가 늦게 끝나 교대 워커가 먼저 남긴 에이전트 단계 결과를 덮어씀 | 신청 진행 상태 `run.result` | `_record`가 같은 token의 결과가 이미 있으면 덮어쓰지 않고 그 결과를 다시 보낸다. 단계·세대가 바뀌었으면 기록하지 않는다(2026-12-20) | `src/orchestrator/journey/agent_steps.py:123`, `tests/orchestrator/test_agent_steps.py:124` | 검증 |
 | T5 | Tampering | 운영 CLI가 Job 실행 이름을 넣어 만드는 KQL 조회에 따옴표·연산자를 끼워 조회 변조(KQL 주입) | `ops` 로그 조회 | 실행 이름은 Container Apps 형식(`[a-z0-9][a-z0-9-]{0,62}`)만 받고 아니면 `OpsError`로 멈춘다(2026-12-20) | `src/ops/jobs.py:13-20`, `tests/ops/test_jobs.py:80` | 검증 |
+| T6 | Tampering | 신용 규칙(한도·금리·적격 기준)을 조용히 바꾸거나, 게시한 규칙 본문·현행 포인터를 위·변조해 과거 결정의 근거를 훼손 | 규칙 저장소(Blob `rulesets`·App Configuration 포인터) | 게시 본문은 컨테이너 수준 WORM이라 보존 기간 동안 덮어쓰기·삭제가 거부된다(`If-None-Match: *`, 처음에는 unlocked, 잠금은 승인된 운영 전환 때). 쓰기 ID는 `id-rules` 하나뿐이고 `id-apps`·`id-console`·`id-eval`은 읽기만 하며 두 저장소 모두 PE 전용·로컬 인증 끔. 읽는 쪽은 포인터의 sha256과 본문 해시가 다르면 거부하고(503 `rules_unavailable`, fail-closed) 해시는 `published.json`이 고정한다. 게시 Job은 자기 이미지에 든 YAML만 읽어 임의 내용을 넣을 수 없고, 사전 점검이 추적 변경 없음·HEAD ⊆ origin/main·해시 일치를 요구한다. App Configuration 감사 로그는 Log Analytics로 간다 | `src/policy/store.py`, `src/opsjob/rules.py`, `src/ops/rules.py`, `src/policy/rulesets/published.json`, `tests/policy/test_store.py`, `tests/opsjob/test_rules_job.py`, `tests/ops/test_rules_cli.py`, `tests/infra/test_rules_store.py` | 구현 |
 | R1 | Repudiation | 심사역이 결정을 부인 | 판단 기록 | 결정에 `officer_id` 기록, 실패 시도까지 `decision_attempts`에 남김 | `src/console/application_routes.py:161`, `src/orchestrator/journey/graph.py:311`, `src/orchestrator/journey/graph.py:566` | 구현 |
 | R2 | Repudiation | 삭제 수행을 부인·확인 불가 | 삭제 증명 | `deletion_proofs`에 manifest·sha256·항목별 검증·시도 횟수, smoke로 `complete` 확인 | `src/orchestrator/journey/consent.py:24`, `docs/runbook/deploy-history.md:393`, `docs/runbook/deploy-history.md:428` | 검증 |
 | R3 | Repudiation | 비밀·데이터·이미지 접근을 부인 | 리소스 감사 로그 | Key Vault(AuditEvent)·Cosmos(제어·데이터 평면)·Storage blob(쓰기·삭제)·AI Search·ACR(로그인·저장소) 감사 로그를 Log Analytics로 보냄. 대량 읽기 로그와 Container Apps 개별 진단은 빼고 Container Apps 환경 로그로 대신 | `infra/modules/keyvault.bicep:85`, `infra/modules/storage.bicep:79`, `infra/modules/aca-env.bicep:26` | 구현 |
@@ -90,7 +98,7 @@ flowchart TB
 | D3 | Denial of Service | WAF 오탐이 정당한 콘솔 요청을 막음 | 게이트웨이 WAF | 방화벽 로그로 차단 규칙을 확인한 뒤 해당 규칙만 정책에서 제외한다. 현재는 오탐 조정을 하지 않았다([ADR-011](../adr/ADR-011-appgw-waf-entry.md) 재검토 조건) | `infra/modules/appgw.bicep` | 부분 완화 |
 | D4 | Denial of Service | 콘솔 조회가 컨테이너 전체를 읽어 Cosmos RU·응답 지연이 신청 수에 비례해 커짐 | 콘솔 Cosmos 조회 | 홈 상태 집계는 최근 5,000건(`STATUS_LIMIT`), 신청인별 신청·동의·이의 조회는 100건(`APPLICANT_LIMIT`)으로 `TOP @limit`을 건다. 홈 집계가 상한에 닿으면 화면이 "최근 N건 기준"이라고 밝힌다(2026-12-20) | `src/console/adapters.py:58`, `src/console/route_context.py:40`, `tests/console/test_adapters.py:78`, `tests/console/test_app.py:143` | 검증 |
 | E1 | Elevation of Privilege | 고정 역할로 권한 획득 | 콘솔 역할 | 운영은 Entra 앱 역할(`CreditOfficer`·`CreditManager`·`Auditor`), 데모는 WAF 운영자 IP 규칙과 공유 데모 비밀번호만으로 `CreditOfficer` 고정 | `src/console/adapters.py:399-412`, [ADR-007](../adr/ADR-007-demo-auth-mode.md) | 데모 완화 |
-| E2 | Elevation of Privilege | 과도한 Job 권한으로 측면 이동 | 관리 ID | 운영 Job은 역할별로 범위를 나눔: `id-eval`은 모델 호출·`eval-reports` 쓰기만, `id-ops`는 신청 큐 보내기·Cosmos 읽기만(모델·Key Vault·쓰기 없음). 워커는 역할마다 관리 ID를 나눠(`id-wk-*` 5개·`id-wake`) Service Bus 권한을 역할이 받는 큐·구독과 보내는 큐·토픽 범위로만 준다(S4). 예를 들어 탈취된 `wk-agent-assess`는 `consent.events`나 동의 큐에 메시지를 넣을 수 없다. 공용 `id-orch`와 그 역할 할당은 2026-12-20에 지웠고(이력), 사용자 할당 관리 ID는 14개다(워커 5·`id-wake`·`id-apps`·`id-smoke`·`id-mockapi`·`id-console`·`id-eval`·`id-ops`·`id-keda`·`id-appgw`). KEDA 스케일러 `id-keda`는 네임스페이스 Owner지만 워커 컨테이너가 토큰을 얻지 못하게 붙인다. Cosmos·Blob·Foundry·Sandbox 권한은 여섯 워커 ID가 같아 데이터 평면 분리는 아니다. Key Vault 비밀 값은 워커·콘솔 ID가 `pseudonym-key` 비밀 범위로, 게이트웨이 ID가 `appgw-console` 비밀 범위로만 읽고, `id-smoke`는 비밀 목록만(Key Vault Reader), `id-apps`(Policy)·`id-mockapi`(Mock API)는 Key Vault 권한이 없다. 전 경로 스모크용 `id-smoke`는 가장 넓어 엄밀한 최소 권한은 아니다. 선택 구성요소 Azure SRE Agent(`rg-<env>-sre`)의 ID는 본 그룹에 Reader·Log Analytics Reader만 받고(기본 Low), 조치는 Review 모드라 사람 승인 뒤에만 실행된다. Contributor는 `accessLevel=High`일 때만 준다 | `infra/modules/identities.bicep`, `infra/resources.bicep:194-211`, `infra/resources.bicep:240-248`, `infra/resources.bicep:458`(`workerBusGrants`), `infra/modules/worker-app.bicep:59`, `tests/infra/test_platform.py`, `tests/infra/test_workers.py:279`, `tests/infra/test_appgw.py:158`, [ADR-008](../adr/ADR-008-vnet-jobs-for-eval-ops.md), `infra/sre-agent/modules/target-roles.bicep:7-10` | 구현 |
+| E2 | Elevation of Privilege | 과도한 Job 권한으로 측면 이동 | 관리 ID | 운영 Job은 역할별로 범위를 나눔: `id-eval`은 모델 호출·`eval-reports` 쓰기만, `id-ops`는 신청 큐 보내기·Cosmos 읽기만(모델·Key Vault·쓰기 없음). 규칙 저장소는 읽기와 쓰기 ID를 나눠 `id-apps`·`id-console`·`id-eval`이 읽기(Storage Blob Data Reader·App Configuration Data Reader)만, 게시 전용 `id-rules`만 쓰기(Blob Data Contributor·App Configuration Data Owner)를 가진다(T6). 워커·`id-ops`·운영자는 규칙 쓰기 권한이 없다. 워커는 역할마다 관리 ID를 나눠(`id-wk-*` 5개·`id-wake`) Service Bus 권한을 역할이 받는 큐·구독과 보내는 큐·토픽 범위로만 준다(S4). 예를 들어 탈취된 `wk-agent-assess`는 `consent.events`나 동의 큐에 메시지를 넣을 수 없다. 공용 `id-orch`와 그 역할 할당은 2026-12-20에 지웠고(이력), 사용자 할당 관리 ID는 15개다(워커 5·`id-wake`·`id-apps`·`id-smoke`·`id-mockapi`·`id-console`·`id-eval`·`id-ops`·`id-keda`·`id-appgw`·`id-rules`). KEDA 스케일러 `id-keda`는 네임스페이스 Owner지만 워커 컨테이너가 토큰을 얻지 못하게 붙인다. Cosmos·Blob·Foundry·Sandbox 권한은 여섯 워커 ID가 같아 데이터 평면 분리는 아니다. Key Vault 비밀 값은 워커·콘솔 ID가 `pseudonym-key` 비밀 범위로, 게이트웨이 ID가 `appgw-console` 비밀 범위로만 읽고, `id-smoke`는 비밀 목록만(Key Vault Reader), `id-apps`(Policy)·`id-mockapi`(Mock API)는 Key Vault 권한이 없다. 전 경로 스모크용 `id-smoke`는 가장 넓어 엄밀한 최소 권한은 아니다. 선택 구성요소 Azure SRE Agent(`rg-<env>-sre`)의 ID는 본 그룹에 Reader·Log Analytics Reader만 받고(기본 Low), 조치는 Review 모드라 사람 승인 뒤에만 실행된다. Contributor는 `accessLevel=High`일 때만 준다 | `infra/modules/identities.bicep`, `infra/resources.bicep:194-211`, `infra/resources.bicep:240-248`, `infra/resources.bicep:458`(`workerBusGrants`), `infra/modules/worker-app.bicep:59`, `tests/infra/test_platform.py`, `tests/infra/test_workers.py:279`, `tests/infra/test_appgw.py:158`, [ADR-008](../adr/ADR-008-vnet-jobs-for-eval-ops.md), `infra/sre-agent/modules/target-roles.bicep:7-10` | 구현 |
 | E3 | Elevation of Privilege | 에이전트가 허용 밖 도구 호출 | 에이전트 런타임 | 도구 allowlist(`unknown_tool` 반환), 추심은 스크립트 ID enum만 발송 | `src/agents/runtime.py:381`, `src/agents/collections.py:93`, `tests/agents/test_runtime.py:166` | 검증 |
 
 ## AI 위험
@@ -185,6 +193,7 @@ flowchart TB
 - **Foundry 트레이스 잔존:** 대화는 삭제하지만 트레이스(`genAIContent`)에는 프롬프트·응답이 남아, 입력이 가명화 값뿐이라는 원칙에 기댄다(`docs/runbook/deploy-history.md:609`).
 - **사람이 입력한 문구의 저장 형태:** 차주의 이의 내용과 심사역의 결정·재조정·제안 결정·플랜 변경 사유는 입력한 그대로 Cosmos에 저장된다. 감사자 화면(신청 상세·이의제기·대출 관리)은 렌더링할 때 원천 자료로 가명처리하고, 원천이 없거나(동의 삭제) 읽지 못하면 문구를 보이지 않고 안내만 표시한다(`src/console/views.py` `entered_text_for_display`). 저장 시점에 가명처리하지 않으므로, 데이터 저장소에 직접 접근하면 평문을 볼 수 있다.
 - **Durable 실행 기록(해소, 이력):** 2026-12-19 전 신청 진행 상태와 활동 입력의 동의 토큰은 `stfn` 계정의 Durable 작업 허브에 삭제 없이 남았다. Service Bus 전환([ADR-014](../adr/ADR-014-servicebus-aca-runtime.md)) 뒤 같은 날 작업 허브 테이블·큐·컨테이너를 [정리 절차](../runbook/deploy.md#functions-제거-뒤-남은-리소스-정리)로 지워 이 잔존은 끝났다(`docs/runbook/deploy-history.md` 2026-12-19 Functions·Durable 제거 절).
+- **규칙 저장소 WORM 미잠금·게시 권한(2026-12-22):** 보존 정책이 unlocked라 저장소 계정에 충분한 권한이 있는 관리자는 정책을 지우고 게시본을 바꿀 수 있고, 잠그면 되돌릴 수 없어 보존 기간 동안 계정·리소스 그룹을 지울 수 없다. 게시 권한은 코드 배포 권한과 같고, 새 버전의 내용은 PR 검토에만 기댄다. 편집 GUI가 없어 규칙 변경은 항상 코드 변경 절차를 거친다([한계](../limitations.md#규칙-저장소)).
 - **서킷 인스턴스별:** 서킷 브레이커는 프로세스·인스턴스별이라 전역 상태를 공유하지 않는다(`src/orchestrator/journey/adapters.py:153`).
 - **Prompt Shields 적용 범위:** 게이트웨이가 10,000자 이하 프롬프트에만 Prompt Shields를 걸고, 60,000자를 넘는 프롬프트(심사 도우미 근거 질문 등)에는 카테고리 검사도 걸지 않는다(Content Safety 요청 크기 한도). 그보다 긴 프롬프트·Decision-1.1(USD 경로가 가명 처리한 규칙 미분류 적요를 보냄, 폴백 luna 호출은 `txn-classifier` 에이전트로 게이트웨이 경유)·채점자 직접 호출에는 걸지 않아 `AI8`의 공백이 일부 남는다([ADR-010](../adr/ADR-010-ai-gateway.md)).
 

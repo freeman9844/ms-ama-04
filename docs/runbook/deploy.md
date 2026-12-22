@@ -28,11 +28,11 @@ Azure 서비스는 기본적으로 사설 엔드포인트 전용입니다. 이�
 | `policy` | 정책 엔진 이미지(`src/policy/Dockerfile`) | `SERVICE_POLICY_IMAGE_NAME` | `window open --acr` |
 | `mockapi` | Mock 마이데이터·국세청·PG 이미지(`src/mockapis/Dockerfile`) | `SERVICE_MOCKAPI_IMAGE_NAME` | `window open --acr` |
 | `console` | 심사역 콘솔 이미지(`src/console/Dockerfile`) | `SERVICE_CONSOLE_IMAGE_NAME` | `window open --acr` |
-| `eval` | 평가·운영 측정 Job 이미지(`src/evals/Dockerfile`) | `SERVICE_EVAL_IMAGE_NAME` | `window open --acr` |
+| `eval` | 평가·운영 측정 Job 이미지(`src/evals/Dockerfile`). `job-eval`·`job-ops`와 규칙 게시 Job `job-rules`가 함께 씁니다([규칙 저장소](#규칙-저장소blob-worm--app-configuration)) | `SERVICE_EVAL_IMAGE_NAME` | `window open --acr` |
 | `runtime` | Service Bus 워커 5개(`wk-journey`·`wk-agent-assemble`·`wk-agent-assess`·`wk-consent`·`wk-monitoring`)와 `job-wake`가 함께 쓰는 이미지(`src/runtime/Dockerfile`) | `SERVICE_RUNTIME_IMAGE_NAME` | `window open --acr` |
 | `all` | 위 이미지 5개 | — | `window open --acr` |
 
-- 이미지 대상은 `az acr build`로 이미지를 만든 뒤 azd 환경에 이미지 이름을 기록하고, 대상 앱·Job이 이미 ACR 이미지로 돌고 있으면 `az containerapp [job] update --image`로 이미지만 바꿉니다(수십 초, `eval`은 `job-eval`·`job-ops` 둘). 자리표시 이미지(첫 배포)이거나 `--provision`을 주면 `azd provision`을 한 번 돌립니다. Bicep도 바꿨다면 `--provision`을 씁니다. ACR 창이 닫혀 있으면 오류로 멈춥니다.
+- 이미지 대상은 `az acr build`로 이미지를 만든 뒤 azd 환경에 이미지 이름을 기록하고, 대상 앱·Job이 이미 ACR 이미지로 돌고 있으면 `az containerapp [job] update --image`로 이미지만 바꿉니다(수십 초, `eval`은 `job-eval`·`job-ops`·`job-rules` 셋). 자리표시 이미지(첫 배포)이거나 `--provision`을 주면 `azd provision`을 한 번 돌립니다. Bicep도 바꿨다면 `--provision`을 씁니다. ACR 창이 닫혀 있으면 오류로 멈춥니다.
 - 2026-12-19 Service Bus 전환 뒤 신청 여정은 `runtime` 이미지가 처리합니다. Functions 앱과 그 zip 배포 대상 `orchestrator`는 T17에서 지웠습니다([남은 리소스 정리](#functions-제거-뒤-남은-리소스-정리)).
 
 ### 공통 순서
@@ -181,7 +181,7 @@ python -m ops smoke                # 34/34, servicebus 점검 포함
 
 - Bicep(KEDA 규칙·`maxReplicas` 등)을 바꿨다면 `--provision`을 붙입니다. 첫 프로비저닝에서 워커는 자리표시 이미지로 만들어지므로 처음 한 번은 프로비저닝이 같이 돕니다.
 - 워커 설정(`TRANSLATION_TARGETS`, `ANALYST_CODE_RUNTIME` 등)은 `infra/resources.bicep`이 선언하므로 Bicep을 고친 뒤 `--provision`으로 반영합니다. 분석가 계산 런타임은 `foundry`로 고정이고, `sandbox`는 평가 Job에서 `python -m ops eval --code-runtime sandbox`로 비교할 때만 씁니다.
-- 워커 5개와 `job-wake`는 역할별 관리 ID(`id-wk-journey`·`id-wk-assemble`·`id-wk-assess`·`id-wk-consent`·`id-wk-monitoring`·`id-wake`, `infra/modules/identities.bicep`)를 쓰고, Service Bus 권한은 네임스페이스가 아니라 쓰는 큐·토픽·구독에만 있습니다(`infra/resources.bicep`의 `workerBusGrants`, 2026-12-20). 코드에 새 발행 대상(큐·토픽)이나 수신 엔터티를 더하면 `workerBusGrants`에도 넣고 `--provision`으로 배포합니다. 빠뜨리면 그 워커의 해당 송수신만 Service Bus 권한 오류로 실패합니다. 수신 쪽은 `src/runtime/worker.py`의 `ROLES`와 맞는지 `tests/infra/test_workers.py`가 확인합니다. 라이브 사용자 할당 관리 ID는 14개이고(SRE Agent ID 제외), 네임스페이스 범위 권한은 Sender 4개(`id-apps`·`id-smoke`·`id-console`·`id-ops`)와 자동 확장용 Owner 1개(`id-keda`)뿐입니다.
+- 워커 5개와 `job-wake`는 역할별 관리 ID(`id-wk-journey`·`id-wk-assemble`·`id-wk-assess`·`id-wk-consent`·`id-wk-monitoring`·`id-wake`, `infra/modules/identities.bicep`)를 쓰고, Service Bus 권한은 네임스페이스가 아니라 쓰는 큐·토픽·구독에만 있습니다(`infra/resources.bicep`의 `workerBusGrants`, 2026-12-20). 코드에 새 발행 대상(큐·토픽)이나 수신 엔터티를 더하면 `workerBusGrants`에도 넣고 `--provision`으로 배포합니다. 빠뜨리면 그 워커의 해당 송수신만 Service Bus 권한 오류로 실패합니다. 수신 쪽은 `src/runtime/worker.py`의 `ROLES`와 맞는지 `tests/infra/test_workers.py`가 확인합니다. 라이브 사용자 할당 관리 ID는 14개이고(SRE Agent ID 제외, 2026-12-22 규칙 저장소 배포 뒤에는 `id-rules`가 더해져 15개), 네임스페이스 범위 권한은 Sender 4개(`id-apps`·`id-smoke`·`id-console`·`id-ops`)와 자동 확장용 Owner 1개(`id-keda`)뿐입니다.
 
 ### 전환(cutover) — 한 번만, 2026-12-19 완료
 
@@ -256,6 +256,67 @@ az resource delete -g $rg -n alert-function-failures --resource-type Microsoft.I
 ### Sandbox 격리 확인
 
 `python -m ops sandbox probe`는 분석가 Sandbox(ACA Sandboxes, preview)의 격리를 확인합니다. egress Deny sandbox에서 인터넷·VNet 사설 IP·IMDS가 막히는지 보고 Allow 대조군과 비교하며, 결과는 `ops/reports/sandbox-probe-<UTC>/`에 남깁니다. 2026-12-19 실측(`ops/reports/sandbox-probe-20261219080207`)은 비-HTTP TCP까지 통과했지만 포트 80 HTTP는 프록시가 가로채 403을 돌려주고, 사설 엔드포인트·IMDS 탐침은 양성 대조가 없습니다. Sandbox 그룹은 우리 VNet에 붙지 않습니다. 환경 연결은 Express 환경만 받는데 `cae-int`는 Consumption 환경이라 `AdcEnvironmentNotExpress`로 거부됐습니다(설계와 다른 점, [ADR-014](../adr/ADR-014-servicebus-aca-runtime.md), [한계](../limitations.md#service-bus--aca-런타임-전환2026-12-19)).
+
+## 규칙 저장소(Blob WORM + App Configuration)
+
+신용 정책 규칙셋(`src/policy/rulesets/usd-v*.yaml`)은 게시 Job이 Blob WORM `rulesets`(저장소 계정 `strul<sfx>`)에 올리고 App Configuration `appcs-<sfx>`의 포인터가 현행 버전을 가리킵니다. 구조는 [아키텍처](../architecture.md#규칙-저장소2026-12-22), 결정은 [ADR-003](../adr/ADR-003-deterministic-policy.md#2026-12-22-개정-규칙-저장소-분리)에 있습니다. azd 환경 스위치는 둘이고 모두 기본값이 `false`입니다.
+
+| 스위치 | 뜻 |
+|---|---|
+| `RULES_STORE_ENABLED` | 앱(ca-policy·ca-console·job-eval)에 `RULES_APPCONFIG_ENDPOINT`·`RULES_BLOB_CONTAINER_URL`을 넣어 저장소에서 읽게 합니다. 꺼져 있으면 동봉 YAML을 씁니다(`rules_source=bundled`). 저장소 계정·App Configuration·`id-rules`·`job-rules`·PE·DNS 영역은 이 스위치와 관계없이 항상 만들어, 켜기 전에 첫 게시를 할 수 있습니다 |
+| `RULES_WORM_LOCKED` | WORM 보존 정책을 잠근 뒤에 켭니다. 켜면 Bicep이 보존 정책 리소스를 더는 관리하지 않아 다음 provision이 잠긴 정책을 건드리지 않습니다(아래) |
+
+### 새 규칙 버전 게시
+
+1. PR에 규칙 YAML, `src/policy/rulesets/published.json`의 해시, 평가 기대치(`UW_EXPECTED`)를 함께 올리고 머지합니다.
+2. `python -m ops window open --acr` → `python -m ops deploy eval`(게시 Job과 평가가 쓰는 eval 이미지에 새 YAML이 들어 있어야 합니다) → `python -m ops window close`.
+3. `python -m ops rules publish <version> [--current <product_version>]`. 예: `usd-v3 --current usd-v1`은 상품 버전 `usd-v1`의 현행 규칙을 `usd-v3`로 바꿉니다. `--current`를 생략하면 Blob과 카탈로그 키만 올리고 현행 포인터는 건드리지 않습니다.
+4. 정책·콘솔·런타임은 재배포하지 않습니다. 60초(`RULES_REFRESH_S`) 안에 포인터 변경이 반영됩니다.
+5. `python -m ops rules status`로 Blob·카탈로그·포인터·`published.json` 해시가 일치하는지, `/healthz`의 `rules_version`이 바뀌었는지 확인합니다.
+
+게시 전 사전 점검은 추적 중인 변경이 없고(추적하지 않는 파일은 무시), HEAD가 `origin/main` 안에 있으며, 로컬 YAML 해시가 `published.json`과 같을 때만 통과합니다. 통과하지 못하면 Job을 시작하지 않습니다. Job은 `RULESRESULT {json}` 한 줄로 결과를 출력하고 같은 버전·같은 해시를 다시 게시해도 멱등입니다. 같은 버전에 다른 내용을 올리면 WORM(`If-None-Match: *`)이 거부하므로 버전을 올립니다. 게시 권한은 코드 배포 권한(ACR push + Container Apps 갱신)과 같고 `id-rules`만 쓰기 권한을 가집니다.
+
+### 최초 전환(라이브 `rg-amalend`)
+
+순서를 지킵니다. 저장소가 켜지기 전에 정책·콘솔·eval이 새 코드(저장소 읽기)로 돌아야 하고, 켜기 전에 두 버전이 게시돼 있어야 합니다.
+
+1. 이미지를 `runtime` → `console` → `policy` → `eval` 순으로 배포합니다(`window open --acr` … `window close`). 이 시점에는 저장소 설정이 없어 새 코드도 동봉 YAML로 동작합니다(`RULES_STORE_ENABLED=false`).
+2. `ops deploy --provision`(또는 `azd provision`)으로 새 리소스·권한·`job-rules`를 만듭니다. 앱은 계속 동봉 모드입니다.
+3. 두 버전을 게시합니다. 순서가 중요합니다(`usd-v2`가 `usd-v1` 상품 버전의 현행이 됩니다).
+   ```powershell
+   python -m ops rules publish usd-v1
+   python -m ops rules publish usd-v2 --current usd-v1
+   ```
+4. `azd env set RULES_STORE_ENABLED true` 뒤 `azd provision`합니다. policy·콘솔·job-eval이 Azure 모드로 재시작합니다.
+5. 스모크: 세 앱의 `/healthz`에서 `rules_source=azure`·`rules_stale=false`·`rules_version=usd-v2`, 콘솔 신호등과 판정 설명, `python -m ops smoke`(정책 `/healthz`의 `rules_source`가 기대값과 같은지 확인), 테스트 신청 한 건이 `awaiting_officer`에 도달, `python -m ops rules status`에 해시 불일치(drift)가 없는지 봅니다.
+6. (선택) WORM 덮어쓰기 거부 시연: 게시된 Blob과 같은 이름으로 다시 올리면 불변 정책이 거부합니다.
+
+teardown 뒤 환경을 다시 만들면 `RULES_STORE_ENABLED`는 `false`로 시작하고 저장소는 비어 있습니다. 위 3\~4단계를 다시 밟아 켭니다(빈 저장소를 Azure 모드로 읽으면 모든 신청이 막힙니다).
+
+### 규칙을 읽지 못할 때
+
+- `rules_unavailable`(policy 503): 신규 신청은 오케스트레이터가 fail-closed로 `awaiting_officer`에 보냅니다. App Configuration·Blob의 PE·DNS(`privatelink.azconfig.io`·blob)와 `id-apps` 읽기 역할을 확인합니다.
+- `rules_stale=true`: 마지막 정상본으로 계속 판정하지만 포인터·Blob을 새로 읽지 못하는 중입니다. 같은 확인을 하고, App Configuration Developer SKU는 SLA가 없고 시간당 약 6,000건 요청 한도가 있다는 점을 기억합니다.
+- 해시 불일치(`rules integrity check failed` 로그): 저장소 내용이 카탈로그와 다릅니다. 임의로 고치지 말고 `ops rules status`로 어느 버전인지 보고 새 버전으로 다시 게시합니다.
+
+### WORM 잠금
+
+WORM은 처음에 **unlocked**(시간 기반 보존 1,825일)로 둡니다. 잠그면 되돌릴 수 없으므로, 승인된 운영 전환 때만 합니다.
+
+```powershell
+$acct = azd env get-value RULES_STORE_NAME
+$rg = azd env get-value AZURE_RESOURCE_GROUP
+$etag = az storage container immutability-policy show --account-name $acct --container-name rulesets -g $rg --query etag -o tsv
+az storage container immutability-policy lock --account-name $acct --container-name rulesets -g $rg --if-match $etag
+azd env set RULES_WORM_LOCKED true
+```
+
+- 잠근 직후 `azd env set RULES_WORM_LOCKED true`로 Bicep이 보존 정책 관리를 멈추게 합니다(잠긴 정책은 기간 연장만 되므로 템플릿이 건드리면 안 됩니다). **잠근 뒤에는 `false`로 되돌리지 않습니다.**
+- 잠긴 정책은 보존 기간(1,825일) 동안 단축·삭제할 수 없고, 보존이 끝나기 전에는 규칙 계정과 리소스 그룹을 지울 수 없습니다. 환경을 계속 쓸 계획이 없는 동안에는 잠그지 않습니다.
+
+### 철거(teardown)
+
+`python -m ops teardown`은 unlocked WORM이면 먼저 컨테이너 보존 정책을 지우고(`immutability-policy delete --if-match <etag>`) 리소스 그룹을 삭제한 뒤 azd 환경의 `RULES_STORE_ENABLED`를 `false`로 되돌립니다. 정책이 남아 있으면 Blob을 지울 수 없어 리소스 그룹 삭제가 막히기 때문입니다. **locked 정책은 지울 수 없으므로** 보존 기간이 끝날 때까지 규칙 계정·리소스 그룹 삭제가 실패합니다. App Configuration은 소프트 삭제를 켜지 않았습니다.
 
 ## Service Bus 구독 규칙 확인
 

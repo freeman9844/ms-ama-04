@@ -10,6 +10,7 @@ from agents.sandbox import CODE_RUNTIMES
 from ops import console_access
 from ops import deploy as deploy_module
 from ops import faults, model_compare, opsrun, overload, sandbox_probe, sre_agent
+from ops import rules as rules_module
 from ops.costs import FX_FLAG
 from ops.azcli import OpsError, Runner, subprocess_runner
 from ops.azdenv import get_env
@@ -112,6 +113,13 @@ def build_parser() -> argparse.ArgumentParser:
     deployer.add_argument("target", nargs="?", default="all", choices=deploy_module.TARGETS)
     deployer.add_argument("--provision", action="store_true",
                           help="이미지만 바꾸지 않고 전체 프로비저닝(Bicep 변경을 함께 반영할 때)")
+    rules = commands.add_parser("rules", help="판정 규칙셋 게시·상태(Blob WORM + App Configuration)")
+    rules_actions = rules.add_subparsers(dest="action", required=True)
+    rules_publish = rules_actions.add_parser("publish", help="이미지에 동봉된 규칙셋을 게시(job-rules)")
+    rules_publish.add_argument("version", help="게시할 규칙 버전(예: usd-v2)")
+    rules_publish.add_argument("--current", metavar="PRODUCT_VERSION",
+                               help="이 상품 버전의 현행 규칙 포인터도 게시한 버전으로 옮김")
+    rules_actions.add_parser("status", help="포인터·카탈로그·블롭·보존 정책·해시 불일치 조회(job-rules)")
     destroy = commands.add_parser("teardown", help="환경 전체 삭제")
     destroy.add_argument("--confirm", required=True, help="삭제할 리소스 그룹 이름")
     sre = commands.add_parser("sre", help="Azure SRE Agent(rg-<env>-sre) 만들기·점검·삭제. 있는 동안 상시 과금")
@@ -247,6 +255,13 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
         elif args.command == "fault":
             faults.set_fault(runner, args.action, args.mode in ("flaky", "on"))
             print(f"{args.action} 장애 모드: {args.mode}", file=out)
+        elif args.command == "rules":
+            progress = lambda m: print(m, file=sys.stderr)  # noqa: E731 - 결과 JSON만 stdout에 둔다.
+            if args.action == "publish":
+                result = rules_module.publish(runner, args.version, args.current, progress=progress)
+            else:
+                result = rules_module.status(runner, progress=progress)
+            print(json.dumps(result, ensure_ascii=False, indent=2), file=out)
         elif args.command == "teardown":
             teardown(runner, args.confirm)
             print(f"{args.confirm} 삭제를 마쳤습니다.", file=out)

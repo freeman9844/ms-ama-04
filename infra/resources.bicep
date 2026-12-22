@@ -46,6 +46,12 @@ param aiGatewayRouting bool
 @description('콘솔 TLS 인증서의 Key Vault 비밀 ID(ops window open이 설정). 비면 App Gateway 공용 IP만 만듭니다.')
 #disable-next-line secure-secrets-in-params // 비밀 값이 아니라 Key Vault 비밀의 URI입니다.
 param appGwCertSecretId string
+@description('true면 정책·콘솔·평가가 규칙을 App Configuration + WORM Blob에서 읽습니다(RULES_* env). 리소스·권한·job-rules는 늘 만듭니다.')
+param rulesStoreEnabled bool = false
+@description('규칙 Blob 컨테이너(rulesets)의 시간 기반 보존 일수(unlocked WORM).')
+param rulesRetentionDays int = 1825
+@description('true면 rulesets 보존 정책이 이미 잠겨 있어 템플릿이 immutabilityPolicies를 배포하지 않습니다.')
+param rulesWormLocked bool = false
 
 var sfx = uniqueString(subscription().id, resourceGroup().id, environmentName)
 
@@ -57,6 +63,8 @@ var names = {
   stAgents: 'stagt${sfx}'
   stData: 'stdat${sfx}'
   stAuthority: 'stfn${sfx}' // 옛 Functions 계정 이름 유지(스토리지 계정 이름은 바꿀 수 없음)
+  stRules: 'strul${sfx}'
+  appcs: 'appcs-${sfx}'
   cosmos: 'cosmos-${sfx}'
   search: 'srch-${sfx}'
   ais: 'ais-${sfx}'
@@ -76,11 +84,13 @@ var names = {
   idConsole: 'id-console-${environmentName}'
   idEval: 'id-eval-${environmentName}'
   idOps: 'id-ops-${environmentName}'
+  idRules: 'id-rules-${environmentName}'
   idAppgw: 'id-appgw-${environmentName}'
   idKeda: 'id-keda-${environmentName}'
   smokeJob: 'job-smoke'
   evalJob: 'job-eval'
   opsJob: 'job-ops'
+  rulesJob: 'job-rules'
   wakeJob: 'job-wake'
   wkJourney: 'wk-journey'
   wkAssemble: 'wk-agent-assemble'
@@ -111,6 +121,7 @@ var dnsZoneNames = [
   'privatelink.vaultcore.azure.net'
   'privatelink.servicebus.windows.net'
   'privatelink.azurecr.io'
+  'privatelink.azconfig.io'
   'azure-api.net'
 ]
 
@@ -183,6 +194,7 @@ module identities 'modules/identities.bicep' = {
       console: names.idConsole
       eval: names.idEval
       ops: names.idOps
+      rules: names.idRules
       appgw: names.idAppgw
       keda: names.idKeda
     }
@@ -224,6 +236,7 @@ module monitoring 'modules/monitoring.bicep' = {
       { principalId: identities.outputs.mockapiPrincipalId, roleId: role.metricsPublisher, principalType: sp }
       { principalId: identities.outputs.evalPrincipalId, roleId: role.metricsPublisher, principalType: sp }
       { principalId: identities.outputs.opsPrincipalId, roleId: role.metricsPublisher, principalType: sp }
+      { principalId: identities.outputs.rulesPrincipalId, roleId: role.metricsPublisher, principalType: sp }
     ])
   }
 }
@@ -313,6 +326,61 @@ module stAuthority 'modules/storage.bicep' = {
     containers: [ 'consent-authority' ]
   }
 }
+
+// ── 규칙 저장소: WORM Blob + App Configuration ─────────────────────────
+// 규칙 원문은 전용 계정(strul*)의 rulesets 컨테이너에 unlocked 시간 기반 보존으로 쌓습니다. stdat*는 워커·앱이
+// 계정 범위 쓰기 권한을 가지므로 분리합니다. 쓰기는 id-rules(job-rules)만, 읽기는 정책(id-apps)·콘솔·평가만 합니다.
+// rulesStoreEnabled와 관계없이 리소스·권한·job-rules를 만들어 두고, 앱 RULES_* env만 켜고 끕니다.
+var rulesContainer = 'rulesets'
+var rulesBlobContainerUrl = 'https://${names.stRules}.blob.${storageSuffix}/${rulesContainer}'
+var appConfigEndpoint = 'https://${names.appcs}.azconfig.io'
+// 둘 중 하나만 있으면 앱이 시작을 거부하므로(src/policy/store.py) 늘 함께 넣거나 함께 뺍니다.
+var rulesEnv = rulesStoreEnabled ? [
+  { name: 'RULES_APPCONFIG_ENDPOINT', value: appConfigEndpoint }
+  { name: 'RULES_BLOB_CONTAINER_URL', value: rulesBlobContainerUrl }
+] : []
+
+module stRules 'modules/storage.bicep' = {
+  name: 'storage-rules'
+  params: {
+    lawId: monitoring.outputs.lawId
+    name: names.stRules
+    location: location
+    tags: tags
+    peSubnetId: subnetId['snet-pe']
+    endpoints: [ { groupId: 'blob', zoneId: zoneId[blobZone] } ]
+    wormContainers: [ { name: rulesContainer, retentionDays: rulesRetentionDays } ]
+    wormPolicyManaged: !rulesWormLocked
+    roleAssignments: [
+      { principalId: identities.outputs.appsPrincipalId, roleId: role.blobReader, principalType: sp }
+      { principalId: identities.outputs.consolePrincipalId, roleId: role.blobReader, principalType: sp }
+      { principalId: identities.outputs.evalPrincipalId, roleId: role.blobReader, principalType: sp }
+      { principalId: identities.outputs.rulesPrincipalId, roleId: role.blobContributor, principalType: sp }
+    ]
+  }
+}
+
+module appConfig 'modules/appconfig.bicep' = {
+  name: 'appconfig'
+  params: {
+    name: names.appcs
+    location: location
+    tags: tags
+    subnetId: subnetId['snet-pe']
+    dnsZoneId: zoneId['privatelink.azconfig.io']
+    workspaceId: monitoring.outputs.lawId
+    readerPrincipalIds: [
+      identities.outputs.appsPrincipalId
+      identities.outputs.consolePrincipalId
+      identities.outputs.evalPrincipalId
+    ]
+    ownerPrincipalIds: [ identities.outputs.rulesPrincipalId ]
+  }
+}
+
+output RULES_STORE_NAME string = stRules.outputs.name
+output APPCONFIG_NAME string = appConfig.outputs.name
+output APPCONFIG_ENDPOINT string = appConfig.outputs.endpoint
 
 module cosmos 'modules/cosmos.bicep' = {
   name: 'cosmos'
@@ -572,6 +640,7 @@ module acr 'modules/acr.bicep' = {
       { principalId: identities.outputs.consolePrincipalId, roleId: role.acrPull, principalType: sp }
       { principalId: identities.outputs.evalPrincipalId, roleId: role.acrPull, principalType: sp }
       { principalId: identities.outputs.opsPrincipalId, roleId: role.acrPull, principalType: sp }
+      { principalId: identities.outputs.rulesPrincipalId, roleId: role.acrPull, principalType: sp }
     // 워커 앱·job-wake는 각자의 실행 ID로 런타임 이미지를 받습니다.
     ], map(workerPrincipalIds, p => { principalId: p, roleId: role.acrPull, principalType: sp }), hasOperator ? [
       { principalId: operatorPrincipalId, roleId: role.acrPush, principalType: 'User' }
@@ -630,7 +699,10 @@ module caPolicy 'modules/container-app.bicep' = {
       { name: 'OTEL_SERVICE_NAME', value: 'policy' }
       { name: 'OTEL_PYTHON_FASTAPI_EXCLUDED_URLS', value: 'healthz' }
     ]
+    optionalEnvVars: rulesEnv
   }
+  // RULES_* env를 켜면 시작 때 규칙 저장소를 읽으므로 저장소·읽기 권한이 먼저 있어야 합니다.
+  dependsOn: [ stRules, appConfig ]
 }
 
 // 실제 이미지(ops deploy 이후)인데 동의 서명 비밀이 비면 배포를 멈춥니다. 그대로 PUT하면
@@ -765,9 +837,11 @@ module caConsole 'modules/container-app.bicep' = {
       // 데모 장면용 로그인 화면(/login). 인증이 아니며 접근 차단은 WAF 운영자 IP 규칙입니다(ADR-007).
       { name: 'CONSOLE_DEMO_LOGIN', value: 'true' }
     ])
+    optionalEnvVars: rulesEnv
     // 데모 로그인 비밀번호(비면 module이 빼므로 아무 비밀번호나 받습니다). IP 규칙을 끈 테스트 기간의 진입 차단입니다.
     secretEnv: consoleAuthEnabled ? {} : { CONSOLE_DEMO_PASSWORD: consoleDemoPassword }
   }
+  dependsOn: [ stRules, appConfig ]
 }
 
 // 시스템 상태 화면은 로그 쿼리와 Resource Health를 리소스 그룹 전체에서 읽습니다(읽기 전용).
@@ -823,6 +897,8 @@ var smokePrivateHosts = concat([
   '${names.stAgents}.blob.${storageSuffix}'
   '${names.stData}.blob.${storageSuffix}'
   '${names.stAuthority}.blob.${storageSuffix}'
+  '${names.stRules}.blob.${storageSuffix}'
+  '${names.appcs}.azconfig.io'
   '${names.cosmos}.documents.azure.com'
   '${names.kv}${environment().suffixes.keyvaultDns}'
   '${names.acr}${environment().suffixes.acrLoginServer}'
@@ -856,6 +932,8 @@ module smokeJob 'modules/smoke-job.bicep' = {
       e2e_applicant: 'seller-dailylook-01'
       ai_account_endpoint: 'https://${names.ais}.services.ai.azure.com'
       decision_deployment: 'decision-1-1'
+      // ca-policy /healthz가 알리는 규칙 출처. RULES_* env를 켰으면 azure, 아니면 이미지에 구운 bundled.
+      rules_source: rulesStoreEnabled ? 'azure' : 'bundled'
     }
   }
 }
@@ -913,8 +991,9 @@ module evalJob 'modules/eval-job.bicep' = {
       { name: 'AI_GATEWAY_URL', value: gatewaySettings.AI_GATEWAY_URL }
       { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
       { name: 'OTEL_SERVICE_NAME', value: 'eval' }
-    ], sandboxEnv)
+    ], sandboxEnv, rulesEnv)
   }
+  dependsOn: [ stRules, appConfig ]
 }
 
 output EVAL_JOB_NAME string = evalJob.outputs.name
@@ -947,6 +1026,38 @@ module opsJob 'modules/eval-job.bicep' = {
     ]
   }
 }
+
+// ── 규칙 게시 Job ──────────────────────────────────────────────────────
+// 운영자 PC는 데이터 평면(Private Endpoint)에 닿지 않으므로, 게시·상태 확인은 VNet 안의 이 Job이 합니다.
+// 같은 eval 이미지의 opsjob을 쓰고, ops rules가 실행마다 OPS_TASK·RULES_VERSION·RULES_CURRENT_PRODUCT를 덮어씁니다.
+module rulesJob 'modules/eval-job.bicep' = {
+  name: 'rules-job'
+  params: {
+    name: names.rulesJob
+    location: location
+    tags: tags
+    environmentId: acaInt.outputs.id
+    identityId: identities.outputs.rulesId
+    identityClientId: identities.outputs.rulesClientId
+    registryServer: acr.outputs.loginServer
+    image: evalImage
+    containerName: 'rules'
+    command: [ '/opt/venv/bin/python', '-m', 'opsjob' ]
+    replicaTimeout: 600
+    envVars: [
+      { name: 'OPS_TASK', value: 'rules-status' }
+      { name: 'RULES_APPCONFIG_ENDPOINT', value: appConfigEndpoint }
+      { name: 'RULES_BLOB_CONTAINER_URL', value: rulesBlobContainerUrl }
+      // 카탈로그에 남기는 게시 이미지. 자리표시 이미지(evalImage 빈 값)에서는 비고, 그때 job은 게시를 하지 않습니다.
+      { name: 'RULES_SOURCE_IMAGE', value: evalImage }
+      { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
+      { name: 'OTEL_SERVICE_NAME', value: 'rules' }
+    ]
+  }
+  dependsOn: [ stRules, appConfig ]
+}
+
+output RULES_JOB_NAME string = rulesJob.outputs.name
 
 // ── AI 게이트웨이(APIM) ────────────────────────────────────────────────
 // 에이전트마다 제품·구독·Foundry 연결 하나. TPM은 Task 11 실측(운영 부하+평가) 피크 기준입니다.

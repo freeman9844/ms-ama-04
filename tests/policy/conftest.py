@@ -1,4 +1,14 @@
+import pytest
+
+from policy.store import reset_default_store
 from shared.contracts import USD_V1, UsdCashFlowFeatures
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rule_store():
+    reset_default_store()
+    yield
+    reset_default_store()
 
 
 def usd_features(**overrides) -> UsdCashFlowFeatures:

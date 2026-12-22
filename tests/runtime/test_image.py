@@ -32,3 +32,21 @@ def test_dockerfile_copies_everything_the_workers_import(tmp_path):
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(keep)}
     result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_runtime_image_has_what_policy_rules_needs(tmp_path):
+    """policy.rules는 PyYAML과 rulesets/*.yaml을 쓰고, 배포 전 판정의 승인 근거 폴백이 이를 지연 import한다."""
+    pins = [ln for ln in (ROOT / "requirements-runtime.txt").read_text(encoding="utf-8").splitlines()
+            if ln.startswith("PyYAML==")]
+    api = [ln for ln in (ROOT / "requirements-api.txt").read_text(encoding="utf-8").splitlines()
+           if ln.startswith("PyYAML==")]
+    assert len(pins) == 1 and pins == api
+
+    app = tmp_path / "app"
+    for line in DOCKERFILE.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"COPY (src/\S+) (/app/\S+)$", line)
+        if m:
+            _helpers._copy(ROOT / m.group(1), app / m.group(2).removeprefix("/app/"))
+    assert (app / "policy" / "rules.py").exists()
+    assert (app / "policy" / "rulesets" / "usd-v1.yaml").exists()
+    assert (app / "policy" / "rulesets" / "usd-v2.yaml").exists()

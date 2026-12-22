@@ -230,6 +230,18 @@ def test_health_check_requires_status_ok_and_flags_placeholder_image():
         sc.check_health("https://ca-policy.int.example", FakeHttp({("GET", "/healthz"): ok({"status": "degraded"})}))
 
 
+def test_health_check_expect_source_checks_rules_origin():
+    def health(**body):
+        return FakeHttp({("GET", "/healthz"): ok({"status": "ok", **body})})
+    url = "https://ca-policy.int.example"
+    azure = {"rules_version": "usd-v2", "rules_source": "azure"}
+    assert sc.check_health(url, health(**azure), expect_source="azure") == "usd-v2 (azure)"
+    with pytest.raises(sc.CheckFailed, match="bundled"):
+        sc.check_health(url, health(rules_version="usd-v2", rules_source="bundled"), expect_source="azure")
+    with pytest.raises(sc.CheckFailed, match="규칙을 읽지 못함"):
+        sc.check_health(url, health(rules_version=None, rules_source="azure"), expect_source="azure")
+
+
 def test_journey_starts_application_and_approves_within_policy_limit():
     sleeps = []
     http = journey_http([sc.Response(404, b"{}"), app_doc("consent_granted"),

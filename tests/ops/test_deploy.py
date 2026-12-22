@@ -125,6 +125,15 @@ def test_eval_image_swaps_both_jobs(fake_runner, repo):
     assert runner.commands("azd", "provision") == []
 
 
+def test_eval_image_also_swaps_rules_job_when_present(fake_runner, repo):
+    runner = fake_runner({**ENV, **APPS, "RULES_JOB_NAME": "job-rules"}).on(
+        "az", "containerapp", "job", "show", results=[running_image("acrx.azurecr.io/eval:old")])
+    deploy(runner, "eval", root=repo, tag="t6")
+    names = [c[c.index("-n") + 1] for c in runner.commands("az", "containerapp", "job", "update")]
+    assert names == ["job-eval", "job-ops", "job-rules"]
+    assert runner.commands("azd", "provision") == []
+
+
 def test_deploy_runtime_swaps_all_worker_images(fake_runner, repo):
     workers = {"WK_JOURNEY_APP_NAME": "wk-journey", "WK_ASSEMBLE_APP_NAME": "wk-assemble",
                "WK_ASSESS_APP_NAME": "wk-assess", "WK_CONSENT_APP_NAME": "wk-consent",

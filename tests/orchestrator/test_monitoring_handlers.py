@@ -831,8 +831,9 @@ def usd_registration(substitutions=None, ratio=None, seller="seller-dailylook-01
     deps.store.etags.pop((LOANS, LOAN), None)
     saved = deps.store.read("applications", LOAN, LOAN)
     if substitutions is not None:
-        deps.store.upsert("applications", {**saved, "policy": {**(saved.get("policy") or {}),
-                                                               "applied_substitutions": substitutions}})
+        # monitor_basis가 없는 옛 판정처럼 만들어 규칙 버전 폴백으로 근거를 만든다.
+        policy = {k: v for k, v in (saved.get("policy") or {}).items() if k != "monitor_basis"}
+        deps.store.upsert("applications", {**saved, "policy": {**policy, "applied_substitutions": substitutions}})
     if ratio is not None:
         registration["underwriting"]["features"]["pg_reconciliation_ratio"] = ratio
     return deps, outbox, registration, meta

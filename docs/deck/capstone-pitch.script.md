@@ -1,13 +1,13 @@
 # AMALend — 마켓 셀러 대출을 여는 에이전틱 심사 플랫폼 — 발표 대본
 
-63장(본편 42장 · 부록 21장) · 본편 예상 52분 51초(말 44분 46초 + 영상 8분 05초) · 목표 53분
+63장(본편 42장 · 부록 21장) · 본편 예상 52분 56초(말 44분 51초 + 영상 8분 05초) · 목표 53분
 
 | 막 | 장 | 예상 |
 |---|---|---|
 | 1막 | cover·summary·video-intro·thesis·market-gap·why-hard·why-now | 8분 19초 |
 | 2막 | solution·principles·journey·agents | 5분 01초 |
 | 3막 | video-snackbox·video-toyland·demo·console-cashflow·console-marketplace·console-policy·console-opinion·console-evidence-decision·video-postloan·post-loan-watch·before-after | 15분 12초 |
-| 4막 | architecture·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·post-loan-monitoring·responsible-ai·threat-regulation·ops·slo-resilience·scale-failure·tech-diff·tech-choices·ms-tech-summary | 16분 47초 |
+| 4막 | architecture·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·post-loan-monitoring·responsible-ai·threat-regulation·ops·slo-resilience·scale-failure·tech-diff·tech-choices·ms-tech-summary | 16분 52초 |
 | 5막 | lender-value·poc·three-parties·adoption·closing | 7분 33초 |
 
 ## 1. AMALend
@@ -210,11 +210,11 @@ _1분 12초 · 404자_
 
 ## 25. 공개 진입은 WAF 하나, 데이터는 사설망, 앱에는 자격 증명이 없습니다
 
-_0분 50초 · 279자_
+_0분 50초 · 280자_
 
 앞 장의 첫째 선택을 조금 더 들어가 보겠습니다. 인터넷에서 들어오는 길은 App Gateway WAF 하나이고, 콘솔과 정책 엔진, AI 게이트웨이는 모두 VNet 안쪽에 공인 IP 없이 있습니다. 저장소는 공용 접근과 키 인증을 끄고 Private Endpoint로만 닿게 했어요. 배포할 때만 운영자 IP에 잠시 열고, 끝나면 다시 닫습니다.
 
-오른쪽은 권한입니다. 앱에 자격 증명 문자열을 두지 않고 역할마다 관리 ID를 하나씩, 모두 열네 개로 나눴어요. 워커는 자기 큐만 다루고 정책 엔진은 비밀을 읽지 못합니다. 다만 스케일러와 점검용 ID는 범위가 넓어서, 엄밀한 최소 권한은 아니라고 그대로 적었습니다. 그럼 둘째 선택인 흐름을 보겠습니다.
+오른쪽은 권한입니다. 앱에 자격 증명 문자열을 두지 않고 역할마다 관리 ID를 하나씩, 모두 열다섯 개로 나눴어요. 워커는 자기 큐만 다루고 정책 엔진은 비밀을 읽지 못합니다. 다만 스케일러와 점검용 ID는 범위가 넓어서, 엄밀한 최소 권한은 아니라고 그대로 적었습니다. 그럼 둘째 선택인 흐름을 보겠습니다.
 
 ## 26. 흐름은 상태 그래프가 소유하고, 막히면 사람에게 넘깁니다
 
@@ -226,9 +226,9 @@ _0분 48초 · 272자_
 
 ## 27. 신용 판정은 LLM이 아니라, 기관이 버전 관리하는 규칙이 내립니다
 
-_1분 30초 · 505자_
+_1분 35초 · 532자_
 
-아키텍처에서 판정은 Policy Engine 한 곳이라고 말씀드렸죠. 이 장의 요점은 신용 판정을 LLM이 아니라 대출 기관이 버전 관리하는 규칙이 내린다는 겁니다.
+아키텍처에서 판정은 Policy Engine 한 곳이라고 말씀드렸죠. 이 장의 요점은 신용 판정을 LLM이 아니라 대출 기관이 버전 관리하는 규칙이 내린다는 겁니다. 게시된 규칙은 변경 불가(WORM) Blob에 보관합니다.
 
 표를 위에서부터 보시면, 첫 줄은 거래 이력이 짧거나 상환 여력이 부족한 경우의 거절 규칙이에요. 둘째 줄은 매출 변동성이나 채널 편중, 정산 대사, 취소율 같은 신호가 걸리면 자동 승인 대신 사람에게 보내는 규칙입니다. 고비용 대부 이용 같은 신호도 여기에 들어가고, 지표가 없으면 그 규칙은 적용하지 않아요. 셋째 줄이 AMALend다운 부분인데요, 마켓과 정산 이력이 충분하면 일부 거절을 심사역 확인으로 대체하고, 그때 한도는 5,000달러로 묶어 둡니다. 콘솔에서 본 R004가 S005로 대체된 장면이 바로 이거죠. 마지막 줄은 DSCR 구간별 금리 밴드와 100달러부터 1만 달러까지의 상품 범위입니다. 수치는 모두 데모용이고, 기관이 자기 기준으로 바꿔 넣는 자리예요.
 
@@ -382,15 +382,15 @@ _0분 14초 · 78자_
 
 ## 44. 네트워크: 평상시 닫고, 배포 창에만 잠시 엽니다 (부록)
 
-_0분 41초 · 228자_
+_0분 43초 · 241자_
 
-질의응답 요지입니다. VNet 192.168.0.0/16에 서브넷 5개와 NSG 5개, Private DNS 11개를 두고 PaaS는 Private Endpoint로만 닿습니다. 옛 Functions 통합 서브넷과 NSG는 2026-12-20에 뺐습니다. 인터넷 진입은 WAF 하나이고, 배포 창은 작업 동안만 운영자 IP를 엽니다. ACR은 빌드 에이전트 IP를 알 수 없어 빌드 중에만 전체 공개합니다. 인증서는 자체 서명이고 운영 전환 때 공인 CA와 Entra 단일 진입(ADR-011)으로 바꿉니다.
+질의응답 요지입니다. VNet 192.168.0.0/16에 서브넷 5개와 NSG 5개, Private DNS 12개를 두고 PaaS는 Private Endpoint로만 닿습니다(11개, 규칙 저장소 포함). 옛 Functions 통합 서브넷과 NSG는 2026-12-20에 뺐습니다. 인터넷 진입은 WAF 하나이고, 배포 창은 작업 동안만 운영자 IP를 엽니다. ACR은 빌드 에이전트 IP를 알 수 없어 빌드 중에만 전체 공개합니다. 인증서는 자체 서명이고 운영 전환 때 공인 CA와 Entra 단일 진입(ADR-011)으로 바꿉니다.
 
-## 45. 무키 인증: 관리 ID 14개에 역할별 권한 (부록)
+## 45. 무키 인증: 관리 ID 15개에 역할별 권한 (부록)
 
-_0분 27초 · 153자_
+_0분 31초 · 175자_
 
-질의응답 요지입니다. 자격 증명 문자열을 앱에 두지 않고 역할별 사용자 할당 관리 ID 14개로 권한을 나눴습니다. 워커는 자기 큐·토픽만 송수신하고, KEDA 스케일러의 Data Owner와 id-smoke의 점검 범위가 가장 넓어 엄밀한 최소 권한은 아니라고 위협 모델에 적었습니다. azd 환경 파일에 비밀이 평문으로 있는 점은 한계 장에 있습니다.
+질의응답 요지입니다. 자격 증명 문자열을 앱에 두지 않고 역할별 사용자 할당 관리 ID 15개로 권한을 나눴습니다. 신용 규칙 저장소는 읽기와 쓰기 ID를 나눴습니다. 워커는 자기 큐·토픽만 송수신하고, KEDA 스케일러의 Data Owner와 id-smoke의 점검 범위가 가장 넓어 엄밀한 최소 권한은 아니라고 위협 모델에 적었습니다. azd 환경 파일에 비밀이 평문으로 있는 점은 한계 장에 있습니다.
 
 ## 46. 구성요소와 저장소: 쓰기 경로는 하나 (부록)
 

@@ -1,7 +1,7 @@
 """신청 상세 '에이전트 평가' 패널 계산(P9 §5). 순수 함수이고 그리기는 `_charts.html` 매크로가 한다.
 
-신호등 기준값은 상수로 두고 테스트가 `load_rules("usd-v1")`과 같은지 고정한다. 콘솔은 정책 패키지를 심사 도우미의 판정 설명
-(`console.officer_chat`)에서만 쓴다.
+신호등 기준값은 판정의 rules_version 규칙에서 만든다(`signal_rules`). 콘솔은 정책 패키지를 심사 도우미의 판정 설명
+(`console.officer_chat`)과 이 신호등 기준에서만 쓴다.
 """
 
 from collections.abc import Mapping, Sequence
@@ -13,25 +13,10 @@ from console.dashboard import EXPENSE_COLORS, EXPENSES, POLICY_DECISIONS, RECOMM
 from console.i18n import _
 from console.officer_chat import policy_for_view
 from console.statuses import FLAG_LABELS
+from policy.rules import rules_for_version
+from policy.store import RulesUnavailable
 
 CAPACITY_CHART = {"width": 480, "height": 240}  # 반 폭 카드에서 글자가 너무 작아지지 않게 한다.
-
-# 지표 → (기준 종류, 정책 임계값). "min"은 임계값 미만이 위반, "max"는 초과가 위반이다.
-SIGNAL_RULES: dict[str, tuple[str, float]] = {
-    "months_of_history": ("knockout", 6),
-    "dscr": ("knockout", 1.0),
-    "revenue_volatility": ("refer", 0.5),
-    "cash_buffer_days": ("refer", 10),
-    "business_age_months": ("refer", 12),
-    "high_cost_lender_count": ("refer", 0),
-    "revenue_trend_ratio": ("refer", 0.8),
-    "pg_top_platform_share": ("refer", 0.8),
-    "pg_reconciliation_ratio": ("refer", 0.9),
-    "tax_bank_match_ratio": ("watch", WATCH_METRICS["tax_bank_match_ratio"]),  # 정책 v3에서 R101 삭제 — 참고 지표로만 표시
-    "mkt_days_since_suspension": ("knockout", 90),
-    "mkt_return_rate_90d": ("refer", 0.15),
-    "mkt_rating": ("refer", 4.0),
-}
 # 값이 없으면(정산 자료 없음, 옛 심사분) 신호등에 올리지 않는다.
 OPTIONAL_SIGNALS = frozenset({"high_cost_lender_count", "revenue_trend_ratio", "pg_top_platform_share",
                               "pg_reconciliation_ratio", "mkt_days_since_suspension", "mkt_return_rate_90d",
@@ -74,15 +59,32 @@ LEFTOVER = ("leftover", "Left over", "green")
 EXPENSE_LABELS = dict(EXPENSE_GROUPS)
 
 
+def signal_rules(rules_version: object) -> dict[str, tuple[str, float]]:
+    """판정의 규정 버전에서 신호등 기준을 만든다: 지표 → (기준 종류, 임계값). 규칙을 못 읽으면 빈 dict."""
+    try:
+        rules = rules_for_version(rules_version)
+    except RulesUnavailable:
+        return {}
+    if rules is None:
+        return {}
+    shown = {s[0] for s in SIGNALS}
+    out: dict[str, tuple[str, float]] = {}
+    for kind, conditions in (("refer", rules.refers), ("knockout", rules.knockouts)):  # 탈락이 회부를 덮는다
+        out.update({c.field: (kind, c.threshold) for c in conditions if c.field in shown})
+    out.update({f: ("watch", t) for f, t in WATCH_METRICS.items() if f in shown and f not in out})
+    return out
+
+
 def _num_text(v: float) -> str:
     return str(int(v)) if float(v).is_integer() else f"{v:g}"
 
 
-def _signal(field: str, name: str, direction: str, strong: float, text: str, features: Mapping[str, Any]) -> dict:
-    kind, threshold = SIGNAL_RULES[field]
-    v = features.get(field)
+def _signal(field: str, name: str, direction: str, strong: float, text: str, features: Mapping[str, Any],
+            rules: Mapping[str, tuple[str, float]]) -> dict:
     name = _(name)
-    if not charts.is_num(v) or (kind == "watch" and v <= 0):
+    kind, threshold = rules.get(field) or (None, None)
+    v = features.get(field)
+    if kind is None or not charts.is_num(v) or (kind == "watch" and v <= 0):
         return {"field": field, "name": name, "value": None, "state": "unknown", "tone": "grey", "strong": False,
                 "label": i18n.label(SIGNAL_STATE_LABELS, "unknown"), "text": _("%(name)s — no value.", name=name),
                 "bar": None, "threshold": threshold}
@@ -92,7 +94,7 @@ def _signal(field: str, name: str, direction: str, strong: float, text: str, fea
         "field": field, "name": name, "value": v, "state": state, "tone": SIGNAL_TONES[state],
         "label": i18n.label(SIGNAL_STATE_LABELS, state), "threshold": threshold,
         "strong": not violated and (v >= strong if direction == "min" else v <= strong),
-        "text": _(text, v=_num_text(v), pct=round(v * 100), t=threshold),
+        "text": _(text, v=_num_text(v), pct=round(v * 100), t=_num_text(threshold)),
         "bar": charts.marker_bar(v, threshold),
     }
 
@@ -235,7 +237,8 @@ def _strengths_risks(signals: Sequence[Mapping[str, Any]], policy: Mapping[str, 
     return strengths, risks
 
 
-def _signals(doc: Mapping[str, Any], features: Mapping[str, Any]) -> list[dict]:
+def _signals(doc: Mapping[str, Any], features: Mapping[str, Any],
+             rules: Mapping[str, tuple[str, float]]) -> list[dict]:
     if not features:
         return []
     assembly = doc.get("assembly") or {}
@@ -244,7 +247,7 @@ def _signals(doc: Mapping[str, Any], features: Mapping[str, Any]) -> list[dict]:
     if (tax.get("fetched") is False or tax.get("consented") is False or tax.get("records") == 0
             or "tax" in (assembly.get("missing_sources") or ()) or (scopes is not None and "tax" not in scopes)):
         features = {**features, "tax_bank_match_ratio": None}
-    return [_signal(*s, features) for s in SIGNALS
+    return [_signal(*s, features, rules) for s in SIGNALS
             if s[0] not in OPTIONAL_SIGNALS or charts.is_num(features.get(s[0]))]
 
 
@@ -254,7 +257,7 @@ def assessment_panels(view: Mapping[str, Any]) -> dict[str, Any]:
     features = view.get("features") or uw.get("features") or {}
     policy = view.get("policy") or {}
     monthly = [m for m in uw.get("monthly") or [] if isinstance(m, Mapping)]
-    signals = _signals(doc, features)
+    signals = _signals(doc, features, signal_rules(policy.get("rules_version")))
     flags = [*(doc.get("flags") or ()), *(uw.get("flags") or ())]
     strengths, risks = _strengths_risks(signals, policy, flags)
     trace = ((policy_for_view(view) or {}).get("trace") or {}).get("limit")

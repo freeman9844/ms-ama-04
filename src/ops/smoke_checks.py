@@ -193,8 +193,11 @@ def check_decision(cfg: dict, http: Http, token: TokenProvider) -> str:
         raise CheckFailed(f"decision 응답 형식 오류: {resp.body[:200]!r}") from e
 
 
-def check_health(url: str, http: Http) -> str:
-    """정책 엔진·Mock API의 /healthz. 자리표시 이미지(http.server)는 404를 줍니다."""
+def check_health(url: str, http: Http, expect_source: str | None = None) -> str:
+    """정책 엔진·Mock API의 /healthz. 자리표시 이미지(http.server)는 404를 줍니다.
+
+    `expect_source`를 주면 정책 엔진이 그 출처(bundled|azure)의 규칙을 읽고 있어야 합니다.
+    """
     target = f"{url.rstrip('/')}/healthz"
     resp = http("GET", target)
     if resp.status == 404:
@@ -202,7 +205,15 @@ def check_health(url: str, http: Http) -> str:
     body = expect(resp, 200, what=f"health {target}").json()
     if not isinstance(body, dict) or body.get("status") != "ok":
         raise CheckFailed(f"health {target}: {body!r}")
-    return str(body.get("rules_version", "ok"))
+    if "rules_version" in body and body["rules_version"] is None:
+        raise CheckFailed(f"health {target}: 규칙을 읽지 못함 ({body!r})")
+    version = str(body.get("rules_version", "ok"))
+    if expect_source is None:
+        return version
+    source = body.get("rules_source")
+    if source != expect_source:
+        raise CheckFailed(f"health {target}: rules_source={source!r}, 기대값 {expect_source!r}")
+    return f"{version} ({source})"
 
 
 def enqueue(cfg: dict, http: Http, token: TokenProvider, queue: str, message: dict, *,
@@ -345,7 +356,7 @@ def build_checks(cfg: dict, http: Http, token: TokenProvider, resolver: Callable
         ("keyvault", lambda: check_keyvault(cfg, http, token)),
     ]
     checks += [
-        ("health:policy", lambda: check_health(cfg["policy_url"], http)),
+        ("health:policy", lambda: check_health(cfg["policy_url"], http, expect_source=cfg.get("rules_source"))),
         ("health:mockapi", lambda: check_health(cfg["mockapi_url"], http)),
     ]
     if cfg.get("servicebus_host"):
