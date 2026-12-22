@@ -28,7 +28,7 @@ def preflight(version: str, *, git: Callable[[list[str]], str] = _git, rulesets_
     """실수를 일찍 잡는 검사: 작업 트리가 깨끗하고, HEAD가 origin/main에 있고, 로컬 YAML 해시가 published.json과 같다."""
     if not _VERSION_RE.fullmatch(version):
         raise OpsError(f"규칙 버전 형식이 아닙니다: {version!r} (예: usd-v2)")
-    if git(["status", "--porcelain"]).strip():
+    if git(["status", "--porcelain", "--untracked-files=no"]).strip():
         raise OpsError("작업 트리에 커밋하지 않은 변경이 있습니다. 커밋하거나 정리한 뒤 다시 실행하세요.")
     try:
         git(["merge-base", "--is-ancestor", "HEAD", "origin/main"])

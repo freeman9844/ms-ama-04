@@ -20,7 +20,11 @@ TEMPLATE = {"containers": [{"name": "rules", "image": "acr.io/eval:t", "env": [{
 def fake_git(status="", on_main=True):
     def git(args):
         if args[:2] == ["status", "--porcelain"]:
-            return status
+            # 실제 git처럼 --untracked-files=no면 `??` 줄을 내지 않는다.
+            lines = status.splitlines()
+            if "--untracked-files=no" in args:
+                lines = [line for line in lines if not line.startswith("??")]
+            return "\n".join(lines)
         if args[:2] == ["merge-base", "--is-ancestor"]:
             if not on_main:
                 raise OpsError("명령 실패(1): git merge-base --is-ancestor HEAD origin/main")
@@ -63,6 +67,10 @@ def test_preflight_rejects_dirty_tree():
         rules.preflight(VERSION, git=fake_git(status=" M src/policy/rulesets/usd-v1.yaml"))
 
 
+def test_preflight_ignores_untracked_files():
+    rules.preflight(VERSION, git=fake_git(status="?? ama-origin.md\n?? memory261105.md"))
+
+
 def test_preflight_rejects_head_not_on_main():
     with pytest.raises(OpsError, match="origin/main"):
         rules.preflight(VERSION, git=fake_git(on_main=False))
@@ -103,7 +111,7 @@ def test_publish_without_current_omits_pointer_variable(fake_runner, started):
 def test_publish_preflight_failure_never_starts_job(fake_runner):
     runner = _runner(fake_runner, {"version": VERSION})
     with pytest.raises(OpsError, match="작업 트리"):
-        rules.publish(runner, VERSION, None, sleep=lambda s: None, git=fake_git(status="?? x"))
+        rules.publish(runner, VERSION, None, sleep=lambda s: None, git=fake_git(status=" M x"))
     assert runner.commands("az") == []
 
 
