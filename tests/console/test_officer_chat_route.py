@@ -16,13 +16,18 @@ from console import i18n
 from console.app import ConsoleDeps, create_app
 from console.auth import csrf_token
 from console.officer_chat import CHAT_TOPICS, answer_markup
+from policy.manual import ManualPassage
 from tests.agents.test_officer_chat import FakeRunner, _draft, _run
 from tests.console.test_app import AUDITOR_H, NO_ROLE, OFFICER, FakeQueue, FakeStore
 
 
 class FakeChat:
     def __init__(self, error=None):
-        self.error, self.calls = error, []
+        self.error, self.calls, self.manual_calls = error, [], []
+
+    def topic_manual(self, snapshot):
+        self.manual_calls.append(snapshot)
+        return (ManualPassage("usd-v2", "R108", "verify", "Settlement gap", "Match deposits. Then x."),)
 
     def ask(self, snapshot, history, question, language="ko", *, mask=None):
         self.mask = mask
@@ -290,6 +295,17 @@ def test_topic_chip_answers_from_snapshot_without_model(make_usd_doc, usd_raw, k
     assert r.status_code == 200 and not chat.calls
     assert "Policy decision: Eligible" in r.json()["answer"]
     assert "topic=policy" in caplog.text and "정책 판정과" not in caplog.text
+
+
+def test_only_manual_topics_add_policy_manual_lines(make_usd_doc, usd_raw, key):
+    chat = FakeChat()
+    client = _client(make_usd_doc, usd_raw, key, chat)
+    body = _post(client, key, {"topic": "policy"}).json()
+    assert "Policy manual: R108 — Match deposits." in body["answer"].splitlines()
+    assert "규정 해설: " in body["html"]
+    assert len(chat.manual_calls) == 1 and chat.manual_calls[0]["policy"]["decision"] == "eligible"
+    assert "Policy manual:" not in _post(client, key, {"topic": "limit"}).json()["answer"]
+    assert len(chat.manual_calls) == 1
 
 
 class StoredTranslations:

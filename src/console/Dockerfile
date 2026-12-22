@@ -11,7 +11,7 @@ COPY src/shared /app/shared
 # Service Bus 송신(Envelope·ServiceBusSender)만 쓴다. 워커 런타임은 복사하지 않는다(R3).
 COPY src/runtime/__init__.py src/runtime/bus.py /app/runtime/
 COPY src/agents /app/agents
-COPY src/policy/__init__.py src/policy/rules.py src/policy/store.py src/policy/engine.py /app/policy/
+COPY src/policy/__init__.py src/policy/rules.py src/policy/store.py src/policy/engine.py src/policy/manual.py /app/policy/
 COPY src/policy/rulesets /app/policy/rulesets
 COPY src/opsmetrics /app/opsmetrics
 COPY src/evals/prices.json /app/evals/

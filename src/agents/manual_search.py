@@ -148,8 +148,6 @@ def build_retriever(env: Mapping[str, str], credential: Any) -> ManualRetriever 
         return None
     embedder = Embedder(env["EMBEDDING_ENDPOINT"], env["EMBEDDING_DEPLOYMENT"],
                         lambda: credential.get_token(COGNITIVE_SCOPE).token)
-    # 콘솔의 OTel 로거가 `console`이라 그 아래 로거의 INFO만 App Insights로 나간다.
-    event_log = logging.getLogger("console.manual")
-    event_log.setLevel(logging.INFO)
+    # 콘솔의 OTel 로거가 `console`이라 그 아래 로거의 이벤트만 App Insights로 나간다.
     return AzureManualRetriever(endpoint, env.get("MANUAL_INDEX", "policy-manual"), embedder, credential,
-                                log=event_log)
+                                log=logging.getLogger("console.manual"))

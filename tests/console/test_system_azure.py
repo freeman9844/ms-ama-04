@@ -146,3 +146,9 @@ def test_translate_logger_is_info():
     # console.main은 import 때 build_deps()를 부르므로 소스로 확인한다.
     text = (ROOT / "src" / "console" / "main.py").read_text(encoding="utf-8")
     assert re.search(r'getLogger\("console\.translate"\)', text) and text.count("setLevel(logging.INFO)") >= 2
+
+
+def test_manual_logger_is_info():
+    # INFO가 아니면 manual_retrieval 커스텀 이벤트가 App Insights로 나가기 전에 버려진다.
+    text = (ROOT / "src" / "console" / "main.py").read_text(encoding="utf-8")
+    assert 'getLogger("console.manual").setLevel(logging.INFO)' in text

@@ -170,5 +170,4 @@ def test_build_retriever_wires_environment(monkeypatch):
     endpoint, index, embedder, credential = built["args"]
     assert (endpoint, index, credential) == ("https://search", "policy-manual", "credential")
     assert isinstance(embedder, Embedder)
-    # INFO가 아니면 커스텀 이벤트가 App Insights로 나가기 전에 버려진다.
-    assert built["log"].name == "console.manual" and built["log"].isEnabledFor(logging.INFO)
+    assert built["log"].name == "console.manual"
