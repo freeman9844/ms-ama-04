@@ -848,7 +848,7 @@ slides:
           - type: table
             widths: [1.7, 2.4]
             rows:
-              - ["관리 ID 14개", "권한 범위"]
+              - ["관리 ID 15개", "권한 범위"]
               - ["id-wk-* 5개", "자기 큐·토픽만 송수신"]
               - ["id-console", "Cosmos 읽기 · 명령 전송"]
               - ["id-apps(Policy)", "Key Vault 권한 없음"]
@@ -860,7 +860,7 @@ slides:
     notes: |
       앞 장의 첫째 선택을 조금 더 들어가 보겠습니다. 인터넷에서 들어오는 길은 App Gateway WAF 하나이고, 콘솔과 정책 엔진, AI 게이트웨이는 모두 VNet 안쪽에 공인 IP 없이 있습니다. 저장소는 공용 접근과 키 인증을 끄고 Private Endpoint로만 닿게 했어요. 배포할 때만 운영자 IP에 잠시 열고, 끝나면 다시 닫습니다.
 
-      오른쪽은 권한입니다. 앱에 자격 증명 문자열을 두지 않고 역할마다 관리 ID를 하나씩, 모두 열네 개로 나눴어요. 워커는 자기 큐만 다루고 정책 엔진은 비밀을 읽지 못합니다. 다만 스케일러와 점검용 ID는 범위가 넓어서, 엄밀한 최소 권한은 아니라고 그대로 적었습니다. 그럼 둘째 선택인 흐름을 보겠습니다.
+      오른쪽은 권한입니다. 앱에 자격 증명 문자열을 두지 않고 역할마다 관리 ID를 하나씩, 모두 열다섯 개로 나눴어요. 워커는 자기 큐만 다루고 정책 엔진은 비밀을 읽지 못합니다. 다만 스케일러와 점검용 ID는 범위가 넓어서, 엄밀한 최소 권한은 아니라고 그대로 적었습니다. 그럼 둘째 선택인 흐름을 보겠습니다.
 
   - id: orchestration-flow
     kind: content
@@ -1636,7 +1636,7 @@ slides:
     kind: content
     optional: true
     section: "무키 인증"
-    title: "무키 인증: 관리 ID 14개에 역할별 권한"
+    title: "무키 인증: 관리 ID 15개에 역할별 권한"
     lead: "자격 증명 문자열을 앱에 두지 않고, 역할마다 사용자 할당 관리 ID를 하나씩 둡니다"
     body:
       - type: table
@@ -1798,7 +1798,7 @@ slides:
           - ["App Gateway WAF v2", "유일한 공용 진입", "L7 방어를 IaC로 고정(ADR-011)", "24일 청구 $142.34, 자체 서명 인증서"]
           - ["VNet·NSG·PE·Private DNS", "서브넷 5 · NSG 5 · PE 11 · DNS 12", "평상시 공용 접근 차단(ADR-004)", "구성 복잡도·PE 비용"]
           - ["Key Vault", "TLS 인증서 PFX, 소수 비밀", "비밀 단일 저장·RBAC", "purge protection 끔(수용한 예외)"]
-          - ["Managed Identity", "역할별 사용자 할당 14개", "자격 증명 없음, 권한을 IaC로 감사", "id-keda·id-smoke가 가장 넓음"]
+          - ["Managed Identity", "역할별 사용자 할당 15개", "자격 증명 없음, 권한을 IaC로 감사", "id-keda·id-smoke가 가장 넓음"]
           - ["Container Registry", "이미지 5종 + PE", "사설 레지스트리, MI AcrPull", "배포 창에서만 push"]
       - type: box
         style: warn

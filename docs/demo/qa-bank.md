@@ -108,7 +108,7 @@
 ### Q15. 심사역 신원과 감사 추적은?
 
 - **결론:** 데모는 약하다. 공유 비밀번호 로그인과 고정 심사역 ID다. 테스트 기간에는 WAF 운영자 IP 규칙을 끌 수 있어, 그동안은 이 비밀번호가 유일한 앱 진입 통제다.
-- **근거:** [ADR-007](../adr/ADR-007-demo-auth-mode.md). 콘솔은 App Gateway WAF 뒤 내부 Container Apps에 있고([ADR-011](../adr/ADR-011-appgw-waf-entry.md)), 인증서는 자체 서명이며, 저장소는 사설 엔드포인트만 쓴다. 2026-12-20(PR #146)에 데모 로그인 자체를 조였다: 로그인 CSRF 토큰(이중 제출 쿠키 + 폼 토큰), 로그아웃은 `POST /logout`만, 클라이언트별 10분 10회 시도 제한(App Gateway가 `X-Forwarded-For`를 덮어써 헤더 위조로 피할 수 없음), 콘솔 조회 상한(홈 5,000행·신청인별 100행), App Gateway의 Key Vault 권한을 인증서 비밀 `appgw-console` 하나로 축소([배포](../runbook/deploy.md#콘솔-테스트-기간에-ip-규칙-끄기), [아키텍처](../architecture.md)). 서비스끼리는 키 없이 역할별 사용자 할당 관리 ID 14개로 인증하고, 워커의 Service Bus 권한은 받는·보내는 큐·토픽 범위로 줄였다(2026-12-20, PR #142).
+- **근거:** [ADR-007](../adr/ADR-007-demo-auth-mode.md). 콘솔은 App Gateway WAF 뒤 내부 Container Apps에 있고([ADR-011](../adr/ADR-011-appgw-waf-entry.md)), 인증서는 자체 서명이며, 저장소는 사설 엔드포인트만 쓴다. 2026-12-20(PR #146)에 데모 로그인 자체를 조였다: 로그인 CSRF 토큰(이중 제출 쿠키 + 폼 토큰), 로그아웃은 `POST /logout`만, 클라이언트별 10분 10회 시도 제한(App Gateway가 `X-Forwarded-For`를 덮어써 헤더 위조로 피할 수 없음), 콘솔 조회 상한(홈 5,000행·신청인별 100행), App Gateway의 Key Vault 권한을 인증서 비밀 `appgw-console` 하나로 축소([배포](../runbook/deploy.md#콘솔-테스트-기간에-ip-규칙-끄기), [아키텍처](../architecture.md)). 서비스끼리는 키 없이 역할별 사용자 할당 관리 ID 15개로 인증하고, 워커의 Service Bus 권한은 받는·보내는 큐·토픽 범위로 줄였다(2026-12-20, PR #142).
 - **다음 검증:** Entra 로그인 복원이 관문 G4다([위협 모델](../security/threat-model.md)). 공인 인증서 교체도 운영 전환 때 함께 한다.
 
 ## 모를 때
