@@ -32,3 +32,5 @@ param usdOriginationEnabled = readEnvironmentVariable('USD_ORIGINATION_ENABLED',
 param opsAlertEmail = readEnvironmentVariable('OPS_ALERT_EMAIL', '')
 param aiGatewayRouting = readEnvironmentVariable('AI_GATEWAY_ROUTING', 'true') == 'true'
 param appGwCertSecretId = readEnvironmentVariable('APPGW_CERT_SECRET_ID', '')
+param rulesStoreEnabled = readEnvironmentVariable('RULES_STORE_ENABLED', 'false') == 'true'
+// rulesRetentionDays는 main.bicep 기본값(1825일)을 씁니다.

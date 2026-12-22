@@ -50,9 +50,10 @@ def test_eval_identity_is_least_privilege(closed):
         if found:
             grants[module["name"]] = {a or b for a, b in found}
     # Cosmos·Key Vault·큐 권한은 없고, 스토리지 쓰기는 eval-reports 컨테이너 범위뿐이다. Sandbox 경로 평가용 Data Owner만 더한다.
+    # 규칙 원문은 읽기만 한다(App Configuration Data Reader는 appconfig 모듈, test_rules_store).
     assert grants == {"foundry-account": {"foundryUser", "openAiUser"}, "acr": {"acrPull"},
                       "eval-reports-role": {"blobContributor"}, "monitoring": {"metricsPublisher"},
-                      "sandbox-group": {"sandboxDataOwner"}}
+                      "sandbox-group": {"sandboxDataOwner"}, "storage-rules": {"blobReader"}}
     assert closed.roles_on("eval-reports") == {ROLE_BLOB_CONTRIBUTOR}
 
 

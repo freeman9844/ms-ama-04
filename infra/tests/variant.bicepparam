@@ -1,4 +1,4 @@
-// 변형: pause(Service Bus 없음) + ACR 빌드 창 + caphost 생략(재배포) + Data Zone SKU + 운영자 없음
+// 변형: pause(Service Bus 없음) + 규칙 저장소 켬 + ACR 빌드 창 + caphost 생략(재배포) + Data Zone SKU + 운영자 없음
 using '../main.bicep'
 
 param environmentName = 'amatest'
@@ -17,3 +17,4 @@ param consoleImage = 'acramatest.azurecr.io/console:v1'
 param evalImage = 'acramatest.azurecr.io/eval:v1'
 param runtimeImage = 'acramatest.azurecr.io/runtime:v1'
 param aiGatewayRouting = false
+param rulesStoreEnabled = true

@@ -70,4 +70,4 @@ def test_workload_user_assigned_identities(closed):
     assert names == {"id-wk-journey-amatest", "id-wk-assemble-amatest", "id-wk-assess-amatest",
                      "id-wk-consent-amatest", "id-wk-monitoring-amatest", "id-wake-amatest",
                      "id-apps-amatest", "id-smoke-amatest", "id-console-amatest", "id-eval-amatest",
-                     "id-ops-amatest", "id-appgw-amatest", "id-mockapi-amatest", "id-keda-amatest"}
+                     "id-ops-amatest", "id-rules-amatest", "id-appgw-amatest", "id-mockapi-amatest", "id-keda-amatest"}

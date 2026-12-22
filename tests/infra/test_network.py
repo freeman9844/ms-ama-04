@@ -9,6 +9,7 @@ EXPECTED_ZONES = {
     "privatelink.vaultcore.azure.net",
     "privatelink.servicebus.windows.net",
     "privatelink.azurecr.io",
+    "privatelink.azconfig.io",
 }
 # 태그를 받지 않는 확장 리소스 유형
 UNTAGGED = {"Microsoft.Authorization/roleAssignments", "Microsoft.Insights/diagnosticSettings"}

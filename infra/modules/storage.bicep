@@ -8,6 +8,8 @@ param peSubnetId string
 @description('[{ groupId: blob|queue|table, zoneId }]')
 param endpoints array
 param containers array = []
+@description('[{ name, retentionDays }] 시간 기반 보존(unlocked WORM)을 거는 컨테이너. 잠금은 운영자가 따로 합니다.')
+param wormContainers array = []
 @description('blob soft delete 보존 일수. 0이면 끕니다(원천 데이터 삭제 증명용).')
 param softDeleteDays int = 7
 @description('[{ principalId, roleId, principalType }]')
@@ -50,6 +52,23 @@ resource blobContainers 'Microsoft.Storage/storageAccounts/blobServices/containe
   parent: blobService
   name: c
   properties: { publicAccess: 'None' }
+}]
+
+// unlocked 정책의 PUT은 If-Match(ETag)를 요구하지 않으므로 재프로비저닝에서도 그대로 다시 적용됩니다.
+// 잠긴(Locked) 정책은 기간 연장만 되므로 템플릿에서 잠그지 않습니다.
+resource wormBlobContainers 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = [for c in wormContainers: {
+  parent: blobService
+  name: c.name
+  properties: { publicAccess: 'None' }
+}]
+
+resource wormPolicies 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies@2023-05-01' = [for (c, i) in wormContainers: {
+  parent: wormBlobContainers[i]
+  name: 'default'
+  properties: {
+    immutabilityPeriodSinceCreationInDays: c.retentionDays
+    allowProtectedAppendWrites: false
+  }
 }]
 
 module pes 'pe.bicep' = [for e in endpoints: {

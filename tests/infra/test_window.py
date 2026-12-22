@@ -22,6 +22,8 @@ ALWAYS_PRIVATE: list[tuple[str, str]] = [
     ("Microsoft.Search/searchServices", "srch-"),
     ("Microsoft.ServiceBus/namespaces", "sb-"),
     ("Microsoft.ContainerRegistry/registries", "acr"),
+    ("Microsoft.Storage/storageAccounts", "strul"),
+    ("Microsoft.AppConfiguration/configurationStores", "appcs-"),
 ]
 
 

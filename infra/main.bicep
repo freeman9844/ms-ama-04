@@ -94,6 +94,12 @@ param aiGatewayRouting bool = true
 #disable-next-line secure-secrets-in-params // 비밀 값이 아니라 Key Vault 비밀의 URI입니다.
 param appGwCertSecretId string = ''
 
+@description('true면 정책·콘솔·평가가 규칙을 App Configuration + WORM Blob에서 읽습니다(azd env RULES_STORE_ENABLED). 저장소·job-rules는 늘 만듭니다.')
+param rulesStoreEnabled bool = false
+
+@description('규칙 Blob 컨테이너(rulesets)의 시간 기반 보존 일수(unlocked WORM, 기본 5년).')
+param rulesRetentionDays int = 1825
+
 var tags = {
   'azd-env-name': environmentName
   project: 'ama-cashflow-lending'
@@ -174,6 +180,8 @@ module resources 'resources.bicep' = {
     opsAlertEmail: opsAlertEmail
     aiGatewayRouting: aiGatewayRouting
     appGwCertSecretId: appGwCertSecretId
+    rulesStoreEnabled: rulesStoreEnabled
+    rulesRetentionDays: rulesRetentionDays
   }
 }
 
@@ -215,6 +223,10 @@ output MOCKAPI_URL string = resources.outputs.MOCKAPI_URL
 output SMOKE_JOB_NAME string = resources.outputs.SMOKE_JOB_NAME
 output EVAL_JOB_NAME string = resources.outputs.EVAL_JOB_NAME
 output OPS_JOB_NAME string = resources.outputs.OPS_JOB_NAME
+output RULES_JOB_NAME string = resources.outputs.RULES_JOB_NAME
+output RULES_STORE_NAME string = resources.outputs.RULES_STORE_NAME
+output APPCONFIG_NAME string = resources.outputs.APPCONFIG_NAME
+output APPCONFIG_ENDPOINT string = resources.outputs.APPCONFIG_ENDPOINT
 output WK_JOURNEY_APP_NAME string = resources.outputs.WK_JOURNEY_APP_NAME
 output WK_ASSEMBLE_APP_NAME string = resources.outputs.WK_ASSEMBLE_APP_NAME
 output WK_ASSESS_APP_NAME string = resources.outputs.WK_ASSESS_APP_NAME

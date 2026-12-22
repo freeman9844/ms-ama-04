@@ -139,6 +139,7 @@ EXPECTED_CONSOLE_GRANTS = {
     "cosmos": {COSMOS_READER, "00000000-0000-0000-0000-000000000002"},  # 쓰기는 container:consent_commands 범위
     "monitoring": {"metricsPublisher"},  # OTel 내보내기(App Insights 로컬 인증 끔)
     "console-rg-roles": {"monitoringReader"},  # 시스템 상태 화면: 로그 쿼리·Resource Health 읽기
+    "storage-rules": {"blobReader"},  # 규칙 원문 읽기. App Configuration Data Reader는 appconfig 모듈이 줍니다(test_rules_store).
 }
 
 
