@@ -197,35 +197,47 @@ def main_rules(environ: Mapping[str, str]) -> int:
     from opsjob import manual_index  # manual_index가 이 모듈을 import하므로 여기서 불러온다.
 
     task = environ.get("OPS_TASK")
+
+    def build_indexer():
+        # 해설 설정이 빠져도 규칙 작업은 돌아야 하므로 해설을 쓰는 자리에서만 만든다.
+        return manual_index.build_manual(
+            environ, ManagedIdentityCredential(client_id=environ.get("AZURE_CLIENT_ID")))
+
     try:
         clients = build_clients(environ)
-        manual = manual_index.build_manual(
-            environ, ManagedIdentityCredential(client_id=environ.get("AZURE_CLIENT_ID")))
         version = environ.get("RULES_VERSION") or ""
         source_image = environ.get("RULES_SOURCE_IMAGE") or "unknown"
         if task == "rules-publish":
             result = publish(clients, version, environ.get("RULES_CURRENT_PRODUCT") or None,
                              source_image=source_image, now=datetime.now(UTC))
             result["manual"] = "skipped"
-            if manual is not None:
-                try:
+            try:
+                manual = build_indexer()
+                if manual is not None:
                     result["manual"] = manual_index.publish_manual(
                         clients, *manual, version, source_image=source_image)
-                except Exception as e:
-                    # 규칙은 이미 게시됐으므로 바뀐 내용(이전 포인터 포함)을 잃지 않게 결과에 남긴다.
-                    traceback.print_exc()
-                    result["manual"] = "failed"
-                    result["error"] = (
-                        f"rules {version} were published but the manual step failed: {type(e).__name__}: {e} "
-                        f"(blob={result['blob']}, catalog={result['catalog']}, "
-                        f"pointer={json.dumps(result['pointer'])})")
+            except Exception as e:
+                # 규칙은 이미 게시됐으므로 바뀐 내용(이전 포인터 포함)을 잃지 않게 결과에 남긴다.
+                traceback.print_exc()
+                result["manual"] = "failed"
+                result["error"] = (
+                    f"rules {version} were published but the manual step failed: {type(e).__name__}: {e} "
+                    f"(blob={result['blob']}, catalog={result['catalog']}, "
+                    f"pointer={json.dumps(result['pointer'])})")
         elif task == "rules-status":
             result = status(clients)
             result["manual"] = None
-            if manual is not None:
-                result["manual"], extra = manual_index.manual_status(clients, manual[0])
-                result["drift"] += extra
+            try:
+                manual = build_indexer()
+                if manual is not None:
+                    result["manual"], extra = manual_index.manual_status(clients, manual[0])
+                    result["drift"] += extra
+            except Exception as e:
+                # 검색·임베딩 장애가 규칙 포인터·카탈로그 진단까지 가리지 않게 한다.
+                traceback.print_exc()
+                result["manual"] = {"error": f"{type(e).__name__}: {e}"}
         elif task in ("rules-manual", "rules-index"):
+            manual = build_indexer()
             if manual is None:
                 raise PublishError(f"MANUAL_SEARCH_ENDPOINT is required for {task}")
             if task == "rules-manual":

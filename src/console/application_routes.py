@@ -228,10 +228,10 @@ def register(app: FastAPI, ctx: RouteContext) -> None:
             return JSONResponse({"answer": text, "html": html})
 
         if topic is not None:
-            chat_log.info("officer_chat application_id=%s result=ok topic=%s latency_ms=0 input_tokens=0 output_tokens=0",
-                          application_id, topic)
             manual = (await run_in_threadpool(deps.chat.topic_manual, snapshot)
                       if topic in MANUAL_TOPICS else ())
+            chat_log.info("officer_chat application_id=%s result=ok topic=%s latency_ms=0 input_tokens=0 output_tokens=0",
+                          application_id, topic)
             return await chat_reply(answer_topic(snapshot, topic, "en", manual))
         started = time.monotonic()
         result, answer = "ok", None

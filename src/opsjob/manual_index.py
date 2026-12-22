@@ -185,7 +185,7 @@ class AzureManualIndex:
     def documents(self, version: str) -> dict[str, dict]:
         try:
             hits = self._search.search(search_text="*", filter=f"rules_version eq '{version}'",
-                                       select=["id", "revision", "sha256"])
+                                       select=["id", "revision", "sha256"], top=1000)
             return {hit["id"]: {"revision": hit["revision"], "sha256": hit["sha256"]} for hit in hits}
         except self._not_found:
             # 인덱스가 아직 없다.

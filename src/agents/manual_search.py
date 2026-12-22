@@ -146,8 +146,11 @@ def build_retriever(env: Mapping[str, str], credential: Any) -> ManualRetriever 
     endpoint = env.get("MANUAL_SEARCH_ENDPOINT")
     if not endpoint:
         return None
-    embedder = Embedder(env["EMBEDDING_ENDPOINT"], env["EMBEDDING_DEPLOYMENT"],
-                        lambda: credential.get_token(COGNITIVE_SCOPE).token)
+    embedding_endpoint = env.get("EMBEDDING_ENDPOINT")
+    deployment = env.get("EMBEDDING_DEPLOYMENT")
+    if not embedding_endpoint or not deployment:
+        raise ValueError("MANUAL_SEARCH_ENDPOINT needs EMBEDDING_ENDPOINT and EMBEDDING_DEPLOYMENT")
+    embedder = Embedder(embedding_endpoint, deployment, lambda: credential.get_token(COGNITIVE_SCOPE).token)
     # 콘솔의 OTel 로거가 `console`이라 그 아래 로거의 이벤트만 App Insights로 나간다.
     return AzureManualRetriever(endpoint, env.get("MANUAL_INDEX", "policy-manual"), embedder, credential,
                                 log=logging.getLogger("console.manual"))

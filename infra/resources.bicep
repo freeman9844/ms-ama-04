@@ -435,7 +435,7 @@ module search 'modules/search.bicep' = {
     tags: tags
     peSubnetId: subnetId['snet-pe']
     zoneId: zoneId['privatelink.search.windows.net']
-    // 해설 인덱스: 게시 Job(id-rules)만 만들고 쓰며, 콘솔은 읽기만 합니다.
+    // 해설 인덱스: 앱 ID 중에서는 id-rules만 만들고 쓰며 콘솔은 읽기만. Foundry 프로젝트 MI도 쓰기 가능(modules/foundry/roles-pre.bicep).
     roleAssignments: [
       { principalId: identities.outputs.rulesPrincipalId, roleId: role.searchIndexContributor, principalType: sp }
       { principalId: identities.outputs.rulesPrincipalId, roleId: role.searchServiceContributor, principalType: sp }

@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
+from azure.core.exceptions import HttpResponseError
 
 from opsjob import __main__ as opsjob_main
 from opsjob import manual_index
@@ -233,6 +234,34 @@ def test_main_rules_keeps_publish_result_when_manual_step_fails(monkeypatch, cap
     assert (result["blob"], result["catalog"], result["pointer"]) == ("uploaded", "written", pointer)
     # CLI는 error 문자열만 보여 준다.
     assert "ReadTimeout: embedding timed out" in result["error"] and json.dumps(pointer) in result["error"]
+
+
+def test_main_rules_status_reports_manual_failure_beside_rules(monkeypatch, capsys, fake_clients):
+    def forbidden(clients, index):
+        raise HttpResponseError("Forbidden")
+
+    fake_clients.keys["policy:current:usd-v1"] = {"rules_version": "usd-v1", "sha256": "0" * 64}
+    monkeypatch.setattr(opsjob_rules, "build_clients", lambda env: fake_clients)
+    monkeypatch.setattr(manual_index, "build_manual", lambda env, credential: ("idx", "emb"))
+    monkeypatch.setattr(manual_index, "manual_status", forbidden)
+
+    code, result = _run_main(capsys, {"OPS_TASK": "rules-status"})
+
+    assert code == 0 and result["manual"] == {"error": "HttpResponseError: Forbidden"}
+    assert result["pointers"] == {"usd-v1": {"rules_version": "usd-v1", "sha256": "0" * 64}}
+
+
+def test_main_rules_without_embedding_config_fails_only_manual_work(monkeypatch, capsys, fake_clients):
+    monkeypatch.setattr(opsjob_rules, "build_clients", lambda env: fake_clients)
+    env = {"MANUAL_SEARCH_ENDPOINT": "https://search", "RULES_VERSION": "usd-v2"}
+
+    code, result = _run_main(capsys, env | {"OPS_TASK": "rules-status"})
+    assert code == 0 and "catalog" in result and "EMBEDDING_ENDPOINT" in result["manual"]["error"]
+    code, result = _run_main(capsys, env | {"OPS_TASK": "rules-publish"})
+    assert code == 1 and result["blob"] == "uploaded" and result["manual"] == "failed"
+    for task in ("rules-manual", "rules-index"):
+        code, result = _run_main(capsys, env | {"OPS_TASK": task})
+        assert code == 1 and "EMBEDDING_ENDPOINT" in result["error"]
 
 
 def test_main_rules_without_manual_search_endpoint(monkeypatch, capsys, fake_clients):

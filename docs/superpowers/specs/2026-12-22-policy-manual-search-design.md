@@ -120,7 +120,7 @@
 - `validate_draft`가 받아 주는 경로는 이번 요청에 실제로 넣은 `manual.*` 경로뿐이다. 이는 기존 facts 규칙과 같다.
 - 제안 칩 `policy`와 `checks`(서버 결정적 답)에도 같은 단락을 붙인다. 판정 코드별 `verify` 절을 id로 직접 읽으므로 벡터 검색은 필요 없다. 표기는 `Policy manual: <code> — <첫 문장>` 한 줄씩이며, 최대 3줄이다.
 - **장애 처리**: 검색이나 임베딩이 실패하거나 시간 초과되면(연결 3초, 읽기 5초) 해설 없이 기존 동작대로 답한다. 로그에 `officer_chat manual_unavailable reason=<type>`를 남긴다. 판정과 채팅 어느 쪽도 막지 않는다.
-- 근거 기록: 질문마다 `rules_version`, 검색된 문서 id, 순위, 지연 시간을 App Insights 커스텀 이벤트 `manual_retrieval`로 남긴다. 질문 원문은 남기지 않는다.
+- 근거 기록: 자유 질문 검색마다 `rules_version`, 검색된 문서 id, 순위, 지연 시간을 App Insights 커스텀 이벤트 `manual_retrieval`로 남긴다. 질문 원문은 남기지 않는다. 칩의 id 조회는 남기지 않는다.
 
 ### 5.4 임베딩
 

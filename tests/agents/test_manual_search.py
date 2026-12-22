@@ -149,6 +149,11 @@ def test_build_retriever_disabled_without_endpoint():
     assert build_retriever({}, object()) is None
 
 
+def test_build_retriever_names_missing_embedding_config():
+    with pytest.raises(ValueError, match="EMBEDDING_ENDPOINT and EMBEDDING_DEPLOYMENT"):
+        build_retriever({"MANUAL_SEARCH_ENDPOINT": "https://search"}, object())
+
+
 def test_build_retriever_wires_environment(monkeypatch):
     built = {}
     monkeypatch.setattr(manual_search, "AzureManualRetriever",
