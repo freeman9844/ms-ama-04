@@ -297,6 +297,17 @@ def test_underwrite_falls_back_to_rules_when_classification_raises(deps, monkeyp
     assert result["category_overrides"] == {} and result["features"] == baseline["features"]
 
 
+def test_underwrite_propagates_pseudonym_key_load_failure(deps):
+    consent, _ = assembled(deps)
+
+    def denied():
+        raise PermissionError("key vault denied")
+
+    d = with_deps(deps, decider=ScriptedDecider(("supplier", 0.9)), pseudonym_key=denied)
+    with pytest.raises(PermissionError):
+        underwrite(d, underwrite_input(consent["consent_id"]))
+
+
 class ClassifierRunner:
     """Captures the consent document at register time; counts calls that reach /responses."""
 

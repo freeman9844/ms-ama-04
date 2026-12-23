@@ -527,6 +527,8 @@ def _semantic(
     """(분류 기록, 부채 override, 출금 거래별 의미 라벨). Decision이 없으면 규칙만 쓴다."""
     if deps.decider is None:
         return None, {}, {}
+    # try 밖에서 읽는다. 키 로드 실패는 규칙 분류로 넘기지 않고 단계를 실패시킨다.
+    key = deps.key()
     fallback = (
         LlmFallback(deps.agents, deps.classifier_model, register=partial(_register_targets, deps, consent_id))
         if deps.agents is not None
@@ -536,7 +538,7 @@ def _semantic(
         result = classify_unresolved(
             txns,
             industry=profile.industry,
-            mask=build_pseudonymizer(deps.key(), profile, txns).mask,
+            mask=build_pseudonymizer(key, profile, txns).mask,
             decider=deps.decider,
             fallback=fallback,
             cache=deps.cache,
