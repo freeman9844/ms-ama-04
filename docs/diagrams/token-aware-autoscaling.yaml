@@ -1,0 +1,40 @@
+title: More workers, one analyst token budget
+layout: grid
+label_size: 15
+edge_label_size: 13
+icon_size: 48
+layer_spacing: 98
+nodes:
+  - id: queue
+    icon: azure:azure-service-bus
+    sub: Assessment queue
+    pos: [1, 1]
+  - id: scaler
+    label: KEDA scale rule
+    sub: Target 2 messages per replica
+    style: box
+    color: "#087F77"
+    pos: [2, 1]
+  - id: workers
+    icon: azure:container-apps-environments
+    sub: 2 slots per replica
+    pos: [1, 2]
+  - id: agent
+    icon: azure:foundry-agent-service
+    sub: Analyst agent
+    pos: [2, 2]
+  - id: gateway
+    icon: azure:api-management-services
+    sub: 250,000 TPM shared
+    pos: [2, 3]
+  - id: model
+    icon: azure:foundry-models
+    sub: Analyst model
+    pos: [1, 3]
+edges:
+  - {from: queue, to: workers, label: One message}
+  - {from: queue, to: scaler, label: Queue depth, style: dashed, color: "#087F77"}
+  - {from: scaler, to: workers, label: Replica count, style: dashed, color: "#087F77", exit: bottom, enter: top}
+  - {from: workers, to: agent, label: Run analyst}
+  - {from: agent, to: gateway, label: Model calls, back: Result or 429}
+  - {from: gateway, to: model, label: Allowed calls}

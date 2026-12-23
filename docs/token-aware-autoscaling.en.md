@@ -1,30 +1,47 @@
 # When Autoscaling Makes AI Agents Slower: Lessons from Azure Container Apps and Token-Based Rate Limiting
 
-Here is the most tempting conclusion I could draw from two load tests: “We cut the maximum number of worker replicas from 20 to four, and the number of HTTP 429 responses fell from 447 to seven.”
+In a load test of our AI-assisted lending workflow on Azure, all 48 synthetic loan applications reached a human officer's queue within our ten-minute target. Then I opened the AI gateway logs for the same interval and found **447 HTTP 429 (Too Many Requests) responses**.
 
-Every number in that sentence is right. The trouble is the word “and.” I wanted it to mean “therefore.”
+As messages accumulated in Azure Service Bus, Azure Container Apps scaled the assessment worker out to seven replicas. We could now run 14 assessments at once. Across all seven replicas, though, the analyst agent still had the same 250,000 tokens per minute to spend.
 
-On the second run, the worker scaled out to **three** replicas. We could have left the maximum at 20 and the scaler would have asked for exactly the same number. The one setting we changed never came into play.
-
-That left me with two questions. Why had a worker that was doing exactly what we asked of it put so much pressure on our AI gateway? And what evidence would I want before recommending a concurrency limit to another team?
+When a queue grows, adding workers seems like a reasonable response. But what if the existing workers are already waiting to retry calls that hit the token limit? Would another worker shorten the wait or just add more requests competing for the same budget?
 
 ## One message, many calls
 
-We were testing a lending workflow on Azure using synthetic applications. The part that matters here starts when an application is ready for a credit assessment. An analyst agent examines cash flow, calls tools to look up supporting transactions, and writes an opinion. A reviewer checks whether the evidence supports the claims. If the reviewer sends a claim back, the analyst gets another turn. A human officer makes the lending decision.
+When a worker picks up a credit assessment request from the queue, an analyst agent examines cash flow, calls tools to look up supporting transactions, and writes an opinion. A reviewer checks whether the evidence supports the claims. If the reviewer sends a claim back, the analyst gets another turn. A human officer makes the lending decision.
 
 From the perspective of Azure Service Bus, an assessment attempt starts with one message. From the perspective of the model gateway, it can be a long conversation.
 
-We ran the assessment worker on Azure Container Apps. Its KEDA scale rule targeted two queued messages per replica. Separately, the worker code allowed two assessments to run concurrently per replica. Those two settings happened to have the same value. They answer different questions: how many replicas should the platform request, and how many jobs can each replica start?
+![KEDA scales Container Apps workers with Service Bus queue depth. The Foundry analyst's model calls share one API Management limit of 250,000 tokens per minute across all replicas.](diagrams/token-aware-autoscaling.drawio.png)
 
-The agents in Microsoft Foundry routed model requests through Azure API Management (APIM). We gave the analyst its own APIM product and configured the `llm-token-limit` policy with a budget of 250,000 tokens per minute (TPM). The counter key was the product ID. Every replica drew from that same budget. The reviewer had a separate one.
+*Figure 1. Simplified analyst path. Solid arrows trace the work; dashed arrows show how queue depth drives scaling. The gateway's token budget stays fixed as replicas come online.*
 
-The 250,000 figure was a limit **we set at the gateway**. It was neither a measurement of the model's physical capacity nor a promise that the backend could deliver that rate. Adding a replica bought us two more places to run an assessment. It bought us zero additional tokens per minute.
+Two settings in our Azure Container Apps deployment happened to be `2`. They controlled different things:
+
+- **Scaling target.** The `azure-servicebus` KEDA rule set `messageCount` to `2`. For a queue depth of 13, the uncapped target is `ceil(13 / 2) = 7` replicas. That's a target, not a count of running replicas.
+- **Worker concurrency.** Each replica ran two receiver threads. Each fetched one message at a time (`max_message_count=1`) and processed it before fetching another. Seven running replicas could therefore handle 14 assessments concurrently. Changing `messageCount` alone wouldn't change the number of threads.
+
+Microsoft Foundry routed the analyst's model calls through Azure API Management (APIM). Here's the inbound policy on the analyst's APIM product, with the deployed value substituted for the template parameter:
+
+```xml
+<llm-token-limit
+    counter-key="@(context.Product.Id)"
+    tokens-per-minute="250000"
+    estimate-prompt-tokens="false"
+    remaining-tokens-header-name="x-ratelimit-remaining-tokens" />
+```
+
+The key was the **product ID**. All replicas shared the analyst's 250,000 tokens per minute (TPM). The reviewer used a different product with 50,000 TPM. These were gateway limits we set, not guaranteed model capacity. Adding a replica bought us two assessment slots and zero additional TPM.
 
 ## The queue could tell us how much work was waiting, but not why
 
-Imagine two assessments arriving together. The first analyst finds the relevant transactions immediately, writes a short opinion, and gets it through review. The second has to look up another set of transactions and rewrite a claim. Even if their original messages were identical in size, their demands on the analyst's token budget could be very different.
+When APIM throttled a call, the effect on the queue depended on **where the retry happened**.
 
-Now imagine the gateway starts returning 429s. A worker backs off before retrying. While it waits, that assessment still occupies a slot. The next message waits longer for a free slot. As new applications arrive, the queue grows. To a queue-based scaler, this looks much like a shortage of workers.
+**Inside the HTTP client**, an assessment request that returned 429 could be retried up to three times. The client waited the longer of its exponential delay (1, 2, then 4 seconds) and the numeric `Retry-After` value, which our code capped at 10 seconds. The receiver thread stayed occupied throughout.
+
+**At the workflow level**, a transient failure could trigger another assessment attempt via a scheduled Service Bus message. Consecutive transient failures meant waits of 60 and 120 seconds, for at most three attempts in total. The worker could process other messages during those waits.
+
+Only the first kind of wait tied up a receiver. As applications kept arriving, that distinction mattered:
 
 ```text
 Gateway throttles requests
@@ -35,9 +52,9 @@ Gateway throttles requests
     → more assessments compete for the same token budget
 ```
 
-The detail I missed in our original design was that **backoff changes the signal the scaler sees**. Waiting is a sensible response for an individual client. Across a fleet, the extra time each client holds a slot can prompt the platform to start more clients. The new clients have no reason to know that the old ones are waiting for permission to proceed.
+The detail I missed was that **client backoff changes the signal the scaler sees**. From queue depth alone, a fleet waiting on the gateway can look like a fleet short of compute.
 
-That was our working explanation for the first run. We could see the scale-out in Azure Monitor, the overlapping assessments in the workflow timestamps, and the token-limit responses in APIM. We hadn't isolated the contribution of each step in the loop. That distinction mattered when we tried to fix it.
+We checked that explanation against three signals: KEDA events in `ContainerAppSystemLogs_CL` and one-minute maxima of Azure Monitor's `Replicas` metric, overlapping `started_at`–`ended_at` intervals for assessments, and `OpenAITokenLimitExceeded` errors in APIM. We counted concurrent assessments from those intervals, not by assuming every slot was busy. The evidence was consistent with the loop; it didn't isolate the effect of each step.
 
 ## What happened to 48 applications
 
@@ -48,8 +65,11 @@ We submitted 48 synthetic applications in each run, using the same runtime image
 | Configured maximum replicas | 20 | 4 |
 | Peak replicas observed | 7 | 3 |
 | Peak concurrent assessments observed | 14 | 6 |
+| Analyst gateway HTTP 200 responses | 734 | 536 |
 | Analyst gateway HTTP 429 responses | 447 | 7 |
+| Peak HTTP 429 responses in one minute | 87 | 7 |
 | Assessment attempts that failed because the analyst was unavailable | 2 | 0 |
+| Assessments completed on the first attempt | 43/48 | 48/48 |
 | Successful agent-stage attempts | 96/101 | 96/96 |
 | Applications that reached a human officer | 48/48 | 48/48 |
 | Time from submission to officer queue, p95 | 6.2 min | 2.7 min |
@@ -57,19 +77,21 @@ We submitted 48 synthetic applications in each run, using the same runtime image
 
 Sources: [first load test](https://github.com/freeman9844/ms-ama-04/blob/main/ops/reports/load-20261219003724/scale-pause.md) and [repeat test with the scaling analysis](https://github.com/freeman9844/ms-ama-04/blob/main/ops/reports/load-20261219022222/scale.md). The cost estimates use token prices without cache discounts, not invoiced amounts.
 
-Which number would you have put on an operations dashboard? If we had shown only the percentage of applications that reached an officer, both runs would have looked perfect. If we had shown only the 447 throttled requests, it would have been hard to explain how anyone got an assessment at all.
+Among the analyst gateway's 200 and 429 responses, the share of 429s fell from `447 / (734 + 447) = 37.8%` to `7 / (536 + 7) = 1.3%`. That denominator counts HTTP requests, including retries. It tells us nothing directly about the proportion of applications that failed. In the second run, all seven 429s fell within 12 seconds and the client recovered without a single assessment retry.
 
-The units explain the difference. The gateway counted individual requests, including retries. Two assessment attempts exhausted their retries when the analyst was unavailable. The other three failed stage attempts were opinions that did not pass review. The workflow tried again, and all 48 applications eventually reached the officer queue. Recovery worked. It also consumed time that the completion rate concealed.
+The first run's `96/101` counts a different unit. We logged 48 successful transaction classifications and 48 successful assessments. Five additional assessment attempts failed: two exhausted retries calling the analyst and three failed review. All 48 applications eventually reached an officer. A dashboard showing only that final outcome would have hidden both the retry load and the time it cost.
 
 ## The fix we couldn't take credit for
 
 We had a reason to try eight concurrent assessments. In an earlier test on a different runtime, we had seen eight in flight, 60 throttled requests, and no analyst availability failures. That gave us a starting point for a protective limit, not an optimal operating point.
 
-On the repeat run, the queue never grew enough for KEDA to request more than three replicas. We counted 17 review rounds that raised issues, down from 41. Median assessment time fell from 100.2 seconds to 64.7 seconds. Shorter assessments freed slots sooner, and the queue stayed shorter. The model and reviewer had done different amounts of work despite the equal application counts.
+On the repeat run, the queue never grew enough for KEDA to request more than three replicas. Even if we ignore every 429, the analyst gateway recorded **15.3 HTTP 200 responses per application** in the first run (`734 / 48`) versus **11.2** in the second (`536 / 48`). Those are request counts, not token counts. Holding the number of applications constant hadn't held the downstream workload constant.
+
+We counted 17 review rounds that raised issues, down from 41. Median assessment time fell from 100.2 seconds to 64.7 seconds. Shorter assessments freed slots sooner, and the queue stayed shorter.
 
 We kept the cap. It ruled out a repeat of the 14 simultaneous assessments on that configuration. We also changed the report. We couldn't attribute the latency improvement, the drop in 429s, or the lower estimated cost to a cap that never constrained the workload.
 
-I'd now put two columns next to every limit in a performance review: **what we configured** and **what the scaler would have requested without the cap**. If the second number isn't available directly, reconstruct the target from the queue samples and scaling rule, and label it as an estimate. A graph that stops at four replicas doesn't tell me whether the scaler wanted four or forty.
+For a performance review, I now want the **uncapped target** alongside the configured limit. With `messageCount=2`, eight queued messages imply four replicas. The ninth is the first to imply five. Both depths can produce a graph showing four replicas under the new cap. Only the second asks for more than the cap allows. If you reconstruct that target from sampled queue depth, label it as an estimate: a short peak can fall between samples.
 
 ## A token budget is a rate, not a replica count
 
@@ -84,19 +106,11 @@ Suppose the analyst has the same 250,000 TPM gateway budget. We choose to leave 
 
 If applications arrive at 12 per minute for a sustained period, we're short by roughly two assessments every minute at that planning budget. Even an unlimited supply of workers won't close that gap. We can reduce the tokens each assessment needs, obtain more usable capacity, or accept a longer wait. Each choice has an owner and a cost.
 
-What if arrivals average only six per minute? Now the budget looks adequate on average. If an assessment occupies a slot for 30 seconds under healthy conditions, six completions per minute require about three busy slots on average. That's a useful starting point for a test, not a recommendation to provision exactly three slots. Several long assessments can start together and spend most of their tokens in the same few seconds.
+At six completions per minute, the average token demand fits. For a stable workload, Little's law gives us a second estimate: average busy slots equal completion rate times mean slot time per completion. Sum the time spent in all attempts, excluding waits between scheduled attempts when the slot is free. With a healthy mean of 30 seconds, that's `6/min × 0.5 min = 3` busy slots on average. That doesn't establish a safe maximum. Several assessments can start together and spend most of their tokens in the same few seconds.
 
-There's a trap in that calculation. Substitute the time an assessment spends **while throttled** for its healthy duration and the arithmetic will suggest more slots precisely when more callers may be the problem. I would measure time waiting for a token allowance separately from time doing useful work.
+There's a trap in that calculation. Substitute the time an assessment spends **while throttled** for its healthy duration and the arithmetic will suggest more slots precisely when more callers may be the problem. That's why it matters to separate time waiting to retry from time doing useful work.
 
-## What I would test next
-
-I'd keep queue-based scaling for compute and test a separate decision: **when should a worker be allowed to start more model work?** We implemented a static replica cap. We did not deploy a dynamic token-aware controller.
-
-For a first experiment, I'd use a shared allowance for the analyst product. Before starting an assessment, a worker would reserve an estimated share of the budget. As calls complete, it would reconcile that estimate with measured usage and account for additional rounds. A worker unable to get an allowance should defer the work rather than sleep indefinitely while holding a message lock. The design has to handle expired reservations, duplicate deliveries, and jobs that repeatedly lose out because they're expensive.
-
-That coordination may cost more than it saves. To find out, I'd first run the simpler comparison again. Replay a fixed arrival schedule with enough backlog to drive the scaler's target above four. Alternate capped and uncapped runs over the same mix of applications. Repeat each configuration, recording review rounds and tokens per completed assessment so an unusually easy batch is visible.
-
-On one timeline I'd plot queue age, desired and actual replicas, assessments in flight, analyst TPM, 429s, and completions per minute. I'd judge the result by how many applications reach an officer within the time objective at an acceptable cost and review quality. A limiter can make 429s disappear simply by moving the wait into Service Bus.
+What I learned from these tests is that **scaling workers and controlling the rate of model calls are separate design decisions**. Capping replicas at four limited us to eight assessments in flight. It couldn't tell us how many model calls those eight assessments would make in a minute or how many tokens they'd consume. An opinion that passes review on the first try occupies one slot. So does one that takes several rewrites.
 
 ## Three questions before adding workers
 
