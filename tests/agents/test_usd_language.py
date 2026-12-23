@@ -409,7 +409,7 @@ def test_persisted_usd_collection_activity_loads_the_correct_mask_and_case():
     deps = SimpleNamespace(store=SimpleNamespace(read=lambda _, key, pk: stored.get(key), replace=lambda *_: True,
                                                  prior_contact_slots=lambda borrower, lo, hi: []),
         raw=SimpleNamespace(get_json=lambda _, key: raw[key]), clock=lambda: datetime.now(timezone.utc),
-        pseudonym_key=b"x"*32, agents=None, collections_model="c", collections_auto_send=True)
+        key=lambda: b"x"*32, agents=None, collections_model="c", collections_auto_send=True)
     run_collections(deps, "loan", "case")
     assert doc["proposal"]["status"] == "pending_officer" and "$700.01" in doc["proposal"]["text"]
     assert not doc["collections"]["contacts"]
@@ -446,7 +446,7 @@ def test_reviewed_activity_uses_native_tools_and_masks_source_names():
     store = MemoryStore()
     store.upsert("consents", dict(id="c", status="granted", **META))
     deps = SimpleNamespace(store=store, raw=SimpleNamespace(get_json=lambda _, k: source[k]), agents=Runner(), analyst_model="a",
-                           reviewer_model="r", pseudonym_key=b"x"*32, clock=lambda: datetime.now(timezone.utc))
+                           reviewer_model="r", key=lambda: b"x"*32, clock=lambda: datetime.now(timezone.utc))
     res = assess_credit(deps, dict(application_id="app", consent_id="c", policy=ctx.policy,
         underwriting={**META, "features": ctx.features, "signals": {}, "monthly": [], "category_overrides": {txn.txn_id: "revenue"}}))
     assert res["assessment"]["currency"] == "USD" and res["assessment"]["review"]["passed"]

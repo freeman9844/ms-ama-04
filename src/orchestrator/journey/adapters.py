@@ -7,6 +7,7 @@ import re
 import uuid
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from typing import Any
 
 import httpx
@@ -403,6 +404,11 @@ def load_pseudonym_key(env: Mapping[str, str], credential: Any) -> bytes:
     return SecretClient(env["KEYVAULT_URI"], credential).get_secret(PSEUDONYM_SECRET).value.encode()
 
 
+def lazy_pseudonym_key(env: Mapping[str, str], credential: Any) -> Callable[[], bytes]:
+    """키를 처음 쓸 때 읽고 캐시한다. 키 권한이 없는 역할도 시작할 수 있어야 한다."""
+    return cache(lambda: load_pseudonym_key(env, credential))
+
+
 def agent_settings(env: Mapping[str, str], token: Callable[[str], str]) -> dict[str, Any]:
     """Foundry 에이전트·Decision·모델 설정. 엔드포인트가 없으면 해당 기능은 꺼진다."""
     settings: dict[str, Any] = {}
@@ -437,7 +443,7 @@ def _assemble(env: Mapping[str, str], credential: Any, cosmos: CosmosStore, stor
         mock=HttpMockApi(env["MOCKAPI_URL"]),
         policy=HttpPolicyApi(env["POLICY_URL"], breaker=CircuitBreaker(on_change=telemetry.circuit_changed)),
         events=events,
-        pseudonym_key=load_pseudonym_key(env, credential),
+        pseudonym_key=lazy_pseudonym_key(env, credential),
         cache=StoreCache(cosmos),
         clock=lambda: datetime.now(KST),
         queue=queue,

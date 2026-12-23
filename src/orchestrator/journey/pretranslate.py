@@ -73,7 +73,7 @@ def _owner(
             report["texts"] += len(extracted)
             report["skipped"] += len(extracted)
             return
-        masker = Pseudonymizer(deps.pseudonym_key, case_entities(*case))
+        masker = Pseudonymizer(deps.key(), case_entities(*case))
     except Exception as e:  # noqa: BLE001 - 원천을 못 읽으면 평문 전송 대신 건너뛴다
         # 검증 오류 메시지에 원천 값(상호·대표자·적요)이 들어가므로 종류만 남긴다.
         log.error(
