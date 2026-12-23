@@ -1,12 +1,14 @@
 """Service Bus 워커 런타임 IaC: 큐, 역할별 워커 앱(KEDA), job-wake, Sandbox Group, DLQ 경보, 드레인(R16)·펜스(R22)."""
 import json
 import re
+from collections import Counter
 
 import pytest
 
 from runtime.worker import ROLES
-from tests.infra.test_console import INFRA, _compile, _fold_workers, _resources
+from tests.infra.test_console import INFRA, WORKER_IDENTITIES, _compile, _deployment, _fold_workers, _resources
 
+GRANTS = json.loads((INFRA / "worker-data-grants.json").read_text(encoding="utf-8"))
 CA = "Microsoft.App/containerApps"
 JOB = "Microsoft.App/jobs"
 SB = "Microsoft.ServiceBus/namespaces"
@@ -15,6 +17,8 @@ COSMOS_RA = "Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments"
 COSMOS_READER = "00000000-0000-0000-0000-000000000001"
 COSMOS_CONTRIBUTOR = "00000000-0000-0000-0000-000000000002"
 ROLE_SANDBOX_DATA_OWNER = "c24cf47c-5077-412d-a19c-45202126392c"
+ROLE_BLOB_CONTRIBUTOR = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
+ROLE_BLOB_READER = "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1"
 RUNTIME_IMAGE = "acramatest.azurecr.io/runtime:v1"
 RUNTIME_COMMAND = ["/opt/venv/bin/python", "-m", "runtime"]
 
@@ -211,10 +215,7 @@ def test_console_can_write_only_consent_commands(closed):
     containers = {c["name"].split("/")[-1] for c in
                   closed.of_type("Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers")}
     assert "consent_commands" in containers
-    scoped = [a for a in closed.of_type(COSMOS_RA) if "/colls/" in a["properties"]["scope"]]
-    assert len(scoped) == 1
-    assert scoped[0]["properties"]["scope"].endswith("/dbs/lending/colls/consent_commands")
-    assert scoped[0]["properties"]["roleDefinitionId"].endswith(f"/sqlRoleDefinitions/{COSMOS_CONTRIBUTOR}")
+    # 펼친 템플릿은 principalId가 모두 같은 자리표시라 콘솔 할당만 가리려면 컴파일 결과를 봅니다.
     [cosmos] = [m for m in _resources(_compile(INFRA / "resources.bicep")) if m.get("name") == "cosmos"]
     text = json.dumps(cosmos["properties"]["parameters"]["sqlRoleAssignments"])
     grants = set(re.findall(r"consolePrincipalId\.value.{0,80}?roleDefinitionGuid', '([0-9a-f-]+)', 'scope', '([^']+)'",
@@ -234,13 +235,76 @@ def test_sandbox_group_unlinked_with_data_owner_role(closed):
     assert {"AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP"} <= env.keys()
 
 
-def test_sandbox_grants_are_limited_to_workers_and_eval():
-    grants: dict[str, set[str]] = {}
-    for module in _resources(_compile(INFRA / "resources.bicep")):
-        text = _fold_workers(json.dumps(module.get("properties", {}).get("parameters", {})))
-        for who in re.findall(r"(\w+)PrincipalId\.value.{0,80}?role'\)\.sandboxDataOwner", text):
-            grants.setdefault(module["name"], set()).add(who)
-    assert grants == {"sandbox-group": {"workers", "eval"}}
+def _module_params() -> dict[str, str]:
+    return {m.get("name"): json.dumps(m.get("properties", {}).get("parameters", {}))
+            for m in _resources(_compile(INFRA / "resources.bicep"))}
+
+
+def test_sandbox_grants_are_limited_to_matrix_roles_and_eval():
+    granted = {name: text for name, text in _module_params().items() if "role').sandboxDataOwner" in text}
+    assert list(granted) == ["sandbox-group"]
+    text = granted["sandbox-group"]
+    assert ".value.sandbox" in text
+    who = re.findall(r"(\w+)PrincipalId\.value.{0,80}?role'\)\.sandboxDataOwner", text)
+    assert [w for w in who if w not in WORKER_IDENTITIES] == ["eval"]
+
+
+def test_worker_data_grants_cover_runtime_roles():
+    assert set(GRANTS) == set(ROLES)
+    for role, g in GRANTS.items():
+        assert set(g) == {"cosmos", "blob", "pseudonymKey", "foundry", "sandbox", "gateway"}, role
+        assert set(g["cosmos"].values()) <= {"read", "write"} and g["blob"] in {"reader", "contributor"}, role
+
+
+def test_llm_free_assemble_role_gets_no_model_or_key():
+    a = GRANTS["agent-assemble"]
+    assert (a["pseudonymKey"], a["foundry"], a["sandbox"], a["gateway"]) == (False, False, False, False)
+    # classifications는 underwrite만 쓰고, deletion_proofs는 동의 종료 뒤 원본 삭제 복구가 씁니다.
+    assert set(a["cosmos"]) == {"applications", "consents", "deletion_proofs"}
+
+
+def test_worker_cosmos_grants_are_container_scoped(closed):
+    scopes = {a["properties"]["scope"].rsplit("/", 1)[-1] for a in closed.of_type(COSMOS_RA)
+              if "/colls/" in a["properties"]["scope"]}
+    assert scopes == {c for g in GRANTS.values() for c in g["cosmos"]} | {"consent_commands"}
+
+
+def test_worker_role_counts_follow_matrix(closed):
+    # 펼친 리소스는 같은 자리표시 principalId로 합쳐지므로 모듈 매개변수의 개수를 봅니다.
+    def holders(field: str) -> int:
+        return sum(g[field] for g in GRANTS.values())
+
+    assert len(_deployment(closed, "apim")["allowedAppIds"]) == holders("gateway") + 1  # eval
+    assert len(_deployment(closed, "sandbox-group")["roleAssignments"]) == holders("sandbox") + 1  # eval
+    assert len(_deployment(closed, "keyvault")["secretRoleAssignments"]) == holders("pseudonymKey") + 1  # console
+    # foundryUser·openAiUser 한 쌍씩 + smoke·eval·console·operator 각 2 + rules 1
+    assert len(_deployment(closed, "foundry-account")["roleAssignments"]) == 2 * holders("foundry") + 9
+    cosmos = Counter((a["scope"], a["roleDefinitionGuid"])
+                     for a in _deployment(closed, "cosmos")["sqlRoleAssignments"]
+                     if a["scope"].startswith("container:"))
+    expected = Counter((f"container:{name}", COSMOS_READER if access == "read" else COSMOS_CONTRIBUTOR)
+                       for g in GRANTS.values() for name, access in g["cosmos"].items())
+    expected["container:consent_commands", COSMOS_CONTRIBUTOR] += 1  # console
+    assert cosmos == expected
+    blob = Counter(a["roleId"] for a in _deployment(closed, "storage-data")["roleAssignments"])
+    readers = sum(g["blob"] == "reader" for g in GRANTS.values())
+    assert blob[ROLE_BLOB_READER] == readers + 2  # smoke·console
+    assert blob[ROLE_BLOB_CONTRIBUTOR] == len(GRANTS) - readers + 2  # apps·operator
+
+
+@pytest.mark.parametrize(("module", "field"), [
+    ("cosmos", "cosmos"), ("storage-data", "blob"), ("keyvault", "pseudonymKey"),
+    ("foundry-account", "foundry"), ("sandbox-group", "sandbox"), ("apim", "gateway")])
+def test_worker_data_modules_no_longer_map_all_workers(module, field):
+    params = _module_params()[module]
+    assert "variables('workerDataGrants')" in params and f".value.{field}" in params
+    assert _fold_workers(params) == params
+
+
+@pytest.mark.parametrize(("module", "role"), [("monitoring", "metricsPublisher"), ("acr", "acrPull")])
+def test_worker_telemetry_and_pull_grants_stay_uniform(module, role):
+    assert f"outputs.workersPrincipalId.value, 'roleId', variables('role').{role}" in _fold_workers(
+        _module_params()[module])
 
 
 def _bus_grants() -> list[dict]:
