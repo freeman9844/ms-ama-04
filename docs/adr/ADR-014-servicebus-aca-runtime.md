@@ -24,7 +24,7 @@ Durable을 걷어내고(접근 B), **Service Bus 메시지 + Cosmos 문서에 �
 | `wk-monitoring` | 큐 `grievances`·`grievance-decisions`·`monitoring-replay`·`restructure-decisions`·`pretranslate`, 토픽 구독 `flow.updated/early-warning`·`repayment.updated/collections` | 기존 일반 핸들러 이전(상태 기계 없이 이식) | 5개당 1, 최대 5, 1 vCPU·2 GiB |
 | `job-wake` | ACA cron Job(1분) | 만기 타이머 발송, 발행 대기(outbox) 재전송, 낡은 실행 표시 재전송, 동의 inbox·동의 타이머 처리, 사전 번역 요청 보충, 삭제 복구(`sweep_raw_repairs`) | cron |
 
-모든 워커는 최소 0이고, KEDA Service Bus 스케일러는 관리 ID `id-keda`(네임스페이스 Data Owner, 컨테이너에는 토큰을 주지 않음)로 붙는다. 워커 앱 5개와 job-wake는 역할별 관리 ID `id-wk-journey`·`id-wk-assemble`·`id-wk-assess`·`id-wk-consent`·`id-wk-monitoring`·`id-wake`를 쓴다(2026-12-20, 그 전에는 공유 ID `id-orch`). Cosmos·Blob·Key Vault 가명 키·Foundry·APIM·Sandbox·ACR 권한은 여섯 ID가 같고, **Service Bus 권한만 네임스페이스가 아니라 역할이 받는 큐·구독(Data Receiver)과 보내는 큐·토픽(Data Sender) 범위로 준다**(`infra/resources.bicep`의 `workerBusGrants`, 받는 쪽은 `src/runtime/worker.py` `ROLES`와 테스트로 맞춘다). 예를 들어 `wk-agent-assess`는 `agent-assess`를 받고 `journey`·`pretranslate`에만 보낼 수 있다.
+모든 워커는 최소 0이고, KEDA Service Bus 스케일러는 관리 ID `id-keda`(네임스페이스 Data Owner, 컨테이너에는 토큰을 주지 않음)로 붙는다. 워커 앱 5개와 job-wake는 역할별 관리 ID `id-wk-journey`·`id-wk-assemble`·`id-wk-assess`·`id-wk-consent`·`id-wk-monitoring`·`id-wake`를 쓴다(2026-12-20, 그 전에는 공유 ID `id-orch`). 2026-12-20에는 Cosmos·Blob·Key Vault 가명 키·Foundry·APIM·Sandbox 권한이 여섯 ID에 같았고, 2026-12-24부터는 이것도 역할별로 나눈다([2026-12-24 개정](#2026-12-24-개정-워커-데이터-평면-권한-분리)). **Service Bus 권한은 네임스페이스가 아니라 역할이 받는 큐·구독(Data Receiver)과 보내는 큐·토픽(Data Sender) 범위로 준다**(`infra/resources.bicep`의 `workerBusGrants`, 받는 쪽은 `src/runtime/worker.py` `ROLES`와 테스트로 맞춘다). 예를 들어 `wk-agent-assess`는 `agent-assess`를 받고 `journey`·`pretranslate`에만 보낼 수 있다.
 
 ### 메시지·멱등 규칙
 상태는 Cosmos 문서에 있다. 신청은 `applications.run`, 동의는 `consents.lifecycle`이다. 드라이버(`src/orchestrator/journey/driver.py`, `src/orchestrator/journey/consent_graph.py`)는 문서를 ETag 조건부로 저장한 뒤 봉투를 보내고, 보내지 못한 봉투는 문서의 발행 대기(outbox)에 남아 job-wake가 1분 뒤 같은 MessageId로 다시 보낸다. 큐는 중복 감지 1시간, 최대 전달 10회, 잠금 5분, 만료 시 dead-letter이며 DLQ 경보는 `alert-sb-deadletter`다(`infra/modules/servicebus.bicep`).
@@ -99,6 +99,27 @@ pause 중에는 버스가 없어도 동의 철회·만료가 멈추면 안 된�
 - 추적 전파(PR #142): 워커가 메시지의 `traceparent`·`tracestate`·`Diagnostic-Id`를 이어받아 처리 스팬을 만든다(`src/runtime/worker.py:187` `_trace_carrier`). 배포 뒤 1시간 동안 `ServiceBus.process` 스팬 33개가 모두 부모를 가졌고, 26개는 다른 워커의 송신 스팬과 연결됐다. 한 추적이 8개 역할에 걸쳐 이어졌다.
 - 단계 메시지 검증(PR #145): `step`이 문자열이 아니면 거부한다(`src/orchestrator/journey/agent_steps.py:75`).
 - 단계 결과 선기록 유지(PR #148, [배포 기록](../runbook/deploy-history.md#2026-12-20-에이전트-단계-결과-선기록-유지원천-오류-본문-제거-배포pr-148-22477734)): 낡은 실행 표시로 교대 워커가 먼저 `run.result`를 남기면, 늦게 끝난 이전 워커는 그 결과를 덮어쓰지 않는다(`agent_steps.py:123` `_record`). Mock API 오류의 `SourceError`에는 응답 본문 대신 `HTTP <status>`만 남긴다(`src/orchestrator/journey/adapters.py:109`·`:130`).
+
+## 2026-12-24 개정: 워커 데이터 평면 권한 분리
+2026-12-20의 역할별 ID는 Service Bus만 나눴고, Cosmos 데이터베이스 범위 Data Contributor·`stData` Blob Contributor·`pseudonym-key`·Foundry·Sandbox 권한은 여섯 ID가 같았다. 워커 하나가 탈취되면(특히 외부 데이터를 LLM에 넣는 `agent-assess`·`monitoring`의 프롬프트 주입) 다른 역할의 저장 데이터까지 닿았다.
+
+**결정.** 역할별 권한 매트릭스를 `infra/worker-data-grants.json` 한 곳에 두고 `infra/resources.bicep`이 이를 읽어 할당한다(`tests/infra/test_workers.py`가 고정). 칸은 설계 초안이 아니라 코드가 실제로 접근하는 경로를 기준으로 정했고, JSON이 정본이다. R은 읽기, W는 읽기·쓰기이며 Cosmos 할당은 컨테이너 범위다.
+
+| 역할 | Cosmos 컨테이너 | `stData` Blob | `pseudonym-key` | Foundry·OpenAI | Sandbox | decision API |
+|---|---|---|---|---|---|---|
+| `journey` | W: `applications`·`consents`·`classifications`·`loans`·`consent_commands`·`deletion_proofs` | Contributor | 예 | 예 | 예 | 예 |
+| `agent-assemble` | W: `applications`·`consents`·`deletion_proofs` | Contributor | — | — | — | — |
+| `agent-assess` | W: `applications`·`consents`·`deletion_proofs` | Reader | 예 | 예 | 예 | 예 |
+| `consent` | W: `consents`·`deletion_proofs`·`applications`·`consent_commands` | Contributor | — | 예 | 예 | — |
+| `monitoring` | W: `grievances`·`loans`·`alerts`·`translations`·`consents`·`consent_commands`·`deletion_proofs`, R: `applications` | Contributor | 예 | 예 | 예 | 예 |
+| `wake` | W: `applications`·`consents`·`consent_commands`·`deletion_proofs`, R: `loans`·`alerts`·`grievances` | Contributor | — | 예 | 예 | — |
+
+Service Bus(`workerBusGrants`), Monitoring Metrics Publisher, AcrPull, 워커가 아닌 ID의 권한은 바뀌지 않았다.
+
+- **코드.** 가명 키는 처음 쓸 때 읽는다(`adapters.lazy_pseudonym_key`, `Deps.key()`). 키 권한이 없는 역할은 키를 읽지 않고 시작하며, 키를 읽지 못하면 분류 단계에서 오류를 그대로 올린다(규칙만 분류로 조용히 낮추지 않는다).
+- **옛 할당 정리.** `azd provision`은 증분 배포라 옛 할당을 지우지 않는다. `python -m ops rbac workers status`가 매트릭스와 라이브를 비교하고(차이가 있으면 종료 코드 2), `prune`(기본 dry-run, `--apply`로 삭제)이 워커 ID의 관리 대상 할당 중 매트릭스에 없는 것만 지운다(`src/ops/worker_rbac.py`, 절차는 [배포 런북](../runbook/deploy.md#워커-데이터-평면-권한-분리-뒤-정리)).
+- **남는 한계.** `stData`는 계정 범위(동적 컨테이너, ABAC 미적용, `eval-reports` 포함), `wake`의 넓은 권한, 공유 Foundry 계정. `agent-assess`는 Blob Reader라 드문 동의 복구의 원천 삭제가 403이 되고 job-wake `sweep_raw_repairs`가 다시 지운다(의도). decision API 허용 목록의 `agent-assess`·`monitoring`은 후속으로 뺄 수 있다(워커 토큰으로 부르는 것은 `journey`의 `_semantic`뿐). `ops pause` 상태의 job-wake 직접 처리 경로는 확인하지 않았다.
+- **상태.** 코드·인프라 테스트까지다. 라이브 provision·prune·시나리오 확인은 아직 하지 않았다([한계](../limitations.md#인증접근)).
 
 ## 재검토 조건
 - KEDA 목표가 4를 넘는 부하에서 R21 상한(동시 8)의 429·SLO2를 직접 측정했을 때, 또는 `gw-analyst` TPM을 올릴 때.
