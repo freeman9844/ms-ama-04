@@ -132,7 +132,7 @@
 | AI Search Basic | 약 $74 | Foundry 벡터 저장소·규정 해설 색인 |
 | ACR Premium | 약 $50 | Private Endpoint 필요 |
 | API Management Developer | 약 $51 | AI 게이트웨이, SLA 없음([ADR-010](adr/ADR-010-ai-gateway.md)). 이전 측정 고정비($304.73)는 도입 전 값이라 빠져 있고, $1,195.40·$1,253.15·최신 $1,206.97에는 들어 있다 |
-| Private Endpoint 약 17개 | 약 $125 | 개당 약 $7.3. 2026-12-19 Functions 사이트·Storage 큐·테이블 Private Endpoint를 지워 현행은 9개다 |
+| Private Endpoint 약 17개 | 약 $125 | 개당 약 $7.3. 2026-12-19 Functions 사이트·Storage 큐·테이블 Private Endpoint를 지웠고, 2026-12-22 규칙 저장소(`strul` blob·App Configuration) 2개를 더해 현행은 11개다(Service Bus pause 중 10개, [아키텍처](architecture.md#네트워크)) |
 | Functions Flex always ready 3개(제거됨, 이력) | $0(삭제). 전환 전 약 $62 | `durable`·`officer_decision`·`start_application` 그룹 각 1개(2GB × $0.000004/GB-s 대기 단가). 심사역 결정·신청 접수의 콜드 스타트를 없앤다. 이전 측정 고정비($304.73)에는 없고 $1,195.40·$1,253.15에는 들어 있다. 2026-12-19에 앱을 정지하고 T17에서 Bicep·코드를 지운 뒤 같은 날 앱·플랜 리소스도 지웠다. 현행 고정비 항목이 아니며, Cost Management에서 2026-12-19부터 과금 $0을 확인했다(2026-12-20 조회) |
 | Service Bus 워커 5개·job-wake | 사용량 기반 | Container Apps Consumption. 워커는 최소 0이라 유휴 시 0(부하 뒤 약 5분 안에 0으로 내려감, 실측), job-wake는 1분마다 짧게 돈다. 12-20 부분일 환산 유휴 약 $1.5/일(추정). 정식 7일 실측은 아직 없다 |
 | ACA Sandboxes(선택) | 사용량 기반 | `ANALYST_CODE_RUNTIME=sandbox`일 때만 실행마다 sandbox 하나(open 약 0.8초·delete 약 0.5초). 기본값 `foundry`라 운영 비용은 0이다 |

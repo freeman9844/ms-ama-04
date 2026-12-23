@@ -1840,6 +1840,17 @@ python -m ops smoke
   - `ops smoke` 성공(`job-smoke-57rib5l`). 정지 상태였던 App Gateway를 smoke가 다시 시작했습니다.
 - **배포 뒤 확인:** 워커 5개·`job-wake`가 `runtime:20261220155034`를, `job-eval`·`job-ops`가 `eval:20261220160232`를 씁니다.
 - **끝 상태:** 창 닫힘. 대기 비용을 줄이려고 01:20 App Gateway `agw-amalend`를 다시 정지했습니다(`Stopped`).
+## 2026-12-22 규칙 저장소 전환(PR #163, `9d961ed0`)
+
+신용 정책 규칙셋을 이미지 동봉 YAML에서 Blob WORM(`strul<sfx>`/`rulesets`) + App Configuration 포인터로 옮겼습니다([ADR-003 개정](../adr/ADR-003-deterministic-policy.md#2026-12-22-개정-규칙-저장소-분리)). 절차는 [최초 전환](deploy.md#최초-전환라이브-rg-amalend)을 따랐습니다.
+
+- **배포:**
+  - `ops window open --acr` → `ops deploy runtime`·`console`·`policy`·`eval` → `ops deploy --provision`(App Configuration Developer SKU, `job-rules`, `id-rules`, 규칙 저장소 PE·DNS).
+  - `ops rules publish usd-v1`, `ops rules publish usd-v2 --current usd-v1`.
+  - `azd env set RULES_STORE_ENABLED true` → 프로비저닝. policy·콘솔·job-eval이 Azure 모드로 재시작했습니다.
+  - `ops window close`, `ops smoke` 성공(정책 `/healthz`의 `rules_source` 확인, 신청 1건 `awaiting_officer` 도달).
+- **배포 뒤 확인:** `ops rules status`: `drift` `[]`, 컨테이너 불변 정책 있음. Log Analytics에 규칙 읽기 오류 없음.
+- **끝 상태:** 창 닫힘. App Gateway는 smoke가 다시 시작해 실행 중이었고, 이후 정지했습니다.
 ## 2026-12-23 규정 해설 하이브리드 검색 배포(PR #165, `00db5cd6`)
 
 시각은 KST입니다. 심사 도우미가 규칙 버전별 규정 해설을 Azure AI Search 하이브리드 검색으로 찾아 인용합니다([ADR-015](../adr/ADR-015-policy-manual-search.md)).
@@ -1854,4 +1865,4 @@ python -m ops smoke
   - `ops rules status`: `drift` `[]`, 해설 문서 수가 기대값과 같고(42·63) 인덱스 sha256이 blob과 같습니다.
   - 정지 상태였던 App Gateway를 시작했습니다. `app-20261219-036e08`(vitamin-27, R107·R108·R112)에 "What should I verify for R108?" → `manual.R108.verify`·`manual.R108.purpose` 인용. App Insights `manual_retrieval`: `usd-v2-R108-purpose,usd-v2-R108-false_signals,usd-v2-R108-verify`, 562ms.
   - 걸린 코드가 없는 신청(`app-20261219-79cab4`)은 설계대로 검색하지 않고 규칙 목록만 인용합니다.
-- **끝 상태:** 창 닫힘. App Gateway `agw-amalend` 실행 중.
+- **끝 상태:** 창 닫힘. 확인 뒤 대기 비용을 줄이려고 App Gateway `agw-amalend`를 다시 정지했습니다(`Stopped`).
