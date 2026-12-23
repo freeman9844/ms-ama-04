@@ -249,7 +249,7 @@
 - **새 버전 게시는 eval 이미지 배포가 필요:** 게시 Job(`job-rules`)은 자기 이미지에 든 YAML만 올리고 평가도 그 이미지의 버전별 기대치(`UW_EXPECTED`)로 채점한다. 그래서 새 규칙 버전은 eval 이미지를 먼저 배포해야 게시할 수 있다(policy·콘솔·런타임은 재배포하지 않음).
 - **App Configuration Developer SKU:** SLA가 없고 시간당 약 6,000건 요청 한도가 있다(하루 3,000건 포함량 초과분은 과금). policy·콘솔·eval이 60초마다 포인터를 읽으므로 여유가 크지 않다. 읽지 못하면 마지막 정상본으로 판정하고 `rules_stale`로 알리며, 최초 로드 실패·해시 불일치에서는 503 `rules_unavailable`로 닫혀 신청이 `awaiting_officer`로 간다. 운영 전환 시 Standard 이상을 검토한다. 소프트 삭제는 켜지 않았다.
 - **게시 권한 = 배포 권한:** 게시 Job은 이미지 안 YAML만 올리지만, 이미지를 배포할 수 있는 사람은 새 버전을 게시할 수 있다. 정당성은 PR·머지 승인과 `ops rules publish` 사전 점검(HEAD ⊆ origin/main)에 기댄다([위협 모델](security/threat-model.md#stride) T6).
-- **라이브 미실측:** 규칙 저장소 전환(위 런북의 절차)은 단위·인프라 테스트로 확인했고, 라이브 `rg-amalend` 전환 결과는 이 절에 아직 없다.
+- **라이브 전환은 한 번만 확인:** 2026-12-22 라이브 `rg-amalend` 전환에서 `ops rules status`의 `drift`는 `[]`였고 smoke·테스트 신청 1건이 통과했다([운영 실행 기록](runbook/deploy-history.md#2026-12-22-규칙-저장소-전환pr-163-9d961ed0)). 저장소 장애(503 `rules_unavailable`·`rules_stale`)와 WORM 덮어쓰기 거부는 라이브에서 일부러 일으켜 보지 않았고 단위·인프라 테스트로만 확인했다.
 
 ## 규정 해설 검색
 
@@ -259,7 +259,7 @@
 - **검색 품질은 라이브에서만 확인:** 평가 Job은 저장소 원문을 읽는 결정적 retriever를 써 해설 인용 동작만 잰다. 실제 하이브리드 검색 순위는 [전환 절차](runbook/deploy.md#규정-해설-최초-전환)의 콘솔 질문으로만 확인하며, 시맨틱 랭커는 켜지 않았고 `ops smoke`에도 Search 점검이 없다(`ops rules status`로 본다).
 - **내용은 PR 검토에 의존:** 해설의 취지·확인 방법이 실무에 맞는지는 코드 검토에 기대며 신용 담당자의 감수를 받지 않았다.
 - **인덱스 쓰기 권한이 게시 Job에 한정되지 않음:** Foundry 프로젝트 관리 ID도 `policy-manual`에 쓸 수 있고 콘솔은 내용 해시를 확인하지 않는다([위협 모델](security/threat-model.md#잔여-위험) AI10).
-- **라이브 미실측:** 색인·인용·지연은 단위·인프라 테스트로 확인했고 라이브 `rg-amalend` 결과는 아직 없다.
+- **라이브는 질문 한 개로만 확인:** 2026-12-23 라이브 `rg-amalend`에 해설을 색인했고(usd-v1 42문서, usd-v2 63문서, `drift` `[]`), `app-20261219-036e08`(R107·R108·R112)에 "What should I verify for R108?"를 물어 `manual.R108.verify`·`manual.R108.purpose` 인용과 `manual_retrieval` 562ms를 확인했다([운영 실행 기록](runbook/deploy-history.md#2026-12-23-규정-해설-하이브리드-검색-배포pr-165-00db5cd6)). 검색 장애 시 fail-open 경로와 여러 질문에 걸친 지연·순위는 라이브에서 재지 않았다. 장애 경고 `officer_chat manual_unavailable`은 App Insights로 내보내지 않는 `agents.officer_chat` 로거에 남아 컨테이너 콘솔 로그에서만 보인다.
 
 ## 상위 Spec 위험(§7)
 

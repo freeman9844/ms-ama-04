@@ -111,6 +111,26 @@
 - **근거:** [ADR-007](../adr/ADR-007-demo-auth-mode.md). 콘솔은 App Gateway WAF 뒤 내부 Container Apps에 있고([ADR-011](../adr/ADR-011-appgw-waf-entry.md)), 인증서는 자체 서명이며, 저장소는 사설 엔드포인트만 쓴다. 2026-12-20(PR #146)에 데모 로그인 자체를 조였다: 로그인 CSRF 토큰(이중 제출 쿠키 + 폼 토큰), 로그아웃은 `POST /logout`만, 클라이언트별 10분 10회 시도 제한(App Gateway가 `X-Forwarded-For`를 덮어써 헤더 위조로 피할 수 없음), 콘솔 조회 상한(홈 5,000행·신청인별 100행), App Gateway의 Key Vault 권한을 인증서 비밀 `appgw-console` 하나로 축소([배포](../runbook/deploy.md#콘솔-테스트-기간에-ip-규칙-끄기), [아키텍처](../architecture.md)). 서비스끼리는 키 없이 역할별 사용자 할당 관리 ID 15개로 인증하고, 워커의 Service Bus 권한은 받는·보내는 큐·토픽 범위로 줄였다(2026-12-20, PR #142).
 - **다음 검증:** Entra 로그인 복원이 관문 G4다([위협 모델](../security/threat-model.md)). 공인 인증서 교체도 운영 전환 때 함께 한다.
 
+### Q16. 신용 규칙은 어디에 저장되고, 누가 바꿀 수 있나?
+
+- **결론:** 2026-12-22부터 규칙은 앱 이미지가 아니라 Blob WORM 컨테이너와 App Configuration 포인터에 있다. 바꾸는 길은 PR 머지 뒤 게시 Job 하나뿐이다.
+- **근거:** [ADR-003 개정](../adr/ADR-003-deterministic-policy.md#2026-12-22-개정-규칙-저장소-분리), [아키텍처](../architecture.md#규칙-저장소2026-12-22). 규칙 YAML과 해시(`published.json`)를 PR로 올리고, `python -m ops rules publish`가 `job-rules`(쓰기 권한은 `id-rules` 하나)를 시작해 `strul<sfx>`의 `rulesets` 컨테이너(시간 기반 보존 1,825일, 덮어쓰기 거부)에 올리고 App Configuration `appcs-<sfx>`의 현행 포인터를 바꾼다. 사전 점검은 추적 중인 변경이 없고 HEAD가 `origin/main` 안에 있고 해시가 맞을 때만 통과한다. 정책·콘솔·평가는 60초마다 포인터를 읽고 해시가 다르면 거부한다. 저장소는 공용 접근·키 인증을 끄고 사설 엔드포인트로만 연다. 라이브 전환 뒤 `ops rules status`의 drift는 `[]`였다([배포 이력](../runbook/deploy-history.md#2026-12-22-규칙-저장소-전환pr-163-9d961ed0)).
+- **약점(먼저 말한다):** WORM은 아직 unlocked다. 잠그기 전에는 충분한 권한의 관리자가 보존 정책을 지우고 게시본을 바꿀 수 있다. 게시 권한은 배포 권한과 같아 정당성은 PR·머지 승인과 사전 점검에 기대고, App Configuration은 SLA 없는 Developer SKU다([한계](../limitations.md#규칙-저장소)).
+- **다음 검증:** 운영 전환 때 WORM 잠금과 게시 승인 분리(위협 모델 T6).
+
+### Q17. AI Search는 무엇에 쓰나? 왜 Foundry `file_search`가 아닌가?
+
+- **결론:** 판정이 아니라 심사역 채팅의 규정 해설 인용에만 쓴다. 검색 범위와 인용을 코드가 정해야 검증할 수 있어 Foundry 도구에 맡기지 않았다.
+- **근거:** [ADR-015](../adr/ADR-015-policy-manual-search.md). 콘솔이 모델 호출 전에 인덱스 `policy-manual`을 하이브리드(BM25 + `text-embedding-3-small`) 검색하되, 판정의 `rules_version`과 걸린 사유 코드로 거르고 상위 3단락만 `manual.<code>.<section>` 근거로 넣는다. 검토 단계(`validate_draft`)는 넣은 경로만 인용으로 받는다. Foundry `file_search`·`azure_ai_search` 도구는 검색 여부를 모델이 정해 인용 범위를 검증할 수 없었다. 라이브(2026-12-23)에서 `app-20261219-036e08`(R107·R108·R112)에 "What should I verify for R108?"를 물으면 `manual.R108.verify`를 인용했다([배포 이력](../runbook/deploy-history.md#2026-12-23-규정-해설-하이브리드-검색-배포pr-165-00db5cd6)).
+- **모르는 것:** 하이브리드 검색 품질(재현율·정확도)은 재지 않았다. 평가는 결정적 검색기로 인용 동작만 본다. 해설은 영어뿐이다([한계](../limitations.md#규정-해설-검색)).
+
+### Q18. 검색이 실패하면 어떻게 되나?
+
+- **결론:** 해설 없이 답한다(fail-open). 판정과 채팅은 막지 않는다. 규칙 저장소는 반대로 fail-closed다.
+- **근거:** 검색·임베딩이 연결 3초·읽기 5초 안에 답하지 않으면 재시도 없이 해설을 빼고 `officer_chat manual_unavailable`을 남긴다([ADR-015](../adr/ADR-015-policy-manual-search.md)). 해설은 설명일 뿐 판정 근거가 아니기 때문이다. 반면 규칙을 처음 읽지 못하거나 해시가 맞지 않으면 정책 엔진이 503 `rules_unavailable`을 내고 신청은 판정 없이 심사역에게 간다. 이미 읽은 규칙이 있으면 마지막 정상본으로 판정하며 `rules_stale`을 표시한다([문제 대응](../runbook/troubleshooting.md#규칙-저장소규정-해설)).
+- **약점:** `manual_unavailable` 경고는 App Insights로 내보내지 않는 로거에 남아 컨테이너 로그에서만 보이고, `ops smoke`는 검색을 확인하지 않는다. 장애가 조용히 지나갈 수 있다.
+- **다음 검증:** 경고를 App Insights로 보내고 smoke에 검색 확인을 넣는다.
+
 ## 모를 때
 
 - "지금 수치로는 모릅니다. 확인하려면 ~를 재야 합니다"라고 말하고 Q8\~Q10처럼 파일럿 지표로 넘긴다.
@@ -118,5 +138,7 @@
 - 근거 문서 위치는 [증거 색인](../evidence.md)에 있다.
 
 ## 이력
+
+- 2026-12-23: 규칙 저장소(Blob WORM + App Configuration, PR #163)와 규정 해설 하이브리드 검색(AI Search, PR #165)을 묻는 Q16\~Q18을 더했다.
 
 - 2026-12-21: Q8에 옛 정의 값($1.50)과 정식 고정비 측정 시점(12-27 이후)을, Q14를 새 정의 $0.75(옛 정의 $0.37)와 바닥 $0.63으로, Q15에 2026-12-20 보안 변경(로그인 CSRF·`POST /logout`·시도 제한·조회 상한·App Gateway 인증서 비밀 범위·역할별 관리 ID와 Service Bus 엔터티 범위)과 자체 서명 인증서·IP 규칙 끔 상태를 반영했다.

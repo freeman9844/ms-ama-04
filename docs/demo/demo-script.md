@@ -172,6 +172,9 @@
   - 에이전트별 토큰: Log Analytics AppMetrics의 `Total Tokens`를 `Properties.agent`로 나눠 1분 합계를 봅니다.
   - 429·403 재현: `python -m ops gateway probe --mode throttle`(토큰 한도 429)와 `--mode unsafe`(콘텐츠 차단 403)를 미리 돌려 `eval/reports/<실행>/probe.json`을 보여 줍니다. 기존 실행은 `eval/reports/job-eval-5zu5jnw`(`ok → rate_limited`)와 `eval/reports/job-eval-aw9qy70`(APIM 403)입니다.
   - 신청 상세의 `AI gateway` 줄에 `Content blocked · <단계>` 배지가 있으면 그 단계 호출이 콘텐츠 안전(403)에 막힌 것입니다. 429는 배지가 없고 게이트웨이 로그(`ApiManagementGatewayLogs`)에서 봅니다. 데모를 계속해야 하면 `azd env set AI_GATEWAY_ROUTING false` → `azd provision --no-prompt`로 게이트웨이를 우회합니다([배포](../runbook/deploy.md#ai-게이트웨이-켜기끄기)). 프로비저닝 뒤에는 WAF IP 규칙이 켜져 있으면 임시 IP를 다시 넣습니다.
+- **규정 해설 인용**([ADR-015](../adr/ADR-015-policy-manual-search.md)): 심사역 채팅에서 `app-20261219-036e08`(vitamin-27, R107·R108·R112)에 "What should I verify for R108?"를 물으면 답에 `Policy manual` 근거 `manual.R108.verify`가 인용됩니다(2026-12-23 라이브 확인). "해설은 이 신청에 걸린 규칙만, 판정과 같은 규칙 버전에서 찾습니다. 판정에는 쓰지 않습니다."
+  - 걸린 사유 코드가 있는 신청에서만 검색합니다. 걸린 코드가 없는 신청(예: `app-20261219-79cab4`)은 검색하지 않고 규칙 목록만 인용하므로 이 장면에 쓰지 않습니다. 사전 건 ID는 발표 전날 다시 확인합니다.
+  - 인용이 안 나오면 검색이 실패해 해설 없이 답한 것입니다(fail-open). 장면을 건너뛰고 [문제 대응](../runbook/troubleshooting.md#규칙-저장소규정-해설)을 봅니다.
 
 ## 이력
 
@@ -182,3 +185,4 @@
 - 2026-12-02: 자동 발송 장면 S3b(사전 대출 A1, `seller-petcare-16` `missed_debit` 시나리오)를 더하고 S1·S2·S3를 줄였습니다. 먼저 밝힐 한계, L1·A1 준비 전후 재생·평가 금지를 더했습니다.
 - 2026-12-03: 사전 건을 다시 만들었습니다(O3·R1·R2·R3, L1·A1·P). 미결 신청 7일 자동 종료, L1 준비 중 9주차 고객 응답 대기(셀프 상환 플랜)를 적었습니다.
 - 2026-12-21: 콘솔 접속 절차를 현행화했습니다. App Gateway는 데모 사이 멈춰 두고(`ops smoke`가 켬, 데모 뒤 다시 정지), WAF는 `ip-filter status`로 모드를 확인해 데모 비밀번호 모드면 IP 작업을 건너뜁니다. 로그인 CSRF·시도 제한·`POST /logout`(PR #146)과 Service Bus·ACA 워커 런타임의 pause 영향을 적었습니다. 사전 건 ID는 2026-12-03 그대로이며 발표 전날 다시 확인합니다.
+- 2026-12-23: 부록에 규정 해설 인용 보조 장면(R108, PR #165)을 더했습니다.

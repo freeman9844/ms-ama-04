@@ -237,9 +237,9 @@ python -m ops sre down --confirm rg-amalend-sre   # 본 그룹의 역할 할당 
 | 항목 | 비용 | 비고 |
 |------|------|------|
 | Service Bus Premium 1 MU | 약 $677 | 쓰지 않을 때 `pause` |
-| AI Search Basic | 약 $74 | Foundry 벡터 저장소 |
+| AI Search Basic | 약 $74 | Foundry 벡터 저장소·규정 해설 색인(`policy-manual`, 2026-12-23) |
 | ACR Premium | 약 $50 | Private Endpoint 필요 |
-| Private Endpoint 약 17개 | 약 $125 | 개당 약 $7.3. 현행 9개(Functions·Storage 큐·테이블 PE 정리 뒤, 2026-12-21) |
+| Private Endpoint 약 17개 | 약 $125 | 개당 약 $7.3. 현행 11개(Functions·Storage 큐·테이블 PE 정리 뒤 규칙 저장소 `strul` blob·App Configuration 2개 추가, 2026-12-22). `pause` 중에는 Service Bus PE가 없어 10개 |
 | 모델, Container Apps(Service Bus 워커 5개 최소 0·`job-wake`), Cosmos serverless | 사용량 기반 | 유휴 시 거의 0. Functions 앱은 2026-12-19 정지 뒤 제거(T17) |
 | Application Gateway WAF v2 | 약 $370 | 콘솔 진입점([ADR-011](../adr/ADR-011-appgw-waf-entry.md)). 테넌트 자동화가 매일 밤 멈추고, 2026-12-20부터 데모 사이에는 정지(`ops smoke`가 다시 시작) |
 

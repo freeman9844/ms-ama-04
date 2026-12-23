@@ -95,6 +95,17 @@
 - 에이전트 정의를 바꾸면 Foundry에 새 버전이 생깁니다(같은 정의는 같은 버전). (P4a)
 - 경보 모델이 `detector_only`: 에이전트 호출이 실패해 탐지기만으로 만든 경보입니다(조사 기록의 `record.error`). (P5a)
 
+## 규칙 저장소·규정 해설
+
+2026-12-22부터 규칙은 Blob WORM `rulesets`(`strul<sfx>`)와 App Configuration `appcs-<sfx>` 포인터에서 읽고([아키텍처](../architecture.md#규칙-저장소2026-12-22)), 심사역 채팅은 걸린 규칙의 해설을 AI Search `policy-manual`에서 찾습니다([ADR-015](../adr/ADR-015-policy-manual-search.md)). 절차는 [deploy](deploy.md#규칙-저장소blob-worm--app-configuration)에 있습니다.
+
+- 정책 엔진이 503 `rules_unavailable`: 첫 적재에 실패했거나 해시가 카탈로그와 다릅니다. 신규 신청은 오케스트레이터가 fail-closed로 `awaiting_officer`에 보냅니다(판정 없음). App Configuration·Blob의 PE·DNS(`privatelink.azconfig.io`·blob)와 앱 관리 ID의 읽기 역할을 확인합니다([deploy](deploy.md#규칙을-읽지-못할-때)). 저장소가 비어 있는데 `RULES_STORE_ENABLED=true`면(teardown 뒤 재생성) 모든 신청이 막히므로 먼저 `ops rules publish`로 두 버전을 게시합니다.
+- 정책 엔진이 400 `unsupported_product_version`: 그 상품 버전의 현행 포인터(`policy:current:<product_version>`)가 없습니다. `ops rules publish <version> --current <product_version>`로 포인터를 만듭니다.
+- `/healthz`의 `rules_stale=true`: 마지막 정상본으로 계속 판정하지만 60초(`RULES_REFRESH_S`) 주기 갱신이 실패하고 있습니다. 같은 연결 확인을 하고, App Configuration Developer SKU는 SLA가 없고 시간당 약 6,000건 요청 한도가 있다는 점을 봅니다([한계](../limitations.md#규칙-저장소)). `rules_source=bundled`면 저장소 스위치가 꺼진 동봉 YAML 모드입니다.
+- `python -m ops rules status`에 `drift`가 있음: 규칙 항목(`version`·`image_sha`·`catalog_sha`)은 App Configuration 카탈로그 해시가 `published.json`과 다르다는 뜻입니다. 해설 항목(`kind: manual`)은 `issue`가 `blob`(WORM 원문 해시가 `published.json`과 다름)·`index_revision`(인덱스 문서의 개정·해시가 다름)·`document_count`(문서 수 ≠ 코드 수 × 3) 중 하나입니다. 저장소를 손으로 고치지 않습니다. 규칙·`blob`은 새 버전(또는 새 해설 개정)으로 다시 게시하고(같은 이름 다른 내용은 WORM이 거부), `index_revision`·`document_count`는 아래처럼 다시 색인합니다.
+- 해설 인덱스 재색인: `python -m ops rules index <version>`은 WORM에 올라간 해설 원문을 다시 읽어 해시를 확인한 뒤 `policy-manual`을 다시 채웁니다(원문을 새로 올리지 않음). 해설 원문 자체를 바꿨으면 `python -m ops rules manual <version>`으로 새 개정(`manual-<version>-r<N>.md`)을 올립니다. 끝나면 `ops rules status`에서 `drift []`와 문서 수(코드 수 × 3)를 확인합니다.
+- 심사역 채팅에 `Policy manual` 인용이 안 나옴: 걸린 사유 코드(`reason_codes`·적용된 대체 코드)가 없는 신청은 검색하지 않는 것이 정상입니다(예: `app-20261219-79cab4`). 코드가 있는데도 없으면 검색·임베딩이 실패해 해설 없이 답한 것입니다(fail-open, 연결 3초·읽기 5초, 재시도 없음). 이 경고 `officer_chat manual_unavailable reason=<type>`는 `agents.officer_chat` 로거로 남는데, App Insights로 내보내는 것은 `console.*` 로거뿐이라 App Insights `traces`에는 없습니다. 컨테이너 콘솔 로그(`ContainerAppConsoleLogs_CL`, `ca-console`)에서 찾습니다. 검색이 성공한 자유 질문만 App Insights `customEvents | where name == "manual_retrieval"`로 남습니다(칩의 id 조회는 남지 않음). AI Search PE·DNS, `id-console`의 Search Index Data Reader 역할, 임베딩 배포 `text-embedding-3-small`을 확인합니다.
+
 ## 콘솔
 
 - 콘솔 URL이 응답하지 않음(연결 시간 초과, 403 아님): App Gateway가 멈춰 있을 가능성이 큽니다. 테넌트 비용 자동화가 매일 밤 멈추고, 2026-12-20부터는 데모 사이에도 멈춰 둡니다. `az network application-gateway show -g <rg> -n <게이트웨이> --query operationalState`가 `Stopped`이면 `python -m ops smoke`를 돌립니다. smoke가 게이트웨이를 시작하고(약 6분) 콘솔 관문까지 확인합니다([deploy](deploy.md#app-gateway-야간-정지)).
