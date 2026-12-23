@@ -172,14 +172,45 @@ def test_cli_status_exit_code_2_on_diff(fake_runner, capsys):
     assert f"journey dbs/lending {COSMOS_WRITE}" in out
 
 
-def test_cli_prune_reports_provision_needed_when_grants_missing(fake_runner, capsys):
+def missing_and_extra():
+    """좁은 할당 하나가 아직 없고 옛 데이터베이스 범위 할당이 남은 상태와, 없는 할당의 출력 줄."""
     by_principal, cosmos_items = live_state()
     removed = cosmos_items.pop()
     cosmos_items.append(cosmos(removed["principalId"], f"{COSMOS}/dbs/lending", COSMOS_WRITE, "old"))
+    worker = next(w for w, p in PRINCIPALS.items() if p == removed["principalId"])
+    container = removed["scope"].rsplit("/", 1)[-1]
+    role = removed["roleDefinitionId"].rsplit("/", 1)[-1]
+    return by_principal, cosmos_items, f"  missing {worker} colls/{container} {role}"
+
+
+@pytest.mark.parametrize("flags", [[], ["--apply"]])
+def test_prune_deletes_nothing_while_grants_are_missing(fake_runner, capsys, flags):
+    by_principal, cosmos_items, missing_line = missing_and_extra()
     fake = build(fake_runner, by_principal, cosmos_items)
-    assert cli.main(["rbac", "workers", "prune", "--apply"], runner=fake) == 2
+    assert cli.main(["rbac", "workers", "prune", *flags], runner=fake) == 2
     out = capsys.readouterr().out
-    assert "지운 할당 1건" in out and "azd provision" in out
+    assert missing_line in out and "azd provision" in out
+    assert deletes(fake) == []
+
+
+def test_prune_function_refuses_apply_while_grants_are_missing(fake_runner):
+    by_principal, cosmos_items, _ = missing_and_extra()
+    fake = build(fake_runner, by_principal, cosmos_items)
+    with pytest.raises(OpsError, match="azd provision"):
+        worker_rbac.prune(fake, apply=True)
+    assert deletes(fake) == []
+
+
+def test_prune_force_deletes_extras_despite_missing(fake_runner, capsys):
+    by_principal, cosmos_items, _ = missing_and_extra()
+    fake = build(fake_runner, by_principal, cosmos_items)
+    assert cli.main(["rbac", "workers", "prune", "--apply", "--force"], runner=fake) == 2
+    assert "지운 할당 1건" in capsys.readouterr().out
+    assert len(deletes(fake)) == 1
+
+    fake = build(fake_runner, by_principal, cosmos_items)
+    assert len(worker_rbac.prune(fake, apply=True, force=True)) == 1
+    assert len(deletes(fake)) == 1
 
 
 @pytest.mark.parametrize("broken", ["empty-principal", "empty-assignment-id", "empty-cosmos-name", "empty-env"])

@@ -97,6 +97,7 @@ def test_deps_key_accepts_bytes_or_loader():
 
 **Interfaces:**
 - Produces: `infra/worker-data-grants.json` 모양(Task 3이 읽는다):
+- 참고: 아래 예시와 테스트 코드의 값은 코드 근거로 고치기 전 것이다. 실제 값은 `infra/worker-data-grants.json`이 기준이다.
 
 ```json
 {
@@ -193,7 +194,7 @@ def test_worker_data_modules_no_longer_map_all_workers():
   - Cosmos 삭제: `az cosmosdb sql role assignment delete -a <acct> -g <rg> --role-assignment-id <name> --yes`
 - CLI 출력:
   - `status`: `missing N, extra M`과 항목별 한 줄(역할 이름, 범위 끝 두 단계, 역할 GUID). 차이가 있으면 종료 코드 2.
-  - `prune`: dry-run이면 "지울 할당 M건(--apply로 실행)", `--apply`면 "지운 할당 M건". 끝나고 missing이 있으면 `azd provision` 안내와 함께 종료 코드 2.
+  - `prune`: dry-run이면 "지울 할당 M건(--apply로 실행)", `--apply`면 "지운 할당 M건". 끝나고 missing이 있으면 `azd provision` 안내와 함께 종료 코드 2. (최종 리뷰에서 변경: missing이 있으면 `--apply`는 삭제를 거부하고 `--force`로만 지운다.)
 
 - [ ] **Step 1: 실패하는 테스트 작성** — 가짜 `Runner`(명령 인자 → JSON 문자열 사전, 호출 기록)로:
   - `test_status_reports_old_database_scope_cosmos_as_extra`: Cosmos 목록에 `…/dbs/lending` 범위 `…0002` 할당이 있고 매트릭스엔 컨테이너 범위만 → extra 1건, 범위가 `/dbs/lending`.
@@ -250,6 +251,7 @@ def test_worker_data_modules_no_longer_map_all_workers():
 - Modify: `docs/runbook/deploy-history.md`(새 항목), 필요하면 `docs/limitations.md`(관찰 결과)
 
 - [ ] **Step 1: 배포** — main에서 기존 런북 순서로 진행한다: 배포 창 열기 → `azd provision` → `python -m ops deploy runtime`(지연 로드 이미지) → 창 닫기. 성공을 확인한다.
+- 참고: 아래 예상 목록보다 `infra/worker-data-grants.json`과 실제 dry-run 결과가 우선한다.
 - [ ] **Step 2: 정리** — `python -m ops rbac workers prune`(dry-run) 목록을 확인한다. 옛 데이터베이스 범위 Cosmos 할당, `stData` Contributor(assess), assemble의 Foundry·Sandbox 할당, assemble·consent·wake의 키 할당이 보여야 한다. 그다음 `--apply`를 실행하고, `python -m ops rbac workers status`가 `missing 0, extra 0`인지 확인한다.
 - [ ] **Step 3: 시나리오** — 시연 장면이 없는 셀러만 쓴다. 각 시나리오의 ID와 결과를 기록한다.
   1. `python -m ops smoke`

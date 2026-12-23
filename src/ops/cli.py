@@ -137,7 +137,9 @@ def build_parser() -> argparse.ArgumentParser:
     workers_actions = workers.add_subparsers(dest="action", required=True)
     workers_actions.add_parser("status", help="없는 할당과 남는 할당 조회(차이가 있으면 종료 코드 2)")
     workers_prune = workers_actions.add_parser("prune", help="남는 할당 목록(기본 dry-run)")
-    workers_prune.add_argument("--apply", action="store_true", help="목록의 할당을 실제로 삭제")
+    workers_prune.add_argument("--apply", action="store_true", help="목록의 할당을 실제로 삭제(missing이 있으면 거부)")
+    workers_prune.add_argument("--force", action="store_true",
+                               help="missing이 있어도 삭제(워커가 403이 될 수 있음. 정상 배포 절차에서는 쓰지 않음)")
     return parser
 
 
@@ -299,7 +301,7 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
         elif args.command == "rbac" and args.action == "status":
             return worker_rbac.run_status(runner, out)
         elif args.command == "rbac":
-            return worker_rbac.run_prune(runner, out, apply=args.apply)
+            return worker_rbac.run_prune(runner, out, apply=args.apply, force=args.force)
     except OpsError as err:
         print(f"오류: {err}", file=sys.stderr)
         return 1

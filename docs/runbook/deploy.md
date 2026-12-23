@@ -80,7 +80,7 @@ Service Bus 이벤트까지 보려면 앞에 `python -m ops resume`을, 비용�
 
 ### 워커 데이터 평면 권한 분리 뒤 정리
 
-2026-12-24부터 워커의 Cosmos·`stData`·`pseudonym-key`·Foundry·Sandbox 권한은 `infra/worker-data-grants.json` 매트릭스를 따릅니다([ADR-014 개정](../adr/ADR-014-servicebus-aca-runtime.md#2026-12-24-개정-워커-데이터-평면-권한-분리)). 증분 배포는 옛 데이터베이스 범위 Cosmos 할당, `stData` 계정의 Contributor, 키·Foundry·Sandbox 할당을 지우지 않으므로 아래 순서로 지웁니다. 역할 할당을 지울 권한(Owner 또는 User Access Administrator)이 필요합니다.
+2026-12-24부터 워커의 Cosmos·`stData`·`pseudonym-key`·Foundry·Sandbox 권한은 `infra/worker-data-grants.json` 매트릭스를 따릅니다([ADR-014 개정](../adr/ADR-014-servicebus-aca-runtime.md#2026-12-24-개정-워커-데이터-평면-권한-분리)). 증분 배포는 옛 데이터베이스 범위 Cosmos 할당, `stData` 계정의 Contributor, 키·Foundry·Sandbox 할당을 지우지 않으므로 아래 순서로 지웁니다. 역할 할당을 지울 권한(Owner 또는 User Access Administrator)이 필요합니다. `ops rbac workers`는 로컬의 `infra/worker-data-grants.json`과 비교하므로, **provision한 것과 같은 main 커밋에서** 실행합니다. 다른 커밋에서 돌리면 배포한 할당이 `extra`로 잡혀 지워질 수 있습니다.
 
 1. Bicep과 새 워커 이미지를 함께 배포합니다. 옛 이미지는 시작할 때 가명 키를 읽으므로, 새 이미지 없이 prune하면 키 권한이 빠지는 워커(`agent-assemble`·`consent`)와 `job-wake`가 시작에 실패합니다.
    ```powershell
@@ -91,7 +91,7 @@ Service Bus 이벤트까지 보려면 앞에 `python -m ops resume`을, 비용�
    ```
 2. `python -m ops rbac workers status`로 **`missing 0`** 을 확인합니다. 이 시점에는 `extra`가 있어 종료 코드 2가 정상입니다.
 3. `python -m ops rbac workers prune`(dry-run) 목록을 검토합니다. 데이터베이스 범위(`dbs/<db>`) Cosmos 할당 6개, `agent-assess`의 Blob Contributor, `agent-assemble`·`consent`·`wake`의 `pseudonym-key`, `agent-assemble`의 Foundry·Sandbox 할당이 보여야 합니다.
-4. `python -m ops rbac workers prune --apply`로 지웁니다. **`missing`이 0이 아니면 `--apply`를 실행하지 않습니다.** 좁은 할당이 없는 채로 넓은 할당을 지우면 워커가 403으로 실패합니다. 먼저 프로비저닝을 다시 해 `missing 0`을 만듭니다.
+4. `python -m ops rbac workers prune --apply`로 지웁니다. **`missing`이 있으면 `--apply`는 아무것도 지우지 않고 없는 할당 목록을 보여 준 뒤 종료 코드 2로 끝납니다.** 좁은 할당이 없는 채로 넓은 할당을 지우면 워커가 403으로 실패하기 때문입니다. 먼저 프로비저닝을 다시 해 `missing 0`을 만듭니다. `--force`는 이 거부를 끄는 비상용 플래그이며, 정상 배포 절차에서는 쓰지 않습니다.
 5. `python -m ops rbac workers status`가 `missing 0, extra 0`(종료 코드 0)인지 확인합니다.
 6. RBAC 전파를 몇 분 기다린 뒤 `python -m ops smoke`와 드문 경로(동의 철회·삭제 증명, 고충 결정, 26주 재생, 사전 번역)를 돌리고 Cosmos·Key Vault·Blob·Foundry 403을 확인합니다. 권한이 없는 컨테이너는 처음 접근할 때만 실패합니다. 빠진 칸이 있으면 매트릭스에 더해 다시 배포합니다.
 

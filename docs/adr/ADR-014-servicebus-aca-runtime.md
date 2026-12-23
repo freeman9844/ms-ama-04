@@ -117,7 +117,7 @@ pause 중에는 버스가 없어도 동의 철회·만료가 멈추면 안 된�
 Service Bus(`workerBusGrants`), Monitoring Metrics Publisher, AcrPull, 워커가 아닌 ID의 권한은 바뀌지 않았다.
 
 - **코드.** 가명 키는 처음 쓸 때 읽는다(`adapters.lazy_pseudonym_key`, `Deps.key()`). 키 권한이 없는 역할은 키를 읽지 않고 시작하며, 키를 읽지 못하면 분류 단계에서 오류를 그대로 올린다(규칙만 분류로 조용히 낮추지 않는다).
-- **옛 할당 정리.** `azd provision`은 증분 배포라 옛 할당을 지우지 않는다. `python -m ops rbac workers status`가 매트릭스와 라이브를 비교하고(차이가 있으면 종료 코드 2), `prune`(기본 dry-run, `--apply`로 삭제)이 워커 ID의 관리 대상 할당 중 매트릭스에 없는 것만 지운다(`src/ops/worker_rbac.py`, 절차는 [배포 런북](../runbook/deploy.md#워커-데이터-평면-권한-분리-뒤-정리)).
+- **옛 할당 정리.** `azd provision`은 증분 배포라 옛 할당을 지우지 않는다. `python -m ops rbac workers status`가 매트릭스와 라이브를 비교하고(차이가 있으면 종료 코드 2), `prune`(기본 dry-run, `--apply`로 삭제)이 워커 ID의 관리 대상 할당 중 매트릭스에 없는 것만 지운다. 매트릭스에 있는 할당이 라이브에 없으면(`missing`) `--apply`는 아무것도 지우지 않고 거부한다(`--force`로만 넘긴다)(`src/ops/worker_rbac.py`, 절차는 [배포 런북](../runbook/deploy.md#워커-데이터-평면-권한-분리-뒤-정리)).
 - **남는 한계.** `stData`는 계정 범위(동적 컨테이너, ABAC 미적용, `eval-reports` 포함), `wake`의 넓은 권한, 공유 Foundry 계정. `agent-assess`는 Blob Reader라 드문 동의 복구의 원천 삭제가 403이 되고 job-wake `sweep_raw_repairs`가 다시 지운다(의도). decision API 허용 목록의 `agent-assess`·`monitoring`은 후속으로 뺄 수 있다(워커 토큰으로 부르는 것은 `journey`의 `_semantic`뿐). `ops pause` 상태의 job-wake 직접 처리 경로는 확인하지 않았다.
 - **상태.** 코드·인프라 테스트까지다. 라이브 provision·prune·시나리오 확인은 아직 하지 않았다([한계](../limitations.md#인증접근)).
 

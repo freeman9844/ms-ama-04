@@ -199,6 +199,15 @@ class _Snapshot:
         scope = "/".join(grant.scope.split("/")[-2:])
         return f"  {label} {self.workers[grant.principal_id]} {scope} {grant.role}"
 
+    def missing_lines(self) -> list[str]:
+        ordered = sorted(self.missing, key=lambda g: (self.workers[g.principal_id], g.scope, g.role))
+        return [self.line("missing", grant) for grant in ordered]
+
+    def refusal(self) -> str:
+        """좁은 할당이 없는 채로 넓은 할당을 지우면 워커가 403이 됩니다."""
+        return (f"필요한 할당 {len(self.missing)}건이 없어 아무것도 지우지 않았습니다. "
+                "먼저 `azd provision`을 실행하세요.")
+
 
 def _snapshot(runner: Runner) -> _Snapshot:
     env = get_env(runner)
@@ -230,10 +239,12 @@ def status(runner: Runner) -> tuple[set[Grant], list[Live]]:
     return snapshot.missing, snapshot.extra
 
 
-def prune(runner: Runner, *, apply: bool) -> list[Live]:
-    """남는 할당 목록을 돌려줍니다. apply=True면 지웁니다."""
+def prune(runner: Runner, *, apply: bool, force: bool = False) -> list[Live]:
+    """남는 할당 목록을 돌려줍니다. apply=True면 지우되, 없는 할당이 있으면 force 없이는 거부합니다."""
     snapshot = _snapshot(runner)
     if apply:
+        if snapshot.missing and not force:
+            raise OpsError(snapshot.refusal())
         _delete(snapshot)
     return snapshot.extra
 
@@ -241,15 +252,20 @@ def prune(runner: Runner, *, apply: bool) -> list[Live]:
 def run_status(runner: Runner, out) -> int:
     snapshot = _snapshot(runner)
     print(f"missing {len(snapshot.missing)}, extra {len(snapshot.extra)}", file=out)
-    for grant in sorted(snapshot.missing, key=lambda g: (snapshot.workers[g.principal_id], g.scope, g.role)):
-        print(snapshot.line("missing", grant), file=out)
+    for line in snapshot.missing_lines():
+        print(line, file=out)
     for item in snapshot.extra:
         print(snapshot.line("extra", item.grant), file=out)
     return 2 if snapshot.missing or snapshot.extra else 0
 
 
-def run_prune(runner: Runner, out, *, apply: bool) -> int:
+def run_prune(runner: Runner, out, *, apply: bool, force: bool = False) -> int:
     snapshot = _snapshot(runner)
+    if apply and snapshot.missing and not force:
+        print(snapshot.refusal(), file=out)
+        for line in snapshot.missing_lines():
+            print(line, file=out)
+        return 2
     if apply:
         _delete(snapshot)
         print(f"지운 할당 {len(snapshot.extra)}건", file=out)
@@ -260,5 +276,7 @@ def run_prune(runner: Runner, out, *, apply: bool) -> int:
     if snapshot.missing:
         print(f"필요한 할당 {len(snapshot.missing)}건이 없습니다. `azd provision`을 실행한 뒤 "
               "`python -m ops rbac workers status`로 확인하세요.", file=out)
+        for line in snapshot.missing_lines():
+            print(line, file=out)
         return 2
     return 0
