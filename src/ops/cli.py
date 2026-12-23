@@ -9,7 +9,7 @@ from typing import Callable
 from agents.sandbox import CODE_RUNTIMES
 from ops import console_access
 from ops import deploy as deploy_module
-from ops import faults, model_compare, opsrun, overload, sandbox_probe, sre_agent
+from ops import faults, model_compare, opsrun, overload, sandbox_probe, sre_agent, worker_rbac
 from ops import rules as rules_module
 from ops.costs import FX_FLAG
 from ops.azcli import OpsError, Runner, subprocess_runner
@@ -131,6 +131,13 @@ def build_parser() -> argparse.ArgumentParser:
     sre_actions.add_parser("check", help="에이전트·커넥터·역할·자동화 점검")
     sre_down = sre_actions.add_parser("down", help="대상 그룹 역할 할당 제거 후 rg-<env>-sre 삭제(과금 중지)")
     sre_down.add_argument("--confirm", required=True, help="삭제할 SRE 리소스 그룹 이름(rg-<env>-sre)")
+    rbac = commands.add_parser("rbac", help="데이터 평면 역할 할당 점검·정리")
+    rbac_targets = rbac.add_subparsers(dest="target", required=True)
+    workers = rbac_targets.add_parser("workers", help="워커 할당을 infra/worker-data-grants.json과 비교")
+    workers_actions = workers.add_subparsers(dest="action", required=True)
+    workers_actions.add_parser("status", help="없는 할당과 남는 할당 조회(차이가 있으면 종료 코드 2)")
+    workers_prune = workers_actions.add_parser("prune", help="남는 할당 목록(기본 dry-run)")
+    workers_prune.add_argument("--apply", action="store_true", help="목록의 할당을 실제로 삭제")
     return parser
 
 
@@ -289,6 +296,10 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
         elif args.command == "sre":
             removed = sre_agent.down(runner, args.confirm)
             print(f"역할 할당 {len(removed)}개를 지우고 {args.confirm}를 삭제했습니다.", file=out)
+        elif args.command == "rbac" and args.action == "status":
+            return worker_rbac.run_status(runner, out)
+        elif args.command == "rbac":
+            return worker_rbac.run_prune(runner, out, apply=args.apply)
     except OpsError as err:
         print(f"오류: {err}", file=sys.stderr)
         return 1
