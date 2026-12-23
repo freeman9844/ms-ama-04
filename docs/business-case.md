@@ -111,7 +111,7 @@ CBO·CRO가 고를 수 있는 길은 넷이다. 숫자는 위 단위 경제와 �
 
 - **버전별 불변 규칙:** 신용 규칙을 앱 이미지가 아니라 Blob WORM 컨테이너(시간 기반 보존 1,825일, 덮어쓰기 거부)에 버전별로 두고, App Configuration 포인터가 상품별 현행 버전을 가리킨다. 판정은 `rules_version`을 남기고 읽은 규칙의 해시를 카탈로그와 대조하며, 규칙을 못 읽으면 판정 없이 심사역에게 보낸다(fail-closed). 바꾸는 길은 PR 머지 뒤 게시 Job 하나다. 라이브 전환 뒤 해시 불일치(drift)는 없었다([ADR-003 개정](adr/ADR-003-deterministic-policy.md#2026-12-22-개정-규칙-저장소-분리), [배포 이력](runbook/deploy-history.md#2026-12-22-규칙-저장소-전환pr-163-9d961ed0)).
 - **인용되는 규정 해설:** 심사역 채팅이 이 신청에 걸린 규칙의 해설(취지·확인 방법·흔한 오신호)만 같은 규칙 버전에서 찾아 `manual.<code>.<section>`으로 인용한다. 검색 범위와 인용 경로는 코드가 정하고 검토 단계가 넣은 경로만 받는다. 해설은 설명일 뿐 판정에 쓰지 않으며, 검색이 실패하면 해설 없이 답한다([ADR-015](adr/ADR-015-policy-manual-search.md), [배포 이력](runbook/deploy-history.md#2026-12-23-규정-해설-하이브리드-검색-배포pr-165-00db5cd6)).
-- **남은 것:** WORM은 아직 unlocked이고 게시 권한은 배포 권한과 같다. App Configuration은 SLA 없는 Developer SKU다. 해설 검색 품질은 재지 않았고 해설은 영어뿐이다([한계](limitations.md#규칙-저장소), [규정 해설 검색](limitations.md#규정-해설-검색)). 해설 색인은 기존 AI Search Basic(월 약 $74, [비용 모델](cost-model.md#월-고정비))을 함께 쓰며, App Configuration과 임베딩 호출 비용은 비용 모델에 아직 따로 잡지 않았다.
+- **남은 것:** WORM은 아직 unlocked이고 게시 권한은 배포 권한과 같다. App Configuration은 SLA 없는 Developer SKU다. 해설 검색 품질은 재지 않았고 해설은 영어뿐이다([한계](limitations.md#규칙-저장소), [규정 해설 검색](limitations.md#규정-해설-검색)). 해설 색인은 기존 AI Search Basic(월 약 $74, [비용 모델](cost-model.md#월-고정비))을 함께 쓴다. App Configuration Developer는 월 약 $3.6이고 임베딩 호출은 질문당 무시할 수준이다(둘 다 계산값, [비용 모델](cost-model.md#계산식)). 아직 측정 고정비에는 들어 있지 않다.
 
 ## 세 주체의 가치(제언)
 
