@@ -102,7 +102,7 @@ CBO·CRO가 고를 수 있는 길은 넷이다. 숫자는 위 단위 경제와 �
 
 **D의 통제 보강(2026-12-20 반영, CRO 관점).** D의 "주요 위험" 중 인프라 쪽 통제를 2026-12-20에 다음과 같이 좁혔다. 이 항목들은 통제 범위를 줄인 것이고, 규제 검토나 운영 인증을 대신하지 않는다.
 
-- **역할별 관리 ID·엔터티 범위 권한:** 공용 워커 ID 하나를 워커 역할별 ID 5개와 `id-wake`로 나누고, Service Bus 권한을 네임스페이스에서 각 역할이 받고 보내는 큐·토픽·구독 범위로 옮겼다(사용자 할당 관리 ID 15개). 예를 들어 탈취된 평가 워커는 동의 큐에 메시지를 넣을 수 없다. 다만 Cosmos·Blob·Foundry 권한은 여섯 ID가 같아 데이터 평면 분리는 아니다([위협 모델 E2](security/threat-model.md), [배포 이력](runbook/deploy-history.md#2026-12-20-워커-역할별-관리-id엔터티-범위-service-bus-rbac-배포pr-141142-7f7df3d)).
+- **역할별 관리 ID·엔터티 범위 권한:** 공용 워커 ID 하나를 워커 역할별 ID 5개와 `id-wake`로 나누고, Service Bus 권한을 네임스페이스에서 각 역할이 받고 보내는 큐·토픽·구독 범위로 옮겼다(사용자 할당 관리 ID 15개). 예를 들어 탈취된 평가 워커는 동의 큐에 메시지를 넣을 수 없다. Cosmos·Blob·Foundry 등 데이터 평면 권한은 그때 여섯 ID가 같았고, 2026-12-24에 코드에서 역할별로 나눴으나 라이브 반영·확인 전이다([위협 모델 E2](security/threat-model.md), [배포 이력](runbook/deploy-history.md#2026-12-20-워커-역할별-관리-id엔터티-범위-service-bus-rbac-배포pr-141142-7f7df3d)).
 - **콘솔 접근:** 로그인 폼에 이중 제출 CSRF 토큰을 두고 로그아웃을 POST로만 받는다. App Gateway가 `X-Forwarded-For`를 게이트웨이가 본 주소로 덮어써 요청이 이 머리글을 위조해 클라이언트별 로그인 실패 제한을 피할 수 없게 했고, 게이트웨이 ID의 Key Vault 권한을 인증서 비밀 하나로 줄였다. 데모 로그인은 여전히 공유 비밀번호일 뿐 사용자 인증이 아니다([ADR-007](adr/ADR-007-demo-auth-mode.md), [위협 모델 S1·I5](security/threat-model.md), [배포 이력](runbook/deploy-history.md#2026-12-20-콘솔-csrf조회-상한app-gateway-인증서-범위-축소-배포pr-146-58fae80a)).
 - **결과 기록 무결성:** 30분을 넘겨 작업을 넘겨준 이전 워커가 늦게 끝나도 교대 워커가 먼저 남긴 에이전트 단계 결과를 덮어쓰지 않는다(`src/orchestrator/journey/agent_steps.py`의 `_record`, `tests/orchestrator/test_agent_steps.py`, [배포 이력](runbook/deploy-history.md#2026-12-20-에이전트-단계-결과-선기록-유지원천-오류-본문-제거-배포pr-148-22477734)).
 - **비용 정의:** 사용량 비례 미터를 고정비에서 빼 AI 부대비용으로 따로 보고한다. 월 1,000건 기술비는 옛 정의 $1.50에서 $1.83이 됐다([위 단위 경제](#단위-경제건당-usd-6000-대출)).

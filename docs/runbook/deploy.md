@@ -78,6 +78,23 @@ Service Bus 이벤트까지 보려면 앞에 `python -m ops resume`을, 비용�
    ```
 3. 다시 `python -m ops smoke`로 확인합니다.
 
+### 워커 데이터 평면 권한 분리 뒤 정리
+
+2026-12-24부터 워커의 Cosmos·`stData`·`pseudonym-key`·Foundry·Sandbox 권한은 `infra/worker-data-grants.json` 매트릭스를 따릅니다([ADR-014 개정](../adr/ADR-014-servicebus-aca-runtime.md#2026-12-24-개정-워커-데이터-평면-권한-분리)). 증분 배포는 옛 데이터베이스 범위 Cosmos 할당, `stData` 계정의 Contributor, 키·Foundry·Sandbox 할당을 지우지 않으므로 아래 순서로 지웁니다. 역할 할당을 지울 권한(Owner 또는 User Access Administrator)이 필요합니다. `ops rbac workers`는 로컬의 `infra/worker-data-grants.json`과 비교하므로, **provision한 것과 같은 main 커밋에서** 실행합니다. 다른 커밋에서 돌리면 배포한 할당이 `extra`로 잡혀 지워질 수 있습니다.
+
+1. Bicep과 새 워커 이미지를 함께 배포합니다. 옛 이미지는 시작할 때 가명 키를 읽으므로, 새 이미지 없이 prune하면 키 권한이 빠지는 워커(`agent-assemble`·`consent`)와 `job-wake`가 시작에 실패합니다.
+   ```powershell
+   python -m ops window open --acr
+   python -m ops deploy runtime --provision
+   python -m ops window close
+   python -m ops smoke
+   ```
+2. `python -m ops rbac workers status`로 **`missing 0`** 을 확인합니다. 이 시점에는 `extra`가 있어 종료 코드 2가 정상입니다.
+3. `python -m ops rbac workers prune`(dry-run) 목록을 검토합니다. 데이터베이스 범위(`dbs/<db>`) Cosmos 할당 6개, `agent-assess`의 Blob Contributor, `agent-assemble`·`consent`·`wake`의 `pseudonym-key`, `agent-assemble`의 Foundry·Sandbox 할당이 보여야 합니다.
+4. `python -m ops rbac workers prune --apply`로 지웁니다. **`missing`이 있으면 `--apply`는 아무것도 지우지 않고 없는 할당 목록을 보여 준 뒤 종료 코드 2로 끝납니다.** 좁은 할당이 없는 채로 넓은 할당을 지우면 워커가 403으로 실패하기 때문입니다. 먼저 프로비저닝을 다시 해 `missing 0`을 만듭니다. `--force`는 이 거부를 끄는 비상용 플래그이며, 정상 배포 절차에서는 쓰지 않습니다.
+5. `python -m ops rbac workers status`가 `missing 0, extra 0`(종료 코드 0)인지 확인합니다.
+6. RBAC 전파를 몇 분 기다린 뒤 `python -m ops smoke`와 드문 경로(동의 철회·삭제 증명, 고충 결정, 26주 재생, 사전 번역)를 돌리고 Cosmos·Key Vault·Blob·Foundry 403을 확인합니다. 권한이 없는 컨테이너는 처음 접근할 때만 실패합니다. 빠진 칸이 있으면 매트릭스에 더해 다시 배포합니다.
+
 ## AI 게이트웨이 켜기/끄기
 
 모든 LLM 호출을 APIM AI 게이트웨이로 보낼지는 azd 환경 값 `AI_GATEWAY_ROUTING`이 정합니다([ADR-010](../adr/ADR-010-ai-gateway.md)). 에이전트별 연결(`gw-*`)·TPM·Foundry 연결은 Bicep이 선언하고, 앱 설정 `AI_GATEWAY`·`AI_GATEWAY_URL`이 라우팅을 켭니다.
@@ -181,7 +198,7 @@ python -m ops smoke                # 34/34, servicebus 점검 포함
 
 - Bicep(KEDA 규칙·`maxReplicas` 등)을 바꿨다면 `--provision`을 붙입니다. 첫 프로비저닝에서 워커는 자리표시 이미지로 만들어지므로 처음 한 번은 프로비저닝이 같이 돕니다.
 - 워커 설정(`TRANSLATION_TARGETS`, `ANALYST_CODE_RUNTIME` 등)은 `infra/resources.bicep`이 선언하므로 Bicep을 고친 뒤 `--provision`으로 반영합니다. 분석가 계산 런타임은 `foundry`로 고정이고, `sandbox`는 평가 Job에서 `python -m ops eval --code-runtime sandbox`로 비교할 때만 씁니다.
-- 워커 5개와 `job-wake`는 역할별 관리 ID(`id-wk-journey`·`id-wk-assemble`·`id-wk-assess`·`id-wk-consent`·`id-wk-monitoring`·`id-wake`, `infra/modules/identities.bicep`)를 쓰고, Service Bus 권한은 네임스페이스가 아니라 쓰는 큐·토픽·구독에만 있습니다(`infra/resources.bicep`의 `workerBusGrants`, 2026-12-20). 코드에 새 발행 대상(큐·토픽)이나 수신 엔터티를 더하면 `workerBusGrants`에도 넣고 `--provision`으로 배포합니다. 빠뜨리면 그 워커의 해당 송수신만 Service Bus 권한 오류로 실패합니다. 수신 쪽은 `src/runtime/worker.py`의 `ROLES`와 맞는지 `tests/infra/test_workers.py`가 확인합니다. 라이브 사용자 할당 관리 ID는 14개이고(SRE Agent ID 제외, 2026-12-22 규칙 저장소 배포 뒤에는 `id-rules`가 더해져 15개), 네임스페이스 범위 권한은 Sender 4개(`id-apps`·`id-smoke`·`id-console`·`id-ops`)와 자동 확장용 Owner 1개(`id-keda`)뿐입니다.
+- 워커 5개와 `job-wake`는 역할별 관리 ID(`id-wk-journey`·`id-wk-assemble`·`id-wk-assess`·`id-wk-consent`·`id-wk-monitoring`·`id-wake`, `infra/modules/identities.bicep`)를 쓰고, Service Bus 권한은 네임스페이스가 아니라 쓰는 큐·토픽·구독에만 있습니다(`infra/resources.bicep`의 `workerBusGrants`, 2026-12-20). 코드에 새 발행 대상(큐·토픽)이나 수신 엔터티를 더하면 `workerBusGrants`에도 넣고 `--provision`으로 배포합니다. 빠뜨리면 그 워커의 해당 송수신만 Service Bus 권한 오류로 실패합니다. 수신 쪽은 `src/runtime/worker.py`의 `ROLES`와 맞는지 `tests/infra/test_workers.py`가 확인합니다. 라이브 사용자 할당 관리 ID는 14개이고(SRE Agent ID 제외, 2026-12-22 규칙 저장소 배포 뒤에는 `id-rules`가 더해져 15개), 네임스페이스 범위 권한은 Sender 4개(`id-apps`·`id-smoke`·`id-console`·`id-ops`)와 자동 확장용 Owner 1개(`id-keda`)뿐입니다. 데이터 평면 권한은 `infra/worker-data-grants.json` 매트릭스로 줍니다(2026-12-24, [정리 절차](#워커-데이터-평면-권한-분리-뒤-정리)). 워커 코드가 새 컨테이너·권한을 쓰면 매트릭스에도 넣고 `--provision`으로 배포합니다.
 
 ### 전환(cutover) — 한 번만, 2026-12-19 완료
 

@@ -4,7 +4,8 @@ param names object
 param location string
 param tags object
 
-// Service Bus 워커는 역할마다 ID를 따로 둡니다. 데이터 권한은 같고, Service Bus 권한만 역할이 쓰는 큐·토픽·구독으로 좁힙니다.
+// Service Bus 워커는 역할마다 ID를 따로 둡니다. 데이터 권한은 ../worker-data-grants.json 매트릭스로, Service Bus 권한은
+// 역할이 쓰는 큐·토픽·구독으로 좁힙니다.
 resource wkJourney 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   name: names.wkJourney
   location: location
