@@ -126,7 +126,7 @@ az network application-gateway waf-policy custom-rule match-condition add `
 
 ### 콘솔: 테스트 기간에 IP 규칙 끄기
 
-IP가 자주 바뀌는 테스트 기간에는 IP 규칙 대신 데모 로그인 비밀번호로 콘솔 진입을 막을 수 있습니다([ADR-011](../adr/ADR-011-appgw-waf-entry.md)의 "테스트 기간 예외"). 관리 규칙(OWASP DRS 2.1, Prevention)은 그대로입니다. 콘솔이 데모 모드(`CONSOLE_AUTH_ENABLED=false`)일 때만 씁니다.
+IP가 자주 바뀌는 테스트 기간에는 IP 규칙 대신 데모 로그인 비밀번호로 콘솔 진입을 막을 수 있습니다([ADR-011](../adr/ADR-011-appgw-waf-entry.md)의 "테스트 기간 예외"). 관리 규칙(DRS 2.2·Bot Manager 1.1·HTTP DDoS 1.0, Prevention)은 그대로입니다. 콘솔이 데모 모드(`CONSOLE_AUTH_ENABLED=false`)일 때만 씁니다.
 
 | 명령 | 하는 일 |
 |------|---------|

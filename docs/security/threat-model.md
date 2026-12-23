@@ -18,7 +18,7 @@
 
 ## 신뢰 경계
 
-인터넷(운영자 공인 IP 1개만 허용) → Application Gateway WAF v2(Prevention, OWASP DRS 2.1, 운영자 IP 규칙 fail-closed) → 내부 콘솔(`cae-int`의 `ca-console`) → VNet 내부(Service Bus 워커·Private Endpoint 리소스) → Foundry(Global Standard 추론, 처리 리전 비보장, [ADR-002](../adr/ADR-002-model-deployment.md)) 순으로 신뢰 경계가 놓인다.
+인터넷(운영자 공인 IP 1개만 허용) → Application Gateway WAF v2(Prevention, DRS 2.2·Bot Manager 1.1·HTTP DDoS 1.0, 운영자 IP 규칙 fail-closed) → 내부 콘솔(`cae-int`의 `ca-console`) → VNet 내부(Service Bus 워커·Private Endpoint 리소스) → Foundry(Global Standard 추론, 처리 리전 비보장, [ADR-002](../adr/ADR-002-model-deployment.md)) 순으로 신뢰 경계가 놓인다.
 
 ```mermaid
 flowchart TB
@@ -26,7 +26,7 @@ flowchart TB
     OP["운영자 PC\n공인 IP(/32, CONSOLE_IP)"]
   end
   subgraph WEB["경계: 진입 (App Gateway WAF v2, snet-appgw)"]
-    AGW["WAF 정책\nPrevention·DRS 2.1·운영자 IP만"]
+    AGW["WAF 정책\nPrevention·DRS 2.2·봇·HTTP DDoS·운영자 IP만"]
   end
   subgraph VNET["경계: VNet 내부 (무키·Private Endpoint)"]
     CONSOLE["콘솔 ca-console\n(cae-int, 데모는 Easy Auth 꺼짐)"]
@@ -94,7 +94,7 @@ flowchart TB
 | I5 | Information Disclosure | 게이트웨이 인증서 개인 키(PFX) 노출 | Key Vault 비밀 `appgw-console` | PFX는 메모리에서만 만들고 제어면 ARM PUT으로 Key Vault에 쓴다(데이터 평면은 공용 접근 차단). 요청 본문 임시 파일은 바로 지운다. Bicep 파라미터·배포 기록에 PFX를 싣지 않는다. 게이트웨이 사용자 할당 ID는 비밀 `appgw-console` 범위의 Key Vault Secrets User만 가진다(2026-12-20, 이전 vault 범위 할당은 삭제) | `src/ops/appgw_cert.py`, `infra/modules/appgw.bicep`, `infra/resources.bicep:240-248`, `tests/infra/test_platform.py`, `tests/infra/test_appgw.py:158`, [ADR-011](../adr/ADR-011-appgw-waf-entry.md) | 구현 |
 | I6 | Information Disclosure | 추적 전파로 한 추적 안에 여러 역할의 텔레메트리가 이어져, App Insights 읽기 권한자가 신청 하나의 흐름을 서비스 전체에 걸쳐 상관할 수 있음 | App Insights | 워커는 받은 메시지의 `traceparent`(없으면 `Diagnostic-Id`)를 부모로 `ServiceBus.process` 스팬을 연다(2026-12-20). 스팬 속성은 엔터티·메시지 ID·전달 횟수·결과뿐이고 본문은 싣지 않으며, 로그·오류는 I2의 `safe_detail`·가명 원칙을 따른다. 배포 뒤 1시간 동안 한 추적이 워커 4종·Mock API·정책 엔진·APIM·Foundry까지 8개 역할에 이어졌다. `job-wake` 재전송은 새 추적으로 시작한다. 읽기 범위는 Log Analytics·App Insights 접근 권한으로 묶는다 | `src/runtime/worker.py:187-215`, `tests/runtime/test_worker.py:186`, `tests/runtime/test_worker.py:202`, `infra/modules/ops-workbook.json`, `docs/runbook/deploy-history.md` 2026-12-20 워커 역할별 관리 ID 절 | 검증 |
 | D1 | Denial of Service | Policy Engine 장애가 심사 전체로 전파 | 오케스트레이터 | 서킷 브레이커가 `circuit_open`을 올리고 fail-closed로 자동 승인 없음(심사역 예외 승인만 가능) | `src/orchestrator/journey/adapters.py:153`, `src/orchestrator/journey/graph.py:448`, `tests/orchestrator/test_circuit.py:62` | 검증 |
-| D2 | Denial of Service | 공개 진입점 폭주·L7 공격 | Foundry·콘솔 | Foundry 계정 공개 접근은 배포 창에만, 그 외 Deny 기본값. 콘솔은 WAF(Prevention, OWASP DRS 2.1)와 운영자 IP 규칙이 앞단에서 막고, 진입·WAF 로그(`AGWAccessLogs`, `AGWFirewallLogs`)를 Log Analytics에 남긴다 | `infra/modules/foundry/account.bicep:31-35`, `infra/modules/appgw.bicep`, `tests/infra/test_appgw.py` | 구현 |
+| D2 | Denial of Service | 공개 진입점 폭주·L7 공격 | Foundry·콘솔 | Foundry 계정 공개 접근은 배포 창에만, 그 외 Deny 기본값. 콘솔은 WAF(Prevention, DRS 2.2·Bot Manager 1.1)와 운영자 IP 규칙이 앞단에서 막고, L7 폭주는 HTTP DDoS 1.0(Preview, 2026-12-23, 학습 기준선을 넘은 IP를 15분 차단)이 사용자 지정 규칙보다 먼저 막는다. 진입·WAF 로그(`AGWAccessLogs`, `AGWFirewallLogs`)를 Log Analytics에 남긴다 | `infra/modules/foundry/account.bicep:31-35`, `infra/modules/appgw.bicep`, `tests/infra/test_appgw.py` | 구현 |
 | D3 | Denial of Service | WAF 오탐이 정당한 콘솔 요청을 막음 | 게이트웨이 WAF | 방화벽 로그로 차단 규칙을 확인한 뒤 해당 규칙만 정책에서 제외한다. 현재는 오탐 조정을 하지 않았다([ADR-011](../adr/ADR-011-appgw-waf-entry.md) 재검토 조건) | `infra/modules/appgw.bicep` | 부분 완화 |
 | D4 | Denial of Service | 콘솔 조회가 컨테이너 전체를 읽어 Cosmos RU·응답 지연이 신청 수에 비례해 커짐 | 콘솔 Cosmos 조회 | 홈 상태 집계는 최근 5,000건(`STATUS_LIMIT`), 신청인별 신청·동의·이의 조회는 100건(`APPLICANT_LIMIT`)으로 `TOP @limit`을 건다. 홈 집계가 상한에 닿으면 화면이 "최근 N건 기준"이라고 밝힌다(2026-12-20) | `src/console/adapters.py:58`, `src/console/route_context.py:40`, `tests/console/test_adapters.py:78`, `tests/console/test_app.py:143` | 검증 |
 | E1 | Elevation of Privilege | 고정 역할로 권한 획득 | 콘솔 역할 | 운영은 Entra 앱 역할(`CreditOfficer`·`CreditManager`·`Auditor`), 데모는 WAF 운영자 IP 규칙과 공유 데모 비밀번호만으로 `CreditOfficer` 고정 | `src/console/adapters.py:399-412`, [ADR-007](../adr/ADR-007-demo-auth-mode.md) | 데모 완화 |
@@ -190,7 +190,7 @@ flowchart TB
 - **텔레메트리 상관 범위:** 추적 전파 뒤 한 신청의 스팬이 워커·Mock API·정책 엔진·APIM·Foundry에 걸쳐 한 추적으로 이어진다(I6). 스팬에는 본문을 싣지 않지만, App Insights 읽기 권한자는 신청 ID·시각·호출 순서를 서비스 전체에서 상관할 수 있다. Foundry 트레이스의 프롬프트 잔존(아래)은 그대로다.
 - **App Gateway 정지:** 테넌트 비용 자동화가 매일 밤 App Gateway를 멈추고, 데모 사이 대기 비용을 줄이려고 운영자가 멈춰 두기도 한다. 그동안 콘솔에 닿을 수 없고, `ops smoke`가 콘솔 관문을 보기 전에 다시 시작한다(`src/ops/console_access.py` `ensure_gateway_running`). 보안 통제가 아니라 가용성 제약이다.
 - **자체 서명 인증서:** 브라우저 경고가 뜨고, 운영 전환 시 공인 CA 인증서로 바꿔야 한다. 인증서 개인 키는 Key Vault 비밀로만 있다([ADR-011](../adr/ADR-011-appgw-waf-entry.md)).
-- **WAF 오탐 조정 최소:** DRS 2.1 제외는 심사역 채팅 본문 인자(`question`, `history.*`)와 영문 화면 번역 본문(`texts`)의 942430 하나다. 이 값들은 SQL에 쓰이지 않는 자연어로 모델에만 간다. 다른 오탐이 생기면 방화벽 로그로 규칙을 찾아 해당 규칙만 제외한다.
+- **WAF 오탐 조정 최소:** DRS 2.2 제외는 심사역 채팅 본문 인자(`question`, `history.*`)와 영문 화면 번역 본문(`texts`)의 942430과 그 대체 규칙 99031005뿐이다(둘 다 PL2라 기본으로 꺼져 있고, PL2를 켤 때를 대비한 제외다). 이 값들은 SQL에 쓰이지 않는 자연어로 모델에만 간다. 다른 오탐이 생기면 방화벽 로그로 규칙을 찾아 해당 규칙만 제외한다.
 - **번역 모델 입력·토큰 지도 범위(2026-11-15):** 영문 화면 번역은 사전 번역(오케스트레이터)과 즉시 번역(콘솔) 모두 가명처리한 문구만 모델로 보낸다. 사전 번역은 원천을 읽다 예외가 나면 그 owner를 번역하지 않고(패턴 마스킹으로 대신하지 않음), 원천이 없을 때(동의 삭제)만 패턴 마스킹(사업자번호·전화번호·계좌번호)으로 대신해 그때는 평문 상호·이름이 가려지지 않을 수 있고, 그런 프롬프트는 Foundry `genAIContent` 트레이스에도 평문 이름을 남긴다(아래 "Foundry 트레이스 잔존" 참고). 즉시 번역 `/i18n/translate`는 받은 문구를 패턴 마스킹으로 다시 가린다. 번역문에서 토큰이 빠지거나 바뀌면 버린다. 콘솔이 페이지에 싣는 토큰 지도(`script.mt-tokens`)는 그 사용자가 같은 페이지에서 한국어 화면으로 이미 평문으로 본 값만 담고(마스킹으로 새로 생긴 토큰), 번역 대기 문구에 해당하는 것만 넣는다. 감사자 화면은 토큰이 원래 토큰이라 지도에 없고 영어 화면에서도 토큰으로 남는다. `translations`는 원문 없이 마스킹 문구의 해시·영문(가명 토큰 포함)만 저장한다. 번역 로그에는 개수·글자 수·토큰 수·예외 종류만 남는다.
 - **Foundry 트레이스 잔존:** 대화는 삭제하지만 트레이스(`genAIContent`)에는 프롬프트·응답이 남아, 입력이 가명화 값뿐이라는 원칙에 기댄다(`docs/runbook/deploy-history.md:609`).
 - **사람이 입력한 문구의 저장 형태:** 차주의 이의 내용과 심사역의 결정·재조정·제안 결정·플랜 변경 사유는 입력한 그대로 Cosmos에 저장된다. 감사자 화면(신청 상세·이의제기·대출 관리)은 렌더링할 때 원천 자료로 가명처리하고, 원천이 없거나(동의 삭제) 읽지 못하면 문구를 보이지 않고 안내만 표시한다(`src/console/views.py` `entered_text_for_display`). 저장 시점에 가명처리하지 않으므로, 데이터 저장소에 직접 접근하면 평문을 볼 수 있다.

@@ -1,7 +1,7 @@
 """콘솔 WAF 운영자 IP 규칙 켜고 끄기(ADR-011). 테스트 기간에는 IP 규칙 대신 데모 비밀번호로 진입을 막습니다.
 
 끌 때는 규칙 상태만 az로 바꾸고(수 초), 켤 때는 허용 IP까지 Bicep으로 다시 맞춥니다(프로비저닝 1회).
-관리 규칙(OWASP DRS 2.1, Prevention)은 어느 쪽이든 그대로입니다.
+관리 규칙(DRS 2.2·Bot Manager 1.1·HTTP DDoS 1.0, Prevention)은 어느 쪽이든 그대로입니다.
 """
 from __future__ import annotations
 
