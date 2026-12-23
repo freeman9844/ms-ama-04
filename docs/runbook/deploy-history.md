@@ -1866,3 +1866,20 @@ python -m ops smoke
   - 정지 상태였던 App Gateway를 시작했습니다. `app-20261219-036e08`(vitamin-27, R107·R108·R112)에 "What should I verify for R108?" → `manual.R108.verify`·`manual.R108.purpose` 인용. App Insights `manual_retrieval`: `usd-v2-R108-purpose,usd-v2-R108-false_signals,usd-v2-R108-verify`, 562ms.
   - 걸린 코드가 없는 신청(`app-20261219-79cab4`)은 설계대로 검색하지 않고 규칙 목록만 인용합니다.
 - **끝 상태:** 창 닫힘. 확인 뒤 대기 비용을 줄이려고 App Gateway `agw-amalend`를 다시 정지했습니다(`Stopped`).
+
+## 2026-12-23 WAF 관리 규칙 세트 추가(Bot Manager·HTTP DDoS)
+
+포털에서 `waf-amalend`에 관리 규칙 세트를 추가했고, 같은 구성을 Bicep에 반영했습니다([ADR-011 개정](../adr/ADR-011-appgw-waf-entry.md#2026-12-23-개정-관리-규칙-세트-추가)).
+
+- **포털 변경(운영자):**
+  - `Microsoft_BotManagerRuleSet` 1.1, `Microsoft_HTTPDDoSRuleSet` 1.0(Preview)을 켰습니다. 둘 다 규칙 재정의는 없습니다.
+  - 기본 규칙도 `Microsoft_DefaultRuleSet` 2.1에서 2.2로 바뀌었습니다.
+- **어긋남:**
+  - Bicep은 DRS 2.1 하나뿐이라 다음 프로비저닝이 위 변경을 되돌릴 상태였습니다.
+  - 채팅·번역 본문 예외 3개(`question`, `history.`, `texts`)는 DRS 2.1을 가리켜 효과가 없었습니다. DRS 2.2에서는 942430이 PL2라 기본으로 꺼져 있어 오탐은 다시 나지 않습니다.
+- **맞춘 것:**
+  - `infra/modules/appgw.bicep`에 세 규칙 세트를 넣고, 예외를 DRS 2.2의 942430(SQLI)과 대체 규칙 99031005(MS-ThreatIntel-SQLI)로 옮겼습니다.
+  - 라이브 정책의 예외도 같은 값으로 바꿨습니다(ARM PUT, `Succeeded`). 운영자 IP 규칙 `allowOperatorOnly`는 테스트 기간 설정 그대로 `Disabled`입니다.
+- **끝 상태:**
+  - 게이트웨이는 `Stopped`라 트래픽 확인은 하지 않았습니다.
+  - 다음 `ops smoke` 때 `AGWFirewallLogs`에서 Bot Manager·HTTP DDoS 기록과 콘솔 403 여부를 확인합니다.

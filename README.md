@@ -118,7 +118,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | P9 | 고객 신청 채널·재생 정지/재개·심사 화면 개선 | [Spec](docs/superpowers/specs/2026-11-04-p9-customer-intake-and-officer-ux-design.md) · [Plan](docs/superpowers/plans/2026-11-04-p9-customer-intake-and-officer-ux.md) |
 | AI 게이트웨이 | 모든 LLM 호출을 APIM으로(에이전트별 TPM·Prompt Shields·토큰 지표) | [Spec](docs/superpowers/specs/2026-11-05-ai-gateway-apim-design.md) · [Plan](docs/superpowers/plans/2026-11-05-ai-gateway-apim.md) |
 | 결정 반영 단축 | 심사역 결정 반영 약 11초 → 2.6초(큐 폴링 2초·always ready) | [기록](docs/runbook/deploy-history.md#2026-11-05-심사역-결정-반영-지연-단축) |
-| App Gateway WAF | 콘솔 단일 진입점 App Gateway WAF v2(DRS 2.1, 운영자 IP), `cae-web` 제거 | [Spec](docs/superpowers/specs/2026-11-06-appgw-waf-design.md) · [Plan](docs/superpowers/plans/2026-11-06-appgw-waf.md) |
+| App Gateway WAF | 콘솔 단일 진입점 App Gateway WAF v2(DRS 2.1 → 2026-12-23 DRS 2.2·Bot Manager 1.1·HTTP DDoS 1.0, 운영자 IP), `cae-web` 제거 | [Spec](docs/superpowers/specs/2026-11-06-appgw-waf-design.md) · [Plan](docs/superpowers/plans/2026-11-06-appgw-waf.md) |
 | 상환·추심 | 상환 일정·연체 추심 흐름 | [Spec](docs/superpowers/specs/2026-11-07-repayment-collections-design.md) · [Plan](docs/superpowers/plans/2026-11-07-repayment-collections.md) |
 | 심사 도우미 | 심사역 채팅, 정책 결정 설명 | [Spec](docs/superpowers/specs/2026-11-08-officer-chat-design.md) · [Plan](docs/superpowers/plans/2026-11-08-officer-chat.md) · [정책 설명 Spec](docs/superpowers/specs/2026-11-09-officer-chat-policy-explain-design.md) |
 | 정산 원장 | 정산 원장 대사·정책 v3, 정산 인사이트와 심사역 확인 항목 | [Spec](docs/superpowers/specs/2026-11-08-settlement-ledger-policy-v3-design.md) · [인사이트 Spec](docs/superpowers/specs/2026-11-10-settlement-insights-officer-checks-design.md) |

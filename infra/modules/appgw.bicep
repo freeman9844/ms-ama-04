@@ -1,4 +1,4 @@
-// 콘솔 진입점: 공용 IP → Application Gateway WAF v2(Prevention, OWASP DRS 2.1, 운영자 IP만) → 내부 ACA 콘솔(HTTPS).
+// 콘솔 진입점: 공용 IP → Application Gateway WAF v2(Prevention, DRS 2.2·Bot Manager 1.1·HTTP DDoS 1.0, 운영자 IP만) → 내부 ACA 콘솔(HTTPS).
 // 인증서 비밀 ID가 없으면(첫 프로비저닝) 공용 IP만 만듭니다. ops가 그 DNS 이름으로 인증서를 Key Vault에 쓴 뒤 다시 프로비저닝합니다.
 param name string
 param policyName string
@@ -32,6 +32,18 @@ resource pip 'Microsoft.Network/publicIPAddresses@2024-05-01' = {
   }
 }
 
+// 자연어 인자에서 뺄 DRS 2.2 규칙: SQL 특수문자 개수 942430과 그 대체 규칙 99031005.
+var chatTextExclusion = [
+  {
+    ruleSetType: 'Microsoft_DefaultRuleSet'
+    ruleSetVersion: '2.2'
+    ruleGroups: [
+      { ruleGroupName: 'SQLI', rules: [ { ruleId: '942430' } ] }
+      { ruleGroupName: 'MS-ThreatIntel-SQLI', rules: [ { ruleId: '99031005' } ] }
+    ]
+  }
+]
+
 resource policy 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies@2024-05-01' = if (deployGateway) {
   name: policyName
   location: location
@@ -61,28 +73,34 @@ resource policy 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolic
       }
     ]
     managedRules: {
-      managedRuleSets: [ { ruleSetType: 'Microsoft_DefaultRuleSet', ruleSetVersion: '2.1' } ]
+      // HTTP DDoS 1.0은 Preview입니다. 24시간 학습 뒤 동작하고 IP 예외를 둘 수 없습니다(2026-12-23 포털에서 켠 것을 반영).
+      managedRuleSets: [
+        { ruleSetType: 'Microsoft_DefaultRuleSet', ruleSetVersion: '2.2' }
+        { ruleSetType: 'Microsoft_BotManagerRuleSet', ruleSetVersion: '1.1' }
+        { ruleSetType: 'Microsoft_HTTPDDoSRuleSet', ruleSetVersion: '1.0' }
+      ]
       // 심사역 채팅 본문(question, history.*)은 SQL에 쓰이지 않는 자연어·LLM 답변이라
       // 괄호 출처 표기만으로 942430(특수문자 개수)이 누적 매칭됩니다. 이 인자에서만 그 규칙을 뺍니다.
+      // DRS 2.2에서는 942430과 대체 규칙 99031005가 PL2라 기본으로 꺼져 있지만, PL2를 켜도 오탐이 없도록 둘 다 뺍니다.
       exclusions: [
         {
           matchVariable: 'RequestArgNames'
           selectorMatchOperator: 'Equals'
           selector: 'question'
-          exclusionManagedRuleSets: [ { ruleSetType: 'Microsoft_DefaultRuleSet', ruleSetVersion: '2.1', ruleGroups: [ { ruleGroupName: 'SQLI', rules: [ { ruleId: '942430' } ] } ] } ]
+          exclusionManagedRuleSets: chatTextExclusion
         }
         {
           matchVariable: 'RequestArgNames'
           selectorMatchOperator: 'StartsWith'
           selector: 'history.'
-          exclusionManagedRuleSets: [ { ruleSetType: 'Microsoft_DefaultRuleSet', ruleSetVersion: '2.1', ruleGroups: [ { ruleGroupName: 'SQLI', rules: [ { ruleId: '942430' } ] } ] } ]
+          exclusionManagedRuleSets: chatTextExclusion
         }
         // 영문 화면 기계 번역 본문(texts)도 화면에 이미 보이는 자연어 문구라 같은 규칙만 뺍니다.
         {
           matchVariable: 'RequestArgNames'
           selectorMatchOperator: 'Equals'
           selector: 'texts'
-          exclusionManagedRuleSets: [ { ruleSetType: 'Microsoft_DefaultRuleSet', ruleSetVersion: '2.1', ruleGroups: [ { ruleGroupName: 'SQLI', rules: [ { ruleId: '942430' } ] } ] } ]
+          exclusionManagedRuleSets: chatTextExclusion
         }
       ]
     }

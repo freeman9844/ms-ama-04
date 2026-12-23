@@ -24,10 +24,11 @@
 
 ## 인증·접근
 
-- 콘솔은 App Gateway WAF v2(Prevention, OWASP DRS 2.1) 뒤 internal 환경 `cae-int`에 있고 운영자 IP 규칙으로만 열린다([ADR-011](adr/ADR-011-appgw-waf-entry.md)). 남는 한계는 다음과 같다.
+- 콘솔은 App Gateway WAF v2(Prevention, DRS 2.2·Bot Manager 1.1·HTTP DDoS 1.0) 뒤 internal 환경 `cae-int`에 있고 운영자 IP 규칙으로만 열린다([ADR-011](adr/ADR-011-appgw-waf-entry.md)). 남는 한계는 다음과 같다.
   - TLS는 자체 서명 인증서라 브라우저 경고가 뜬다. 공인 CA 인증서·사용자 도메인은 운영 전환 과제다.
   - 운영자 IP 규칙은 단일 `CONSOLE_IP`(`/32`)다. 다른 IP는 `window open --ip` 또는 WAF 규칙 조건 추가로만 허용하고, 다음 프로비저닝이 Bicep 정의로 되돌린다.
-  - DRS 2.1 오탐 제외는 한 규칙뿐이다. 심사역 채팅 본문 인자(`question`, `history.*`)와 데이터 번역 본문(`texts`)에서 942430(SQL 특수문자 개수)만 뺐다. 다른 오탐이 생기면 방화벽 로그로 규칙을 찾아 해당 규칙만 제외해야 한다.
+  - DRS 2.2 오탐 제외는 한 검사뿐이다. 심사역 채팅 본문 인자(`question`, `history.*`)와 데이터 번역 본문(`texts`)에서 942430(SQL 특수문자 개수)과 2.2의 대체 규칙 99031005만 뺐다(둘 다 PL2라 기본으로 꺼져 있다). 다른 오탐이 생기면 방화벽 로그로 규칙을 찾아 해당 규칙만 제외해야 한다.
+  - HTTP DDoS 1.0은 Preview다(2026-12-23). 24시간 학습 뒤에야 동작하는데, 게이트웨이를 데모 사이에 정지해 두어 기준선이 덜 학습될 수 있다. 그 상태에서 시연 중 요청이 몰리면 운영자 IP도 15분 차단될 수 있고, Preview 동안 IP 예외를 둘 수 없다. 시연 전 penalty box 지표를 확인한다. Bot Manager 1.1은 미확인 봇(스크립트 클라이언트 포함)을 기록만 한다.
   - 게이트웨이는 첫 `window open`에서 프로비저닝 → 인증서 → 두 번째 프로비저닝으로 만들어져 더 오래 걸린다.
   - 게이트웨이는 상시 비용이 든다(월 약 $370, [비용 모델](cost-model.md)).
   - 게이트웨이 `agw-amalend`는 늘 켜져 있지 않다. 테넌트 비용 자동화가 매일 밤(00:50 KST 전후) 멈추고, 데모 사이 대기 비용을 줄이려고 운영자도 정지해 둔다(2026-12-20, 2026-12-21 01:20, [배포 기록](runbook/deploy-history.md#2026-12-21-의존성-업데이트-반영-재배포pr-137153-5d3afc8d)). 정지 동안 콘솔 URL은 쓸 수 없고, `python -m ops smoke`가 콘솔 관문을 보기 전에 다시 시작한다(약 6분, `src/ops/console_access.py`의 `ensure_gateway_running`). 데모 전에 미리 시작해 둬야 한다. 보안 통제가 아니라 가용성 제약이다(`docs/security/threat-model.md:181`, [아키텍처#네트워크](architecture.md#네트워크)).
@@ -272,7 +273,7 @@
 | Decision-1 한국어 적요 분류 품질·배포 가능 여부 | 현재(USD 영문 적요): 2026-11-28 배포를 Decision-1.1(`decision-1-1`)로 바꿨고, 2026-11-30 USD 분류 경로에 복원해 실제 USD 신청 1건에서 APIM 경유 호출 성공을 확인했다. Decision-1.1 단가는 Microsoft 발표 기준으로 비용에 넣는다(한계는 위 "에이전트·모델"). 이력: KRW 시기 Decision-1은 배포·호출은 확인했으나 공개 단가를 확인하지 못해 비용은 호출 수만 집계했다 |
 | 전체 비공개 네트워크 배포 복잡도 | 배포 창 토글로 운영, 실행 기록은 [deploy-history](runbook/deploy-history.md) |
 | 배포 창 동안 PaaS public access 일시 허용 | Foundry는 운영자 IP만 허용하고 작업 후 닫음. ACR는 빌드 창(`--acr`) 동안 전체 공개라 빌드 뒤 바로 닫음([ADR-004](adr/ADR-004-private-network-deploy-window.md)) |
-| 콘솔 외부 진입 | App Gateway WAF v2(Prevention, DRS 2.1)와 운영자 IP 규칙으로 구축([ADR-011](adr/ADR-011-appgw-waf-entry.md)). 데모 모드는 Easy Auth 꺼짐 + 공유 데모 비밀번호 관문([ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원). 자체 서명 인증서·오탐 조정 최소는 위 "인증·접근"의 한계 |
+| 콘솔 외부 진입 | App Gateway WAF v2(Prevention, DRS 2.2·Bot Manager·HTTP DDoS)와 운영자 IP 규칙으로 구축([ADR-011](adr/ADR-011-appgw-waf-entry.md)). 데모 모드는 Easy Auth 꺼짐 + 공유 데모 비밀번호 관문([ADR-007](adr/ADR-007-demo-auth-mode.md) 참조; 운영 전환 시 Entra 복원). 자체 서명 인증서·오탐 조정 최소는 위 "인증·접근"의 한계 |
 | Decision-1 APAC 배포 문서·CLI 불일치 | 배포 SKU를 파라미터로 두고 배포 성공 |
 | Foundry caphost 삭제 후 서브넷 점유 | teardown 스크립트가 순서·대기 처리 |
 | Durable + 비공개 스토리지 조합 | 검증된 Durable 1.x Python + Azure Storage 백엔드로 배포해 운영했고, 2026-12-19 Service Bus + ACA 워커로 전환했다([ADR-014](adr/ADR-014-servicebus-aca-runtime.md)). Functions·Storage 큐 코드는 T17에서 지웠다 |
