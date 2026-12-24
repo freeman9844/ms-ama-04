@@ -61,6 +61,8 @@ def create_app(fault: str = "none") -> FastAPI:
             features = UsdCashFlowFeatures.model_validate(payload)
         except ValidationError as e:
             raise RequestValidationError(e.errors(include_url=False)) from e
-        return decision_payload(evaluate(features, rules))
+        decision = evaluate(features, rules).model_copy(
+            update={"rules_sha256": default_store().sha256_of(rules.version)})
+        return decision_payload(decision)
 
     return app

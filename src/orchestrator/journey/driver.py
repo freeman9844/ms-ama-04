@@ -13,20 +13,23 @@ import time
 import uuid
 from collections.abc import Callable, Mapping
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any, TypeVar
 
 from pydantic import ValidationError
 
-from journey.activities import ACTIVITIES, Conflict, Deps, update_doc
+from journey.activities import ACTIVITIES, Conflict, Deps, consent_end_reason, update_doc
 from journey.graph import INLINE_STEPS, JOURNEY_VERSION, Command, Event, generation_of, message_id, transition
 from journey.metering import STEPS, run_metered
 from journey.models import OfficerMessage, UsdOfficerDecision, UsdStartRequest
 from runtime.bus import BusSender, Envelope
 from shared.contracts import MAX_TENOR_MONTHS, MIN_TENOR_MONTHS
+from shared.errors import safe_error
 
 log = logging.getLogger("journey.driver")
 CONTAINER = "applications"
+CONSENTS = "consents"
 # 잠금 자동 갱신 상한과 같다. 이보다 오래된 실행 중 표시는 주인이 없다고 본다.
 STALE_RUNNING = timedelta(minutes=30)
 # 인라인 단계 재시도: 5초 간격 3회.
@@ -151,6 +154,20 @@ class JourneyDriver:
     def _read(self, application_id: str) -> dict[str, Any] | None:
         return self.store.read(CONTAINER, application_id, application_id)
 
+    def _with_consent_check(self, base: dict[str, Any] | None, event: Event, now: datetime) -> Event:
+        """심사역 대기 신청의 결정이면 신청 동의를 다시 읽어, 끝났으면 그 사유를 이벤트에 싣는다.
+
+        철회·만료 이벤트가 결정보다 늦게 도착해도 끝난 동의로 승인하지 않게 한다. 저장 재시도마다 다시 읽는다.
+        """
+        if event.kind != "officer_decision" or base is None or base["run"].get("phase") != "officer":
+            return event
+        consent = base.get("consent")
+        if not isinstance(consent, dict) or not consent.get("consent_id"):
+            return event
+        cid = consent["consent_id"]
+        ended = consent_end_reason(self.store.read(CONSENTS, cid, cid), now)
+        return replace(event, consent_ended=ended) if ended else event
+
     def _apply(self, application_id: str, event: Event) -> tuple[bool, Command | None]:
         """읽기 → 전이 → outbox·실행 중 표시와 함께 조건부 저장 → outbox 전송. 문서를 바꿨는지와 인라인 명령을 돌려준다."""
         for _ in range(SAVE_ATTEMPTS):
@@ -167,7 +184,7 @@ class JourneyDriver:
                 _check_generation(stored, event)
                 base = stored
             now = self.clock()
-            step = transition(base, event, now)
+            step = transition(base, self._with_consent_check(base, event, now), now)
             if step.doc is None or (step.doc is base and not step.commands):
                 return False, None
             doc = step.doc
@@ -371,8 +388,8 @@ def _redact(step: str, value: Any) -> Any:
 
 
 def _failure(error: BaseException) -> str:
-    """step_failed 페이로드 형식(판정 R8)."""
-    return f"{type(error).__name__}: {str(error)[:300]}"
+    """step_failed 페이로드 형식(판정 R8). 메시지 본문을 300자로 자르고, 검증 오류는 입력값을 뺀다."""
+    return safe_error(error, limit=len(type(error).__name__) + 2 + 300)
 
 
 def event_from_message(body: Mapping[str, Any], session_id: str | None = None) -> tuple[str, Event]:
@@ -408,7 +425,7 @@ def event_from_message(body: Mapping[str, Any], session_id: str | None = None) -
     if kind == "withdrawn":
         payload = body.get("payload")
         if payload is None:
-            payload = {k: body[k] for k in ("consent_id", "requested_by") if k in body}
+            payload = {k: body[k] for k in ("consent_id", "requested_by", "reason") if k in body}
         return application_id, Event("withdrawn", payload=payload)
     raise InvalidMessage(f"알 수 없는 메시지 종류: {kind}")
 

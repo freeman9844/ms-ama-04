@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 from agents.runtime import AgentError, AgentRun, AgentSpec, Register, ToolHandler
+from shared.errors import safe_error
 
 
 def _fn(name: str, description: str, properties: dict[str, Any]) -> dict[str, Any]:
@@ -76,7 +77,7 @@ class _Session:
             if isinstance(e, AgentError):
                 conversation, containers, error = e.conversation_id, e.containers, str(e)[:300]
             else:
-                conversation, containers, error = None, (), f"{type(e).__name__}: {e}"[:300]
+                conversation, containers, error = None, (), safe_error(e)
         else:
             self.cleanup(run.conversation_id, run.containers, complete=True)
             return run, None

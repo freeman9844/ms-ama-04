@@ -190,8 +190,10 @@ def evaluate(features: UsdCashFlowFeatures, rules: UsdRuleSet) -> UsdPolicyDecis
 
 
 def decision_payload(decision: UsdPolicyDecision) -> dict:
-    """정책 API 응답. 대안 데이터가 없어 비교 판정이 없으면 `cash_only` 키를 뺀다."""
+    """정책 API 응답. 대안 데이터가 없어 비교 판정이 없으면 `cash_only` 키를, 규칙 해시가 없으면 `rules_sha256` 키를 뺀다."""
     payload = decision.model_dump(mode="json")
     if payload["cash_only"] is None:
         del payload["cash_only"]
+    if payload["rules_sha256"] is None:
+        del payload["rules_sha256"]
     return payload

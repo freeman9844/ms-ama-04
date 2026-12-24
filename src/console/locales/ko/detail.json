@@ -26,6 +26,7 @@
   "Application progress": "신청 진행 단계",
   "Status history (%(n)s)": "상태 기록 %(n)s건",
   "Closes undecided at": "미결 종료 예정",
+  "Consent expired": "동의 만료",
   "SLA deadline": "SLA 마감",
   "Flags": "플래그",
   "AI gateway": "AI 게이트웨이",

@@ -16,6 +16,14 @@
     "query": "AppTraces | where Message == \"policy.circuit\" and tostring(Properties.state) == \"open\""
   },
   {
+    "name": "alert-rules-integrity",
+    "description": "규칙 무결성 실패(해시 불일치) 이벤트 (15분)",
+    "title": "Rules integrity check failed (15 minutes)",
+    "window": "PT15M",
+    "frequency": "PT5M",
+    "query": "AppTraces | where Message == \"rules_integrity_failed\""
+  },
+  {
     "name": "alert-gateway-throttle",
     "description": "AI 게이트웨이(APIM) 429 비율 > 5% (1시간, 표본 ≥ 20). 에이전트 TPM이 부하보다 낮다는 신호",
         "title": "AI gateway (APIM) 429 rate above 5% (1 hour, sample ≥ 20)",

@@ -21,6 +21,14 @@ def test_usd_application_is_judged_with_current_usd_rules(client):
     assert body["rules_version"] == "usd-v2" and "applied_substitutions" in body
 
 
+def test_decision_carries_rules_sha256(client):
+    from policy.rules import RULESETS_DIR, rules_sha256
+
+    body = client.post("/v1/decisions", json=usd_features_payload()).json()
+    assert body["rules_sha256"] == rules_sha256((RULESETS_DIR / "usd-v2.yaml").read_bytes())
+    UsdPolicyDecision.model_validate(body)
+
+
 def _raise(exc):
     def fail(self, *args, **kwargs):
         raise exc
@@ -183,7 +191,7 @@ def test_main_instruments_fastapi_manually_only_when_monitor_is_on(monkeypatch, 
         module = importlib.import_module("policy.main")
     finally:
         sys.modules.pop("policy.main", None)
-    assert seen["name"] == "policy.otel" and seen["fastapi_auto"] is False
+    assert seen["name"] == "policy" and seen["fastapi_auto"] is False
     assert (seen.get("app") is module.app) is configured
 
 

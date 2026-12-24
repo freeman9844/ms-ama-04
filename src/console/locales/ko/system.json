@@ -76,6 +76,7 @@
   "Model deployments": "모델 배포",
   "Agent stage failure rate above 1% (1 hour, sample ≥ 10)": "에이전트 단계 실패율 1% 초과(1시간, 표본 10건 이상)",
   "Policy circuit opened (15 minutes)": "Policy 서킷 열림(15분)",
+  "Rules integrity check failed (15 minutes)": "규칙 무결성 실패(15분)",
   "AI gateway (APIM) 429 rate above 5% (1 hour, sample ≥ 20)": "AI 게이트웨이(APIM) 429 비율 5% 초과(1시간, 표본 20건 이상)",
   "Orchestrator runtime exceptions ≥ 3 (1 hour)": "오케스트레이터 런타임 예외 3건 이상(1시간)",
   "Application review": "신청 심사",

@@ -325,7 +325,7 @@ teardown 뒤 환경을 다시 만들면 `RULES_STORE_ENABLED`는 `false`로 시�
 ### 규칙을 읽지 못할 때
 
 - `rules_unavailable`(policy 503): 신규 신청은 오케스트레이터가 fail-closed로 `awaiting_officer`에 보냅니다. App Configuration·Blob의 PE·DNS(`privatelink.azconfig.io`·blob)와 `id-apps` 읽기 역할을 확인합니다.
-- `rules_stale=true`: 마지막 정상본으로 계속 판정하지만 포인터·Blob을 새로 읽지 못하는 중입니다. 같은 확인을 하고, App Configuration Developer SKU는 SLA가 없고 시간당 약 6,000건 요청 한도가 있다는 점을 기억합니다.
+- `rules_stale=true`: 마지막 정상본으로 계속 판정하지만 포인터·Blob을 새로 읽지 못하는 중입니다. 마지막 정상 확인 뒤 15분(`RULES_MAX_STALE_S`)이 지나면 503 `rules_unavailable`로 닫힙니다. 같은 확인을 하고, App Configuration Developer SKU는 SLA가 없고 시간당 약 6,000건 요청 한도가 있다는 점을 기억합니다.
 - 해시 불일치(`rules integrity check failed` 로그): 저장소 내용이 카탈로그와 다릅니다. 임의로 고치지 말고 `ops rules status`의 포인터·카탈로그로 어느 버전인지 보고(Blob 본문 해시는 비교하지 않습니다) 새 버전으로 다시 게시합니다.
 
 ### WORM 잠금

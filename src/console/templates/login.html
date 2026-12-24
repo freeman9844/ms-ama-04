@@ -14,10 +14,10 @@
     <input type="hidden" name="next" value="{{ next_url }}">
     <input type="hidden" name="login_csrf" value="{{ login_csrf }}">
     <label>{{ _("User ID") }} <input name="username" autocomplete="username" required value="{{ login_id }}"></label>
-    <label>{{ _("Password") }} <input name="password" type="password" autocomplete="current-password" required{% if not password_required %} value="demo"{% endif %}></label>
+    <label>{{ _("Password") }} <input name="password" type="password" autocomplete="current-password" required></label>
     <button type="submit">{{ _("Sign in") }}</button>
   </form>
-  <p class="login-hint">{% if password_required %}{{ _("Ask the operator for the demo password.") }}{% else %}{{ _("A demo account is pre-filled.") }}{% endif %}</p>
+  <p class="login-hint">{{ _("Ask the operator for the demo password.") }}</p>
   {% include "_lang.html" %}
 </main>
 </body>

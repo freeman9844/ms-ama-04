@@ -159,6 +159,7 @@ CONTACT_REASON_LABELS = {
     "no_options": "No options to choose",
     "already_moved": "Installment already moved",
     "ambiguous_scheduled_debit": "Scheduled debit could not be identified",
+    "auto_adjust_withdrawn": "Auto-adjust withdrawn",
 }
 PROPOSAL_LABELS = {
     "paid": "Closed: paid in full",

@@ -26,20 +26,27 @@ def _require_opt_in():
         pytest.skip("RUN_INFRA_TESTS=1 일 때만 실행합니다")
 
 
-def _expand(param_file: Path, extra_env: dict[str, str] | None = None,
-            template: Path = INFRA / "main.bicep") -> list[dict]:
+def _run_expand(param_file: Path, extra_env: dict[str, str] | None = None,
+                template: Path = INFRA / "main.bicep", out: Path | None = None) -> subprocess.CompletedProcess:
+    """expand.ps1을 돌려 결과(종료 코드·출력)를 그대로 돌려줍니다. 배포가 거부돼야 하는 조합의 테스트용."""
     pwsh = shutil.which("pwsh")
     if pwsh is None:
         pytest.fail("PowerShell 7(pwsh)이 필요합니다")
     with tempfile.TemporaryDirectory() as tmp:
-        out = Path(tmp) / "expanded.json"
-        proc = subprocess.run(
+        return subprocess.run(
             [pwsh, "-NoProfile", "-NonInteractive", "-File", str(EXPAND),
              "-TemplateFile", str(template),
-             "-ParamFile", str(param_file), "-OutFile", str(out)],
+             "-ParamFile", str(param_file), "-OutFile", str(out or Path(tmp) / "expanded.json")],
             capture_output=True, text=True, encoding="utf-8",
             env={**os.environ, **(extra_env or {})},
         )
+
+
+def _expand(param_file: Path, extra_env: dict[str, str] | None = None,
+            template: Path = INFRA / "main.bicep") -> list[dict]:
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "expanded.json"
+        proc = _run_expand(param_file, extra_env, template, out)
         if proc.returncode != 0:
             pytest.fail(f"Bicep 펼치기 실패: {param_file.name}\n{proc.stdout}\n{proc.stderr}")
         return json.loads(out.read_text(encoding="utf-8-sig"))
@@ -141,6 +148,12 @@ def expand_azd():
     def run(env: dict[str, str]) -> Expanded:
         return Expanded(_expand(INFRA / "main.bicepparam", env))
     return run
+
+
+@pytest.fixture(scope="session")
+def expand_azd_raw():
+    """infra/main.bicepparam 펼치기의 종료 코드·출력(배포가 거부돼야 하는 조합 확인용)."""
+    return lambda env: _run_expand(INFRA / "main.bicepparam", env)
 
 
 @pytest.fixture(scope="session")

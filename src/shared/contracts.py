@@ -198,6 +198,8 @@ class UsdPolicyDecision(UsdCashOnlyDecision):
     application_id: str = Field(min_length=1)
     rate_band: str | None
     rules_version: UsdRulesVersion
+    # 판정에 쓴 규칙 본문의 검증된 sha256. 이 필드가 생기기 전 판정에는 없다.
+    rules_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     cash_only: UsdCashOnlyDecision | None = None
     applied_substitutions: tuple[Annotated[str, Field(pattern=r"^S\d{3}$")], ...] = ()
     monitor_basis: tuple[MonitorBasis, ...] = ()

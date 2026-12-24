@@ -46,6 +46,8 @@ REMOTE_STEPS = {"assemble_data": "agent-assemble", "assess_credit": "agent-asses
 # 심사역 대기 전 단계. 이때 온 결정은 기록만 하고, 철회는 대기에 들어갈 때까지 보관한다.
 _PRE_OFFICER = ("consent", "assemble", "underwrite", "policy", "assess")
 _STEP_ERROR = re.compile(r"([A-Za-z_][A-Za-z0-9_]*): ?(.*)", re.S)
+# 신청을 끝낸 동의 종료 사유. 모르는 값은 철회로 본다.
+WITHDRAWAL_REASONS = ("consent_revoked", "consent_expired", "consent_purpose_ended", "consent_missing")
 
 
 @dataclass(frozen=True)
@@ -57,6 +59,8 @@ class Event:
     # 세대 범위 메시지(단계 완료·실패, 타이머, resume)의 세대(판정 R14). None이면 세대와 무관한 이벤트다
     # (시작, 콘솔 결정, 동의 철회). 드라이버가 run 세대와 다르면 버린다. 전이 함수는 보지 않는다.
     generation: int | None = None
+    # 드라이버가 결정 직전에 읽은 동의가 끝났으면 그 사유(WITHDRAWAL_REASONS). 결정 대신 신청을 끝낸다.
+    consent_ended: str | None = None
 
 
 @dataclass(frozen=True)
@@ -294,12 +298,18 @@ def _is_application_consent(doc: dict[str, Any], payload: Any) -> bool:
             and payload.get("consent_id") == doc["consent"]["consent_id"])
 
 
+def _withdrawal_reason(payload: dict[str, Any]) -> str:
+    reason = payload.get("reason")
+    return reason if reason in WITHDRAWAL_REASONS else "consent_revoked"
+
+
 def _withdraw(doc: dict[str, Any], payload: dict[str, Any], now: datetime) -> Step:
-    """신청 동의가 철회되면 신청을 끝낸다. 동의 자체가 철회됐으므로 목적 종료 명령은 내지 않는다."""
+    """신청 동의가 끝나면(철회·만료 등) 신청을 끝낸다. 동의 자체가 끝났으므로 목적 종료 명령은 내지 않는다."""
     doc["withdrawal"] = {
         "consent_id": payload["consent_id"],
         "requested_by": str(payload.get("requested_by", ""))[:64],
         "at": now.isoformat(),
+        "reason": _withdrawal_reason(payload),
     }
     _advance(doc, Status.WITHDRAWN, now)
     _finish(doc)
@@ -337,6 +347,7 @@ def _hold_withdrawal(doc: dict[str, Any], event: Event, now: datetime) -> Step:
         "consent_id": payload["consent_id"],
         "requested_by": str(payload.get("requested_by", ""))[:64],
         "at": now.isoformat(),
+        "reason": _withdrawal_reason(payload),
     }
     return Step(doc, [])
 
@@ -559,6 +570,11 @@ def _on_officer(doc: dict[str, Any], event: Event, now: datetime) -> Step:
         return Step(doc, [])
     doc = deepcopy(doc)
     payload = _json(event.payload)
+    if event.consent_ended:
+        # 결정 직전에 읽은 동의가 이미 끝났다. 철회 이벤트가 아직 오지 않았어도 결정을 반영하지 않는다.
+        _record_attempt(doc, payload, "consent_ended", now)
+        return _withdraw(doc, {"consent_id": doc["consent"]["consent_id"], "requested_by": "system",
+                               "reason": event.consent_ended}, now)
     decision, error = validate_officer_decision(payload, doc["policy"], doc.get("requested_amount_cents"))
     if error:
         _record_attempt(doc, payload, error, now)

@@ -215,6 +215,24 @@ def test_inline_activity_exhausted_becomes_step_failed(monkeypatch):
     assert doc["run"]["result"] is None
 
 
+def test_source_validation_failure_does_not_store_raw_values():
+    from pydantic import BaseModel
+
+    class Profile(BaseModel):
+        employees: int
+
+    def invalid_source(_):
+        Profile.model_validate({"employees": "kim.secret@example.com"})
+
+    e = Env(request_consent=invalid_source)
+    e.driver.handle(APP, start())
+    doc = e.doc()
+    assert doc["status"] == "failed"
+    assert doc["error"]["message"].startswith("1개 오류: employees(int_parsing)")
+    assert "kim.secret@example.com" not in json.dumps(e.store.history, ensure_ascii=False)
+    assert "kim.secret@example.com" not in json.dumps([m.body for m in e.bus.sent], ensure_ascii=False)
+
+
 def test_underwrite_with_recorded_result_is_not_rerun():
     e = Env()
     e.driver.handle(APP, start())
@@ -376,6 +394,8 @@ def test_driver_logs_hide_consent_id_and_token(caplog):
     e.driver.handle(APP, Event("step_done", "assemble_data:1", COMPLETE))
     e.driver.handle(APP, Event("step_done", "assess_credit:1", ASSESSED))
     assert e.doc()["status"] == "awaiting_officer"
+    e.store.upsert("consents", {"id": "c-1", "consent_id": "c-1", "status": "granted",
+                                "expires_at": (NOW + timedelta(days=20)).isoformat()})
     decline = {**USD, "decision": "decline", "officer_id": "o-1", "reason": "too risky"}
     e.driver.handle(APP, Event("officer_decision", payload=decline))
     doc = e.doc()
@@ -385,6 +405,54 @@ def test_driver_logs_hide_consent_id_and_token(caplog):
     assert "동의 목적 종료 실패 ref=" in caplog.text
     assert "c-1" not in caplog.text
     assert SECRET not in caplog.text
+
+
+APPROVE = {**USD, "decision": "approve", "officer_id": "o-1", "amount_cents": 800_000}
+
+
+def awaiting_env(**consent):
+    """심사역 대기 신청. consent를 주면 그 필드로 동의 문서 c-1을 심는다."""
+    e = Env()
+    e.driver.handle(APP, start())
+    e.driver.handle(APP, Event("step_done", "assemble_data:1", COMPLETE))
+    e.driver.handle(APP, Event("step_done", "assess_credit:1", ASSESSED))
+    assert e.doc()["status"] == "awaiting_officer"
+    if consent:
+        e.store.upsert("consents", {"id": "c-1", "consent_id": "c-1", "status": "granted",
+                                    "expires_at": (NOW + timedelta(days=20)).isoformat(), **consent})
+    return e
+
+
+def test_decision_rejected_when_consent_revoked_but_event_not_arrived():
+    e = awaiting_env(status="revoked")
+    e.driver.handle(APP, Event("officer_decision", payload=APPROVE))
+    doc = e.doc()
+    assert doc["status"] == "withdrawn" and doc["officer_decision"] is None
+    assert doc["withdrawal"]["reason"] == "consent_revoked"
+
+
+def test_decision_rejected_when_consent_expired():
+    e = awaiting_env(expires_at=(NOW - timedelta(seconds=1)).isoformat())
+    e.driver.handle(APP, Event("officer_decision", payload=APPROVE))
+    assert e.doc()["withdrawal"]["reason"] == "consent_expired"
+
+
+def test_decision_rejected_when_consent_missing():
+    e = awaiting_env()
+    e.driver.handle(APP, Event("officer_decision", payload=APPROVE))
+    assert e.doc()["status"] == "withdrawn" and e.doc()["withdrawal"]["reason"] == "consent_missing"
+
+
+def test_decision_applies_when_consent_active():
+    e = awaiting_env(status="granted")
+    e.driver.handle(APP, Event("officer_decision", payload=APPROVE))
+    assert e.doc()["status"] == "approved"
+
+
+def test_withdrawn_message_carries_reason():
+    _, event = event_from_message({"kind": "withdrawn", "application_id": APP, "consent_id": "c-1",
+                                   "requested_by": "system", "reason": "consent_expired"})
+    assert event.payload["reason"] == "consent_expired"
 
 
 def test_decision_message_maps_to_event():

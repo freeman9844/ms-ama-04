@@ -129,6 +129,7 @@ ALERT_TARGET: dict[str, str] = {
     "alert-runtime-exceptions": "orchestrator",
     "alert-agent-step-failure": "orchestrator",
     "alert-policy-circuit-open": "policy",
+    "alert-rules-integrity": "policy",
     "alert-gateway-throttle": "apim",
 }
 

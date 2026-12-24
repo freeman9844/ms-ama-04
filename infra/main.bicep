@@ -74,12 +74,17 @@ param consoleIp string = ''
 @description('false면 WAF 운영자 IP 사용자 지정 규칙을 끕니다(azd env WAF_IP_FILTER=false, 테스트 기간 전용). 관리 규칙(DRS 2.2·Bot Manager·HTTP DDoS)은 그대로입니다.')
 param consoleIpFilter bool = true
 
-@description('데모 모드 로그인 비밀번호(azd env CONSOLE_DEMO_PASSWORD). 비면 아무 비밀번호나 받습니다(WAF IP 규칙이 켜져 있을 때만 안전).')
+@description('데모 모드 로그인 비밀번호(azd env CONSOLE_DEMO_PASSWORD). 데모 모드(CONSOLE_AUTH_ENABLED=false)에서는 필수이며, 비면 배포가 실패합니다.')
 @secure()
 param consoleDemoPassword string = ''
 
 @description('false면 콘솔 Easy Auth를 끄는 데모 모드(azd env CONSOLE_AUTH_ENABLED=false). WAF 운영자 IP 규칙은 그대로입니다.')
 param consoleAuthEnabled bool = true
+
+// 데모 모드를 비밀번호 없이 배포하면 로그인이 열리지 않으므로(콘솔 503) 배포 단계에서 막는다.
+var consoleAuthChecked = (!consoleAuthEnabled && empty(consoleDemoPassword))
+  ? fail('CONSOLE_AUTH_ENABLED=false requires CONSOLE_DEMO_PASSWORD (demo login without a password is not allowed).')
+  : consoleAuthEnabled
 
 @description('데모 모드의 고정 사용자 역할(azd env CONSOLE_DEMO_ROLE). Auditor면 가명 읽기 전용 데모입니다.')
 @allowed([ 'CreditOfficer', 'CreditManager', 'Auditor' ])
@@ -184,7 +189,7 @@ module resources 'resources.bicep' = {
     consoleIp: consoleIp
     consoleIpFilter: consoleIpFilter
     consoleDemoPassword: consoleDemoPassword
-    consoleAuthEnabled: consoleAuthEnabled
+    consoleAuthEnabled: consoleAuthChecked
     consoleDemoRole: consoleDemoRole
     usdOriginationEnabled: usdOriginationEnabled
     opsAlertEmail: opsAlertEmail

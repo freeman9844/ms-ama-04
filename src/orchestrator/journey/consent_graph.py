@@ -129,7 +129,7 @@ def _wait(doc: dict, event: ConsentEvent, payload: Mapping[str, Any], by: str, n
         commands.append(_notice(doc, "renewal"))
         lc["reminded"] = True
     if action in ("revoke", "expire_now"):
-        withdrawal = _withdrawal(doc, payload, by) if action == "revoke" else None
+        withdrawal = _withdrawal(doc, payload, by, "consent_revoked" if action == "revoke" else "consent_expired")
         step = _delete(doc, action, by, now, commands)
         if withdrawal is not None:
             step.commands.insert(0, withdrawal)
@@ -138,7 +138,10 @@ def _wait(doc: dict, event: ConsentEvent, payload: Mapping[str, Any], by: str, n
     if now >= deadline:
         if lc.get("purposed"):
             return _delete(doc, "purpose_end", lc.get("purpose_by") or "system", now, commands)
-        return _delete(doc, "timer", "system", now, commands)
+        step = _delete(doc, "timer", "system", now, commands)
+        if (withdrawal := _withdrawal(doc, {}, "system", "consent_expired")) is not None:
+            step.commands.insert(0, withdrawal)
+        return step
     renewal = datetime.fromisoformat(lc["renewal_at"])
     if not lc.get("reminded") and now >= renewal:
         commands.append(_notice(doc, "renewal"))
@@ -198,13 +201,20 @@ def _notice(doc: dict, kind: str) -> Command:
                    f"send_consent_notice:{kind}")
 
 
-def _withdrawal(doc: Mapping[str, Any], payload: Mapping[str, Any], by: str) -> Command | None:
-    """철회 명령에 신청 번호가 있으면 신청 여정에 철회 이벤트를 낸다. MessageId 세대는 드라이버가 신청 문서로 정한다."""
+def _withdrawal(doc: Mapping[str, Any], payload: Mapping[str, Any], by: str,
+                reason: str = "consent_revoked") -> Command | None:
+    """신청 여정에 철회 이벤트를 낸다. MessageId 세대는 드라이버가 신청 문서로 정한다.
+
+    철회는 명령에 신청 번호가 있을 때만, 만료는 명령에 없으면 동의 문서의 신청 번호로 낸다.
+    """
     application_id = payload.get("application_id")
+    if not application_id and reason == "consent_expired":
+        application_id = doc.get("application_id")
     if not application_id:
         return None
     consent_id = doc.get("consent_id") or doc["id"]
-    body = {"kind": "withdrawn", "application_id": application_id, "consent_id": consent_id, "requested_by": by}
+    body = {"kind": "withdrawn", "application_id": application_id, "consent_id": consent_id, "requested_by": by,
+            "reason": reason}
     envelope = Envelope(JOURNEY_QUEUE, body, f"{application_id}:withdrawn:{consent_id}", session_id=application_id)
     return Command("send", "withdrawn", body, f"withdrawn:{consent_id}", envelope)
 

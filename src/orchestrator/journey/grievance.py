@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from agents.notices import grievance_facts, write_grievance_reply
 from journey.activities import Deps, update_doc
 from journey.models import UsdGrievanceDecision, UsdGrievanceSubmission
+from shared.errors import safe_error
 from shared.product_context import is_usd, require_product
 from journey.validation import usd_rereview_error
 from shared.opinions import opinion_state, published_opinion
@@ -96,7 +97,7 @@ def handle_grievance(deps: Deps, body: str) -> str:
             deps.events.publish(TOPIC_GRIEVANCE, message, f"{EVENT_GRIEVANCE_SUBMITTED}:{msg.grievance_id}")
             doc["event_published"] = True
         except Exception as e:  # noqa: BLE001 - 알림 실패가 접수를 막지 않는다
-            doc["event_error"] = f"{type(e).__name__}: {e}"[:300]
+            doc["event_error"] = safe_error(e)
     deps.store.upsert(GRIEVANCES_CONTAINER, doc)
     return "created"
 

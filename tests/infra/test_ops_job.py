@@ -124,7 +124,7 @@ def test_alerts_and_workbook(variant):
     assert 'ResultCode == "429"' in queries["alert-gateway-throttle"]
     assert queries["alert-runtime-exceptions"].startswith("AppExceptions") and "func-" not in queries["alert-runtime-exceptions"]
     windows = sorted(r["properties"]["windowSize"] for r in rules)
-    assert windows == ["PT15M", "PT1H", "PT1H", "PT1H"]
+    assert windows == ["PT15M", "PT15M", "PT1H", "PT1H", "PT1H"]
     wb = variant.one("Microsoft.Insights/workbooks")
     data = json.loads(wb["properties"]["serializedData"])
     assert "journey.step" in json.dumps(data) and wb["properties"]["category"] == "workbook"
@@ -133,7 +133,7 @@ def test_alerts_and_workbook(variant):
 def test_alert_rules_come_from_shared_json(variant):
     spec = json.loads(ALERTS_JSON.read_text(encoding="utf-8"))
     rules = {r["name"]: r["properties"] for r in _shared_rules(variant)}
-    assert set(rules) == {a["name"] for a in spec} and len(spec) == 4
+    assert set(rules) == {a["name"] for a in spec} and len(spec) == 5
     for a in spec:
         p = rules[a["name"]]
         assert (p["windowSize"], p["evaluationFrequency"], p["description"]) == (a["window"], a["frequency"], a["description"])

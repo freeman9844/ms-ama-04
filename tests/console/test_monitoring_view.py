@@ -273,6 +273,20 @@ def test_loan_page_shows_auto_applied_history_and_consent(loan_with_ledger, aler
     assert "사전 동의에 따라 자동 적용(aa-v1)" in html[html.index('id="ew-rp-l1-w03"'):]
 
 
+def test_loan_page_labels_stage_three_skipped_by_withdrawal(loan_with_ledger, alert_with_cause):
+    aid = alert_with_cause["id"]
+    loan_with_ledger["monitoring"]["escalation"] = {
+        "stage1": None, "stage2": None,
+        "stage3": {"alert_id": aid, "on": "2026-10-04", "status": "skipped", "reason": "auto_adjust_withdrawn",
+                   "auto": True, "change_id": None},
+    }
+    deps = ConsoleDeps(store=None, raw=FakeRaw(), queue=FakeQueue(), pseudonym_key=KEY, clock=lambda: NOW,
+                       monitoring=FakeMonitoring([loan_with_ledger], [alert_with_cause]))
+    client = TestClient(create_app(deps), follow_redirects=False, cookies={"ama_locale_v2": "ko"})
+    html = client.get(f"/loans/{loan_with_ledger['id']}", headers=OFFICER).text
+    assert "자동 조정 철회" in html and "auto_adjust_withdrawn" not in html
+
+
 def test_loan_page_shows_auto_adjust_absent_for_old_loan(client, legacy_loan):
     html = client.get(f"/loans/{legacy_loan['id']}", headers=OFFICER).text
     assert "<dt>상환 일정 자동 조정</dt><dd>동의 없음</dd>" in html

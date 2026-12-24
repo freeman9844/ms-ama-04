@@ -188,7 +188,8 @@ def test_console_easy_auth_can_be_switched_off_for_demo(console_app_noauth, expa
     # 증분 배포는 리소스를 지우지 않으므로 authConfigs를 남기고 platform만 끕니다.
     [auth] = console_app_noauth.of_type(f"{CA}/authConfigs")
     assert auth["properties"]["platform"]["enabled"] is False
-    demo = expand_azd({"CONSOLE_AUTH_ENABLED": "false", "OPERATOR_IP": "closed"})
+    demo = expand_azd({"CONSOLE_AUTH_ENABLED": "false", "OPERATOR_IP": "closed",
+                       "CONSOLE_DEMO_PASSWORD": secrets.token_hex(8)})
     assert _deployment(demo, "ca-console")["authEnabled"] is False
     env = {e["name"]: e.get("value") for e in demo.one(CA, "ca-console")["properties"]["template"]["containers"][0]["env"]}
     assert env["CONSOLE_AUTH_MODE"] == "demo"
@@ -202,7 +203,7 @@ def test_console_easy_auth_can_be_switched_off_for_demo(console_app_noauth, expa
 def test_console_demo_role_reaches_the_container(expand_azd):
     # README의 CONSOLE_DEMO_ROLE(예: Auditor 데모)이 실제 컨테이너까지 가야 합니다. 안 가면 앱은 CreditOfficer로 동작합니다.
     demo = expand_azd({"CONSOLE_AUTH_ENABLED": "false", "CONSOLE_DEMO_ROLE": "Auditor", "OPERATOR_IP": "closed",
-                       "USD_ORIGINATION_ENABLED": "true"})
+                       "USD_ORIGINATION_ENABLED": "true", "CONSOLE_DEMO_PASSWORD": secrets.token_hex(8)})
     env = {e["name"]: e.get("value") for e in demo.one(CA, "ca-console")["properties"]["template"]["containers"][0]["env"]}
     assert env["CONSOLE_AUTH_MODE"] == "demo" and env["CONSOLE_DEMO_ROLE"] == "Auditor"
     assert env["USD_ORIGINATION_ENABLED"] == "true"
@@ -216,6 +217,11 @@ def test_console_demo_password_is_container_secret(expand_azd):
     assert [s["name"] for s in props["configuration"]["secrets"]] == ["console-demo-password"]
     env = {e["name"]: e for e in props["template"]["containers"][0]["env"]}
     assert env["CONSOLE_DEMO_PASSWORD"] == {"name": "CONSOLE_DEMO_PASSWORD", "secretRef": "console-demo-password"}
-    for env_vars in ({"CONSOLE_AUTH_ENABLED": "false"}, {"CONSOLE_DEMO_PASSWORD": pw}):
-        other = expand_azd({**env_vars, "OPERATOR_IP": "closed"}).one(CA, "ca-console")["properties"]
-        assert "CONSOLE_DEMO_PASSWORD" not in {e["name"] for e in other["template"]["containers"][0]["env"]}
+    other = expand_azd({"CONSOLE_DEMO_PASSWORD": pw, "OPERATOR_IP": "closed"}).one(CA, "ca-console")["properties"]
+    assert "CONSOLE_DEMO_PASSWORD" not in {e["name"] for e in other["template"]["containers"][0]["env"]}
+
+
+def test_demo_mode_without_password_is_rejected_at_deploy(expand_azd_raw):
+    # 데모 로그인(Easy Auth 끔)을 비밀번호 없이 배포하면 아무나 들어오므로 배포 자체를 막습니다.
+    proc = expand_azd_raw({"CONSOLE_AUTH_ENABLED": "false", "OPERATOR_IP": "closed", "CONSOLE_DEMO_PASSWORD": ""})
+    assert proc.returncode != 0 and "CONSOLE_DEMO_PASSWORD" in proc.stdout + proc.stderr

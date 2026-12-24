@@ -7,7 +7,7 @@ import logging
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from typing import Any, Protocol, TypeVar
 from uuid import uuid4
@@ -32,6 +32,7 @@ from journey.models import (
 from runtime.bus import BusSender
 from shared.consent_inbox import INBOX_CONTAINER, envelope_for, inbox_doc
 from shared.contracts import UsdProduct, UsdTransaction
+from shared.errors import safe_error
 from shared.product_context import has_foreign_money, is_usd, validate_usd_evidence
 from shared.repayment import usd_installments
 from shared.usd_source import UsdMarketplace, UsdProfile, UsdSettlement, UsdTaxFiling
@@ -52,6 +53,31 @@ EVENT_CONSENT_GRANTED = "consent.granted"
 _USD_TRANSACTIONS = TypeAdapter(list[UsdTransaction])
 _USD_FILINGS = TypeAdapter(list[UsdTaxFiling])
 _USD_PG = TypeAdapter(list[UsdSettlement])
+# 동의 수명주기 종료 동작 → 신청 철회 사유(그 밖의 동작은 만료)
+_ENDED_ACTION_REASON = {"revoke": "consent_revoked", "purpose_end": "consent_purpose_ended"}
+
+
+def consent_end_reason(consent: Mapping[str, Any] | None, now: datetime) -> str | None:
+    """동의가 끝났으면 신청 철회 사유(graph.WITHDRAWAL_REASONS)를, 살아 있으면 None을 돌려준다.
+
+    문서가 없거나 만료 시각을 읽을 수 없으면 끝난 것으로 본다(결정 경로 fail-closed).
+    """
+    if consent is None:
+        return "consent_missing"
+    status = consent.get("status")
+    if status in ENDED_CONSENT:
+        return f"consent_{status}"
+    lc = consent.get("lifecycle")
+    if isinstance(lc, dict) and lc.get("state") in ("deleting", "deleted", "deletion_failed"):
+        action = (lc.get("ended") or {}).get("action")
+        return _ENDED_ACTION_REASON.get(action, "consent_expired")
+    try:
+        expires = datetime.fromisoformat(consent["expires_at"])
+    except (KeyError, TypeError, ValueError):
+        return "consent_expired"
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=UTC)
+    return "consent_expired" if expires <= now else None
 
 
 class DocumentStore(Protocol):
@@ -283,7 +309,7 @@ def request_consent(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     except Exception as e:
         # 수명주기를 못 건 동의(원천 컨테이너·문서 쓰기 실패)는 쓰지 않는다(fail-closed).
         doc["status"] = "void"
-        doc["lifecycle_error"] = f"{type(e).__name__}: {e}"[:300]
+        doc["lifecycle_error"] = safe_error(e)
         _discard_unscheduled(deps, doc)
         raise
     # 예약까지 끝난 동의만 알린다. 알림 결과는 문서에 다시 남긴다.
@@ -302,7 +328,7 @@ def request_consent(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
             deps.events.publish(TOPIC_CONSENT, message, f"{EVENT_CONSENT_GRANTED}:{consent_id}")
             doc["event_published"] = True
         except Exception as e:  # noqa: BLE001 - 알림 실패가 동의 자체를 무효로 하지 않는다
-            doc["event_error"] = f"{type(e).__name__}: {e}"[:300]
+            doc["event_error"] = safe_error(e)
     outcome = {"event_published": doc["event_published"], "event_error": doc["event_error"]}
     try:
         # 수명주기 처리기가 이미 쓴 필드를 덮지 않게 알림 결과만 바꾼다.
@@ -546,7 +572,7 @@ def _semantic(
     except ConsentEnded:
         raise
     except Exception as e:  # noqa: BLE001 - 의미 분류 실패는 규칙 분류만으로 진행한다
-        return {"error": f"{type(e).__name__}: {e}"[:300]}, {}, {}
+        return {"error": safe_error(e)}, {}, {}
     finally:
         if fallback is not None:
             _remember_foundry(deps, consent_id, fallback.conversations, [])

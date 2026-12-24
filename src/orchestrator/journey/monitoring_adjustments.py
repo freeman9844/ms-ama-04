@@ -51,8 +51,13 @@ def _escalate(
     if not upcoming:
         return
     if auto and stage in AUTO_OPTION:
-        _auto_adjust(deps, loan_id, replay_id, loan, alert_id, stage, upcoming, hi, week, pg)
-        return
+        if _auto_adjust(deps, loan_id, replay_id, loan, alert_id, stage, upcoming, hi, week, pg):
+            return
+        # 통지 직전에 끄기가 확인됐다. 3단계는 건너뜀으로 남기고, 2단계는 아래 비동의 흐름(셀프 플랜 제안)으로 간다.
+        if stage == 3:
+            escalation["stage3"] = {"alert_id": alert_id, "on": hi.isoformat(), "status": "skipped",
+                                    "reason": "auto_adjust_withdrawn", "auto": True, "change_id": None}
+            return
     options: list[dict[str, Any]] = []
     if stage == 2:
         # 이동·분할을 약속하는 링크라 고를 옵션이 없으면 보내지 않는다. 쓴 단계로 남겨 다시 시도하지 않는다.
@@ -90,15 +95,25 @@ def _stage_contact(
     deps: Deps, loan_id: str, replay_id: str, stage: int, script_id: str, text: str, hi: date
 ) -> dict[str, Any]:
     """단계 안내 연락. 같은 ref 연락이 이미 있으면(재시도) 그것을 돌려주고, 없으면 자동 발송해 예약·저장한다."""
-    ref = f"{replay_id}-s{stage}"
     contacts = _contacts_doc(deps, loan_id, replay_id)
-    sent = next((c for c in contacts["contacts"] if c.get("ref") == ref and c.get("by") == "early_warning"), None)
+    sent = _stage_contact_of(contacts, replay_id, stage)
     if sent is None:
+        ref = f"{replay_id}-s{stage}"
         sent = auto_contact(ref, script_id, text, contacts["contacts"], hi)
         _reserve_contact(deps, loan_id, sent)
         contacts["contacts"].append(sent)
         _save_contacts(deps, contacts)
     return sent
+
+
+def _stage_contact_of(contacts: dict[str, Any], replay_id: str, stage: int) -> dict[str, Any] | None:
+    ref = f"{replay_id}-s{stage}"
+    return next((c for c in contacts["contacts"] if c.get("ref") == ref and c.get("by") == "early_warning"), None)
+
+
+def _stage_contact_sent(deps: Deps, loan_id: str, replay_id: str, stage: int) -> bool:
+    """이 단계 안내 연락이 이미 기록돼 있는지(재시도인지)."""
+    return _stage_contact_of(_contacts_doc(deps, loan_id, replay_id), replay_id, stage) is not None
 
 
 def _auto_adjust(
@@ -112,11 +127,12 @@ def _auto_adjust(
     hi: date,
     week: int,
     pg: UsdPgFlow | None,
-) -> None:
-    """사전 동의 대출의 2단계(이동)·3단계(분할) 자동 적용(스펙 §5.3). 옵션 계산 → 흐름 미리 검증 → 통지 → 통지가
-    sent일 때만 일정·변경 이력에 반영한다. 셀프 플랜 제안은 열지 않고 재생도 멈추지 않는다.
+) -> bool:
+    """사전 동의 대출의 2단계(이동)·3단계(분할) 자동 적용(스펙 §5.3). 옵션 계산 → 흐름 미리 검증 → 끄기 재확인 →
+    통지 → 통지가 sent일 때만 일정·변경 이력에 반영한다. 셀프 플랜 제안은 열지 않고 재생도 멈추지 않는다.
 
     같은 주차가 다시 오면 같은 ref 연락을 다시 쓰지 않고, change_id가 이미 이력에 있으면 다시 적용하지 않는다.
+    통지 직전에 저장된 끄기가 확인되면 아무것도 기록하지 않고 False를 돌려준다. 그 밖에는 True다.
     """
     mon, led = loan["monitoring"], loan["repayment"]
     change_id = f"ac-{replay_id}-s{stage}"
@@ -130,16 +146,16 @@ def _auto_adjust(
 
     if any(h.get("change_id") == change_id for h in history):
         record("sent", None, applied=True)
-        return
+        return True
     # 이동은 남은 회차를 모두 옮기므로, 이미 옮긴 회차는 다시 나누지 않는다(스펙 §5.2).
     moved = {a["key"] for h in history if h.get("option") == "move" for a in h.get("after") or ()}
     if stage == 3 and item_key(upcoming[0]) in moved:
         record("skipped", "already_moved")
-        return
+        return True
     option = next((o for o in _plan_options(loan, hi, pg) if o["option"] == AUTO_OPTION[stage]), None)
     if option is None:
         record("skipped", "no_options")
-        return
+        return True
     change = {"change_id": change_id, **option}
     applied_from = date.fromisoformat(mon["flow_start"]) + timedelta(days=7 * week)
     entry = _history_entry(led, change, applied_from, officer_id=None, decided_at=deps.clock().isoformat(),
@@ -149,7 +165,12 @@ def _auto_adjust(
         apply_plan(_stored_flow(deps, mon["consent_id"]), history, loan_id=loan_id)
     except AmbiguousScheduledDebit:
         record("skipped", "ambiguous_scheduled_debit")
-        return
+        return True
+    # 검증(LLM·흐름 읽기) 사이에 저장된 끄기를 통지 직전에 다시 본다. 이미 나간 통지(재시도)는 그대로 따른다.
+    if not _stage_contact_sent(deps, loan_id, replay_id, stage):
+        _keep_stored_auto_adjust(deps, loan_id, loan)
+        if auto_adjust_state(loan) != "on":
+            return False
     script_id, text = auto_adjust_message(change["option"], before=entry["before"], after=entry["after"],
                                           link=plan_link(loan["applicant_id"]))
     sent = _stage_contact(deps, loan_id, replay_id, stage, script_id, text, hi)
@@ -158,6 +179,7 @@ def _auto_adjust(
         led["schedule"] = apply_change(led["schedule"], change)
         led["plan_history"] = history
     record(sent["status"], sent["reason"], applied=applied)
+    return True
 
 
 def _history_entry(

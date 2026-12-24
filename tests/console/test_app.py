@@ -438,13 +438,16 @@ def test_easy_auth_mode_has_no_demo_banner(env):
 
 # ── 데모 로그인 화면(CONSOLE_DEMO_LOGIN): 장면용 로그인. 인증이 아니며 주체는 그대로 데모 주체 ──
 
+DEMO_PW = secrets.token_urlsafe(16)  # 코드에 비밀번호 문자열을 남기지 않습니다(비밀 탐지 오탐 방지).
+
+
 @pytest.fixture
 def login_env(make_usd_doc, usd_raw, key):
     from console.auth import Principal
     now = {"t": datetime(2026, 11, 26, 9, 0, tzinfo=KST)}
     demo = Principal(user_id="demo-operator", name="데모 사용자", roles=frozenset({CREDIT_OFFICER}))
     deps = ConsoleDeps(store=FakeStore([make_usd_doc()]), raw=usd_raw, queue=FakeQueue(), pseudonym_key=key,
-                       demo_principal=demo, demo_login=True, clock=lambda: now["t"])
+                       demo_principal=demo, demo_login=True, demo_password=DEMO_PW, clock=lambda: now["t"])
     client = TestClient(create_app(deps), follow_redirects=False, base_url="https://testserver",
                         cookies={"ama_locale_v2": "ko"})
     return client, now
@@ -456,7 +459,7 @@ def login_token(client):
 
 
 def login(client, headers=None, **fields):
-    form = {"username": "demo.officer", "password": "x", "next": "/", "login_csrf": login_token(client)}
+    form = {"username": "demo.officer", "password": DEMO_PW, "next": "/", "login_csrf": login_token(client)}
     return client.post("/login", data=form | fields, headers=headers)
 
 
@@ -572,10 +575,31 @@ def test_demo_logout_needs_post_with_csrf(login_env):
     assert client.get("/").status_code == 200
 
 
-def test_demo_login_leaves_customer_and_health_open(login_env):
+def test_demo_login_guards_customer_and_leaves_health_open(login_env):
     client, _ = login_env
     assert client.get("/healthz").status_code == 200
+    assert client.get("/apply").headers["location"].startswith("/login?next=")
+    login(client)
     assert client.get("/apply").headers["location"] == "/borrower"  # customer()를 통과해 사업자 선택으로
+
+
+def test_demo_login_without_password_is_closed(make_usd_doc, usd_raw, key):
+    # 데모 로그인이 켜졌는데 비밀번호가 없으면 어떤 비밀번호로도 들어오지 못합니다(fail-closed).
+    from console.auth import Principal
+    demo = Principal(user_id="demo-operator", name="데모 사용자", roles=frozenset({CREDIT_OFFICER}))
+    deps = ConsoleDeps(store=FakeStore([make_usd_doc()]), raw=usd_raw, queue=FakeQueue(), pseudonym_key=key,
+                       demo_principal=demo, demo_login=True)
+    client = TestClient(create_app(deps), follow_redirects=False, base_url="https://testserver",
+                        cookies={"ama_locale_v2": "ko"})
+    page = client.get("/login")
+    assert page.status_code == 503 and "데모 비밀번호가 설정되지 않아" in page.text
+    assert 'value="demo"' not in page.text and no_session_cookie(page)
+    resp = client.post("/login", data={"username": "demo.officer", "password": "x", "next": "/"})
+    assert resp.status_code == 503 and no_session_cookie(resp)
+    for path in ("/", "/apply", "/borrower", "/applications/app-1"):
+        assert client.get(path).status_code == 503
+    assert client.post("/apply", data={}).status_code == 503
+    assert client.get("/healthz").status_code == 200
 
 
 def test_demo_login_page_in_english(login_env):
@@ -807,6 +831,16 @@ def test_escalated_detail_shows_undecided_close_time(env, make_usd_doc):
     client.app.state.deps.store.docs["app-1"] = doc
     page = client.get("/applications/app-1", headers=OFFICER).text
     assert "<dt>미결 종료 예정</dt><dd>2026-11-08 09:00 (SLA 초과)</dd>" in page
+
+
+def test_detail_labels_expiry_withdrawal_as_consent_expired(env, make_usd_doc):
+    client, _ = env
+    doc = make_usd_doc(status="withdrawn")
+    doc["withdrawal"] = {"consent_id": "c-1", "requested_by": "system", "at": "2026-11-08T00:00:00Z",
+                         "reason": "consent_expired"}
+    client.app.state.deps.store.docs["app-1"] = doc
+    page = client.get("/applications/app-1", headers=OFFICER).text
+    assert "<dt>동의 만료</dt><dd>c-1 · system · 2026-11-08 09:00</dd>" in page
 
 
 @pytest.mark.parametrize("configured", [True, False])
