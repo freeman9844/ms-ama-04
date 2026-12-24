@@ -93,6 +93,7 @@ from journey.monitoring_common import (
 from journey.payoff import PayoffCheckpointFailed, _complete_replay, _settle_payoff
 from journey.repayment_week import _due_list, _repayment_week
 from shared.contracts import UsdProduct, UsdTransaction
+from shared.errors import safe_error
 from shared.product_context import is_usd, require_product
 from shared.usd_source import UsdMarketFlow, UsdPgFlow, UsdProfile
 
@@ -321,7 +322,7 @@ def start_replay(deps: Deps, loan_id: str, *, command_id: str | None = None) -> 
         # 선점한 문서가 replaying으로 남으면 30분(REPLAY_GUARD) 동안 콘솔·큐가 막힌다. 실패를 기록하고 원래 예외를 다시 던진다
         # (이 단계는 LLM을 쓰지 않아 큐 재시도가 싸고, 일시 오류는 재시도로 복구된다).
         log.exception("재생 시작 실패: %s %s", loan_id, replay_id)
-        loan["monitoring"].update(status="failed", error=f"{type(e).__name__}: {e}"[:300])
+        loan["monitoring"].update(status="failed", error=safe_error(e))
         save(monitoring=loan["monitoring"], updated_at=deps.clock().isoformat())
         raise
     return {"loan_id": loan_id, "replay_id": replay_id, "mode": loan["monitoring"]["mode"]}
@@ -491,7 +492,7 @@ def _run_weeks(deps: Deps, loan_id: str, replay_id: str, first_week: int) -> Non
             if isinstance(e, ConsentEnded):
                 mon.update(status="stopped", error="monitoring_consent_ended", stopped_at=loan["updated_at"])
             else:
-                mon.update(status="failed", error=f"{type(e).__name__}: {e}"[:300])
+                mon.update(status="failed", error=safe_error(e))
             outcome = "recorded"
 
         try:
@@ -836,7 +837,7 @@ def _publish_case(deps: Deps, loan_id: str, case_id: str) -> bool:
     try:
         deps.events.publish(TOPIC_REPAYMENT, message, f"{TOPIC_REPAYMENT}:{case_id}", session_id=loan_id)  # type: ignore[union-attr]
     except Exception as e:  # noqa: BLE001 - 추심 건은 남고 발행 실패를 기록한다. 주차 핸들러가 직접 잇는다
-        case["event_error"] = f"{type(e).__name__}: {e}"[:300]
+        case["event_error"] = safe_error(e)
     else:
         case["event_published"] = True
     # 발행 직후 추심 구독자가 쓴 제안을 덮지 않는다. 충돌 시 같은 메시지 ID로 복구한다.
@@ -848,7 +849,7 @@ def _publish_case(deps: Deps, loan_id: str, case_id: str) -> bool:
 def _mark_publish_failed(deps: Deps, loan_id: str, doc_id: str, e: Exception) -> None:
     doc = deps.store.read(ALERTS, doc_id, loan_id)
     if doc is not None:
-        doc["event_error"] = f"{type(e).__name__}: {e}"[:300]
+        doc["event_error"] = safe_error(e)
         deps.store.upsert(ALERTS, doc)
 
 

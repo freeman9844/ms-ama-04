@@ -18,6 +18,7 @@ from agents.notices import RETAINED, consent_facts, write_notice
 from agents.sandbox import is_sandbox_target
 from journey.activities import ENDED_CONSENT, TOPIC_CONSENT, Deps, raw_container, retry_purpose_end, update_doc
 from shared.deletion import proof_is_current
+from shared.errors import safe_error
 from shared.product_context import product_tags
 
 log = logging.getLogger("journey.consent")
@@ -44,7 +45,7 @@ def _item(kind: str, target: str, outcome: str, verified: bool, detail: str | No
 
 
 def _error(e: Exception) -> str:
-    return f"{type(e).__name__}: {e}"[:200]
+    return safe_error(e, limit=200)
 
 
 def _delete_raw(deps: Deps, container: str, *, fence_writers: bool = False) -> dict[str, Any]:

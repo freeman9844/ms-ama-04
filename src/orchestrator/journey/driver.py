@@ -25,6 +25,7 @@ from journey.metering import STEPS, run_metered
 from journey.models import OfficerMessage, UsdOfficerDecision, UsdStartRequest
 from runtime.bus import BusSender, Envelope
 from shared.contracts import MAX_TENOR_MONTHS, MIN_TENOR_MONTHS
+from shared.errors import safe_error
 
 log = logging.getLogger("journey.driver")
 CONTAINER = "applications"
@@ -387,8 +388,8 @@ def _redact(step: str, value: Any) -> Any:
 
 
 def _failure(error: BaseException) -> str:
-    """step_failed 페이로드 형식(판정 R8)."""
-    return f"{type(error).__name__}: {str(error)[:300]}"
+    """step_failed 페이로드 형식(판정 R8). 메시지 본문을 300자로 자르고, 검증 오류는 입력값을 뺀다."""
+    return safe_error(error, limit=len(type(error).__name__) + 2 + 300)
 
 
 def event_from_message(body: Mapping[str, Any], session_id: str | None = None) -> tuple[str, Event]:

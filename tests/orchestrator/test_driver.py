@@ -215,6 +215,24 @@ def test_inline_activity_exhausted_becomes_step_failed(monkeypatch):
     assert doc["run"]["result"] is None
 
 
+def test_source_validation_failure_does_not_store_raw_values():
+    from pydantic import BaseModel
+
+    class Profile(BaseModel):
+        employees: int
+
+    def invalid_source(_):
+        Profile.model_validate({"employees": "kim.secret@example.com"})
+
+    e = Env(request_consent=invalid_source)
+    e.driver.handle(APP, start())
+    doc = e.doc()
+    assert doc["status"] == "failed"
+    assert doc["error"]["message"].startswith("1개 오류: employees(int_parsing)")
+    assert "kim.secret@example.com" not in json.dumps(e.store.history, ensure_ascii=False)
+    assert "kim.secret@example.com" not in json.dumps([m.body for m in e.bus.sent], ensure_ascii=False)
+
+
 def test_underwrite_with_recorded_result_is_not_rerun():
     e = Env()
     e.driver.handle(APP, start())
