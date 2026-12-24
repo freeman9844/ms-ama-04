@@ -1,5 +1,6 @@
 import json
 import logging
+import sys
 from types import SimpleNamespace
 
 import httpx
@@ -242,12 +243,13 @@ def test_build_retriever_without_container_url_is_fail_closed(monkeypatch):
 
 
 def test_build_retriever_reads_manifests_from_manual_container_only(monkeypatch):
-    from azure.storage.blob import ContainerClient
-
+    # CI 테스트 환경에는 azure-storage-blob이 없어 가짜 모듈로 바꾼다.
     opened = []
+    container_client = SimpleNamespace(
+        from_container_url=lambda url, **kwargs: opened.append(url) or FakeContainer({}))
+    monkeypatch.setitem(sys.modules, "azure.storage", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "azure.storage.blob", SimpleNamespace(ContainerClient=container_client))
     monkeypatch.setattr(manual_search, "AzureManualRetriever", lambda *args, **kwargs: FakeInner([]))
-    monkeypatch.setattr(ContainerClient, "from_container_url",
-                        classmethod(lambda cls, url, **kwargs: opened.append(url) or FakeContainer({})))
     env = {"MANUAL_SEARCH_ENDPOINT": "https://search", "EMBEDDING_ENDPOINT": "https://foundry",
            "EMBEDDING_DEPLOYMENT": "text-embedding-3-small",
            "MANUAL_MANIFEST_CONTAINER_URL": "https://strul.blob.core.windows.net/rulesets"}
