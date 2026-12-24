@@ -276,6 +276,10 @@ def test_value_at_stake_on_main_with_caveat():
     assert "3억" in text and "$3M" in text
     assert "사업 계획" in text and "검증" in text
     assert "$300M" in notes_body(slides["lender-value"]) + notes_body(slides["why-now"])
+    for s in load()["slides"]:
+        shown = " ".join(surface(s))
+        if "3억" in shown:
+            assert "사업 계획" in shown, s["id"]
 
 
 def test_no_qa_lines_in_notes():

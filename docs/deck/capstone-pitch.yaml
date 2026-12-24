@@ -1580,7 +1580,7 @@ slides:
         items:
           - {text: "건당 원가·시간을 낮춤", role: code}
           - {text: "$6,000 소액 대출도 수지가 맞음", role: neutral}
-          - {text: "자산 3억~5억 달러 시장에 들어감", role: neutral}
+          - {text: "자산 3억~5억 달러 목표(사업 계획)", role: neutral}
           - {text: "승인 확대 · 위험 차단이 실적으로", role: human}
     value: "건당 심사가 싸고 빨라질 때, 기관은 지금까지 들어가지 못한 마켓 셀러 시장에서 더 많이 빌려주고 위험은 먼저 봅니다"
     notes: |
