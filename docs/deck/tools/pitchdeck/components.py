@@ -142,15 +142,16 @@ DEFAULT_H = {"heading": 24, "tiles": 60, "steps": 96}
 MIN_PART_H = 24
 
 
-def _stack(parts: list, x: float, w: float, where: str, bottom: float, middle: bool = False) -> list:
+def _stack(parts: list, x: float, w: float, where: str, bottom: float, middle: bool = False,
+           top: float = S.BODY_TOP) -> list:
     fixed = [p.get("h", DEFAULT_H.get(p.get("type"))) for p in parts]
-    room = bottom - S.BODY_TOP - S.GAP * (len(parts) - 1)
+    room = bottom - top - S.GAP * (len(parts) - 1)
     free = [i for i, h in enumerate(fixed) if h is None]
     left = room - sum(h for h in fixed if h is not None)
     share = left / len(free) if free else 0
     if left < 0 or (free and share < MIN_PART_H):
         raise DeckBuildError(f"{where}: 몸통 높이가 모자랍니다")
-    out, y = [], S.BODY_TOP + (left / 2 if middle and not free else 0)
+    out, y = [], top + (left / 2 if middle and not free else 0)
     for part, h in zip(parts, fixed):
         h = share if h is None else h
         if part.get("type") == "row":
@@ -170,12 +171,13 @@ def _stack(parts: list, x: float, w: float, where: str, bottom: float, middle: b
     return out
 
 
-def layout_body(body, *, where: str, bottom: float = S.BODY_BOTTOM, middle: bool = False) -> list:
+def layout_body(body, *, where: str, bottom: float = S.BODY_BOTTOM, middle: bool = False,
+                top: float = S.BODY_TOP) -> list:
     if isinstance(body, dict):
         right_x = S.LEFT + S.COL_LEFT_W + S.COL_GAP
-        return (_stack(body.get("left", []), S.LEFT, S.COL_LEFT_W, where, bottom, middle)
-                + _stack(body.get("right", []), right_x, S.COL_RIGHT_W, where, bottom, middle))
-    return _stack(body or [], S.LEFT, S.WIDTH, where, bottom, middle)
+        return (_stack(body.get("left", []), S.LEFT, S.COL_LEFT_W, where, bottom, middle, top)
+                + _stack(body.get("right", []), right_x, S.COL_RIGHT_W, where, bottom, middle, top))
+    return _stack(body or [], S.LEFT, S.WIDTH, where, bottom, middle, top)
 
 
 def fit_image(img_w: int, img_h: int, box: tuple) -> tuple:
@@ -319,8 +321,30 @@ def _image(slide, part, rect, where, assets):
     _picture(slide, assets / part["file"], rect, where)
 
 
+ICON_PX = 44
+
+
+def _icons(slide, part, rect, where, assets):
+    """아이콘 카드 격자: 카드마다 아이콘(위 가운데) · 서비스 이름 · 이점 한 줄."""
+    x, y, w, h = rect
+    items, cols = part["items"], part.get("cols", 6)
+    rows = math.ceil(len(items) / cols)
+    cw = (w - S.GAP * (cols - 1)) / cols
+    ch = (h - S.GAP * (rows - 1)) / rows
+    for i, item in enumerate(items):
+        cx, cy = x + (i % cols) * (cw + S.GAP), y + (i // cols) * (ch + S.GAP)
+        add_box(slide, cx, cy, cw, ch, fill=_c("pale"), line=_c("line"), shape=MSO_SHAPE.ROUNDED_RECTANGLE
+                ).adjustments[0] = 0.06
+        _picture(slide, assets / item["icon"], (cx + (cw - ICON_PX) / 2, cy + 8, ICON_PX, ICON_PX), where)
+        top = cy + 8 + ICON_PX + 2
+        fitted_text(slide, cx, top, cw, 24, [item["name"]], 12, where=f"{where} {i + 1}이름", color=_c("dark"),
+                    bold=True, align="c", pad=2)
+        fitted_text(slide, cx, top + 24, cw, cy + ch - top - 24, [item["text"]], S.BODY_PT,
+                    where=f"{where} {i + 1}설명", color=_c("ink"), align="c", pad=4)
+
+
 PARTS = {"heading": _heading, "box": _box, "table": _table, "steps": _steps, "screen": _screen,
-         "tiles": _tiles, "image": _image}
+         "tiles": _tiles, "image": _image, "icons": _icons}
 
 
 def render_part(slide, part: dict, rect: tuple, *, assets: Path, where: str) -> None:

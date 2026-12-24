@@ -22,15 +22,17 @@ COVERAGE = {
     37: "three-parties", 38: "adoption", 39: "ap-section-d", 40: "closing",
 }
 NEW_SLIDES = {"thesis", "tech-diff", "why-now", "ms-tech-summary", "lender-value", "poc", "ap-rubric",
-              "video-intro", "video-snackbox", "video-toyland", "video-postloan", "arch-advantages"}
+              "video-intro", "video-snackbox", "video-toyland", "video-postloan", "arch-advantages",
+              "postloan-healthy", "arch-zoom-edge", "arch-zoom-core", "model-choice", "sre-agent"}
 MAIN_ORDER = [
     *[(i, 1) for i in ("cover", "summary", "video-intro", "thesis", "market-gap", "why-hard", "why-now")],
     *[(i, 2) for i in ("solution", "principles", "journey", "agents")],
     *[(i, 3) for i in ("video-snackbox", "video-toyland", "demo", "console-cashflow", "console-marketplace",
                        "console-policy", "console-opinion", "console-evidence-decision", "video-postloan",
-                       "post-loan-watch", "before-after")],
-    *[(i, 4) for i in ("architecture", "arch-advantages", "network-security", "orchestration-flow", "policy-engine",
-                       "grounded-opinion", "post-loan-monitoring", "responsible-ai", "threat-regulation", "ops",
+                       "postloan-healthy", "post-loan-watch", "before-after")],
+    *[(i, 4) for i in ("architecture", "arch-zoom-edge", "arch-zoom-core", "arch-advantages", "network-security",
+                       "orchestration-flow", "policy-engine", "grounded-opinion", "model-choice",
+                       "post-loan-monitoring", "responsible-ai", "threat-regulation", "ops", "sre-agent",
                        "slo-resilience", "scale-failure", "tech-diff", "tech-choices", "ms-tech-summary")],
     *[(i, 5) for i in ("lender-value", "poc", "three-parties", "adoption", "closing")],
 ]
@@ -47,14 +49,15 @@ CONSOLE = {  # 계획서 "콘솔 화면 배치" 표와 같다
     "console-policy": ["console-tab-policy.png"],
     "console-opinion": ["console-tab-opinion.png", "console-tab-reflection.png"],
     "console-evidence-decision": ["console-tab-evidence.png", "console-tab-consent.png", "console-tab-decision.png"],
+    "postloan-healthy": ["console-loan-healthy.png", "console-loan-healthy-kpi.png"],
     "post-loan-watch": ["console-loan-watch.png"],
     "ops": ["console-system-health-flow.png"],
 }
 DECK_SETTINGS = {
     "title": "AMALend — 마켓 셀러 대출을 여는 에이전틱 심사 플랫폼",
-    "footer": "AMALend · AMA Capstone", "output": "capstone-pitch.pptx", "duration_min": 53, "chars_per_min": 337,
+    "footer": "AMALend · AMA Capstone", "output": "capstone-pitch.pptx", "duration_min": 60, "chars_per_min": 337,
 }
-NON_SURFACE = {"notes", "id", "kind", "act", "optional", "h", "style", "role", "widths", "type", "duration"}
+NON_SURFACE = {"notes", "id", "kind", "act", "optional", "h", "style", "role", "widths", "type", "duration", "icon", "url"}
 QA_PREFIX = "질의응답 참고:"
 RUN_ID = re.compile(r"load-\d|job-eval-|\bn\s*=\s*\d|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b"
                     r"|\b[a-z]+-(?:[\w-]*-)?\d{8}\b")
@@ -118,7 +121,7 @@ def test_ids_unique():
 def test_main_order_and_acts():
     main, _ = split(load()["slides"])
     assert [(s["id"], s.get("act")) for s in main] == MAIN_ORDER
-    assert len(main) <= 42
+    assert len(main) <= 47
 
 
 def test_every_source_slide_has_a_home():
@@ -148,8 +151,8 @@ def test_no_bracket_labels_in_main():
 def test_content_density():
     main, _ = split(load()["slides"])
     image_only = {s["id"] for s in main if isinstance(s.get("body"), list) and [p["type"] for p in s["body"]] == ["image"]}
-    size = {s["id"]: len("".join("".join(surface(s)).split())) for s in main
-            if s["kind"] == "content" and s["id"] not in image_only}
+    size = {s["id"]: len("".join("".join(surface({k: v for k, v in s.items() if k != "cite"})).split())) for s in main
+            if s["kind"] == "content" and s["id"] not in image_only}  # 맨 아래 출처 각주(cite)는 본문 밀도에서 뺀다
     assert {k: v for k, v in size.items() if not 200 <= v <= 500} == {}
 
 
@@ -199,8 +202,8 @@ def test_console_screens_placed():
 
 def test_timing_targets():
     sec = timing(load())
-    assert 50 * 60 <= sec["main"] <= 53 * 60, sec
-    assert all(abs(sec[str(a)] - m * 60) <= 60 for a, m in {1: 8.5, 2: 5, 3: 15, 4: 17, 5: 7.5}.items()), sec
+    assert 57 * 60 <= sec["main"] <= 60 * 60, sec
+    assert all(abs(sec[str(a)] - m * 60) <= 60 for a, m in {1: 8.5, 2: 5, 3: 17, 4: 23, 5: 6.5}.items()), sec
 
 
 def _norm(text: str) -> str:
@@ -300,7 +303,7 @@ RUBRIC = {
                     ["ap-network", "ap-keyless", "ap-consent", "ap-limits", "ap-threat-reg"]),
     "A4 구현 완성도": (["journey", "agents", ("demo", "console-evidence-decision")], ["ap-dev-process", "ap-iac"]),
     "A5 운영·비용": ([("ops", "scale-failure"), "lender-value"], ["ap-orchestration", "ap-quality", "ap-cost", "ap-iac", "ap-scale-failure"]),
-    "A6 AI 설계·평가": (["grounded-opinion", "post-loan-monitoring", "slo-resilience", "poc"], [("ap-quality", "ap-quality-2")]),
+    "A6 AI 설계·평가": ([("grounded-opinion", "model-choice"), "post-loan-monitoring", "slo-resilience", "poc"], [("ap-quality", "ap-quality-2")]),
     "A7 자율·오케스트레이션": (["principles", "journey", "agents", "console-opinion", "orchestration-flow"], [("ap-orchestration", "ap-orchestration-2")]),
     "B6 · B7 · D 가치 요약·실전 원칙": (["summary", "ms-tech-summary", "closing"],
                                   [("ap-dev-process", "ap-quality-2"), "ap-section-d"]),
@@ -320,7 +323,7 @@ TABLE_REFS = {  # (장 id, 첫 칸, 열 번호): 가리키는 장
     **{("ap-rubric", c, 1): m for c, (m, _) in RUBRIC.items()},
     **{("ap-rubric", c, 2): a for c, (_, a) in RUBRIC.items()},
 }
-INLINE_REFS = {"장면별 판정은 부록 ": "ap-scenes", "정책 서킷 브레이커는 워커 복제본 단위(한계 ": "ap-limits"}
+INLINE_REFS = {"시나리오별 판정은 부록 ": "ap-scenes", "정책 서킷 브레이커는 워커 복제본 단위(한계 ": "ap-limits"}
 REF = re.compile(r"(?:부록\s*)?(A?\d+(?:–A?\d+)?)(?![\d%.,])")
 
 
@@ -364,7 +367,7 @@ def test_appendix_inline_refs():
 
 def test_deck_builds_at_12pt(tmp_path):
     from pitchdeck import build
-    assert build(SPEC, out_dir=tmp_path).slides == 64
+    assert build(SPEC, out_dir=tmp_path).slides == 69
 
 
 def test_cover_first_card_is_data():

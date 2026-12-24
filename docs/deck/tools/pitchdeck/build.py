@@ -57,9 +57,15 @@ def render_content(sl, slide: dict, ctx: dict) -> None:
     if slide.get("lead"):
         fitted_text(sl, 48, 106, 1184, 29, [slide["lead"]], 12, where=f"{where} 요지", color=C["gray"], pad=2)
     bottom = S.BODY_BOTTOM if slide.get("value") else S.BAND_BOTTOM
-    for part, rect in layout_body(slide.get("body"), where=where, bottom=bottom,
+    top = S.BODY_TOP if slide.get("lead") else S.BODY_TOP_NO_LEAD
+    for part, rect in layout_body(slide.get("body"), where=where, bottom=bottom, top=top,
                                   middle=slide.get("valign") == "middle"):
         render_part(sl, part, rect, assets=ctx["assets"], where=f"{where} {part.get('type')}")
+    if slide.get("cite"):
+        cite = slide["cite"]
+        box = add_text(sl, 48, 682, 840, 16, [cite["text"]], 9, color=C["gray"], pad=0)
+        if cite.get("url"):
+            box.text_frame.paragraphs[0].runs[0].hyperlink.address = cite["url"]
     if slide.get("value"):
         default = S.APPENDIX_VALUE_LABEL if ctx["appendix"] else S.ACT_VALUE_LABEL.get(slide.get("act"), "기술 가치")
         _value_band(sl, slide["value"], default, where)
