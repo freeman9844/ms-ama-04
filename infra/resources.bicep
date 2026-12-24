@@ -1174,6 +1174,8 @@ module opsInsights 'modules/ops-insights.bicep' = {
     projectName: aiProject.outputs.name
     projectPrincipalId: aiProject.outputs.principalId
     alertEmail: opsAlertEmail
+    workerPrincipalIds: workerPrincipalIds
+    assessPrincipalId: workerPrincipalByRole['agent-assess']
   }
   // caphost 프로비저닝 중 프로젝트 연결 PUT은 409가 나므로 뒤에 둡니다.
   dependsOn: [ aiCapHost ]

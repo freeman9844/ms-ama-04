@@ -49,6 +49,7 @@
   - `agent-assess`는 Blob Reader라, 드문 동의 복구 경로의 원천 삭제는 403이 되고 job-wake의 `sweep_raw_repairs`가 다시 지운다(의도한 동작).
   - decision API 허용 목록(`allowedAppIds`)은 워커 토큰으로 그 API를 부르는 유일한 역할인 `journey`만 남겼다(2026-12-24 후속 보강, `agent-assess`·`monitoring` 제외).
   - `ops pause` 상태에서 job-wake가 직접 처리하는 경로는 새 권한으로 확인하지 않았다.
+  - 경보 `alert-worker-data-403`(15분, `infra/modules/ops-insights.bicep`)은 워커 ID의 Cosmos·Key Vault·Blob 쓰기/삭제·Foundry 403만 본다. `stData` 진단 설정이 `StorageWrite`·`StorageDelete`만 보내므로 Blob 읽기 거부는 잡지 못하고, Service Bus·Sandbox 거부도 보지 않는다(Service Bus 거부는 처리 실패·DLQ 경보로 드러난다). `agent-assess`의 Blob 삭제 403(위 의도한 동작)은 뺐다.
 - 고객 신청 페이지(`/apply`)는 같은 진입 통제(WAF 운영자 IP 규칙, 데모 비밀번호가 설정돼 있으면 데모 로그인 세션도)를 받고, Easy Auth 모드에서는 CreditOfficer·CreditManager 역할이 있어야 대리로 들어간다(그 외 403). 고객 본인 인증·사업자 실명 확인은 범위 밖이라 고객 콘솔 첫 화면(`/borrower`)에서 데모 셀러(장면 셀러 29곳 중 시연 장면이 있는 16곳이 목록에 보임, `src/console/app.py`의 `SCENE_APPLICANTS`) 중 하나를 고르고 그 사업자로만 신청하며(사업자 없는 `/apply`는 선택 화면으로 돌아감), 진행 현황(`/apply/{id}`)은 신청번호만 알면 고객 콘솔에 들어온 사용자 누구나 본다(고객 신청 건만, 내부 근거 없이). 운영 설계는 고객용 Entra External ID와 신청-사용자 바인딩이다. (P9)
 
 ## 데이터·외부 연동

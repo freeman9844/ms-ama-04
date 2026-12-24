@@ -158,6 +158,8 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 
 이 4개와 별도로 `alert-law-daily-cap`이 `log-<접미사>` 일일 상한(2 GB) 도달을 알립니다(콘솔 화면에는 없음). 상한에 닿으면 다음 재설정 시각까지 수집이 멈추고, 위 경보와 콘솔 화면도 빈 데이터라 조용해집니다. 급할 때는 `az monitor log-analytics workspace update -g rg-<환경> -n log-<접미사> --quota -1`로 풉니다. 다음 `azd provision`(`ops pause`·`ops resume` 포함)이 상한을 다시 2 GB로 되돌리므로, 원인을 줄인 뒤에 재배포합니다.
 
+`alert-worker-data-403`(15분, 콘솔 화면에는 없음)은 워커 관리 ID 6개의 Cosmos·Key Vault·Blob 쓰기/삭제·Foundry 403을 셉니다(`agent-assess`의 Blob 삭제 403은 job-wake가 다시 지우는 의도한 경로라 제외). 울리면 경보 쿼리 결과의 `svc`·`who`·`op`로 어느 역할(`az identity list -g rg-<환경> --query "[].{n:name,p:principalId}"`)이 무엇을 거부당했는지 보고, `infra/worker-data-grants.json` 매트릭스에 그 칸을 더할지 코드 경로가 잘못됐는지 판단합니다. 매트릭스를 바꾼 뒤에는 provision과 `python -m ops rbac workers status`로 확인합니다.
+
 | 대상 | 주의(▲) | 이상(■) | 회색 |
 |---|---|---|---|
 | 노드 | Resource Health `Degraded`, 또는 실패율 > 1%(표본 ≥ 20) | Resource Health `Unavailable`, 또는 대응 경보 조건 충족 | Resource Health 상태가 없거나 `Unknown`이면서 표본 < 20. `Available`이면 표본이 적어도 정상(초록)입니다 |
