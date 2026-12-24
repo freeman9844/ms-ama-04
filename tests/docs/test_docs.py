@@ -227,3 +227,15 @@ def test_readme_links_every_hub_doc():
 
 def test_readme_is_an_entry_page():
     assert len((ROOT / "README.md").read_text(encoding="utf-8").splitlines()) <= 200
+
+
+def test_business_case_loan_pnl_matches_calculator():
+    from opsmetrics.loan_pnl import BASE, loan_pnl
+
+    text = (ROOT / "docs" / "business-case.md").read_text(encoding="utf-8")
+    assert "## 대출 건별 손익과 손익분기" in text
+    section = text.split("## 대출 건별 손익과 손익분기", 1)[1].split("\n## ", 1)[0]
+    r = loan_pnl(**BASE)
+    for key in ("interest", "funding", "expected_loss", "contribution"):
+        assert f"${round(r[key]):,}" in section, key
+    assert f"${round(loan_pnl(**(BASE | {'months': 6}))['contribution']):,}" in section
