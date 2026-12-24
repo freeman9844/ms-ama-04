@@ -1934,3 +1934,80 @@ python -m ops smoke
   - 스로틀링 429는 APIM 5건, Foundry 4건이었습니다(RBAC 무관).
   - 24시간 뒤 재조회는 아직 하지 않았습니다(관문이 아닌 관찰).
 - **끝 상태:** 창 닫힘. App Gateway `agw-amalend`는 시나리오 뒤 다시 정지했습니다(`Stopped`).
+
+## 2026-12-24 RBAC 분리 후속 보강 라이브 검증(PR #172, `2c53c07b`)
+
+시각은 KST입니다. 다음 네 가지를 라이브에 반영하고 확인했습니다([ADR-014 개정](../adr/ADR-014-servicebus-aca-runtime.md#2026-12-24-개정-워커-데이터-평면-권한-분리)).
+- decision API 허용 목록 축소(`journey`만)
+- Cosmos 할당 조건부 배포(`COSMOS_GRANTS_HASH`)
+- 경보 `alert-worker-data-403`
+- 앞 항목에서 남긴 재조정 결정 경로와 pause 경로
+
+- **배포:**
+
+    | 단계 | 시간 | Cosmos 배포 |
+    |---|---|---|
+    | 12:07 `ops window open --acr --provision` | 387초 | `sqlRoleAssignments` 37건, PT49.85S. 해시가 처음 저장됨(`kfiy5rblr2xiw`) |
+    | 12:16\~12:23 `ops window close --provision` | 381초 | **`sqlRoleAssignments` 0건**, PT38.77S |
+
+  - 두 번째 provision은 해시가 같아 할당을 건너뛰었습니다. 다만 이번에는 할당이 이미 있어 37건도 빨리 끝났으므로, 줄어든 시간은 약 11초로 작습니다. 할당이 새로 생기는 배포(앞 항목에서 직렬 할당 약 16분)에서만 효과가 큽니다.
+  - `ops rbac workers status`: `missing 0, extra 0`. APIM decision API 허용 목록은 `id-wk-journey`·`id-eval` 두 개입니다.
+  - 경보 `alert-worker-data-403`은 사용 상태입니다(Sev2, 15분 평가, 15분 창, `ag-ops`).
+- **재조정 결정 경로(12:27\~13:00):**
+  - App Gateway는 12:27:45\~12:34:06에 시작했습니다.
+  - 신청 `app-20261224-88b4cc`(seller-dailylook-01, $5,000, 6개월, 자동 조정 켬):
+    - 12:35:40 제출
+    - 12:38:43 심사역 대기
+    - 12:44:22 승인
+  - 재생 `rp-f85cdbc4bf`(servicebus)를 12:45:18에 시작했습니다.
+    - 14주차에 3회차 미납 추심 `rc-rp-f85cdbc4bf-i3`로 멈췄습니다.
+    - 12:50:16에 hardship 포함(`include_hardship=1`)으로 승인했습니다.
+    - 12:50:48에 재조정 요청이 심사역 대기가 됐습니다.
+    - 12:50:57에 재조정을 사유와 함께 승인했습니다. 케이스는 `restructure_approved`("Restructuring consultation request approved")가 됐습니다.
+  - 12:51:37에 재개했습니다. 이후 i4(18주)·i5(23주)·i6(26주) 제안은 hardship 없이 승인했습니다.
+  - 12:59:57에 재생이 끝났습니다(상환 2/6, 미납 4).
+  - 이 경로에서 워커 403은 0건입니다(아래).
+- **pause 경로(13:02\~13:49):**
+  - 검증용 신청 2건(USD 신청 이력이 없는 셀러)을 만들었습니다.
+    - `app-20261224-92e11b`(seller-knitroom-04, $3,000): 13:05:17 심사역 대기
+    - `app-20261224-1554df`(seller-leather-14): 13:06:24 심사역 대기
+  - pause 전 DLQ는 모두 0이었습니다.
+  - 13:06:35\~13:35:21 `ops pause`: **1,726초**, 종료 코드 0, "Service Bus를 삭제했습니다".
+    - provision은 DRAINING 6분 1초, FENCED 6분 24초, 마지막 5분 42초였습니다.
+    - 2026-12-19는 1,856초였습니다.
+  - pause 중 콘솔에서 동의 명령을 두 건 보냈습니다.
+
+    | 시각 | 명령 | 동의 | 결과 |
+    |---|---|---|---|
+    | 13:36:21 | 철회 | knitroom `b313d1fcb2e34c549d12726f07000237` | 202 |
+    | 13:36:23 | `expire_now` | leather `eadd27e84ba64a2ea07866a4704db1cf` | 202 |
+
+  - 두 건 모두 `consent_commands` inbox로 들어갔습니다.
+    - 펜스 상태의 `job-wake-29968117`(13:37:00\~13:37:38, Succeeded)이 새 `id-wake` 권한으로 버스 없이 처리했습니다.
+    - 13:37에 두 삭제 증명이 **Complete**였습니다(이벤트 `servicebus_disabled`, 시도 1회).
+    - Blob 원천, 동의 레지스트리 tombstone, Foundry 대화, 코드 실행 컨테이너의 삭제 확인과 sha256 목록이 들어 있습니다.
+  - 13:38:52\~13:46:40 `ops resume`: **468초**(provision 7분 33초), 종료 코드 0.
+    - resume 전 두 신청은 심사역 대기 그대로였습니다.
+    - 13:47:03까지 `92e11b`가 Closed (revoked)가 됐습니다. outbox가 resume 뒤 철회를 보냈습니다.
+  - `ops smoke` 성공(`job-smoke-u6asail`, 13:49:38 종료).
+- **403·경보:**
+  - 경보 규칙의 쿼리를 그대로 07:37\~14:00(prune 뒤 약 6.4시간)에 돌렸습니다. 결과는 **0행**입니다.
+  - 대조로 같은 쿼리의 2xx를 12:00\~14:00에 셌습니다.
+
+    | 대상 | 2xx 건수 |
+    |---|---|
+    | Cosmos | 2,217 |
+    | Key Vault | 15 |
+    | Foundry | 336 |
+    | Blob | 38 |
+
+  - 최근 1일 `rg-amalend` 발생 경보는 0건입니다.
+  - APIM 게이트웨이 로그에 401·403은 없고, decision API는 200 4건이었습니다.
+  - 24시간 재조회(2026-12-25 07:37 이후)는 아직 하지 않았습니다.
+- **정리:**
+  - `1554df`는 심사역 대기였습니다. job-smoke 명령을 재정의해 실행했습니다(`job-smoke-zvtck12`, 13:51:33, Succeeded). journey 큐에 `ops-cleanup` 거절을 넣었고 Declined가 됐습니다.
+  - `92e11b`는 이미 Closed (revoked)라 건드리지 않았습니다.
+- **끝 상태:**
+  - App Gateway: 13:53:48\~13:55:33에 정지(`Stopped`)
+  - 창 닫힘: ACR `publicNetworkAccess` Disabled
+  - Service Bus: `SERVICEBUS_ENABLED=true`, `DRAINING=false`, `FENCED=false`

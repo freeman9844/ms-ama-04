@@ -11,7 +11,7 @@
 | `python -m ops window close` | 배포 창 닫기(작업 후 반드시 실행). 실측 10.8분(P2) |
 | `python -m ops deploy [policy\|mockapi\|console\|eval\|runtime\|all]` | 앱 배포(P3·P4b): 정책·Mock·콘솔·평가(`eval`)·Service Bus 워커(`runtime`) 이미지 ACR Build → 이미지 교체. `window open --acr` 필요 |
 | `python -m ops smoke` | VNet 안 smoke Job 실행 → App Gateway가 멈춰 있으면 시작(약 6분) → 운영자 PC에서 콘솔 로그인 관문 확인(P4b) |
-| `python -m ops pause [--discard-dlq]` / `resume` | Service Bus Premium 삭제/복구(비용 절감). 실측 pause 1,856초(펜스 포함)·resume 444초(2026-12-19 `4e6e154`). 펜스 전 pause 907초·resume 466초(2026-12-19, 이력), 전환 전 pause 5.8분, resume 4.7분(P2) |
+| `python -m ops pause [--discard-dlq]` / `resume` | Service Bus Premium 삭제/복구(비용 절감). 실측 pause 1,726초(펜스 포함)·resume 468초(2026-12-24 `2c53c07b`), 1,856초·444초(2026-12-19 `4e6e154`). 펜스 전 pause 907초·resume 466초(2026-12-19, 이력), 전환 전 pause 5.8분, resume 4.7분(P2) |
 | `python -m ops waf ip-filter off\|on\|status [--ip <IP>]` | 콘솔 WAF 운영자 IP 규칙 끄기(데모 비밀번호로 대신)·켜기·상태. [deploy](deploy.md#콘솔-테스트-기간에-ip-규칙-끄기) |
 | `python -m ops sandbox probe` | 분석가 Sandbox 격리 확인(결과 `ops/reports/sandbox-probe-<UTC>/`). [deploy](deploy.md#sandbox-격리-확인) |
 | `python -m ops teardown --confirm rg-amalend` | SRE Agent(`rg-<env>-sre`가 있으면 `sre down`) → capability host → Foundry 계정 purge → 리소스 그룹 삭제 → Key Vault purge |
