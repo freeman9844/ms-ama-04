@@ -210,6 +210,14 @@ class CosmosStore:
             "OR c.run.running.started_at <= @bound)", before_iso)
         return _ids_at_or_before(rows, before_iso, invalid=True)
 
+    def unclaimed_dispatches(self, now_iso: str) -> list[str]:
+        """원격 단계 수신 기한(run.dispatch.due)이 지났는데 워커가 잡지 않은 진행 중 신청(리뷰 #6)."""
+        rows = self._query(
+            "applications",
+            "SELECT c.id, c.run.dispatch.due AS at FROM c WHERE c.run.phase != 'done' "
+            "AND IS_STRING(c.run.dispatch.due) AND c.run.dispatch.due <= @bound", now_iso)
+        return _ids_at_or_before(rows, now_iso, invalid=False)
+
     def pending_outboxes(self, before_iso: str) -> list[tuple[str, str]]:
         """outbox가 남은 채 before_iso 뒤로 바뀌지 않은 문서(컨테이너, ID). 지금은 신청 문서만 outbox를 쓴다."""
         ts = int(datetime.fromisoformat(before_iso).timestamp())

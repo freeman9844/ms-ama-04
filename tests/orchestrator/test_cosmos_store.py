@@ -105,6 +105,18 @@ def test_stale_runnings_treat_unreadable_started_at_as_stale(cosmos):
     assert store.stale_runnings("2026-12-19T00:30:00+00:00") == ["old", "broken"]
 
 
+def test_unclaimed_dispatches_queries_due_and_filters(cosmos):
+    store, container, _ = cosmos
+    container.query_items.return_value = iter([
+        {"id": "a", "at": "2026-12-19T00:59:00+00:00"},
+        {"id": "b", "at": "2026-12-19T01:01:00+00:00"},
+        {"id": "broken"},
+    ])
+    assert store.unclaimed_dispatches("2026-12-19T01:00:00+00:00") == ["a"]
+    sql, = container.query_items.call_args.args
+    assert "c.run.dispatch.due <= @bound" in sql and "c.run.phase != 'done'" in sql
+
+
 def test_pending_outboxes_use_last_write_time(cosmos):
     store, container, _ = cosmos
     container.query_items.return_value = iter(["app-1"])

@@ -93,6 +93,25 @@ def test_assess_runs_once_and_sends_done():
     assert run["running"]["token"] == "assess_credit:1" and run["running"]["started_at"] == NOW.isoformat()
 
 
+def test_claim_clears_dispatch():
+    e = Env()
+    e.doc()["run"]["dispatch"] = {"token": "assess_credit:1", "due": NOW.isoformat(), "resends": 0}
+    e.run()
+    run = e.doc()["run"]
+    assert run["running"]["token"] == "assess_credit:1" and "dispatch" not in run
+
+
+def test_duplicate_dispatch_runs_activity_once():
+    # job-wake 재전송(리뷰 #6) 뒤 원래 명령도 늦게 도착했다. 같은 토큰이라 활동은 한 번만 돈다.
+    e = Env()
+    e.run()
+    first = e.bus.sent[-1]
+    e.clock.now = NOW + timedelta(minutes=31)
+    e.run(dict(e.body))
+    assert e.calls == ["assess_credit"]
+    assert e.bus.sent[-1] == first and first.message_id == f"{APP}:assess_credit:1:done"
+
+
 def test_redelivered_assess_with_result_does_not_rerun():
     e = Env()
     e.run()
