@@ -249,6 +249,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
     login_key = demo_login_key(deps.pseudonym_key, deps.demo_password)
     login_throttle = LoginThrottle()
     login_on = deps.demo_principal is not None and deps.demo_login
+    # 데모 로그인을 켰는데 비밀번호가 없으면 로그인과 모든 화면을 닫는다(fail-closed).
+    login_closed = login_on and deps.demo_password is None
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     app.add_middleware(i18n.LocaleMiddleware)
 
@@ -315,6 +317,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         return page
 
     def require_demo_session(request: Request) -> None:
+        if login_closed:
+            raise HTTPException(503, "demo password not configured")
         if verify_demo_session(login_key, request.cookies.get(DEMO_SESSION_COOKIE), int(deps.clock().timestamp())):
             return
         if request.headers.get("HX-Request"):
@@ -355,7 +359,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
     def customer(request: Request) -> Principal:
         """고객 페이지는 경로의 셀러로 행동한다. 차주 신원 체계가 없으므로 데모 모드에서만 로그인만으로 열고,
         Easy Auth 모드에서는 심사역·관리자의 대리 진입만 허용한다(다른 셀러의 신청·동의·플랜 조작 방지)."""
-        if login_on and deps.demo_password is not None:
+        if login_on:
             # WAF IP 규칙을 끈 동안에는 데모 비밀번호가 유일한 진입 통제다.
             require_demo_session(request)
         user = deps.demo_principal or parse_principal(request.headers.get(PRINCIPAL_HEADER))
@@ -378,16 +382,20 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         nonce = secrets.token_urlsafe(16)
         response = render("login.html", None, status_code, page_url="/login?" + urlencode({"next": next_url}),
                           next_url=next_url, login_id=DEMO_LOGIN_ID, error=error,
-                          password_required=deps.demo_password is not None,
                           login_csrf=login_csrf_token(csrf_key, nonce))
         response.set_cookie(LOGIN_CSRF_COOKIE, nonce, max_age=LOGIN_CSRF_TTL_S, path="/login", secure=True,
                             httponly=True, samesite="strict")
         return response
 
+    def login_unavailable(next_url: str) -> HTMLResponse:
+        return login_page(next_url, 503, error=_("Sign-in is unavailable because the demo password is not set."))
+
     @app.get("/login", response_class=HTMLResponse)
     def login_form(next: str | None = None) -> HTMLResponse:
         if not login_on:
             raise HTTPException(404)
+        if login_closed:
+            return login_unavailable(safe_next(next))
         return login_page(safe_next(next))
 
     @app.post("/login")
@@ -396,6 +404,8 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
             raise HTTPException(404)
         form = await _form(request)
         target = safe_next(form.get("next"))
+        if login_closed:
+            return login_unavailable(target)
         if not verify_login_csrf(csrf_key, request.cookies.get(LOGIN_CSRF_COOKIE), form.get("login_csrf")):
             return login_page(target, 403, error=_("The sign-in form expired. Try again."))
         client = client_address(request.headers.get("x-forwarded-for"), request.client.host if request.client else None)
@@ -403,10 +413,7 @@ def create_app(deps: ConsoleDeps) -> FastAPI:
         if login_throttle.blocked(client, now):
             return login_page(target, 429, error=_("Too many sign-in attempts. Try again in a few minutes."))
         password = form.get("password", "")
-        if deps.demo_password is not None:
-            password_ok = hmac.compare_digest(password.encode(), deps.demo_password.encode())
-        else:
-            password_ok = bool(password)
+        password_ok = hmac.compare_digest(password.encode(), deps.demo_password.encode())
         if form.get("username", "").strip() != DEMO_LOGIN_ID or not password_ok:
             login_throttle.fail(client, now)
             return login_page(target, 422, error=_("Incorrect user ID or password."))

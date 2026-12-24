@@ -868,11 +868,11 @@ module caConsole 'modules/container-app.bicep' = {
     ], manualEnv, consoleAuthEnabled ? [] : [
       { name: 'CONSOLE_AUTH_MODE', value: 'demo' }
       { name: 'CONSOLE_DEMO_ROLE', value: consoleDemoRole }
-      // 데모 장면용 로그인 화면(/login). 인증이 아니며 접근 차단은 WAF 운영자 IP 규칙입니다(ADR-007).
+      // 데모 장면용 로그인 화면(/login). CONSOLE_DEMO_PASSWORD가 필수이며, 없으면 main.bicep이 배포를 막습니다(ADR-007).
       { name: 'CONSOLE_DEMO_LOGIN', value: 'true' }
     ])
     optionalEnvVars: rulesEnv
-    // 데모 로그인 비밀번호(비면 module이 빼므로 아무 비밀번호나 받습니다). IP 규칙을 끈 테스트 기간의 진입 차단입니다.
+    // 데모 로그인 비밀번호. 데모 모드에서는 필수이며 main.bicep이 빈 값을 거부합니다.
     secretEnv: consoleAuthEnabled ? {} : { CONSOLE_DEMO_PASSWORD: consoleDemoPassword }
   }
   dependsOn: [ stRules, appConfig ]

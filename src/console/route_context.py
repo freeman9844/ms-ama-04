@@ -103,7 +103,7 @@ class ConsoleDeps:
     demo_principal: Principal | None = None
     # 데모 모드의 장면용 로그인 화면(/login). 인증이 아니며 결정 기록 주체는 그대로 demo_principal이다(ADR-007).
     demo_login: bool = False
-    # 데모 로그인 비밀번호(CONSOLE_DEMO_PASSWORD). 있으면 일치해야 들어옵니다(WAF IP 규칙을 끈 테스트 기간의 진입 차단).
+    # 데모 로그인 비밀번호(CONSOLE_DEMO_PASSWORD). 데모 로그인을 켜면 필수이며, 없으면 콘솔이 로그인과 화면을 503으로 닫습니다.
     demo_password: str | None = None
     monitoring: MonitoringStore | None = None
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(KST))

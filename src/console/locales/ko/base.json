@@ -15,7 +15,7 @@
   "User ID": "아이디",
   "Password": "비밀번호",
   "Ask the operator for the demo password.": "데모 비밀번호는 운영자에게 받으세요.",
-  "A demo account is pre-filled.": "데모 계정이 미리 입력돼 있습니다.",
+  "Sign-in is unavailable because the demo password is not set.": "데모 비밀번호가 설정되지 않아 로그인할 수 없습니다. 운영자에게 문의하세요.",
   "Incorrect user ID or password.": "아이디 또는 비밀번호가 올바르지 않습니다.",
   "Too many sign-in attempts. Try again in a few minutes.": "로그인 시도가 너무 많습니다. 몇 분 뒤에 다시 시도하세요.",
   "The sign-in form expired. Try again.": "로그인 화면이 만료되었습니다. 다시 시도하세요.",
