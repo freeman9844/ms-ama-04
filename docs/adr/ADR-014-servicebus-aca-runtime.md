@@ -121,9 +121,16 @@ Service Bus(`workerBusGrants`), Monitoring Metrics Publisher, AcrPull, 워커가
 - **코드.** 가명 키는 처음 쓸 때 읽는다(`adapters.lazy_pseudonym_key`, `Deps.key()`). 키 권한이 없는 역할은 키를 읽지 않고 시작하며, 키를 읽지 못하면 분류 단계에서 오류를 그대로 올린다(규칙만 분류로 조용히 낮추지 않는다).
 - **옛 할당 정리.** `azd provision`은 증분 배포라 옛 할당을 지우지 않는다. `python -m ops rbac workers status`가 매트릭스와 라이브를 비교하고(차이가 있으면 종료 코드 2), `prune`(기본 dry-run, `--apply`로 삭제)이 워커 ID의 관리 대상 할당 중 매트릭스에 없는 것만 지운다. 매트릭스에 있는 할당이 라이브에 없으면(`missing`) `--apply`는 아무것도 지우지 않고 거부한다(`--force`로만 넘긴다)(`src/ops/worker_rbac.py`, 절차는 [배포 런북](../runbook/deploy.md#워커-데이터-평면-권한-분리-뒤-정리)).
 - **Cosmos 할당 조건부 배포(후속 보강).** Cosmos SQL 역할 할당은 계정 잠금 때문에 하나씩(건당 약 25초) 써서 provision 19분 38초 중 `cosmos` 모듈이 16분 48초였다. `infra/modules/cosmos.bicep`이 할당 목록의 해시(`grantsHash`)를 출력하고 azd가 이를 `COSMOS_GRANTS_HASH`로 저장한다. 다음 provision에서 해시가 같으면 할당을 건너뛴다. azd는 성공한 provision의 출력만 저장하므로 실패 뒤에는 다시 쓴다. `ops teardown`은 해시를 비운다. 누가 할당을 지운 드리프트는 해시로 잡지 못하므로 `ops rbac workers status`로 확인하고, 강제로 다시 쓰려면 `azd env set COSMOS_GRANTS_HASH ""` 뒤 provision한다([배포 런북](../runbook/deploy.md#cosmos-할당-조건부-배포)).
-- **남는 한계.** `stData`는 계정 범위(동적 컨테이너, ABAC 미적용, `eval-reports` 포함), `wake`의 넓은 권한, 공유 Foundry 계정. `agent-assess`는 Blob Reader라 드문 동의 복구의 원천 삭제가 403이 되고 job-wake `sweep_raw_repairs`가 다시 지운다(의도). decision API 허용 목록은 후속 보강에서 워커 중 `journey`만 남겼다(워커 토큰으로 부르는 것은 `journey`의 `_semantic`뿐). `ops pause` 상태의 job-wake 직접 처리 경로는 확인하지 않았다.
+- **남는 한계.** `stData`는 계정 범위(동적 컨테이너, ABAC 미적용, `eval-reports` 포함), `wake`의 넓은 권한, 공유 Foundry 계정. `agent-assess`는 Blob Reader라 드문 동의 복구의 원천 삭제가 403이 되고 job-wake `sweep_raw_repairs`가 다시 지운다(의도). decision API 허용 목록은 후속 보강에서 워커 중 `journey`만 남겼다(워커 토큰으로 부르는 것은 `journey`의 `_semantic`뿐).
 - **거부 탐지(후속 보강).** 매트릭스에서 빠진 칸은 워커가 그 데이터에 처음 닿을 때만 403으로 드러난다. 경보 `alert-worker-data-403`(`infra/modules/ops-insights.bicep`, 15분·Sev2)이 워커 ID 6개의 Cosmos·Key Vault·Blob 쓰기/삭제·Foundry 403을 세고, 위 `agent-assess` Blob 삭제 403은 뺀다. Blob 읽기(진단 설정에 `StorageRead` 없음)·Service Bus·Sandbox 거부는 보지 않는다.
-- **상태.** 2026-12-24 `b702043e`를 라이브에 배포하고 옛 할당 13건을 prune했다(`status` `missing 0, extra 0`). 시나리오는 실행하지 않은 재조정 결정을 빼고 통과했고 워커 주체의 403은 0건이다. 24시간 뒤 재조회는 아직이다([배포 기록](../runbook/deploy-history.md#2026-12-24-워커-데이터-평면-권한-분리pr-170-b702043e), [한계](../limitations.md#인증접근)).
+- **상태.** 2026-12-24 `b702043e`를 라이브에 배포하고 옛 할당 13건을 prune했다(`status` `missing 0, extra 0`). 시나리오는 통과했고 워커 주체의 403은 0건이다. 후속 보강(PR #172)을 라이브에 반영한 뒤 확인한 결과는 다음과 같다.
+  - Cosmos 할당: 해시가 같아 건너뛰었다(`sqlRoleAssignments` 37건 → 0건).
+  - 재조정 결정 경로: `restructure_approved`까지 갔다.
+  - `ops pause`(1,726초) 상태: job-wake가 철회 1건과 만료 1건을 처리했고, 삭제 증명이 Complete가 됐다.
+  - `ops resume`: 468초.
+  - 403: 경보 쿼리는 prune 뒤 약 6.4시간 0행이었다.
+
+  24시간 뒤 재조회는 아직이다([배포 기록](../runbook/deploy-history.md#2026-12-24-워커-데이터-평면-권한-분리pr-170-b702043e), [후속 검증](../runbook/deploy-history.md#2026-12-24-rbac-분리-후속-보강-라이브-검증pr-172-2c53c07b), [한계](../limitations.md#인증접근)).
 
 ## 재검토 조건
 - KEDA 목표가 4를 넘는 부하에서 R21 상한(동시 8)의 429·SLO2를 직접 측정했을 때, 또는 `gw-analyst` TPM을 올릴 때.
