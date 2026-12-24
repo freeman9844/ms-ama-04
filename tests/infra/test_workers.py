@@ -274,6 +274,28 @@ def test_worker_cosmos_grants_are_container_scoped(closed):
     assert scopes == {c for g in GRANTS.values() for c in g["cosmos"]} | {"consent_commands"}
 
 
+def test_cosmos_grants_skip_when_hash_matches():
+    # 건당 약 25초 × 37건이라 목록이 직전 성공 provision과 같으면 다시 쓰지 않는다.
+    template = _compile(INFRA / "modules" / "cosmos.bicep")
+    [ra] = [r for r in _resources(template) if r["type"] == COSMOS_RA]
+    assert "parameters('appliedGrantsHash')" in ra["condition"]
+    assert "uniqueString(string(parameters('sqlRoleAssignments')))" in json.dumps(template)
+    assert "grantsHash" in template["outputs"]
+
+
+def test_cosmos_grants_hash_exposed_to_azd():
+    assert "COSMOS_GRANTS_HASH" in _compile(INFRA / "main.bicep")["outputs"]
+    param = (INFRA / "main.bicepparam").read_text(encoding="utf-8")
+    assert "param appliedCosmosGrantsHash = readEnvironmentVariable('COSMOS_GRANTS_HASH', '')" in param
+
+
+def test_cosmos_grants_deploy_when_hash_differs(expand_azd):
+    # 펼친 결과는 같은 자리표시 principalId로 합쳐지므로 개수 대신 전달값과 존재를 본다.
+    stale = expand_azd({"AZURE_ENV_NAME": "amatest", "OPERATOR_IP": "closed", "COSMOS_GRANTS_HASH": "stale"})
+    assert _deployment(stale, "cosmos")["appliedGrantsHash"] == "stale"
+    assert stale.of_type(COSMOS_RA)
+
+
 def test_worker_role_counts_follow_matrix(closed):
     # 펼친 리소스는 같은 자리표시 principalId로 합쳐지므로 모듈 매개변수의 개수를 봅니다.
     def holders(field: str) -> int:

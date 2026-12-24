@@ -528,6 +528,14 @@ def test_teardown_without_rules_store_still_resets_flag(fake_runner):
     assert runner.env["RULES_STORE_ENABLED"] == "false"
 
 
+def test_teardown_clears_cosmos_grants_hash(fake_runner):
+    # 새 Cosmos 계정에 할당을 다시 써야 하므로 직전 provision의 해시를 지운다.
+    runner = fake_runner({**ENV, "COSMOS_GRANTS_HASH": "abc123"}).on("az", "rest", "--method", "get",
+                                                                     results=[NOT_FOUND])
+    teardown(runner, "rg-amalend", sleep=lambda s: None)
+    assert runner.env["COSMOS_GRANTS_HASH"] == ""
+
+
 def test_teardown_removes_sre_group_before_main_resources(fake_runner):
     runner = (fake_runner({**ENV, "AZURE_ENV_NAME": "amalend"})
               .on("az", "group", "exists", results=["true\n"])

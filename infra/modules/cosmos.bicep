@@ -11,6 +11,10 @@ param containers array = []
 param sqlRoleAssignments array = []
 @description('감사 로그를 보낼 Log Analytics 작업 영역 ID')
 param lawId string
+@description('직전 성공 provision의 grantsHash(azd 환경 COSMOS_GRANTS_HASH). 같으면 역할 할당을 다시 쓰지 않습니다.')
+param appliedGrantsHash string = ''
+
+var grantsHash = uniqueString(string(sqlRoleAssignments))
 
 
 resource cosmos 'Microsoft.DocumentDB/databaseAccounts@2024-11-15' = {
@@ -62,8 +66,9 @@ module pe 'pe.bicep' = {
 }
 
 // Cosmos는 역할 할당마다 계정 단위 배타 잠금을 잡으므로 하나씩, PE 승인이 끝난 뒤에 씁니다.
+// 건당 약 25초라, 목록이 직전 성공 provision과 같으면 건너뜁니다. 강제 재적용은 azd env set COSMOS_GRANTS_HASH "".
 @batchSize(1)
-resource sqlRa 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2024-11-15' = [for a in sqlRoleAssignments: {
+resource sqlRa 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2024-11-15' = [for a in sqlRoleAssignments: if (grantsHash != appliedGrantsHash) {
   parent: cosmos
   name: guid(cosmos.id, a.principalId, a.roleDefinitionGuid, a.scope)
   properties: {
@@ -91,3 +96,4 @@ resource auditToLaw 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' =
 output name string = cosmos.name
 output endpoint string = cosmos.properties.documentEndpoint
 output databaseName string = appDb.name
+output grantsHash string = grantsHash

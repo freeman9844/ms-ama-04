@@ -377,3 +377,4 @@ def teardown(runner: Runner, confirm: str, *, sleep: Callable[[float], None] = t
         _ignore_not_found(lambda: az(["az", "keyvault", "purge", "-n", keyvault, "-l", location]))
     set_env(runner, "DEPLOY_CAPHOST", "true")  # 다음 새 배포에서는 caphost를 다시 만듭니다.
     set_env(runner, "RULES_STORE_ENABLED", "false")  # 규칙 저장소도 함께 사라졌으므로 다음 배포는 꺼진 채로 시작합니다.
+    set_env(runner, "COSMOS_GRANTS_HASH", "")  # 새 Cosmos 계정에는 역할 할당을 다시 써야 합니다.

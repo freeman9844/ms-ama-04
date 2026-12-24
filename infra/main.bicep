@@ -65,6 +65,9 @@ param runtimeImage string = ''
 @description('분석 코드 실행 Sandbox 디스크 리소스 ID(azd env SANDBOX_DISK_ID). python3가 있는 이미지여야 합니다. 비면 sandbox 기본 디스크를 씁니다.')
 param sandboxDiskId string = ''
 
+@description('직전 성공 provision의 Cosmos 역할 할당 해시(azd env COSMOS_GRANTS_HASH, 출력에서 자동 저장). 같으면 할당을 건너뜁니다. 비우면 다시 씁니다.')
+param appliedCosmosGrantsHash string = ''
+
 @description('심사역 콘솔 접속 허용 IPv4(App Gateway WAF 규칙, ops window open이 설정, close 후에도 유지). 비면 콘솔 진입을 막습니다.')
 param consoleIp string = ''
 
@@ -177,6 +180,7 @@ module resources 'resources.bicep' = {
     evalImage: evalImage
     runtimeImage: runtimeImage
     sandboxDiskId: sandboxDiskId
+    appliedCosmosGrantsHash: appliedCosmosGrantsHash
     consoleIp: consoleIp
     consoleIpFilter: consoleIpFilter
     consoleDemoPassword: consoleDemoPassword
@@ -205,6 +209,7 @@ output DATA_STORAGE_NAME string = resources.outputs.DATA_STORAGE_NAME
 output AUTHORITY_STORAGE_NAME string = resources.outputs.AUTHORITY_STORAGE_NAME
 output COSMOS_ENDPOINT string = resources.outputs.COSMOS_ENDPOINT
 output COSMOS_DATABASE string = resources.outputs.COSMOS_DATABASE
+output COSMOS_GRANTS_HASH string = resources.outputs.COSMOS_GRANTS_HASH
 output SEARCH_NAME string = resources.outputs.SEARCH_NAME
 
 output AI_ACCOUNT_NAME string = resources.outputs.AI_ACCOUNT_NAME

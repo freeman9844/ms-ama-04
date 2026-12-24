@@ -27,6 +27,8 @@ param evalImage string
 param runtimeImage string = ''
 @description('분석 코드 실행 Sandbox 디스크(python3가 있는 이미지) 리소스 ID. 비면 sandbox 기본 디스크를 씁니다.')
 param sandboxDiskId string = ''
+@description('직전 성공 provision의 Cosmos 역할 할당 해시(azd env COSMOS_GRANTS_HASH). 같으면 할당을 건너뜁니다.')
+param appliedCosmosGrantsHash string = ''
 @description('콘솔에 접속할 운영자 공인 IPv4(App Gateway WAF 사용자 지정 규칙). 비면 TEST-NET 주소만 허용해 사실상 막습니다(fail-closed).')
 param consoleIp string
 @description('false면 WAF 운영자 IP 사용자 지정 규칙을 끕니다(테스트 기간 전용). 관리 규칙은 그대로입니다.')
@@ -406,6 +408,7 @@ module cosmos 'modules/cosmos.bicep' = {
   params: {
     lawId: monitoring.outputs.lawId
     name: names.cosmos
+    appliedGrantsHash: appliedCosmosGrantsHash
     location: location
     tags: tags
     peSubnetId: subnetId['snet-pe']
@@ -458,6 +461,7 @@ output DATA_STORAGE_NAME string = stData.outputs.name
 output AUTHORITY_STORAGE_NAME string = stAuthority.outputs.name
 output COSMOS_ENDPOINT string = cosmos.outputs.endpoint
 output COSMOS_DATABASE string = cosmos.outputs.databaseName
+output COSMOS_GRANTS_HASH string = cosmos.outputs.grantsHash
 output SEARCH_NAME string = search.outputs.name
 
 // ── Foundry (T4) ────────────────────────────────────────────────────────
