@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from pitchdeck.build import timing
+from pitchdeck.build import mmss, timing
 
 ROOT = Path(__file__).resolve().parents[2]
 DECK = ROOT / "docs" / "deck"
@@ -399,3 +399,16 @@ def test_architecture_is_full_width_image():
     arch = {s["id"]: s for s in load()["slides"]}["architecture"]
     assert isinstance(arch["body"], list) and [p["type"] for p in arch["body"]] == ["image"]
     assert "value" not in arch
+
+
+def test_readme_pitch_row_matches_build():
+    spec = load()
+    slides = spec["slides"]
+    main = [s for s in slides if not s.get("optional")]
+    readme = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
+    row = next((line for line in readme if "capstone-pitch.pptx" in line), "")
+    assert row, "README에 피치 장표 행이 없음"
+    assert f"총 {len(slides)}장" in row
+    assert f"본편 {len(main)}장" in row
+    assert f"부록 {len(slides) - len(main)}장" in row
+    assert mmss(timing(spec)["main"]) in row
