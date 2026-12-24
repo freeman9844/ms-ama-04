@@ -266,7 +266,7 @@
 - **영어 해설만:** 원문과 분석기가 영어다. 한국어 화면에서는 기존 번역 경로를 따를 뿐 한국어 해설 원문은 없고, 한국어로 물으면 검색이 약할 수 있다.
 - **검색 품질은 라이브에서만 확인:** 평가 Job은 저장소 원문을 읽는 결정적 retriever를 써 해설 인용 동작만 잰다. 실제 하이브리드 검색 순위는 [전환 절차](runbook/deploy.md#규정-해설-최초-전환)의 콘솔 질문으로만 확인하며, 시맨틱 랭커는 켜지 않았고 `ops smoke`에도 Search 점검이 없다(`ops rules status`로 본다).
 - **내용은 PR 검토에 의존:** 해설의 취지·확인 방법이 실무에 맞는지는 코드 검토에 기대며 신용 담당자의 감수를 받지 않았다.
-- **인덱스 쓰기 권한이 게시 Job에 한정되지 않음:** Foundry 프로젝트 관리 ID도 `policy-manual`에 쓸 수 있고 콘솔은 내용 해시를 확인하지 않는다([위협 모델](security/threat-model.md#잔여-위험) AI10).
+- **인덱스 쓰기 권한이 게시 Job에 한정되지 않음:** Foundry 프로젝트 관리 ID도 `policy-manual`에 쓸 수 있다. 2026-12-25부터 콘솔이 WORM manifest와 대조해 바뀐 발췌를 버리므로 내용이 조작되지는 않지만, 그 해설은 답에서 빠진다. manifest를 읽지 못한 버전은 해설 없이 답한다(fail-closed, [위협 모델](security/threat-model.md#잔여-위험) AI10).
 - **라이브는 질문 한 개로만 확인:** 2026-12-23 라이브 `rg-amalend`에 해설을 색인했고(usd-v1 42문서, usd-v2 63문서, `drift` `[]`), `app-20261219-036e08`(R107·R108·R112)에 "What should I verify for R108?"를 물어 `manual.R108.verify`·`manual.R108.purpose` 인용과 `manual_retrieval` 562ms를 확인했다([운영 실행 기록](runbook/deploy-history.md#2026-12-23-규정-해설-하이브리드-검색-배포pr-165-00db5cd6)). 검색 장애 시 fail-open 경로와 여러 질문에 걸친 지연·순위는 라이브에서 재지 않았다. 장애 경고 `officer_chat manual_unavailable`은 App Insights로 내보내지 않는 `agents.officer_chat` 로거에 남아 컨테이너 콘솔 로그에서만 보인다.
 
 ## 상위 Spec 위험(§7)

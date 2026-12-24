@@ -5,7 +5,16 @@ import pytest
 
 from opsjob.manual_index import index_manual, manual_status, publish_manual
 from opsjob.rules import PublishError
-from policy.manual import MANUALS_DIR, manual_published, parse_manual, read_manual, rule_codes
+from policy.manual import (
+    MANUALS_DIR,
+    manual_manifest,
+    manual_manifest_name,
+    manual_published,
+    parse_manual,
+    passage_sha256,
+    read_manual,
+    rule_codes,
+)
 from policy.rules import load_rules, rules_sha256
 
 BLOB = "manual-usd-v2-r1.md"
@@ -93,7 +102,7 @@ def test_publish_manual_puts_worm_blob_then_indexes_from_blob(clients, index, em
     sha = manual_published()["usd-v2"]["sha256"]
     count = 3 * len(rule_codes(load_rules("usd-v2")))
     assert clients.blobs[BLOB] == (read_manual("usd-v2"), {"sha256": sha, "source_image": "img"})
-    assert result == {"version": "usd-v2", "revision": 1, "sha256": sha, "blob": "uploaded",
+    assert result == {"version": "usd-v2", "revision": 1, "sha256": sha, "blob": "uploaded", "manifest": "uploaded",
                       "documents": count, "deleted": []}
     assert len(index.docs) == count and index.ensured == 1
     assert "usd-v2-R108-verify" in index.docs
@@ -110,7 +119,7 @@ def test_publish_manual_puts_worm_blob_then_indexes_from_blob(clients, index, em
 def test_publish_manual_is_idempotent(clients, index, embedder):
     first = publish_manual(clients, index, embedder, "usd-v2", source_image="img")
     second = publish_manual(clients, index, embedder, "usd-v2", source_image="img2")
-    assert second["blob"] == "exists" and clients.puts == 1
+    assert second["blob"] == "exists" and second["manifest"] == "exists" and clients.puts == 2
     assert second["documents"] == first["documents"] == len(index.docs) and second["deleted"] == []
 
 
@@ -175,7 +184,7 @@ def test_index_deletes_only_stale_ids_of_same_version(clients, index, embedder):
 
     assert result["deleted"] == ["usd-v2-R999-purpose"] and result["blob"] == BLOB
     assert "usd-v2-R999-purpose" not in index.docs and "usd-v1-R001-purpose" in index.docs
-    assert clients.puts == 1
+    assert clients.puts == 2
 
 
 def _published_both(clients, index, embedder):
@@ -197,7 +206,46 @@ def test_manual_status_without_drift(clients, index, embedder):
 def test_manual_status_reports_missing_publication(clients, index):
     _, drift = manual_status(clients, index)
     assert {(d["kind"], d["version"], d["issue"]) for d in drift} == {
-        ("manual", v, issue) for v in ("usd-v1", "usd-v2") for issue in ("blob", "document_count")}
+        ("manual", v, issue) for v in ("usd-v1", "usd-v2") for issue in ("blob", "manifest", "document_count")}
+
+
+def test_manual_manifest_is_deterministic_and_covers_passages():
+    raw = manual_manifest("usd-v2")
+    assert raw == manual_manifest("usd-v2")
+    manifest = json.loads(raw)
+    record = manual_published()["usd-v2"]
+    passages = parse_manual("usd-v2", read_manual("usd-v2"))
+    assert (manifest["version"], manifest["revision"], manifest["sha256"]) == (
+        "usd-v2", record["revision"], record["sha256"])
+    assert manifest["passages"] == {p.id: passage_sha256(p.title, p.content) for p in passages}
+    assert raw == json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def test_publish_manual_uploads_manifest_after_body(clients, index, embedder):
+    result = publish_manual(clients, index, embedder, "usd-v2", source_image="img")
+    manifest = manual_manifest_name("usd-v2", 1)
+    assert list(clients.blobs) == [BLOB, manifest]
+    assert clients.blobs[manifest] == (manual_manifest("usd-v2"),
+                                       {"sha256": rules_sha256(manual_manifest("usd-v2")), "source_image": "img"})
+    assert result["manifest"] == "uploaded"
+    assert publish_manual(clients, index, embedder, "usd-v2", source_image="img")["manifest"] == "exists"
+
+
+def _drop_manifest(clients, index):
+    del clients.blobs[manual_manifest_name("usd-v2", 1)]
+
+
+def _alter_manifest(clients, index):
+    name = manual_manifest_name("usd-v2", 1)
+    clients.blobs[name] = (clients.blobs[name][0] + b" ", {})
+
+
+@pytest.mark.parametrize("damage", [_drop_manifest, _alter_manifest])
+def test_manual_status_reports_missing_manifest(clients, index, embedder, damage):
+    _published_both(clients, index, embedder)
+    damage(clients, index)
+    _, drift = manual_status(clients, index)
+    assert drift == [{"kind": "manual", "version": "usd-v2", "issue": "manifest"}]
 
 
 def _break_blob(clients, index):

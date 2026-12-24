@@ -14,6 +14,8 @@ from policy.manual import (
     ManualError,
     ManualPassage,
     manual_blob_name,
+    manual_manifest,
+    manual_manifest_name,
     manual_published,
     parse_manual,
     read_manual,
@@ -76,8 +78,11 @@ def publish_manual(clients: RulesClients, index: ManualIndex, embedder: Embedder
     # WORM에 올리면 고칠 수 없으므로 올리기 전에 검사한다.
     _parse_checked(version, raw, rulesets_dir)
     blob = _ensure_blob(clients, manual_blob_name(version, revision), raw, sha, source_image)
+    manifest = manual_manifest(version, manuals_dir)
+    manifest_state = _ensure_blob(clients, manual_manifest_name(version, revision), manifest,
+                                  rules_sha256(manifest), source_image)
     result = index_manual(clients, index, embedder, version, manuals_dir=manuals_dir, rulesets_dir=rulesets_dir)
-    return result | {"blob": blob}
+    return result | {"blob": blob, "manifest": manifest_state}
 
 
 def index_manual(clients: RulesClients, index: ManualIndex, embedder: Embedder, version: str, *,
@@ -117,6 +122,9 @@ def manual_status(clients: RulesClients, index: ManualIndex, *, manuals_dir: Pat
         found = {"kind": "manual", "version": version}
         if blob_sha != sha:
             drift.append(found | {"issue": "blob", "published_sha": sha, "blob_sha": blob_sha})
+        manifest = clients.get_blob(manual_manifest_name(version, revision))
+        if manifest is None or manifest[0] != manual_manifest(version, manuals_dir):
+            drift.append(found | {"issue": "manifest"})
         outdated = sorted(doc_id for doc_id, doc in documents.items()
                           if (doc["revision"], doc["sha256"]) != (revision, sha))
         if outdated:
