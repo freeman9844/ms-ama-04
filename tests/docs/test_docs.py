@@ -239,3 +239,21 @@ def test_business_case_loan_pnl_matches_calculator():
     for key in ("interest", "funding", "expected_loss", "contribution"):
         assert f"${round(r[key]):,}" in section, key
     assert f"${round(loan_pnl(**(BASE | {'months': 6}))['contribution']):,}" in section
+
+def test_business_case_pilot_gates_are_measurable_and_disjoint():
+    from opsmetrics.loan_pnl import BASE, TECH_USD, OFFICER_USD_PER_HOUR, loan_pnl
+
+    text = (ROOT / "docs" / "business-case.md").read_text(encoding="utf-8")
+    pnl = text.split("## 대출 건별 손익과 손익분기", 1)[1].split("\n## ", 1)[0]
+    hours = (loan_pnl(**BASE)["contribution"] - TECH_USD) / OFFICER_USD_PER_HOUR
+    assert "실행 건당 심사역 시간 예산" in pnl
+    assert f"승인률 30%면 신청당 약 {hours * 0.3:.1f}시간" in pnl
+
+    pilot = text.split("### 파일럿 요청과 계속/중단 기준", 1)[1].split("\n### ", 1)[0]
+    shadow, expand, stop = (
+        pilot.split(f"- **{k}:**", 1)[1].split("\n", 1)[0]
+        for k in ("섀도 → 제한 실행", "제한 실행 → 확대", "중단")
+    )
+    assert "officer_pilot" in shadow and "승인률" in shadow
+    assert "기존 포트폴리오" in expand
+    assert "손실률 2배" not in stop
