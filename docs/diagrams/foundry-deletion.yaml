@@ -1,0 +1,44 @@
+title: How the app learned which resources to delete
+layout: grid
+label_size: 16
+edge_label_size: 14
+icon_size: 48
+layer_spacing: 108
+groups:
+  - id: foundry
+    label: Microsoft Foundry
+    icon: azure:ai-foundry
+    style: highlight
+nodes:
+  - id: app
+    icon: azure:function-apps
+    sub: Lending application
+    pos: [1, 1]
+  - id: consent
+    icon: azure:azure-cosmos-db
+    sub: IDs per consent
+    pos: [1, 2]
+  - id: agent
+    icon: azure:foundry-agent-service
+    sub: Cash flow analysis
+    w: 204
+    group: foundry
+    pos: [2, 1]
+  - id: conversation
+    label: Conversation
+    sub: Messages and replies
+    style: box
+    group: foundry
+    pos: [3, 1]
+  - id: interpreter
+    label: Code Interpreter
+    sub: Auto-created container
+    style: box
+    color: "#AD4B09"
+    group: foundry
+    pos: [2, 2]
+edges:
+  - {from: app, to: agent, label: Case data, back: Tool activity}
+  - {from: agent, to: conversation, label: Messages}
+  - {from: agent, to: interpreter, label: Python if needed, back: Container ID, color: "#AD4B09"}
+  - {from: app, to: consent, label: Known IDs, back: Cleanup list}
