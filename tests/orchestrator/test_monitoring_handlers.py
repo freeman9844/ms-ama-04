@@ -3842,6 +3842,48 @@ def test_withdraw_during_stage_two_week_investigation_is_honoured(mock_app, monk
     assert doc["monitoring"]["status"] == "awaiting_customer"
 
 
+def _withdraw_on_first_plan_check(monkeypatch):
+    """자동 조정 계획 검증(_stored_flow 첫 호출, 단계 결정 뒤·통지 전) 때 끄기를 저장한다."""
+    real, done = monitoring_adjustments._stored_flow, []
+
+    def flow(deps, consent_id):
+        result = real(deps, consent_id)
+        if not done:
+            done.append(withdraw(deps))
+        return result
+
+    monkeypatch.setattr(monitoring_adjustments, "_stored_flow", flow)
+    return done
+
+
+def test_withdraw_after_stage_two_decision_skips_auto_notice(mock_app, monkeypatch):
+    done = _withdraw_on_first_plan_check(monkeypatch)
+    deps, rid = high_replay(mock_app, auto_adjust=AA)
+    doc = loan(deps)
+    esc = doc["monitoring"]["escalation"]
+    assert done == [True]
+    assert f"ac-{rid}-s2" not in {h["change_id"] for h in doc["repayment"].get("plan_history") or ()}
+    assert esc["stage2"]["status"] == "sent" and "auto" not in esc["stage2"]
+    s2 = next(c for c in by_kind(deps, rid, "early_warning") if c["ref"] == f"{rid}-s2")
+    assert s2["script_id"] == "self_plan_offer"
+    assert doc["repayment"]["offer"]["offer_id"] == f"of-{rid}"
+
+
+def test_withdraw_before_stage_three_notice_records_skip(mock_app, monkeypatch):
+    real = monitoring_adjustments._plan_options
+    monkeypatch.setattr(monitoring_adjustments, "_plan_options",
+                        lambda *a: [o for o in real(*a) if o["option"] != "move"])
+    done = _withdraw_on_first_plan_check(monkeypatch)
+    deps, rid = high_replay(mock_app, auto_adjust=AA)
+    doc = loan(deps)
+    esc = doc["monitoring"]["escalation"]
+    assert done == [True]
+    assert (esc["stage3"]["status"], esc["stage3"]["reason"], esc["stage3"]["auto"], esc["stage3"]["change_id"]) == \
+        ("skipped", "auto_adjust_withdrawn", True, None)
+    assert f"{rid}-s3" not in {c["ref"] for c in by_kind(deps, rid, "early_warning")}
+    assert not doc["repayment"].get("plan_history")
+
+
 @pytest.mark.parametrize("outcome", ["ok", "error", "consent_ended"])
 def test_withdraw_during_replay_start_is_kept(mock_app, monkeypatch, outcome):
     real, done = monitoring_module._fetch_account_flow, []

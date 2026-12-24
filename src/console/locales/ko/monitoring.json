@@ -331,6 +331,7 @@
   "No options to choose": "고를 옵션 없음",
   "Installment already moved": "이미 미룬 회차",
   "Scheduled debit could not be identified": "예정 출금을 구분할 수 없음",
+  "Auto-adjust withdrawn": "자동 조정 철회",
   "Closed: paid in full": "완납으로 종료",
   "Closed: balance changed": "잔액 변경으로 종료",
   "Awaiting officer approval": "심사역 승인 대기",
