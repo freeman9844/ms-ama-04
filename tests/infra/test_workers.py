@@ -256,6 +256,11 @@ def test_worker_data_grants_cover_runtime_roles():
         assert set(g["cosmos"].values()) <= {"read", "write"} and g["blob"] in {"reader", "contributor"}, role
 
 
+def test_only_journey_calls_decision_api():
+    # DecisionClient는 activities.underwrite → _semantic(journey 인라인 단계)만 씁니다.
+    assert [r for r, g in GRANTS.items() if g["gateway"]] == ["journey"]
+
+
 def test_llm_free_assemble_role_gets_no_model_or_key():
     a = GRANTS["agent-assemble"]
     assert (a["pseudonymKey"], a["foundry"], a["sandbox"], a["gateway"]) == (False, False, False, False)
