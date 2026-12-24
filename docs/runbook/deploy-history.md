@@ -2011,3 +2011,37 @@ python -m ops smoke
   - App Gateway: 13:53:48\~13:55:33에 정지(`Stopped`)
   - 창 닫힘: ACR `publicNetworkAccess` Disabled
   - Service Bus: `SERVICEBUS_ENABLED=true`, `DRAINING=false`, `FENCED=false`
+
+## 2026-12-25 가드레일 보강 1단계 배포(PR #179, `2ca194b7`)
+
+시각은 KST입니다. 다음 다섯 가지를 라이브에 반영했습니다([spec](../superpowers/specs/2026-12-24-guardrail-hardening-design.md)).
+- 콘솔 데모 로그인 fail-closed와 Bicep 가드(`CONSOLE_DEMO_PASSWORD`)
+- 동의 만료 시 신청 종료, 심사역 결정 시점 동의 재확인
+- 자동 조정 통지 직전 끄기 재확인(`auto_adjust_withdrawn`)
+- 규칙 저장소 무결성 fail-closed, last-good 15분 한도(`RULES_MAX_STALE_S`), 경보 `alert-rules-integrity`, 판정의 `rules_sha256`
+- 저장되는 오류 문자열에서 pydantic 입력값 제거(`safe_error`)
+
+- **배포:**
+  - 배포 전 `CONSOLE_DEMO_PASSWORD`가 azd 환경에 있는지 확인했습니다(값은 출력하지 않음).
+  - 00:17 `ops window open --acr`.
+  - 첫 `ops deploy runtime --provision`은 00:18에 ACR 로그인 거부(빌드 에이전트 IP, 방화벽 전파 지연)로 실패했습니다. 60초 기다려 다시 실행해 성공했습니다(provision 4분 58초, `runtime:20261224152031`).
+  - `ops deploy console`(`console:20261224152727`), 이어서 `ops deploy policy`(`policy:20261224152950`, 리비전 `ca-policy--0000042`)를 배포했습니다. 정책은 새 응답 필드를 받는 쪽이 먼저 올라가도록 마지막에 배포했습니다.
+  - `ops window close` 뒤 `ops smoke` 성공(`job-smoke-hzhyrle`, 00:32:21\~00:37:54). App Gateway가 멈춰 있어 smoke가 다시 시작했고, 콘솔 로그인 관문도 통과했습니다.
+- **라이브 확인 4항목(00:44\~01:05):**
+  1. 콘솔 `/login`: 올바른 비밀번호는 303 뒤 대시보드, 틀린 비밀번호는 **422**입니다.
+  2. 신청 `app-20261225-503d8a`(seller-petcare-16, $5,000, 6개월): 00:46 제출, 00:50 심사역 대기, 01:00 승인, **Approved**($5,000).
+  3. 신청 `app-20261225-42f777`(seller-tangerine-15, $3,000, 6개월):
+     - 00:49 심사역 대기
+     - 00:49:55 동의 `1df03fa5452c41adbad2a82fcef3af6f`에 `expire_now`(202)
+     - 00:51 **Closed (revoked)**. 상세의 사유는 "Consent expired", 한국어 화면은 "철회 종료 · 동의 만료"입니다.
+  4. 정책 `/healthz`:
+     - `{"status":"ok","rules_version":"usd-v2","rules_source":"azure","rules_stale":false}`
+     - VNet 안에서 `job-smoke`의 명령만 재정의해 조회했습니다(`job-smoke-eo3uc6v`, Succeeded).
+     - 경보 `alert-rules-integrity`는 사용 상태입니다(Sev2, 5분 평가, 15분 창, `ag-ops`).
+     - 배포 뒤 정책 `POST /v1/decisions`는 3건 모두 200이었습니다.
+     - 규칙 경고·오류 로그(갱신 실패, stale 한도 초과, `rules_integrity_failed`)는 0건입니다.
+- **App Gateway:** 확인 중 00:51쯤 테넌트 비용 자동화로 다시 `Stopped`가 됐습니다. 00:52:58\~00:59:13에 `az network application-gateway start`로 올렸습니다.
+- **끝 상태:**
+  - 창 닫힘: ACR `publicNetworkAccess` Disabled
+  - App Gateway `agw-amalend`: 01:06\~01:08에 정지(`Stopped`)
+  - 검증용 신청 두 건(`503d8a` 승인, `42f777` 동의 만료 종료)은 그대로 두었습니다.
