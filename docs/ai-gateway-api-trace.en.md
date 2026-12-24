@@ -24,7 +24,8 @@ Here's the path for one candidate, `gpt-6.2-sol`, reconstructed from the runtime
 
 ```text
 Application
-    POST {project}/openai/v1/responses  (agent_reference + conversation + input)
+    POST {foundry}/api/projects/{project}/openai/v1/responses
+         (agent_reference + conversation + input)
     |
     v
 Foundry Agent Service
@@ -38,7 +39,7 @@ Foundry Agent Service
             -> APIM -> model: Responses
 ```
 
-Notice the two occurrences of `/openai/v1/responses` after the change. The first is on the **project** host and identifies an agent by reference. The second is on the **gateway** host and identifies a model in the body. If you log only the path, even a correct trace can look like the same request twice.
+Notice the shared suffix `/openai/v1/responses` after the change. The application's [project endpoint](../infra/resources.bicep) already includes `/api/projects/{project}`. The first request goes there and identifies an agent by reference. The second goes to the **gateway** and identifies a model in the body. Log only the suffix and a correct trace can look like the same request twice.
 
 Before the change, APIM received a Chat Completions request from Agent Service. It didn't take a Responses request from the application and translate it into Chat Completions. In fact, the application's request never went to APIM. That distinction ruled out two tempting fixes: changing the application's URL and adding a rewrite policy to the gateway.
 
@@ -96,13 +97,15 @@ For example, suppose an analyst says that a merchant's deposits fell in March. A
 
 We put two candidates through the [full workflow](../eval/reports/job-eval-mwr34cq/report.md) on the Responses route. We kept the reviewer model fixed and compared them with a [previous run of the incumbent](../eval/reports/job-eval-vt80bia/report.md). Each run used 17 synthetic underwriting cases. Code checked the draft against the supplied evidence and policy constraints before an independent reviewer agent saw it. The analyst could revise the draft.
 
-| Analyst | Assessments / cases | First drafts passing grounding | Review passes / cases with drafts | Model call p95 | Estimated USD / case |
+| Analyst | Assessments / cases | First drafts passing grounding | Review passes / cases with drafts | Foundry request p95 | Estimated USD / case |
 |---|---:|---:|---:|---:|---:|
 | `gpt-5.6-sol` (baseline) | 16/17 | 17/17 | 16/17 (94.1%) | 27.187 s | $0.134976 |
 | `gpt-6.2-sol` | 7/17 | 12/16 | 7/16 (43.8%) | 11.066 s | $0.271890 |
 | `gpt-6-luna` | 16/17 | 14/17 | 16/17 (94.1%) | 28.264 s | $0.010270 |
 
-The two fractions starting with seven are deliberate. One case never produced a draft. Our [evaluator](../src/evals/suites/underwriting.py) counted it when measuring delivery across all 17 cases, but it had no draft to check for grounding or review. Only 16 cases entered those two denominators. Cost, by contrast, was spread over all cases attempted, including failures. The estimates use token prices without cache discounts, not billed amounts. The p95 is for individual model calls, not elapsed time to a completed assessment.
+The two fractions starting with seven are deliberate. One case never produced a draft. Our [evaluator](../src/evals/suites/underwriting.py) counted it when measuring delivery across all 17 cases, but it had no draft to check for grounding or review. Only 16 cases entered those two denominators. Cost, by contrast, was spread over all cases attempted, including failures. The estimates use token prices without cache discounts, not billed amounts.
+
+The p95 measures the **first leg** in the diagram: individual requests from the application to Foundry, not model inference alone or time to a completed assessment. The [meter](../src/evals/metering.py) groups these requests by model across the run. For the baseline and `gpt-6.2-sol`, that includes safety evaluation requests as well as underwriting requests. For `gpt-6-luna`, it includes only underwriting requests.
 
 `gpt-6.2-sol` had the shortest p95, but it delivered only seven assessments and exceeded our cost ceiling of $0.269952 per case, twice the baseline. `gpt-6-luna` was much cheaper and matched the baseline review rate. It was the harder decision. Three first drafts failed grounding. All 17 ultimately passed grounding, but our [selection rule](../src/ops/model_compare.py) required every draft to pass on the first round too. We wanted to know how often the workflow depended on correction. A final pass rate alone would have erased that distinction.
 
