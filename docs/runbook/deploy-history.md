@@ -1883,3 +1883,54 @@ python -m ops smoke
 - **끝 상태:**
   - 게이트웨이는 `Stopped`라 트래픽 확인은 하지 않았습니다.
   - 다음 `ops smoke` 때 `AGWFirewallLogs`에서 Bot Manager·HTTP DDoS 기록과 콘솔 403 여부를 확인합니다.
+
+## 2026-12-24 워커 데이터 평면 권한 분리(PR #170, `b702043e`)
+
+시각은 KST입니다. 워커의 Cosmos·`stData`·`pseudonym-key`·Foundry·Sandbox 권한을 `infra/worker-data-grants.json` 매트릭스대로 역할별로 나눠 라이브에 반영했습니다([ADR-014 개정](../adr/ADR-014-servicebus-aca-runtime.md#2026-12-24-개정-워커-데이터-평면-권한-분리), [정리 절차](deploy.md#워커-데이터-평면-권한-분리-뒤-정리)).
+
+- **배포:**
+  - 배포 전 `ops rbac workers status`: `missing 32, extra 13`.
+  - 04:38 `ops window open --acr`.
+  - 04:38~05:02 `ops deploy runtime --provision`(`runtime:20261223193846`). `azd provision` 21분 29초이며, 이 중 직렬 역할 할당이 약 16분입니다.
+  - 05:02 `ops window close`.
+  - 워커 5개의 새 리비전이 Healthy/Running이고 `job-wake`도 새 이미지를 씁니다.
+  - 05:04~05:16 `ops smoke` 성공(`job-smoke-7ittmyz`). 이때는 옛 넓은 할당이 남아 있었습니다.
+- **정리:**
+  - 07:31 `ops rbac workers status`: `missing 0, extra 13`.
+  - 07:32~07:37 `ops rbac workers prune --apply`(`--force` 없음): 13건 삭제.
+
+    | 삭제한 할당 | 워커 | 건수 |
+    |---|---|---|
+    | Cosmos `dbs/lending` 범위 Data Contributor | journey, agent-assemble, agent-assess, consent, monitoring, wake | 6 |
+    | `stData` Storage Blob Data Contributor(Reader는 유지) | agent-assess | 1 |
+    | `pseudonym-key` Key Vault Secrets User | agent-assemble, consent, wake | 3 |
+    | AI 계정 Foundry User·Cognitive Services OpenAI User | agent-assemble | 2 |
+    | `sbx-amalend` SandboxGroup Data Owner | agent-assemble | 1 |
+
+  - 직후 `status`: **`missing 0, extra 0`**.
+- **시나리오(정리 뒤):**
+
+    | 시나리오 | ID와 결과 |
+    |---|---|
+    | `ops smoke` | `job-smoke-41xelpo` 33건 실패 0. 여정 `smoke-20261223-224356` 승인($5,000), 동의 `5f62c411ac744803b6f2919887957a6e` 만료·삭제 증명 완료 |
+    | 신청 → 결정 | `app-20261224-fb47a0`(seller-kitchen-12) Eligible, 검토 2회 통과, 승인($10,000). 추가로 `app-20261224-2634b7`(seller-glowlab-03) Refer → 거절, `app-20261224-ee7f20`(seller-ceramic-08) Ineligible → 심사역 override 승인 |
+    | 동의 철회 → 삭제 증명 | `app-20261224-624fd5`(seller-mangwon-02), 동의 `21815abd617d4bd88076debedb8664cf`. Blob 원본·Foundry 대화 2개·코드 실행 컨테이너 삭제 확인, 신청 Closed |
+    | 고충 → 결정 | `grv-6f002bbf9b77`(seller-glowlab-03) 재심 승인($5,000). 신청은 설계대로 Declined 유지 |
+    | 사후 26주 재생 | `rp-9710c9d13f`(seller-kitchen-12) 26/26, 6/6 상환. `rp-8b78afc9fe`(seller-ceramic-08) 26/26, High 경보, 6회차 미납, 추심 `rc-rp-8b78afc9fe-i6` 승인·발송 |
+    | 사전 번역 | 경보 30·대출 10·신청 54·고충 4건, 실패·거부·오류 0 |
+
+  - **재조정 결정은 실행하지 않았습니다.** 시연 장면이 없는 셀러는 대부분 안정 흐름이고, seller-ceramic-08은 마지막 회차만 미납이라 조건 변경 제안이 나오지 않습니다(2단계 `no_options`).
+  - `ops smoke`는 고정 동작으로 장면 셀러 `seller-dailylook-01`을 씁니다. 나머지는 장면이 없는 셀러만 썼습니다.
+- **403 확인(07:32~09:32, 진단 로그):**
+
+    | 대상 | 요청 | 403 |
+    |---|---|---|
+    | Cosmos | 7,978 | 0(substatus 5301 포함) |
+    | Key Vault | 31 | 0(401 14건은 정상 인증 challenge) |
+    | Blob | 103 | 0 |
+    | Foundry | 1,130 | 2(워커 주체 0, 401은 0) |
+
+  - Foundry 403 2건(07:38, 07:45)은 `Microsoft Defender for Cloud for AI`(appId `1efb1569-5fd6-4938-8b8d-9f3aa07c658d`, objectId `ad118cdd-67a0-4089-8dbe-b4416c7062d4`, Azure 역할 할당 없음)의 `GET /api/projects/proj-lending/indexes`입니다. 정리 전(07:13)에도 났고 2026-12-10부터 매일(UTC 기준 7~18건) 반복돼 이번 변경과 무관합니다.
+  - 스로틀링 429는 APIM 5건, Foundry 4건이었습니다(RBAC 무관).
+  - 24시간 뒤 재조회는 아직 하지 않았습니다(관문이 아닌 관찰).
+- **끝 상태:** 창 닫힘. App Gateway `agw-amalend`는 시나리오 뒤 다시 정지했습니다(`Stopped`).
