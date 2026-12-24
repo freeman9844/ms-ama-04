@@ -87,7 +87,7 @@ We had a reason to try eight concurrent assessments. In an earlier test on a dif
 
 On the repeat run, the queue never grew enough for KEDA to request more than three replicas. Even if we ignore every 429, the analyst gateway recorded **15.3 HTTP 200 responses per application** in the first run (`734 / 48`) versus **11.2** in the second (`536 / 48`). Those are request counts, not token counts. Holding the number of applications constant hadn't held the downstream workload constant.
 
-We counted 17 review rounds that raised issues, down from 41. Median assessment time fell from 100.2 seconds to 64.7 seconds. Shorter assessments freed slots sooner, and the queue stayed shorter.
+The number of assessment rounds with issues fell from [41](../ops/reports/load-20261219003724/report.md) to [17](../ops/reports/load-20261219022222/report.md). Not all of them reached the reviewer. In the first run, five rounds failed the grounding check and two failed on the analyst call. Median assessment time fell from 100.2 seconds to 64.7 seconds. Shorter assessments freed slots sooner, and the queue stayed shorter.
 
 We kept the cap. It ruled out a repeat of the 14 simultaneous assessments on that configuration. We also changed the report. We couldn't attribute the latency improvement, the drop in 429s, or the lower estimated cost to a cap that never constrained the workload.
 
