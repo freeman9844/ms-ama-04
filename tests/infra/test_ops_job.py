@@ -12,6 +12,7 @@ COSMOS_READER = "00000000-0000-0000-0000-000000000001"
 METRICS_PUBLISHER = "3913510d-42f4-4e42-8a64-420c390055eb"
 ALERTS_JSON = Path(__file__).resolve().parents[2] / "src" / "shared" / "ops_alerts.json"
 CAP_ALERT = "alert-law-daily-cap"
+WORKER_403 = "alert-worker-data-403"
 
 
 def _ops(exp) -> dict:
@@ -77,7 +78,31 @@ def test_apps_and_jobs_export_otel(variant, kind, name, service, fastapi):
 
 
 def _shared_rules(exp) -> list[dict]:
-    return [r for r in exp.of_type("Microsoft.Insights/scheduledQueryRules") if r["name"] != CAP_ALERT]
+    return [r for r in exp.of_type("Microsoft.Insights/scheduledQueryRules") if r["name"] not in (CAP_ALERT, WORKER_403)]
+
+
+def test_worker_data_403_alert(variant):
+    # 권한 매트릭스에서 빠진 칸은 워커가 처음 그 데이터에 닿을 때만 403으로 드러난다.
+    [rule] = [r for r in variant.of_type("Microsoft.Insights/scheduledQueryRules") if r["name"] == WORKER_403]
+    p = rule["properties"]
+    q = p["criteria"]["allOf"][0]["query"]
+    for table in ("CDBDataPlaneRequests", "AZKVAuditLogs", "StorageBlobLogs", "MICROSOFT.COGNITIVESERVICES"):
+        assert table in q
+    assert "union isfuzzy=true" in q and "403" in q
+    # agent-assess(Blob Reader)의 원천 삭제 403은 job-wake가 다시 지우는 의도한 경로다.
+    assert "DeleteBlob" in q
+    assert (p["windowSize"], p["evaluationFrequency"], p["severity"], p["enabled"]) == ("PT15M", "PT15M", 2, True)
+    assert p["actions"] == _shared_rules(variant)[0]["properties"]["actions"]
+
+
+def test_worker_403_alert_gets_worker_principals():
+    [insights] = [m for m in _resources(_compile(INFRA / "resources.bicep")) if m.get("name") == "ops-insights"]
+    params = insights["properties"]["parameters"]
+    ids = json.dumps(params["workerPrincipalIds"])
+    for out in ("wkJourneyPrincipalId", "wkAssemblePrincipalId", "wkAssessPrincipalId",
+                "wkConsentPrincipalId", "wkMonitoringPrincipalId", "wakePrincipalId"):
+        assert out in ids
+    assert "wkAssessPrincipalId" in json.dumps(params["assessPrincipalId"])
 
 
 def test_daily_cap_reached_alerts_operator(variant):

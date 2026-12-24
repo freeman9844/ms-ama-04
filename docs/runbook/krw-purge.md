@@ -2,7 +2,7 @@
 
 KRW 상품을 지운 뒤 Cosmos DB `lending`과 Blob에 남은 KRW 시대 기록을 지운다. **삭제는 되돌릴 수 없다**(백업 없음). 2026-11-29에 이미 실행했으므로(아래 실행 기록) 다시 돌릴 일은 없다. 다시 돌려야 하면 먼저 dry-run 결과를 승인받는다.
 
-> **상태(2026-12-21):** 실행 기록으로만 남긴 문서다. 아래 절차의 Functions 앱 정지·재시작과 Durable 작업 허브 정리(5·8단계, "Durable 정리")는 2026-12-19 Functions·Durable 제거([ADR-014](../adr/ADR-014-servicebus-aca-runtime.md)) 뒤 대상이 없어 그대로 쓸 수 없다. 지금 신청 여정은 Service Bus 워커와 `job-wake`가 처리한다([배포](deploy.md#service-bus--aca-런타임)). `id-ops`는 지금도 있는 사용자 할당 관리 ID 14개 중 하나다.
+> **상태(2026-12-21):** 실행 기록으로만 남긴 문서다. 아래 절차의 Functions 앱 정지·재시작과 Durable 작업 허브 정리(5·8단계, "Durable 정리")는 2026-12-19 Functions·Durable 제거([ADR-014](../adr/ADR-014-servicebus-aca-runtime.md)) 뒤 대상이 없어 그대로 쓸 수 없다. 지금 신청 여정은 Service Bus 워커와 `job-wake`가 처리한다([배포](deploy.md#service-bus--aca-런타임)). `id-ops`는 지금도 있는 사용자 할당 관리 ID 15개 중 하나다.
 
 ## 구성
 

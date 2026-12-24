@@ -24,6 +24,8 @@ dev = [
   "azure-servicebus==7.15.0",
   # 계측 테스트는 운영 이미지(requirements-api.txt)와 같은 배포판을 쓴다.
   "azure-monitor-opentelemetry==1.8.13",
+  # 해설 검색·색인 테스트는 운영 이미지(requirements-console.txt·requirements-eval.txt)와 같은 배포판을 쓴다.
+  "azure-search-documents==12.1.0",
   "cryptography>=42",
   "python-pptx>=1.0",
 ]

@@ -89,6 +89,8 @@
 
 **기타**
 - 2026-12-20(PR #142): decision API가 받는 호출자(`allowedAppIds`, `appid` 클레임)를 공유 `id-orch`·`id-eval`에서 워커 역할별 ID 6개(`id-wk-journey`·`-assemble`·`-assess`·`-consent`·`-monitoring`, `id-wake`)와 `id-eval`로 바꿨다(`infra/resources.bicep:992-1000`, 정책 `infra/modules/apim.bicep:277-287`). 호출 수 제한(`appid`별 60초 300회)과 `decision-calls` 지표의 `caller` 차원도 역할별로 나뉜다. 에이전트 연결(`gw-*`)은 구독 키를 쓰므로 바뀌지 않았다.
+- 2026-12-24: `allowedAppIds`의 워커를 매트릭스의 `gateway` 역할(`journey`·`agent-assess`·`monitoring`)로 줄였다(`id-eval` 유지, `infra/worker-data-grants.json`, [ADR-014 개정](ADR-014-servicebus-aca-runtime.md#2026-12-24-개정-워커-데이터-평면-권한-분리)). 워커 토큰으로 decision API를 실제로 부르는 것은 `journey`뿐이다.
+- 2026-12-24(후속 보강): `agent-assess`·`monitoring`의 `gateway`를 끄고 워커는 `journey`만 남겼다(`id-eval` 유지). `DecisionClient`를 쓰는 곳은 `journey` 인라인 단계 `underwrite`의 `_semantic`(`src/orchestrator/journey/activities.py`)뿐이다.
 - 고정비 약 $51/월 추가. 공인 IP 없음.
 - LLM 요청·응답 본문은 게이트웨이 로그에 남기지 않는다.
 - 한계: Developer 티어는 SLA가 없고 `ApiManagement` 범주는 공식적으로 Standard v2·Premium 대상이다. 자세한 항목은 [한계와 운영 전환](../limitations.md#에이전트모델)에 있다.

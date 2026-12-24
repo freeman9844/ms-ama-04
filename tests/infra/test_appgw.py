@@ -13,6 +13,10 @@ AGW = "Microsoft.Network/applicationGateways"
 WAF = "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies"
 PIP = "Microsoft.Network/publicIPAddresses"
 CERT = "https://kvamatest.vault.azure.net/secrets/appgw-console"
+MANAGED_RULE_SETS = [
+    {"ruleSetType": "Microsoft_DefaultRuleSet", "ruleSetVersion": "2.2"},
+    {"ruleSetType": "Microsoft_BotManagerRuleSet", "ruleSetVersion": "1.1"},
+    {"ruleSetType": "Microsoft_HTTPDDoSRuleSet", "ruleSetVersion": "1.0"}]
 
 
 def _compile(path: Path) -> dict:
@@ -120,8 +124,7 @@ def test_waf_policy_prevention_and_operator_rule(opened):
     assert cond["operator"] == "IPMatch"
     assert cond["negationConditon"] is True  # API 철자 그대로(오타가 정식 이름)
     assert cond["matchValues"] == ["20.30.40.50/32"]
-    assert props["managedRules"]["managedRuleSets"] == [
-        {"ruleSetType": "Microsoft_DefaultRuleSet", "ruleSetVersion": "2.1"}]
+    assert props["managedRules"]["managedRuleSets"] == MANAGED_RULE_SETS
 
 
 def test_waf_excludes_only_rule_942430_for_natural_text_args(opened):
@@ -131,9 +134,11 @@ def test_waf_excludes_only_rule_942430_for_natural_text_args(opened):
         ("RequestArgNames", "StartsWith", "history."),
         ("RequestArgNames", "Equals", "texts")}
     for e in exclusions:
+        # DRS 2.2에서는 942430을 대체하는 99031005도 같은 검사라 함께 뺍니다.
         assert e["exclusionManagedRuleSets"] == [{
-            "ruleSetType": "Microsoft_DefaultRuleSet", "ruleSetVersion": "2.1",
-            "ruleGroups": [{"ruleGroupName": "SQLI", "rules": [{"ruleId": "942430"}]}]}]
+            "ruleSetType": "Microsoft_DefaultRuleSet", "ruleSetVersion": "2.2",
+            "ruleGroups": [{"ruleGroupName": "SQLI", "rules": [{"ruleId": "942430"}]},
+                           {"ruleGroupName": "MS-ThreatIntel-SQLI", "rules": [{"ruleId": "99031005"}]}]}]
 
 
 def test_waf_rule_fails_closed_without_ip(expand_azd):
@@ -145,14 +150,13 @@ def test_waf_rule_fails_closed_without_ip(expand_azd):
 
 
 def test_waf_ip_rule_can_be_switched_off_for_testing(expand_azd):
-    # 테스트 기간: 운영자 IP 규칙만 끄고 관리 규칙(DRS 2.1, Prevention)은 그대로 둡니다.
+    # 테스트 기간: 운영자 IP 규칙만 끄고 관리 규칙(DRS 2.2·Bot Manager·HTTP DDoS, Prevention)은 그대로 둡니다.
     exp = expand_azd({"APPGW_CERT_SECRET_ID": CERT, "OPERATOR_IP": "closed", "WAF_IP_FILTER": "false"})
     props = exp.one(WAF, "waf-")["properties"]
     [rule] = props["customRules"]
     assert (rule["name"], rule["state"]) == ("allowOperatorOnly", "Disabled")
     assert (props["policySettings"]["state"], props["policySettings"]["mode"]) == ("Enabled", "Prevention")
-    assert props["managedRules"]["managedRuleSets"] == [
-        {"ruleSetType": "Microsoft_DefaultRuleSet", "ruleSetVersion": "2.1"}]
+    assert props["managedRules"]["managedRuleSets"] == MANAGED_RULE_SETS
 
 
 def test_appgw_identity_reads_key_vault_values_only():

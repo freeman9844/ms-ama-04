@@ -8,8 +8,20 @@ from opsjob.run import config_from_env, run
 from opsmetrics.prices import load_prices
 from shared import otel
 
+# 게시 Job 작업은 Service Bus·Cosmos 없이 규칙 저장소와 해설 색인만 쓴다.
+RULES_TASKS = frozenset({"rules-publish", "rules-status", "rules-manual", "rules-index"})
+
 
 def main() -> int:
+    task = (os.environ.get("OPS_TASK") or "").strip()
+    if task in RULES_TASKS:
+        from opsjob import rules
+
+        return rules.main_rules(os.environ)
+    if task:
+        print(f"unknown OPS_TASK: {task}", file=sys.stderr)
+        return 1
+
     from azure.identity import ManagedIdentityCredential
 
     from opsjob.azure import CosmosRuns, QueueSender

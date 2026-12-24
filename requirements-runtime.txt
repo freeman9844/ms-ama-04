@@ -7,3 +7,4 @@ httpx==0.29.0
 pydantic==2.14.4
 azure-monitor-opentelemetry==1.8.13
 opentelemetry-instrumentation-httpx==0.66b3
+PyYAML==6.0.5

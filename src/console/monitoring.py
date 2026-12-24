@@ -82,13 +82,13 @@ BASIS_LABELS = {
     "S005": "Ledger proves sales",
     "S004": "Seasonal sales pattern",
 }
-# 승인 근거 지표 id(usd_monitoring.BASIS_METRICS) → 표시 이름.
+# 승인 근거 지표 id(판정 규칙의 `monitor.metric`) → 표시 이름.
 BASIS_METRIC_LABELS = {
     "recon_ratio": "Reconciliation ratio",
     "orders_vs_prior_year": "Orders vs last year",
 }
 # 감시 일지 증거 칩: 지표 이름(근거 ID의 마지막 조각) → (라벨, 단위). 단위는 pct·usd·text·rating·count.
-# USD 신호가 인용하는 지표 전부다(usd_monitoring._EVIDENCE·BASIS_METRICS). 표에 없는 지표는 ID와 값 그대로 보인다.
+# USD 신호가 인용하는 지표 전부다(usd_monitoring._EVIDENCE·판정 규칙의 monitor.metric). 표에 없는 지표는 ID와 값 그대로 보인다.
 EVIDENCE_LABELS = {
     "orders_vs_expected": ("Settlement orders vs expected", "pct"),
     "revenue_vs_expected": ("Bank revenue vs expected", "pct"),

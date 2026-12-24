@@ -9,7 +9,8 @@ from typing import Callable
 from agents.sandbox import CODE_RUNTIMES
 from ops import console_access
 from ops import deploy as deploy_module
-from ops import faults, model_compare, opsrun, overload, sandbox_probe, sre_agent
+from ops import faults, model_compare, opsrun, overload, sandbox_probe, sre_agent, worker_rbac
+from ops import rules as rules_module
 from ops.costs import FX_FLAG
 from ops.azcli import OpsError, Runner, subprocess_runner
 from ops.azdenv import get_env
@@ -112,6 +113,16 @@ def build_parser() -> argparse.ArgumentParser:
     deployer.add_argument("target", nargs="?", default="all", choices=deploy_module.TARGETS)
     deployer.add_argument("--provision", action="store_true",
                           help="이미지만 바꾸지 않고 전체 프로비저닝(Bicep 변경을 함께 반영할 때)")
+    rules = commands.add_parser("rules", help="판정 규칙셋·해설 게시·상태(Blob WORM + App Configuration + AI Search)")
+    rules_actions = rules.add_subparsers(dest="action", required=True)
+    rules_publish = rules_actions.add_parser("publish", help="이미지에 동봉된 규칙셋을 게시(job-rules)")
+    rules_publish.add_argument("version", help="게시할 규칙 버전(예: usd-v2)")
+    rules_publish.add_argument("--current", metavar="PRODUCT_VERSION",
+                               help="이 상품 버전의 현행 규칙 포인터도 게시한 버전으로 옮김")
+    for action, text in (("manual", "규정 해설만 게시하고 색인(job-rules)"),
+                         ("index", "WORM Blob에서 규정 해설을 다시 색인(job-rules)")):
+        rules_actions.add_parser(action, help=text).add_argument("version", help="규칙 버전(예: usd-v2)")
+    rules_actions.add_parser("status", help="포인터·카탈로그·블롭·보존 정책·해시 불일치 조회(job-rules)")
     destroy = commands.add_parser("teardown", help="환경 전체 삭제")
     destroy.add_argument("--confirm", required=True, help="삭제할 리소스 그룹 이름")
     sre = commands.add_parser("sre", help="Azure SRE Agent(rg-<env>-sre) 만들기·점검·삭제. 있는 동안 상시 과금")
@@ -120,6 +131,15 @@ def build_parser() -> argparse.ArgumentParser:
     sre_actions.add_parser("check", help="에이전트·커넥터·역할·자동화 점검")
     sre_down = sre_actions.add_parser("down", help="대상 그룹 역할 할당 제거 후 rg-<env>-sre 삭제(과금 중지)")
     sre_down.add_argument("--confirm", required=True, help="삭제할 SRE 리소스 그룹 이름(rg-<env>-sre)")
+    rbac = commands.add_parser("rbac", help="데이터 평면 역할 할당 점검·정리")
+    rbac_targets = rbac.add_subparsers(dest="target", required=True)
+    workers = rbac_targets.add_parser("workers", help="워커 할당을 infra/worker-data-grants.json과 비교")
+    workers_actions = workers.add_subparsers(dest="action", required=True)
+    workers_actions.add_parser("status", help="없는 할당과 남는 할당 조회(차이가 있으면 종료 코드 2)")
+    workers_prune = workers_actions.add_parser("prune", help="남는 할당 목록(기본 dry-run)")
+    workers_prune.add_argument("--apply", action="store_true", help="목록의 할당을 실제로 삭제(missing이 있으면 거부)")
+    workers_prune.add_argument("--force", action="store_true",
+                               help="missing이 있어도 삭제(워커가 403이 될 수 있음. 정상 배포 절차에서는 쓰지 않음)")
     return parser
 
 
@@ -247,6 +267,17 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
         elif args.command == "fault":
             faults.set_fault(runner, args.action, args.mode in ("flaky", "on"))
             print(f"{args.action} 장애 모드: {args.mode}", file=out)
+        elif args.command == "rules":
+            progress = lambda m: print(m, file=sys.stderr)  # noqa: E731 - 결과 JSON만 stdout에 둔다.
+            if args.action == "publish":
+                result = rules_module.publish(runner, args.version, args.current, progress=progress)
+            elif args.action == "manual":
+                result = rules_module.manual(runner, args.version, progress=progress)
+            elif args.action == "index":
+                result = rules_module.index(runner, args.version, progress=progress)
+            else:
+                result = rules_module.status(runner, progress=progress)
+            print(json.dumps(result, ensure_ascii=False, indent=2), file=out)
         elif args.command == "teardown":
             teardown(runner, args.confirm)
             print(f"{args.confirm} 삭제를 마쳤습니다.", file=out)
@@ -267,6 +298,10 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
         elif args.command == "sre":
             removed = sre_agent.down(runner, args.confirm)
             print(f"역할 할당 {len(removed)}개를 지우고 {args.confirm}를 삭제했습니다.", file=out)
+        elif args.command == "rbac" and args.action == "status":
+            return worker_rbac.run_status(runner, out)
+        elif args.command == "rbac":
+            return worker_rbac.run_prune(runner, out, apply=args.apply, force=args.force)
     except OpsError as err:
         print(f"오류: {err}", file=sys.stderr)
         return 1

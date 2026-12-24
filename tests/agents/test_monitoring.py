@@ -98,3 +98,47 @@ def test_scheduled_payouts_are_discounted_by_reconciliation():
     ))
     assert _scheduled(pg, hi, .4) == {"naver_smart_store": (date(2026, 12, 4), {date(2026, 12, 1): 400})}
     assert _scheduled(pg, hi, None) == {"naver_smart_store": (date(2026, 12, 4), {date(2026, 12, 1): 1000})}
+
+
+def test_approval_basis_uses_policy_monitor_basis():
+    from agents.usd_monitoring import approval_basis
+
+    policy = {"rules_version": "usd-v9", "applied_substitutions": ["S003"],
+              "monitor_basis": [{"code": "S003", "metric": "recon_ratio", "feature": "pg_reconciliation_ratio",
+                                 "floor": 0.97}]}
+    assert approval_basis(policy, {"pg_reconciliation_ratio": .99}) == [
+        {"code": "S003", "metric": "recon_ratio", "approved": .99, "floor": 0.97}]
+
+
+def test_approval_basis_falls_back_to_rules_version():
+    from agents.usd_monitoring import approval_basis
+
+    old = {"rules_version": "usd-v2", "applied_substitutions": ["S003", "S004", "S005"]}
+    assert [(b["code"], b["metric"], b["floor"]) for b in approval_basis(old, {"pg_reconciliation_ratio": .99})] == [
+        ("S003", "recon_ratio", 0.95), ("S004", "orders_vs_prior_year", 0.75), ("S005", "recon_ratio", 0.90)]
+    assert approval_basis({"rules_version": "usd-v1", "applied_substitutions": ["S001"]}, {}) == []
+
+
+def test_approval_basis_empty_stored_basis_with_substitutions_falls_back_to_rules():
+    from agents.usd_monitoring import approval_basis
+
+    # 전환 창(옛 policy 응답)이나 policy 롤백 중 저장된 `monitor_basis: []`
+    stored = {"rules_version": "usd-v2", "applied_substitutions": ["S003", "S005"], "monitor_basis": []}
+    assert [(b["code"], b["floor"]) for b in approval_basis(stored, {"pg_reconciliation_ratio": .99})] == [
+        ("S003", 0.95), ("S005", 0.90)]
+
+
+def test_approval_basis_empty_stored_basis_without_substitutions_stays_empty():
+    from agents.usd_monitoring import approval_basis
+
+    for subs in ([], None):
+        policy = {"rules_version": "usd-v2", "monitor_basis": [], "applied_substitutions": subs}
+        assert approval_basis(policy, {"pg_reconciliation_ratio": .99}) == []
+
+
+def test_basis_breach_signal_cites_stored_metric():
+    from agents.usd_monitoring import signal_list
+
+    basis = [{"code": "S004", "metric": "orders_vs_prior_year"}]
+    out = signal_list({"basis_breach"}, {"basis_breached": ["S004"]}, 3, basis)
+    assert out[0]["metric_ids"] == ["W:3:orders_vs_prior_year"]

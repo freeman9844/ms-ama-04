@@ -65,10 +65,13 @@ param runtimeImage string = ''
 @description('분석 코드 실행 Sandbox 디스크 리소스 ID(azd env SANDBOX_DISK_ID). python3가 있는 이미지여야 합니다. 비면 sandbox 기본 디스크를 씁니다.')
 param sandboxDiskId string = ''
 
+@description('직전 성공 provision의 Cosmos 역할 할당 해시(azd env COSMOS_GRANTS_HASH, 출력에서 자동 저장). 같으면 할당을 건너뜁니다. 비우면 다시 씁니다.')
+param appliedCosmosGrantsHash string = ''
+
 @description('심사역 콘솔 접속 허용 IPv4(App Gateway WAF 규칙, ops window open이 설정, close 후에도 유지). 비면 콘솔 진입을 막습니다.')
 param consoleIp string = ''
 
-@description('false면 WAF 운영자 IP 사용자 지정 규칙을 끕니다(azd env WAF_IP_FILTER=false, 테스트 기간 전용). 관리 규칙(DRS 2.1)은 그대로입니다.')
+@description('false면 WAF 운영자 IP 사용자 지정 규칙을 끕니다(azd env WAF_IP_FILTER=false, 테스트 기간 전용). 관리 규칙(DRS 2.2·Bot Manager·HTTP DDoS)은 그대로입니다.')
 param consoleIpFilter bool = true
 
 @description('데모 모드 로그인 비밀번호(azd env CONSOLE_DEMO_PASSWORD). 비면 아무 비밀번호나 받습니다(WAF IP 규칙이 켜져 있을 때만 안전).')
@@ -93,6 +96,15 @@ param aiGatewayRouting bool = true
 @description('콘솔 TLS 인증서의 Key Vault 비밀 ID(azd env APPGW_CERT_SECRET_ID, ops window open이 설정). 비면 App Gateway 공용 IP만 만듭니다.')
 #disable-next-line secure-secrets-in-params // 비밀 값이 아니라 Key Vault 비밀의 URI입니다.
 param appGwCertSecretId string = ''
+
+@description('true면 정책·콘솔·평가가 규칙을 App Configuration + WORM Blob에서 읽습니다(azd env RULES_STORE_ENABLED). 저장소·job-rules는 늘 만듭니다.')
+param rulesStoreEnabled bool = false
+
+@description('규칙 Blob 컨테이너(rulesets)의 시간 기반 보존 일수(unlocked WORM, 기본 5년).')
+param rulesRetentionDays int = 1825
+
+@description('true면 rulesets 보존 정책이 이미 잠겨(Locked) 있다는 뜻으로, 템플릿이 정책을 더는 PUT하지 않습니다(azd env RULES_WORM_LOCKED). 잠긴 정책은 연장만 되므로 재프로비저닝 실패를 막습니다.')
+param rulesWormLocked bool = false
 
 var tags = {
   'azd-env-name': environmentName
@@ -121,6 +133,8 @@ var tags = {
 // 2026-12-03 7일 분석: 부하 중 decision 호출이 분당 최대 118회였고 백엔드(용량 50) 429가 111건(1분 최대 36건)이라
 // 제자리에서 150으로 올립니다(쿼터 4,500, 종량제라 고정비 없음). 배포 뒤 응답 헤더 x-ratelimit-limit-requests로
 // 실제 한도가 바뀌었는지 확인합니다(runbook/deploy-history.md).
+// text-embedding-3-small 50 = 정책 해설 색인·검색. SKU는 chatModelSku를 따릅니다.
+// embedding: true는 채팅 호출을 하는 smoke와 게이트웨이 연결 목록에서 뺍니다.
 var modelDeployments = concat([
   { name: 'gpt-5.4', format: 'OpenAI', version: '2026-03-05', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 200 : 100 }
   { name: 'gpt-5.6-luna', format: 'OpenAI', version: '2026-07-09',   sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 300 : 100 }
@@ -132,6 +146,7 @@ var modelDeployments = concat([
   { name: 'gpt-6.3-astra', format: 'OpenAI', version: '2026-12-11', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 250 : 100 }
   { name: 'gpt-6.1-terra', format: 'OpenAI', version: '2026-10-26', sku: chatModelSku, capacity: chatModelSku == 'GlobalStandard' ? 250 : 100 }
   { name: 'Microsoft-Decision-1.1', deploymentName: 'decision-1-1', format: 'Microsoft', version: '1', sku: decisionModelSku, capacity: 150 }
+  { name: 'text-embedding-3-small', format: 'OpenAI', version: '1', sku: chatModelSku, capacity: 50, embedding: true }
 ], chatModelSku == 'GlobalStandard' ? [
   { name: 'MAI-Thinking-1', format: 'Microsoft', version: '2026-06-01', sku: 'GlobalStandard', capacity: 250, gateway: true }
 ] : [])
@@ -165,6 +180,7 @@ module resources 'resources.bicep' = {
     evalImage: evalImage
     runtimeImage: runtimeImage
     sandboxDiskId: sandboxDiskId
+    appliedCosmosGrantsHash: appliedCosmosGrantsHash
     consoleIp: consoleIp
     consoleIpFilter: consoleIpFilter
     consoleDemoPassword: consoleDemoPassword
@@ -174,6 +190,9 @@ module resources 'resources.bicep' = {
     opsAlertEmail: opsAlertEmail
     aiGatewayRouting: aiGatewayRouting
     appGwCertSecretId: appGwCertSecretId
+    rulesStoreEnabled: rulesStoreEnabled
+    rulesRetentionDays: rulesRetentionDays
+    rulesWormLocked: rulesWormLocked
   }
 }
 
@@ -190,6 +209,7 @@ output DATA_STORAGE_NAME string = resources.outputs.DATA_STORAGE_NAME
 output AUTHORITY_STORAGE_NAME string = resources.outputs.AUTHORITY_STORAGE_NAME
 output COSMOS_ENDPOINT string = resources.outputs.COSMOS_ENDPOINT
 output COSMOS_DATABASE string = resources.outputs.COSMOS_DATABASE
+output COSMOS_GRANTS_HASH string = resources.outputs.COSMOS_GRANTS_HASH
 output SEARCH_NAME string = resources.outputs.SEARCH_NAME
 
 output AI_ACCOUNT_NAME string = resources.outputs.AI_ACCOUNT_NAME
@@ -215,6 +235,10 @@ output MOCKAPI_URL string = resources.outputs.MOCKAPI_URL
 output SMOKE_JOB_NAME string = resources.outputs.SMOKE_JOB_NAME
 output EVAL_JOB_NAME string = resources.outputs.EVAL_JOB_NAME
 output OPS_JOB_NAME string = resources.outputs.OPS_JOB_NAME
+output RULES_JOB_NAME string = resources.outputs.RULES_JOB_NAME
+output RULES_STORE_NAME string = resources.outputs.RULES_STORE_NAME
+output APPCONFIG_NAME string = resources.outputs.APPCONFIG_NAME
+output APPCONFIG_ENDPOINT string = resources.outputs.APPCONFIG_ENDPOINT
 output WK_JOURNEY_APP_NAME string = resources.outputs.WK_JOURNEY_APP_NAME
 output WK_ASSEMBLE_APP_NAME string = resources.outputs.WK_ASSEMBLE_APP_NAME
 output WK_ASSESS_APP_NAME string = resources.outputs.WK_ASSESS_APP_NAME

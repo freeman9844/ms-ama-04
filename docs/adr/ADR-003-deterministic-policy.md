@@ -1,7 +1,7 @@
 # ADR-003: 결정적 Policy Engine + fail-closed
 
 ## 상태
-채택(P1, 2026-10-31~11-02) · as-built
+채택(P1, 2026-10-31~11-02) · as-built · 2026-12-22 개정(규칙 저장소 분리)
 
 ## 맥락
 자격·한도·금리 구간 같은 신용 규칙은 감사·재현이 가능해야 하고 규제 대상이다. LLM에 판정을 맡기면 근거 추적·버전 관리·재현이 어렵다. 과제 요구는 "결정론적 정책 엔진 + 심사역 승인"이다(상위 Spec §2.3·§4.1, `docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md`). 판정 서비스가 일시적으로 불능일 때 자동 승인이 새는 것을 막아야 한다.
@@ -57,6 +57,18 @@
 - **배포 순서·호환:** 정책 → mockapi → 오케스트레이터 → 콘솔 순서로 올린다. `mkt_*` 값이 하나도 없으면 정책 응답에서 `cash_only` 키를 뺀다(v3와 같은 모양, 버전 문자열만 v4). 옛 저장 문서에는 `cash_only`가 없거나 `null`인데, 콘솔은 둘 다 없는 것으로 다룬다. `ReasonCode.code` 패턴은 `^[RS]\d{3}$`로 넓어졌으므로 콘솔·오케스트레이터는 S 코드를 받아들인다.
 - **동의·삭제:** 새 동의 범위 `marketplace`(`ConsentScope.MARKETPLACE`)와 원천 `marketplace.json`은 ADR-009 삭제 흐름에 포함된다. 신청 문서에는 파생 지표와 제재의 날짜·종류·플랫폼만 남고 자유 텍스트 사유는 없다.
 
+## 2026-12-22 개정: 규칙 저장소 분리
+
+규칙 **판정**은 그대로 결정적 엔진이 하고, 규칙 **본문의 보관·공급**만 바꿨다. 설계는 `docs/superpowers/specs/2026-12-22-rules-store-worm-appconfig-design.md`다.
+
+- **동기:** 규칙 YAML이 컨테이너 이미지에 박혀 있으면, 이미지를 배포할 수 있는 사람이 소리 없이 규칙을 바꿀 수 있고 과거 결정이 어떤 규칙 본문으로 내려졌는지 사후에 증명하기 어렵다. 게시한 버전을 변경 불가로 보관하고 현행 버전을 별도 포인터로 가리키게 한다.
+- **저장:** Git YAML → 게시 Job `job-rules` → Blob WORM(저장소 계정 `strul<sfx>`, 컨테이너 `rulesets`, 시간 기반 보존 1,825일) + App Configuration `appcs-<sfx>`의 포인터. `policy:ruleset:<version>`에 `{sha256, published_at, source_image}`, `policy:current:<product_version>`에 `{rules_version, sha256}`를 둔다. Blob은 `<version>.yaml`로 `If-None-Match: *` 업로드하고, 해시는 `src/policy/rulesets/published.json`이 고정한다.
+- **권한 분리:** 읽기(Storage Blob Data Reader·App Configuration Data Reader)는 `id-apps`·`id-console`·`id-eval`, 쓰기(Blob Data Contributor·App Configuration Data Owner)는 전용 `id-rules`뿐이다. 두 저장소 모두 PE 전용이고 로컬 인증을 끈다. 게시 권한은 코드를 배포할 권한과 같고(ACR push + Container Apps 갱신), 게시 Job은 자기 이미지에 든 YAML만 읽으므로 임의 내용 입력 경로가 없다. `ops rules publish`는 추적 변경 없음·HEAD ⊆ origin/main·`published.json` 해시 일치를 먼저 확인한다.
+- **런타임:** policy·콘솔·eval은 포인터를 60초마다(`RULES_REFRESH_S`) 폴링하고 마지막 정상본을 유지하며 `rules_stale`을 보고한다. 읽지 못하거나 해시가 카탈로그와 다르면 policy는 503 `rules_unavailable`을 돌려주고 오케스트레이터가 fail-closed(`awaiting_officer`)로 처리한다. 상품 버전에 포인터가 없으면 400 `unsupported_product_version`이다. `/healthz`는 `rules_version`·`rules_source`(`bundled`\|`azure`)·`rules_stale`을 알린다. 저장소 설정이 없으면 동봉 YAML을 쓴다.
+- **규칙 파생 값도 버전을 따른다:** 콘솔 신호등 기준과 조기경보 하한이 코드 상수(`SIGNAL_RULES`·`BASIS_METRICS`)에서 결정의 `rules_version`을 따르는 `signal_rules(rules_version)`·`monitor_basis`로 바뀌었다. S003·S005 대사율 하한(0.95·0.90)과 S004 주문 비율(0.75)은 `usd-v2.yaml` 대체 항목의 `monitor` 필드로 옮겼다. 평가는 현행 버전을 기준으로 버전별 `UW_EXPECTED`로 채점한다. 새 버전의 평가 기대치가 eval 이미지에 들어 있어야 하므로, 새 버전 게시는 eval 이미지 배포를 거친다(policy·콘솔·런타임은 재배포하지 않는다).
+- **WORM 잠금:** 처음에는 unlocked로 둔다. 잠금(`az storage container immutability-policy lock`)은 되돌릴 수 없고 보존 기간 동안 계정·리소스 그룹을 지울 수 없으므로, 승인된 운영 전환 때 한 번만 한다([런북](../runbook/deploy.md#규칙-저장소blob-worm--app-configuration)).
+- **한계:** 편집 GUI가 없고, Developer SKU App Configuration은 SLA가 없다([한계](../limitations.md#규칙-저장소)).
+
 ## 검토한 대안
 | 대안 | 장점 | 기각 이유 |
 |---|---|---|
@@ -64,6 +76,8 @@
 | 코드 하드코딩 규칙 | 가장 빠름 | 규칙 변경이 재배포를 요구하고 버전 추적·근거 노출이 어려움 |
 | Policy 실패 시 fail-open(기본 승인 진행) | 가용성 높음 | 판정 없이 승인이 새어 신용 리스크·규제 위반. 거부(fail-closed)가 안전 |
 | 정책 거절 건은 사람도 승인 불가(개정 전 방식) | 통제가 가장 단순 | 정책은 심사역 판단을 돕는 도구이고 최종 책임은 사람에게 있다. 소명 자료로 예외를 인정할 길이 없으면 HITL이 형식이 된다. 확인·사유·감사 표시를 조건으로 예외 승인을 허용 |
+| 규칙을 이미지에만 두기(2026-12-22 개정 전) | 단순하고 외부 의존이 없다 | 이미지 배포 권한자가 규칙을 조용히 바꿀 수 있고, 게시된 본문이 불변임을 증명할 수 없다. 개정이 보관·공급만 분리했다 |
+| 규칙을 앱 설정(App Configuration) 값으로만 두기 | 실시간 변경이 쉽다 | 값을 덮어쓰거나 지울 수 있어 불변 보관이 안 된다. 포인터·해시만 App Configuration에 두고 본문은 WORM Blob에 둔다 |
 
 ## 결과
 - 장점: 모든 판정에 규칙 버전·reason code가 붙어 설명 가능하고, 서비스 장애가 자동 승인으로 이어지지 않는다. 실측 policy-down에서 3건 모두 `policy:failed`로 멈추고 `awaiting_officer`로 복귀, `alert-policy-circuit-open` 발화(`docs/runbook/deploy-history.md:584`; 원시 `ops/reports/fault-20261102111750/`).
@@ -71,6 +85,7 @@
 
 ## 재검토 조건
 - 규칙셋이 커져 규칙 엔진 외부화(예: 전용 룰 서비스·DMN)가 필요할 때.
+- 규칙 변경 승인에 두 사람 이상의 결재나 편집 GUI가 필요해질 때(현재는 PR·머지 승인이 유일한 변경 통제이고 WORM은 잠그지 않은 상태), 또는 App Configuration SLA가 필요해 SKU를 올려야 할 때.
 - Flex 다중 인스턴스에서 전역 서킷이 필요할 때(분산 서킷, ADR-001).
 - 실데이터 규제 검토에서 금리·한도 규칙 거버넌스 요건이 강화될 때.
 
@@ -79,4 +94,5 @@
 - fail-closed: `src/orchestrator/journey/graph.py:440-450`(`_on_policy`, 2026-12-19 전에는 커밋 `4e6e154`의 `src/orchestrator/journey/orchestration.py:240-243`), `src/orchestrator/journey/validation.py`(예외 승인 검사 `validate_officer_decision`, 2026-11-29 전 `_validate_override`).
 - 서킷: `src/orchestrator/journey/circuit.py`, `src/orchestrator/journey/adapters.py`.
 - 실측: `ops/reports/load-20261102110233/report.md` 4장(정책 호출 수·`circuit_open`), 서킷 half-open·경보는 `docs/runbook/deploy-history.md:584`.
+- 규칙 저장소(2026-12-22): `src/policy/store.py`, `src/policy/rulesets/published.json`, `src/opsjob/rules.py`, `src/ops/rules.py`, `infra/modules/appconfig.bicep`, `tests/policy/test_store.py`, `tests/infra/test_rules_store.py`, 설계 `docs/superpowers/specs/2026-12-22-rules-store-worm-appconfig-design.md`.
 - 상위 Spec: `docs/superpowers/specs/2026-10-31-agentic-cashflow-lending-design.md` §4.1.

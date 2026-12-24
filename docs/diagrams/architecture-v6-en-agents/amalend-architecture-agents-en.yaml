@@ -72,12 +72,12 @@ slides:
 
           - {kind: round, name: m-dns, x: 474, y: 164, w: 138, h: 40, fill: "FFFFFF", line: "94A3B8", radius: 4}
           - {kind: icon, name: ic-dns, x: 480, y: 172, w: 22, h: 22, icon: "azure:dns-zones"}
-          - {kind: text, name: t-dns, x: 506, y: 166, w: 102, h: 16, text: "Private DNS ×11", size: 9.2, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: t-dns, x: 506, y: 166, w: 102, h: 16, text: "Private DNS ×12", size: 9.2, bold: true, color: "0F172A", align: left}
           - {kind: text, name: s-dns, x: 506, y: 183, w: 102, h: 15, text: "privatelink.*", size: 8.5, color: "475569", align: left}
 
           - {kind: round, name: m-mi, x: 620, y: 164, w: 146, h: 40, fill: "FFFFFF", line: "94A3B8", radius: 4}
           - {kind: icon, name: ic-mi, x: 626, y: 172, w: 22, h: 22, icon: "azure:managed-identities"}
-          - {kind: text, name: t-mi, x: 652, y: 166, w: 110, h: 16, text: "Managed IDs ×14", size: 9.2, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: t-mi, x: 652, y: 166, w: 110, h: 16, text: "Managed IDs ×15", size: 9.2, bold: true, color: "0F172A", align: left}
           - {kind: text, name: s-mi, x: 652, y: 183, w: 110, h: 15, text: "Per-role · entity RBAC", size: 8.5, color: "475569", align: left}
 
           - {kind: round, name: m-nsg, x: 774, y: 164, w: 120, h: 40, fill: "FFFFFF", line: "94A3B8", radius: 4}
@@ -103,12 +103,12 @@ slides:
           - {kind: round, name: aca-console, x: 28, y: 242, w: 232, h: 66, fill: "FFFFFF", line: "0284C7", line_w: 1.5, radius: 5}
           - {kind: icon, name: ic-console, x: 34, y: 256, w: 24, h: 24, icon: "azure:worker-container-app"}
           - {kind: text, name: t-console, x: 64, y: 245, w: 190, h: 16, text: "Officer Console (ca-console)", size: 9.5, bold: true, color: "0F172A", align: left}
-          - {kind: text, name: s-console, x: 64, y: 264, w: 190, h: 40, text: "FastAPI + HTMX · EN UI (KO trans)\nCosmos RO · HITL · Queue · Chat", size: 8.2, color: "334155", align: left}
+          - {kind: text, name: s-console, x: 64, y: 264, w: 190, h: 40, text: "FastAPI + HTMX · EN UI (KO trans)\nCosmos RO · HITL · Chat · Search", size: 8.2, color: "334155", align: left}
 
           - {kind: round, name: aca-policy, x: 28, y: 316, w: 232, h: 58, fill: "FFFFFF", line: "0D9488", radius: 5}
           - {kind: icon, name: ic-policy, x: 34, y: 330, w: 24, h: 24, icon: "azure:worker-container-app"}
           - {kind: text, name: t-policy, x: 64, y: 319, w: 190, h: 16, text: "Policy Engine (ca-policy)", size: 9.5, bold: true, color: "0F172A", align: left}
-          - {kind: text, name: s-policy, x: 64, y: 337, w: 190, h: 32, text: "Deterministic YAML ruleset usd-v2\nCredit rules outside LLM · fail-closed", size: 8.2, color: "334155", align: left}
+          - {kind: text, name: s-policy, x: 64, y: 337, w: 190, h: 32, text: "YAML usd-v2 · rules store or bundled\nCredit rules outside LLM · fail-closed", size: 8.2, color: "334155", align: left}
 
           - {kind: round, name: aca-mock, x: 28, y: 382, w: 232, h: 54, fill: "FFFFFF", line: "64748B", radius: 5}
           - {kind: icon, name: ic-mock, x: 34, y: 394, w: 24, h: 24, icon: "azure:worker-container-app"}
@@ -117,8 +117,8 @@ slides:
 
           - {kind: round, name: aca-jobs, x: 28, y: 444, w: 232, h: 50, fill: "FFFFFF", line: "64748B", radius: 5}
           - {kind: icon, name: ic-jobs, x: 34, y: 454, w: 24, h: 24, icon: "azure:container-apps-environments"}
-          - {kind: text, name: t-jobs, x: 64, y: 447, w: 190, h: 16, text: "Container Apps Jobs ×4", size: 9.8, bold: true, color: "0F172A", align: left}
-          - {kind: text, name: s-jobs, x: 64, y: 464, w: 190, h: 26, text: "job-smoke · eval · ops\njob-wake (cron 1 min)", size: 8.5, color: "334155", align: left}
+          - {kind: text, name: t-jobs, x: 64, y: 447, w: 190, h: 16, text: "Container Apps Jobs ×5", size: 9.8, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-jobs, x: 64, y: 464, w: 190, h: 26, text: "job-smoke · eval · ops · rules (manual)\njob-wake (cron 1 min)", size: 8.5, color: "334155", align: left}
 
           # Col 2: Journey Orchestrator + APIM AI Gateway (x=284..496)
           - {kind: round, name: snet-fn, x: 284, y: 220, w: 212, h: 150, fill: "F0FDF4", line: "16A34A", dash: true, radius: 6}
@@ -243,41 +243,48 @@ slides:
           # Bottom strip inside Foundry: Models + AI Search (y=448..494)
           - {kind: round, name: ai-models, x: 522, y: 448, w: 486, h: 46, fill: "FFFFFF", line: "7C3AED", radius: 4}
           - {kind: icon, name: ic-models, x: 528, y: 458, w: 24, h: 24, icon: "azure:foundry-models"}
-          - {kind: text, name: t-models, x: 558, y: 450, w: 444, h: 16, text: "Model Deployments (Global Standard) · 6 declared / 8 total", size: 8.8, bold: true, color: "0F172A", align: left}
-          - {kind: text, name: s-models, x: 558, y: 468, w: 444, h: 22, text: "Active: gpt-5.6-sol, gpt-5.6-luna, gpt-6-luna, decision-1-1 | Rollback: 5.4-mini, decision-1", size: 7.6, color: "475569", align: left}
+          - {kind: text, name: t-models, x: 558, y: 450, w: 444, h: 16, text: "Model Deployments (Global Standard) · chat · Decision-1.1 · embedding", size: 8.8, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-models, x: 558, y: 467, w: 444, h: 24, text: "Active: gpt-5.6-sol · gpt-5.6-luna · gpt-6-luna · decision-1-1 (via APIM)\nEmbedding: text-embedding-3-small · direct MI call (bypasses APIM)", size: 7.4, color: "475569", align: left}
 
           - {kind: round, name: ai-search, x: 1014, y: 448, w: 206, h: 46, fill: "FFFFFF", line: "0284C7", radius: 4}
           - {kind: icon, name: ic-search, x: 1020, y: 458, w: 24, h: 24, icon: "azure:cognitive-search"}
           - {kind: text, name: t-search, x: 1050, y: 450, w: 164, h: 16, text: "AI Search (srch-<suffix>)", size: 8.8, bold: true, color: "0F172A", align: left}
-          - {kind: text, name: s-search, x: 1050, y: 468, w: 164, h: 22, text: "Agent vector store · Entra auth", size: 7.7, color: "475569", align: left}
+          - {kind: text, name: s-search, x: 1050, y: 466, w: 166, h: 26, text: "policy-manual hybrid + agent vectors\nconsole: Reader · job-rules: index", size: 7.3, color: "475569", align: left}
 
           # ================= PE BAND (y=508..534) =================
           - {kind: round, name: snet-pe, x: 20, y: 508, w: 1208, h: 26, fill: "EFF6FF", line: "3B82F6", dash: true, radius: 4}
           - {kind: icon, name: ic-pe, x: 28, y: 511, w: 20, h: 20, icon: "azure:private-endpoints"}
-          - {kind: text, name: t-pe, x: 54, y: 512, w: 1166, h: 18, text: "snet-pe · 192.168.1.0/24 — Private Endpoints ×9 (Cosmos · Blob ×3 · Service Bus · Key Vault · AI Search · Foundry · ACR) · All PaaS public access OFF", size: 8.8, bold: true, color: "1E40AF", align: left}
+          - {kind: text, name: t-pe, x: 54, y: 512, w: 736, h: 18, text: "snet-pe · 192.168.1.0/24 — Private Endpoints ×11 (Cosmos · Blob ×4 · Service Bus · Key Vault · AI Search · Foundry · ACR · App Config)", size: 8.8, bold: true, color: "1E40AF", align: left}
+          - {kind: text, name: t-pe-key, x: 800, y: 513, w: 420, h: 16, text: "▲ console · job-rules → AI Search + embeddings (MI, no APIM)", size: 7.8, bold: true, color: "0284C7", align: right}
 
           # ================= TIER 3: DATA, MESSAGING & SECRETS (y=542..602) =================
-          - {kind: round, name: data-grp, x: 20, y: 542, w: 944, h: 60, fill: "FAF5FF", line: "9333EA", dash: true, radius: 5}
-          - {kind: round, name: d-cosmos, x: 28, y: 547, w: 332, h: 50, fill: "FFFFFF", line: "7E22CE", radius: 4}
+          - {kind: round, name: data-grp, x: 20, y: 542, w: 1002, h: 60, fill: "FAF5FF", line: "9333EA", dash: true, radius: 5}
+          - {kind: round, name: d-cosmos, x: 28, y: 547, w: 240, h: 50, fill: "FFFFFF", line: "7E22CE", radius: 4}
           - {kind: icon, name: ic-cosmos, x: 34, y: 559, w: 24, h: 24, icon: "azure:azure-cosmos-db"}
-          - {kind: text, name: t-cosmos, x: 64, y: 550, w: 290, h: 15, text: "Cosmos DB NoSQL (cosmos-<suffix>) · 9 containers", size: 8.8, bold: true, color: "0F172A", align: left}
-          - {kind: text, name: s-cosmos, x: 64, y: 566, w: 290, h: 28, text: "applications · consents · consent_commands · loans · alerts\nclassifications · deletion_proofs · grievances · translations", size: 7.7, color: "475569", align: left}
+          - {kind: text, name: t-cosmos, x: 64, y: 549, w: 198, h: 15, text: "Cosmos DB NoSQL · 9 containers", size: 8.8, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-cosmos, x: 64, y: 564, w: 198, h: 31, text: "applications · consents · consent_commands\nloans · alerts · classifications\ndeletion_proofs · grievances · translations", size: 7.1, color: "475569", align: left}
 
-          - {kind: round, name: d-st, x: 368, y: 547, w: 304, h: 50, fill: "FFFFFF", line: "7E22CE", radius: 4}
-          - {kind: icon, name: ic-st, x: 374, y: 559, w: 24, h: 24, icon: "azure:storage-accounts"}
-          - {kind: text, name: t-st, x: 404, y: 550, w: 262, h: 15, text: "Storage Accounts ×3 (Private Endpoint)", size: 8.8, bold: true, color: "0F172A", align: left}
-          - {kind: text, name: s-st, x: 404, y: 566, w: 262, h: 28, text: "stdat (source blobs) · stagt (Foundry agent files)\nstfn (consent-authority blob only)", size: 7.7, color: "475569", align: left}
+          - {kind: round, name: d-st, x: 276, y: 547, w: 268, h: 50, fill: "FFFFFF", line: "7E22CE", radius: 4}
+          - {kind: icon, name: ic-st, x: 282, y: 559, w: 24, h: 24, icon: "azure:storage-accounts"}
+          - {kind: text, name: t-st, x: 312, y: 550, w: 226, h: 15, text: "Storage Accounts ×3 (Private Endpoint)", size: 8.8, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-st, x: 312, y: 566, w: 226, h: 28, text: "stdat (source blobs) · stagt (Foundry agent files)\nstfn (consent-authority blob only)", size: 7.5, color: "475569", align: left}
 
-          - {kind: round, name: d-sb, x: 680, y: 547, w: 276, h: 50, fill: "FFFFFF", line: "7E22CE", radius: 4}
-          - {kind: icon, name: ic-sb, x: 686, y: 559, w: 24, h: 24, icon: "azure:azure-service-bus"}
-          - {kind: text, name: t-sb, x: 716, y: 550, w: 234, h: 15, text: "Service Bus Premium (sb-<suffix>)", size: 8.8, bold: true, color: "0F172A", align: left}
-          - {kind: text, name: s-sb, x: 716, y: 566, w: 234, h: 28, text: "9 queues (journey/consent = session) · 5 topics\nDup-detect 1h · DLQ alert · pause = drain", size: 7.7, color: "475569", align: left}
+          - {kind: round, name: d-sb, x: 552, y: 547, w: 222, h: 50, fill: "FFFFFF", line: "7E22CE", radius: 4}
+          - {kind: icon, name: ic-sb, x: 558, y: 559, w: 24, h: 24, icon: "azure:azure-service-bus"}
+          - {kind: text, name: t-sb, x: 588, y: 550, w: 182, h: 15, text: "Service Bus (sb-<suffix>)", size: 8.8, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-sb, x: 588, y: 566, w: 182, h: 28, text: "Premium · 9 queues (2 session) · 5 topics\nDup-detect 1h · DLQ alert · pause = drain", size: 7.5, color: "475569", align: left}
 
-          - {kind: round, name: kv-grp, x: 974, y: 542, w: 254, h: 60, fill: "FFF7ED", line: "EA580C", dash: true, radius: 5}
-          - {kind: round, name: d-kv, x: 982, y: 547, w: 238, h: 50, fill: "FFFFFF", line: "EA580C", radius: 4}
-          - {kind: icon, name: ic-kv, x: 988, y: 559, w: 24, h: 24, icon: "azure:key-vaults"}
-          - {kind: text, name: t-kv, x: 1018, y: 550, w: 196, h: 15, text: "Key Vault (kv-<suffix>)", size: 8.8, bold: true, color: "0F172A", align: left}
-          - {kind: text, name: s-kv, x: 1018, y: 566, w: 196, h: 28, text: "TLS cert · consent HMAC secret\nSecret lookup · PE · RBAC only", size: 7.7, color: "475569", align: left}
+          - {kind: round, name: d-rules, x: 782, y: 547, w: 232, h: 50, fill: "FFFFFF", line: "0D9488", line_w: 1.5, radius: 4}
+          - {kind: icon, name: ic-rules-st, x: 787, y: 550, w: 20, h: 20, icon: "azure:storage-accounts"}
+          - {kind: icon, name: ic-rules-ac, x: 787, y: 574, w: 20, h: 20, icon: "azure:app-configuration"}
+          - {kind: text, name: t-rules, x: 812, y: 550, w: 198, h: 15, text: "Rules Store (strul + appcs)", size: 8.8, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-rules, x: 812, y: 566, w: 198, h: 28, text: "rulesets Blob WORM · App Config pointers\nwrite: job-rules · read: policy/console/eval", size: 7.4, color: "475569", align: left}
+
+          - {kind: round, name: kv-grp, x: 1032, y: 542, w: 196, h: 60, fill: "FFF7ED", line: "EA580C", dash: true, radius: 5}
+          - {kind: round, name: d-kv, x: 1040, y: 547, w: 180, h: 50, fill: "FFFFFF", line: "EA580C", radius: 4}
+          - {kind: icon, name: ic-kv, x: 1046, y: 559, w: 24, h: 24, icon: "azure:key-vaults"}
+          - {kind: text, name: t-kv, x: 1076, y: 550, w: 140, h: 15, text: "Key Vault (kv-<suffix>)", size: 8.8, bold: true, color: "0F172A", align: left}
+          - {kind: text, name: s-kv, x: 1076, y: 566, w: 140, h: 28, text: "TLS cert · consent HMAC secret\nSecret lookup · PE · RBAC only", size: 7.5, color: "475569", align: left}
 
           # ================= PRIMARY CONNECTIONS (clean non-overlapping channels) =================
           # Internet -> AppGW (vertical entry axis)
@@ -320,19 +327,28 @@ slides:
           - {kind: line, name: c-fn-pe, x: 430, y: 502, x2: 430, y2: 508, line: "7030A0", line_w: 1.8}
           - {kind: arrow, name: c-pe-st1, x: 430, y: 534, x2: 430, y2: 547, line: "7030A0", line_w: 1.8}
 
-          - {kind: line, name: c-fnd-pe, x: 612, y: 502, x2: 612, y2: 508, line: "D9534F", dash: true, line_w: 1.5}
-          - {kind: arrow, name: c-pe-st2, x: 612, y: 534, x2: 612, y2: 547, line: "D9534F", dash: true, line_w: 1.5}
+          - {kind: line, name: c-fnd-pe, x: 526, y: 502, x2: 526, y2: 508, line: "D9534F", dash: true, line_w: 1.5}
+          - {kind: arrow, name: c-pe-st2, x: 526, y: 534, x2: 526, y2: 547, line: "D9534F", dash: true, line_w: 1.5}
 
-          - {kind: line, name: c-sb-pe, x: 818, y: 502, x2: 818, y2: 508, line: "7030A0", line_w: 1.6}
-          - {kind: arrow, name: c-pe-sb, x: 818, y: 534, x2: 818, y2: 547, line: "7030A0", line_w: 1.6}
+          - {kind: line, name: c-sb-pe, x: 700, y: 502, x2: 700, y2: 508, line: "7030A0", line_w: 1.6}
+          - {kind: arrow, name: c-pe-sb, x: 700, y: 534, x2: 700, y2: 547, line: "7030A0", line_w: 1.6}
 
           - {kind: line, name: c-kv-pe, x: 1100, y: 502, x2: 1100, y2: 508, line: "7030A0", line_w: 1.6}
           - {kind: arrow, name: c-pe-kv, x: 1100, y: 534, x2: 1100, y2: 547, line: "7030A0", line_w: 1.6}
 
+          # Rules store (teal): col1 (policy · console · eval read, job-rules write) -> PE -> strul/appcs
+          - {kind: line, name: c-aca-pe-rules, x: 240, y: 502, x2: 240, y2: 508, line: "0D9488", line_w: 1.8}
+          - {kind: arrow, name: c-pe-rules, x: 898, y: 534, x2: 898, y2: 547, line: "0D9488", line_w: 1.8}
+
+          # Policy manual search (sky): console · job-rules -> PE -> AI Search / embeddings (direct, no APIM)
+          - {kind: line, name: c-aca-pe-srch, x: 206, y: 502, x2: 206, y2: 508, line: "0284C7", line_w: 1.8}
+          - {kind: arrow, name: c-pe-emb, x: 960, y: 508, x2: 960, y2: 494, line: "0284C7", line_w: 1.6}
+          - {kind: arrow, name: c-pe-srch, x: 1190, y: 508, x2: 1190, y2: 494, line: "0284C7", line_w: 1.8}
+
           # ================= FOOTER: 3 GOVERNANCE PANELS (y=624..694) =================
           - {kind: round, name: ft-1, x: 0, y: 624, w: 398, h: 70, fill: "F8FAFC", line: "CBD5E1", radius: 5}
           - {kind: text, name: ft-1-t, x: 10, y: 627, w: 378, h: 15, text: "Legend & Autonomy Levels", size: 9, bold: true, color: "0F172A", align: left}
-          - {kind: text, name: ft-1-s, x: 10, y: 643, w: 378, h: 48, text: "Gold = Agent invocation · Blue = One-way request · Purple = Two-way PE/RBAC · Red dashed = Conditional/Ops\nL1 Assist (grey) · L2 Recommend (blue) · L3 Act w/ approval (amber) · L4 Autonomous w/ fail-safe (red) · CODE Deterministic", size: 7.8, color: "334155", align: left}
+          - {kind: text, name: ft-1-s, x: 10, y: 643, w: 378, h: 48, text: "Gold = Agent call · Blue = Request · Purple = PE/RBAC · Red dashed = Conditional/Ops\nTeal = Rules store (job-rules writes) · Sky = Manual search + embeddings\nL1 Assist (grey) · L2 Recommend (blue) · L3 Act w/ approval (amber) · L4 Autonomous w/ fail-safe (red) · CODE Deterministic", size: 7.4, color: "334155", align: left}
 
           - {kind: round, name: ft-2, x: 408, y: 624, w: 416, h: 70, fill: "F8FAFC", line: "CBD5E1", radius: 5}
           - {kind: text, name: ft-2-t, x: 418, y: 627, w: 396, h: 15, text: "Agent Guardrails (Code-Enforced)", size: 9, bold: true, color: "0F172A", align: left}
@@ -342,11 +358,13 @@ slides:
           - {kind: text, name: ft-3-t, x: 844, y: 627, w: 394, h: 15, text: "Humans Stay in Control (ADR-013)", size: 9, bold: true, color: "0F172A", align: left}
           - {kind: text, name: ft-3-s, x: 844, y: 643, w: 394, h: 48, text: "• Credit decisions by Loan Officer (HITL) · Credit rules live in Policy Engine (fail-closed, never LLM)\n• Collections: low-risk 1st delinquency auto-send, high-risk needs HITL · Stage 2/3 auto-adjust only with aa-v1 opt-in", size: 7.8, color: "334155", align: left}
     notes: |
-      AMALend의 Azure 구축 완료(As-Built) 아키텍처 v6입니다(2026-12-20 기준). Korea Central 단일 리전의 스포크 VNet(192.168.0.0/16) 위에 모든 PaaS의 공용 접근을 끄고 9개 Private Endpoint와 14개 사용자 할당 관리 ID로 무키 인증을 적용했습니다. 워커는 역할마다 ID를 따로 쓰고, Service Bus 권한은 그 역할이 쓰는 큐·토픽에만 줍니다.
-      상단 외부 진입은 Application Gateway WAF v2 하나로 단일화했고 운영자 IP 규칙이 fail-closed로 동작합니다. 중단 왼쪽의 내부 Container Apps 환경에는 심사역 콘솔(영문 기본 UI + 한국어 번역, Cosmos 읽기 전용), 결정적 YAML 정책 엔진(usd-v2, fail-closed), 동의 토큰 기반 Mock Data API, 잡 4종(smoke·eval·ops·wake 1분 cron)이 배치됩니다.
-      v5의 Durable Functions 오케스트레이터는 Service Bus Premium + Container Apps 작업자 5종(wk-journey, wk-agent-assemble, wk-agent-assess, wk-consent, wk-monitoring)으로 바뀌었습니다(ADR-014). 작업자는 같은 ACA 환경(snet-apps-int)에서 KEDA로 큐 길이에 맞춰 0→N으로 늘어나고, 상태 그래프와 에이전트 도구 실행은 코드가 VNet 안에서 소유합니다. journey·consent 큐는 세션 큐로 신청·동의 단위 순서를 지키고, 중복 감지 1시간과 DLQ 알림을 둡니다. 모든 LLM 호출은 내부 모드 APIM AI Gateway(Prompt Shields, 에이전트별 TPM 한도, 토큰 지표)와 Decision-1.1 API를 경유합니다.
+      AMALend의 Azure 구축 완료(As-Built) 아키텍처 v6입니다(2026-12-23 기준). Korea Central 단일 리전의 스포크 VNet(192.168.0.0/16) 위에 모든 PaaS의 공용 접근을 끄고 11개 Private Endpoint와 15개 사용자 할당 관리 ID로 무키 인증을 적용했습니다. 워커는 역할마다 ID를 따로 쓰고, Service Bus 권한은 그 역할이 쓰는 큐·토픽에만 줍니다.
+      상단 외부 진입은 Application Gateway WAF v2 하나로 단일화했고 운영자 IP 규칙이 fail-closed로 동작합니다. 중단 왼쪽의 내부 Container Apps 환경에는 심사역 콘솔(영문 기본 UI + 한국어 번역, Cosmos 읽기 전용), 결정적 YAML 정책 엔진(usd-v2, fail-closed), 동의 토큰 기반 Mock Data API, 잡 5종(smoke·eval·ops·rules 수동 실행·wake 1분 cron)이 배치됩니다.
+      v5의 Durable Functions 오케스트레이터는 Service Bus Premium + Container Apps 작업자 5종(wk-journey, wk-agent-assemble, wk-agent-assess, wk-consent, wk-monitoring)으로 바뀌었습니다(ADR-014). 작업자는 같은 ACA 환경(snet-apps-int)에서 KEDA로 큐 길이에 맞춰 0→N으로 늘어나고, 상태 그래프와 에이전트 도구 실행은 코드가 VNet 안에서 소유합니다. journey·consent 큐는 세션 큐로 신청·동의 단위 순서를 지키고, 중복 감지 1시간과 DLQ 알림을 둡니다. 임베딩을 제외한 모든 LLM 호출은 내부 모드 APIM AI Gateway(Prompt Shields, 에이전트별 TPM 한도, 토큰 지표)와 Decision-1.1 API를 경유합니다.
       오른쪽 Microsoft Foundry 영역은 이 아키텍처의 핵심으로, 실제 호출하는 9종 프롬프트 에이전트와 LLM 없는 결정적 USD 자료 수집(data-collection)을 여신 심사·사후 감시·콘솔 보조 3개 레인으로 구분했습니다. 심사 분석가(gpt-5.6-sol)와 독립 검토자(gpt-5.6-luna)는 최대 3라운드 비평 루프를 거치며, 추심 에이전트는 저위험 첫 연체만 자동 발송하고 고위험 건은 심사역 승인을 요구합니다. 2·3단계 상환일 이동 및 50:50 분할 자동 적용은 신청 시 선택 약관(aa-v1)에 사전 동의한 대출에만 실행됩니다.
       스토리지 stfn에는 이제 consent-authority blob만 남았고 Queue·Table Private Endpoint와 Cosmos leases 컨테이너는 제거했습니다. 빈 snet-functions 서브넷은 2026-12-20에 Bicep에서 제거했습니다.
+      하단 청록색 규칙 저장소는 2026-12-22에 추가했습니다. Blob 계정 strul의 rulesets 컨테이너(WORM 1,825일)에 규칙 세트 YAML과 규정 해설 Markdown을 두고, App Configuration(appcs)에는 버전 포인터만 둡니다. 둘 다 Private Endpoint 전용이고 로컬 인증을 껐습니다. 쓰기는 job-rules(id-rules)만 하고, 정책 엔진·콘솔·eval은 읽기만 합니다. RULES_STORE_ENABLED 기본값은 false라서 그때는 번들 YAML을 씁니다.
+      하늘색 경로는 같은 날 추가한 규정 해설 검색입니다. AI Search는 이제 에이전트 벡터 저장소와 함께 하이브리드(BM25+벡터) 인덱스 policy-manual도 서빙합니다. 콘솔은 Search Index Data Reader로 검색하고, job-rules가 인덱스를 씁니다. 임베딩(text-embedding-3-small)은 둘 다 관리 ID로 Foundry를 직접 호출하며, APIM을 거치지 않는 ADR-010의 예외입니다.
     source: |
       docs/architecture.md
       docs/agents.md

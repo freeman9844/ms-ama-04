@@ -1,13 +1,12 @@
 """심사 suite: 운영 USD assess_credit과 같은 방식으로 컨텍스트를 만들고 분석가 모델별로 assess를 돌린다.
 
 카테고리는 규칙 분류만 쓴다. 운영 USD 심사는 2026-11-30부터 규칙 뒤 Decision-1.1 의미 분류를 쓰지만, 이 suite는
-분석가 모델 비교를 분류 결과와 떼어 놓으려고 규칙만 쓴다(분류 정확도는 classify suite가 잰다). 정책은 usd-v2다. 검토자는 운영 기본 모델로
-고정한다. 탐지 지표는 케이스의 usd-v2 사유 코드(∪ 적용된 대체 규칙)로 대상을 고르고, 분석가 초안이 그 근거를
-인용했는지 잰다. 지표 이름은 원화 상품 때와 개념이 같으면 그대로 둔다(대상 사유 코드만 usd-v2로 바뀜).
+분석가 모델 비교를 분류 결과와 떼어 놓으려고 규칙만 쓴다(분류 정확도는 classify suite가 잰다). 정책은 현행 포인터 버전이다. 검토자는 운영 기본 모델로
+고정한다. 탐지 지표는 케이스의 기대 사유 코드(∪ 적용된 대체 규칙)로 대상을 고르고, 분석가 초안이 그 근거를
+인용했는지 잰다. 지표 이름은 원화 상품 때와 개념이 같으면 그대로 둔다(대상 사유 코드만 현행 규칙 기준으로 바뀜).
 """
 
 import json
-from functools import cache
 from typing import Any
 
 from agents.classify import classify
@@ -22,11 +21,10 @@ from evals.metrics import rate
 from evals.runner import EvalRunner
 from evals.suites import budget_left, cost_of, failure
 from policy.engine import decision_payload, evaluate
-from policy.rules import rules_for_version
+from policy.rules import current_usd_rules
 
 SUITE = "underwriting"
 EXTENDED_SUITE = "underwriting_extended"
-RULES_VERSION = "usd-v2"
 # 세무 신고와 정산·계좌 매출 차이
 TAX_CODES = frozenset({"R004", "S005"})
 TAX_EVIDENCE = ("M:tax_bank_match_ratio", "P:R004", "P:S005")
@@ -42,10 +40,13 @@ SELLER_EVIDENCE: dict[str, tuple[str, ...]] = {
 }
 
 
-@cache
 def _rules():
-    """정책 규칙은 실행 중 바뀌지 않으므로 한 번만 읽는다."""
-    return rules_for_version(RULES_VERSION)
+    """현행 규칙. 캐시는 규칙 저장소가 맡는다."""
+    return current_usd_rules("usd-v1")
+
+
+def rules_version() -> str:
+    return _rules().version
 
 
 def build_context(c: UwCase, pseudonym_key: bytes) -> UnderwritingContext:
@@ -265,7 +266,7 @@ def run(
     judge: Judge | None = None,
 ) -> dict[str, Any]:
     result: dict[str, Any] = {"partial": False, "skipped": 0, "reviewer_model": reviewer_model,
-                              "rules_version": RULES_VERSION, "configs": {}, "cases": [], "failures": []}
+                              "rules_version": rules_version(), "configs": {}, "cases": [], "failures": []}
     for model in analyst_models:
         rows: list[dict[str, Any]] = []
         for c in cases:

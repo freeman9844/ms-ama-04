@@ -12,6 +12,8 @@ param registryServer string
 param image string = ''
 @description('[{ name, value }] 일반 환경 변수')
 param envVars array = []
+@description('[{ name, value }] 기능 스위치로 통째로 넣거나 빼는 환경 변수 묶음(예: 규칙 저장소 RULES_*). envVars 뒤에 붙습니다.')
+param optionalEnvVars array = []
 @secure()
 @description('{ 환경 변수 이름: 비밀 값 }. 값이 빈 항목은 만들지 않습니다.')
 param secretEnv object = {}
@@ -68,6 +70,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
           env: concat(
             [ { name: 'AZURE_CLIENT_ID', value: identityClientId } ],
             envVars,
+            optionalEnvVars,
             map(secretItems, s => { name: s.key, secretRef: toLower(replace(s.key, '_', '-')) })
           )
           resources: {

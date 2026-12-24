@@ -369,6 +369,7 @@ def build_chat(env: Mapping[str, str], credential: Any) -> Any | None:
     if not (env.get("AI_PROJECT_ENDPOINT") and env.get("CHAT_MODEL")):
         return None
     from agents.gateway import GatewayRunner, gateway_enabled
+    from agents.manual_search import build_retriever
     from agents.officer_chat import OfficerChat
     from agents.runtime import FoundryAgents
 
@@ -376,7 +377,7 @@ def build_chat(env: Mapping[str, str], credential: Any) -> Any | None:
                                 timeout=CHAT_TIMEOUT_S)
     if gateway_enabled(env):
         runner = GatewayRunner(runner)
-    return OfficerChat(runner, env["CHAT_MODEL"])
+    return OfficerChat(runner, env["CHAT_MODEL"], build_retriever(env, credential))
 
 
 def build_translator(env: Mapping[str, str], credential: Any) -> Any | None:

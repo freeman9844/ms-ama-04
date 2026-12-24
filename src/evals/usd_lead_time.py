@@ -2,7 +2,7 @@
 
 python -m evals.usd_lead_time [--weeks 26] [--seeds 3] [--horizons 13,26,39,52] [--out DIR]
 
-usd-v2가 승인하는 셀러마다 9개 사후 시나리오를 얹고, 충격 시점을 0·28·56일 늦춰(STABLE은 0일만) `weeks`주를
+현행 규칙이 승인하는 셀러마다 9개 사후 시나리오를 얹고, 충격 시점을 0·28·56일 늦춰(STABLE은 0일만) `weeks`주를
 재생한다. 연체 대리 지표는 첫 미납 회차다(관찰 기간 안 상환일에 `i{n}` 상환 거래가 없으면 잔액 부족으로 미납).
 경보일은 그 단계가 처음 나온 주의 마지막 날이다. 선행 일수 = 첫 미납 상환일 - 첫 경보일이며, 미납 당일이나 그
 뒤의 경보는 놓친 것으로 센다. 지속 경보 선행 일수는 미납 직전까지 끊기지 않고 이어진 경보 구간의 시작일로 잰다.
@@ -21,7 +21,7 @@ from typing import NamedTuple
 from evals import usd_scenes as us
 from mockapis import postloan
 from policy.engine import explain
-from policy.rules import rules_for_version
+from policy.rules import current_usd_rules
 from shared.contracts import Decision
 from shared.repayment import due_dates
 
@@ -57,10 +57,11 @@ class PathResult(NamedTuple):
 
 
 def eligible_sellers(as_of: date = us.AS_OF) -> list[str]:
+    rules = current_usd_rules("usd-v1")
     out = []
     for seller in us._cases(as_of):
         uw = us.underwrite_at(seller, as_of)
-        if explain(uw.features, rules_for_version("usd-v2")).decision.decision == Decision.ELIGIBLE:
+        if explain(uw.features, rules).decision.decision == Decision.ELIGIBLE:
             out.append(seller)
     return out
 
@@ -189,7 +190,7 @@ def render(result: dict) -> str:
     s = result["summary"]
     shifts = "·".join(map(str, result.get("onset_shifts", [0])))
     out = [f"# USD 조기경보 선행 일수 백테스트 ({result['weeks']}주, 시드 {', '.join(map(str, result['seeds']))})", "",
-           f"경로 {s['paths']}개 = usd-v2 승인 셀러 {len(result['sellers'])}명 × 시나리오 9개 × 충격 시점 {shifts}일 "
+           f"경로 {s['paths']}개 = 현행 규칙 승인 셀러 {len(result['sellers'])}명 × 시나리오 9개 × 충격 시점 {shifts}일 "
            f"늦춤(stable은 0일만) × 시드 {len(result['seeds'])}개. 첫 미납 경로 {s['with_missed_installment']}개, "
            f"미납 없는 경로 {s['without_missed_installment']}개(그중 무충격 stable·market_blip "
            f"{s['benign_without_miss']}개). 결정적 탐지기 단계 사다리, 모델 호출 없음.", "",

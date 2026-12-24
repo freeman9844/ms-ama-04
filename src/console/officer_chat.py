@@ -22,6 +22,7 @@ from console import i18n
 from console.translate import catalog
 from policy.engine import explain
 from policy.rules import UsdRuleSet, is_usd_rules, rules_for_version
+from policy.store import RulesUnavailable
 from shared.contracts import UsdCashFlowFeatures, UsdPolicyDecision
 from shared.product_context import is_usd, require_product, validate_usd_evidence
 from shared.sellers import USD_CHANNEL_NAMES
@@ -226,7 +227,10 @@ def verified_policy(doc: Mapping[str, Any], policy: Any, features: Any) -> dict[
     ):
         return None
     limit = "max_amount_cents"
-    rules = rules_for_version(version)
+    try:
+        rules = rules_for_version(version)
+    except RulesUnavailable:
+        rules = None  # 규칙 저장소 장애: 규정 원문·계산 과정 없이 저장된 판정만 보인다
     alt_data = isinstance(rules, UsdRuleSet) and bool(rules.alt_data_features)
     if rules is not None and not isinstance(rules, UsdRuleSet):
         raise ValueError("Policy and ruleset products differ")

@@ -113,7 +113,7 @@ def test_extended_and_officer_reports(tmp_path):
 
     summary, lines = _run(tmp_path, "--suite", "officer_chat", "--emit")
     assert not summary["partial"] and set(summary["suites"]) == {"officer_chat"}
-    assert summary["dataset"]["officer_chat"]["cases"] == 11
+    assert summary["dataset"]["officer_chat"]["cases"] == 14
     assert "underwriting" not in summary["dataset"]
     chat = summary["suites"]["officer_chat"]
     config = chat["configs"][summary["models"]["chat"]]
@@ -124,10 +124,10 @@ def test_extended_and_officer_reports(tmp_path):
     files = reassemble(lines, summary["run_id"])
     assert files == {name: (tmp_path / name).read_bytes() for name in report.FILES}
     md = files["report.md"].decode("utf-8")
-    assert "모델 질문 8건" in md and "결정적" in md and "3/3" in md
-    assert "필수 근거 인용" in md and "8/8" in md and "6/6" in md and "1/1" in md and "2/2" in md
-    assert "검증 반려" in md and "0/8" in md and "배선" in md
-    assert "단가 미확인 16회" not in md and "$0.0000" not in md
+    assert "모델 질문 11건" in md and "결정적" in md and "3/3" in md
+    assert "필수 근거 인용" in md and "11/11" in md and "6/6" in md and "1/1" in md and "2/2" in md
+    assert "검증 반려" in md and "0/11" in md and "배선" in md
+    assert "단가 미확인 22회" not in md and "$0.0000" not in md
     assert "심사 17건" not in md and "케이스당 1회" not in md
 
 
@@ -196,7 +196,7 @@ def test_extended_without_judge_does_not_count_missing_scores():
         assert c["metric_counts"]["tax_mismatch_detection_rate"] == {"numerator": 0, "denominator": 0}
 
 
-@pytest.mark.parametrize(("suite", "skipped"), [("underwriting_extended", 58), ("officer_chat", 8)])
+@pytest.mark.parametrize(("suite", "skipped"), [("underwriting_extended", 58), ("officer_chat", 11)])
 def test_opt_in_zero_budget(tmp_path, suite, skipped):
     summary, _ = _run(tmp_path, "--suite", suite, "--budget", "0")
     assert summary["partial"] and not summary["errors"] and not summary["by_model"]
@@ -209,7 +209,7 @@ def test_opt_in_zero_budget(tmp_path, suite, skipped):
         assert "비교 불가" in md and "29건" in md and "0/0" not in md
     else:
         assert result["deterministic"]["passed"] == 3
-        assert "3/3" in md and "모델 질문 8건" in md
+        assert "3/3" in md and "모델 질문 11건" in md
 
 
 def test_early_warning_usd_is_an_alias_of_early_warning():
@@ -409,6 +409,19 @@ def test_report_shows_gateway_line(tmp_path):
     assert "- AI 게이트웨이: 켜짐 (콘텐츠 차단 1건, 토큰 한도 2건)" in on
 
 
+@pytest.mark.parametrize("suite", ["underwriting", "underwriting_extended", "safety"])
+def test_main_fails_when_current_rules_have_no_expectations(monkeypatch, tmp_path, suite):
+    from policy.rules import USD_CURRENT_RULES
+
+    monkeypatch.setitem(USD_CURRENT_RULES, "usd-v1", "usd-v1")
+    assert main(["--fake", "--suite", suite, "--out", str(tmp_path)], env={}, log=lambda m: None) == 1
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    failures = [f for s in summary["suites"].values() for f in s["failures"]]
+    assert [(f["type"], f["rules_version"]) for f in failures] == [("missing_expectations", "usd-v1")]
+    assert summary["failure_counts"] == {"missing_expectations": 1}
+    assert not summary["errors"] and (tmp_path / "report.md").exists()
+
+
 def test_report_records_price_source_from_shared_loader(tmp_path):
     import evals.__main__ as entry
     from opsmetrics.prices import read_price_file
@@ -471,7 +484,7 @@ def _flagged_run(monkeypatch=None, strip=False):
 def test_underwriting_context_is_usd_with_settlements():
     case = next(c for c in datasets.underwriting_cases() if c.seller == "seller-vitamin-27")
     ctx = build_context(case, b"k" * 32)
-    assert ctx.product == USD_V1 and ctx.policy["rules_version"] == underwriting.RULES_VERSION
+    assert ctx.product == USD_V1 and ctx.policy["rules_version"] == underwriting.rules_version()
     assert ctx.settlement["available"] and "M:pg_reconciliation_ratio" in ctx.catalog
     assert {"R108", "R112"} <= underwriting.policy_codes(ctx.policy)
 

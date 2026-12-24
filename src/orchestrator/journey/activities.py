@@ -131,7 +131,7 @@ class Deps:
     mock: MockApi
     policy: PolicyApi
     events: Publisher | None
-    pseudonym_key: bytes
+    pseudonym_key: bytes | Callable[[], bytes]
     clock: Callable[[], datetime]
     agents: AgentRunner | None = None
     decider: Decider | None = None
@@ -156,6 +156,9 @@ class Deps:
     analyst_code_runtime: str = "foundry"
     # 동의 삭제가 `sandbox:<id>` 대상을 지울 때 쓰는 SandboxRunner. None이면 그 항목은 실패로 남는다.
     sandbox: Any | None = None
+
+    def key(self) -> bytes:
+        return self.pseudonym_key() if callable(self.pseudonym_key) else self.pseudonym_key
 
 
 class Conflict(RuntimeError):
@@ -524,6 +527,8 @@ def _semantic(
     """(분류 기록, 부채 override, 출금 거래별 의미 라벨). Decision이 없으면 규칙만 쓴다."""
     if deps.decider is None:
         return None, {}, {}
+    # try 밖에서 읽는다. 키 로드 실패는 규칙 분류로 넘기지 않고 단계를 실패시킨다.
+    key = deps.key()
     fallback = (
         LlmFallback(deps.agents, deps.classifier_model, register=partial(_register_targets, deps, consent_id))
         if deps.agents is not None
@@ -533,7 +538,7 @@ def _semantic(
         result = classify_unresolved(
             txns,
             industry=profile.industry,
-            mask=build_pseudonymizer(deps.pseudonym_key, profile, txns).mask,
+            mask=build_pseudonymizer(key, profile, txns).mask,
             decider=deps.decider,
             fallback=fallback,
             cache=deps.cache,
@@ -621,7 +626,7 @@ def assess_credit(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
         classification=(uw.get("classification") or {}).get("metrics"),
         transactions=txns,
         categories={t.txn_id: overrides.get(t.txn_id) or classify(t).value for t in txns},
-        mask=build_pseudonymizer(deps.pseudonym_key, profile, txns).mask,
+        mask=build_pseudonymizer(deps.key(), profile, txns).mask,
         settlement=uw.get("pg_ledger"),
         marketplace=uw.get("marketplace"),
     )
@@ -665,8 +670,7 @@ def register_monitoring(deps: Deps, payload: dict[str, Any]) -> dict[str, Any]:
     usd_installments(date.fromisoformat(payload["decided_at"][:10]), payload["amount_cents"], payload["tenor_months"])
     terms = {
         **product.model_dump(), "amount_cents": payload["amount_cents"], "baseline": usd_baseline(uw),
-        "approval_basis": approval_basis((application.get("policy") or {}).get("applied_substitutions") or (),
-                                         uw["features"]),
+        "approval_basis": approval_basis(application.get("policy") or {}, uw["features"]),
     }
     deps.store.create_if_absent(
         LOANS_CONTAINER,

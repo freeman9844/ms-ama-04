@@ -133,7 +133,7 @@ def _mask_and_flow(deps: Deps, loan: dict[str, Any]) -> tuple[UsdProfile, list[U
     )
     txns = _stored_flow(deps, loan["monitoring"]["consent_id"])
     history = (loan.get("repayment") or {}).get("plan_history") or []
-    return profile, apply_plan(txns, history, loan_id=loan["id"]), build_pseudonymizer(deps.pseudonym_key, profile, txns).mask
+    return profile, apply_plan(txns, history, loan_id=loan["id"]), build_pseudonymizer(deps.key(), profile, txns).mask
 
 
 def _collect_pg_flow(

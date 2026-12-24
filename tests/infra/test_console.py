@@ -58,7 +58,9 @@ def test_console_runs_in_internal_environment_with_own_identity(closed):
                    "AI_PROJECT_ENDPOINT", "AI_GATEWAY", "AI_GATEWAY_URL", "CHAT_MODEL", "USD_ORIGINATION_ENABLED",
                    "APPLICATIONINSIGHTS_CONNECTION_STRING", "OTEL_SERVICE_NAME", "OTEL_PYTHON_FASTAPI_EXCLUDED_URLS",
                    "MONITOR_WORKSPACE_ID", "MONITOR_SCOPE", "MONITOR_APPI_ID", "MONITOR_WORKBOOK_ID",
-                   "MONITOR_APIM_ID"}
+                   "MONITOR_APIM_ID",
+                   # 규정 해설 검색(ADR-015)
+                   "MANUAL_SEARCH_ENDPOINT", "MANUAL_INDEX", "EMBEDDING_DEPLOYMENT", "EMBEDDING_ENDPOINT"}
     values = {e["name"]: e.get("value") for e in app["properties"]["template"]["containers"][0]["env"]}
     assert values["USD_ORIGINATION_ENABLED"] == "false"
     assert values["CHAT_MODEL"] == "gpt-6-luna" and values["AI_GATEWAY"] == "apim"
@@ -139,6 +141,8 @@ EXPECTED_CONSOLE_GRANTS = {
     "cosmos": {COSMOS_READER, "00000000-0000-0000-0000-000000000002"},  # 쓰기는 container:consent_commands 범위
     "monitoring": {"metricsPublisher"},  # OTel 내보내기(App Insights 로컬 인증 끔)
     "console-rg-roles": {"monitoringReader"},  # 시스템 상태 화면: 로그 쿼리·Resource Health 읽기
+    "storage-rules": {"blobReader"},  # 규칙 원문 읽기. App Configuration Data Reader는 appconfig 모듈이 줍니다(test_rules_store).
+    "search": {"searchIndexReader"},  # 규정 해설 검색 읽기 전용(ADR-015)
 }
 
 

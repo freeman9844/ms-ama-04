@@ -1840,3 +1840,174 @@ python -m ops smoke
   - `ops smoke` 성공(`job-smoke-57rib5l`). 정지 상태였던 App Gateway를 smoke가 다시 시작했습니다.
 - **배포 뒤 확인:** 워커 5개·`job-wake`가 `runtime:20261220155034`를, `job-eval`·`job-ops`가 `eval:20261220160232`를 씁니다.
 - **끝 상태:** 창 닫힘. 대기 비용을 줄이려고 01:20 App Gateway `agw-amalend`를 다시 정지했습니다(`Stopped`).
+## 2026-12-22 규칙 저장소 전환(PR #163, `9d961ed0`)
+
+신용 정책 규칙셋을 이미지 동봉 YAML에서 Blob WORM(`strul<sfx>`/`rulesets`) + App Configuration 포인터로 옮겼습니다([ADR-003 개정](../adr/ADR-003-deterministic-policy.md#2026-12-22-개정-규칙-저장소-분리)). 절차는 [최초 전환](deploy.md#최초-전환라이브-rg-amalend)을 따랐습니다.
+
+- **배포:**
+  - `ops window open --acr` → `ops deploy runtime`·`console`·`policy`·`eval` → `ops deploy --provision`(App Configuration Developer SKU, `job-rules`, `id-rules`, 규칙 저장소 PE·DNS).
+  - `ops rules publish usd-v1`, `ops rules publish usd-v2 --current usd-v1`.
+  - `azd env set RULES_STORE_ENABLED true` → 프로비저닝. policy·콘솔·job-eval이 Azure 모드로 재시작했습니다.
+  - `ops window close`, `ops smoke` 성공(정책 `/healthz`의 `rules_source` 확인, 신청 1건 `awaiting_officer` 도달).
+- **배포 뒤 확인:** `ops rules status`: `drift` `[]`, 컨테이너 불변 정책 있음. Log Analytics에 규칙 읽기 오류 없음.
+- **끝 상태:** 창 닫힘. App Gateway는 smoke가 다시 시작해 실행 중이었고, 이후 정지했습니다.
+## 2026-12-23 규정 해설 하이브리드 검색 배포(PR #165, `00db5cd6`)
+
+시각은 KST입니다. 심사 도우미가 규칙 버전별 규정 해설을 Azure AI Search 하이브리드 검색으로 찾아 인용합니다([ADR-015](../adr/ADR-015-policy-manual-search.md)).
+
+- **배포:**
+  - `ops window open --acr`.
+  - 07:33 `ops deploy console`(`console:20261222223333`), 07:36 `ops deploy eval`(`eval:20261222223614`).
+  - `ops deploy --provision`(5분 26초): 임베딩 배포 `text-embedding-3-small`, Search 역할, `MANUAL_*`·`EMBEDDING_*` 환경 변수. 콘솔 리비전 `ca-console--0000119`, 트래픽 100%, Healthy.
+  - `ops rules manual usd-v1`(42문서), `ops rules manual usd-v2`(63문서). WORM blob `manual-usd-v1-r1.md`·`manual-usd-v2-r1.md`.
+  - `ops window close`, `ops smoke` 성공(`job-smoke-ng7j78o`).
+- **배포 뒤 확인:**
+  - `ops rules status`: `drift` `[]`, 해설 문서 수가 기대값과 같고(42·63) 인덱스 sha256이 blob과 같습니다.
+  - 정지 상태였던 App Gateway를 시작했습니다. `app-20261219-036e08`(vitamin-27, R107·R108·R112)에 "What should I verify for R108?" → `manual.R108.verify`·`manual.R108.purpose` 인용. App Insights `manual_retrieval`: `usd-v2-R108-purpose,usd-v2-R108-false_signals,usd-v2-R108-verify`, 562ms.
+  - 걸린 코드가 없는 신청(`app-20261219-79cab4`)은 설계대로 검색하지 않고 규칙 목록만 인용합니다.
+- **끝 상태:** 창 닫힘. 확인 뒤 대기 비용을 줄이려고 App Gateway `agw-amalend`를 다시 정지했습니다(`Stopped`).
+
+## 2026-12-23 WAF 관리 규칙 세트 추가(Bot Manager·HTTP DDoS)
+
+포털에서 `waf-amalend`에 관리 규칙 세트를 추가했고, 같은 구성을 Bicep에 반영했습니다([ADR-011 개정](../adr/ADR-011-appgw-waf-entry.md#2026-12-23-개정-관리-규칙-세트-추가)).
+
+- **포털 변경(운영자):**
+  - `Microsoft_BotManagerRuleSet` 1.1, `Microsoft_HTTPDDoSRuleSet` 1.0(Preview)을 켰습니다. 둘 다 규칙 재정의는 없습니다.
+  - 기본 규칙도 `Microsoft_DefaultRuleSet` 2.1에서 2.2로 바뀌었습니다.
+- **어긋남:**
+  - Bicep은 DRS 2.1 하나뿐이라 다음 프로비저닝이 위 변경을 되돌릴 상태였습니다.
+  - 채팅·번역 본문 예외 3개(`question`, `history.`, `texts`)는 DRS 2.1을 가리켜 효과가 없었습니다. DRS 2.2에서는 942430이 PL2라 기본으로 꺼져 있어 오탐은 다시 나지 않습니다.
+- **맞춘 것:**
+  - `infra/modules/appgw.bicep`에 세 규칙 세트를 넣고, 예외를 DRS 2.2의 942430(SQLI)과 대체 규칙 99031005(MS-ThreatIntel-SQLI)로 옮겼습니다.
+  - 라이브 정책의 예외도 같은 값으로 바꿨습니다(ARM PUT, `Succeeded`). 운영자 IP 규칙 `allowOperatorOnly`는 테스트 기간 설정 그대로 `Disabled`입니다.
+- **끝 상태:**
+  - 게이트웨이는 `Stopped`라 트래픽 확인은 하지 않았습니다.
+  - 다음 `ops smoke` 때 `AGWFirewallLogs`에서 Bot Manager·HTTP DDoS 기록과 콘솔 403 여부를 확인합니다.
+
+## 2026-12-24 워커 데이터 평면 권한 분리(PR #170, `b702043e`)
+
+시각은 KST입니다. 워커의 Cosmos·`stData`·`pseudonym-key`·Foundry·Sandbox 권한을 `infra/worker-data-grants.json` 매트릭스대로 역할별로 나눠 라이브에 반영했습니다([ADR-014 개정](../adr/ADR-014-servicebus-aca-runtime.md#2026-12-24-개정-워커-데이터-평면-권한-분리), [정리 절차](deploy.md#워커-데이터-평면-권한-분리-뒤-정리)).
+
+- **배포:**
+  - 배포 전 `ops rbac workers status`: `missing 32, extra 13`.
+  - 04:38 `ops window open --acr`.
+  - 04:38~05:02 `ops deploy runtime --provision`(`runtime:20261223193846`). `azd provision` 21분 29초이며, 이 중 직렬 역할 할당이 약 16분입니다.
+  - 05:02 `ops window close`.
+  - 워커 5개의 새 리비전이 Healthy/Running이고 `job-wake`도 새 이미지를 씁니다.
+  - 05:04~05:16 `ops smoke` 성공(`job-smoke-7ittmyz`). 이때는 옛 넓은 할당이 남아 있었습니다.
+- **정리:**
+  - 07:31 `ops rbac workers status`: `missing 0, extra 13`.
+  - 07:32~07:37 `ops rbac workers prune --apply`(`--force` 없음): 13건 삭제.
+
+    | 삭제한 할당 | 워커 | 건수 |
+    |---|---|---|
+    | Cosmos `dbs/lending` 범위 Data Contributor | journey, agent-assemble, agent-assess, consent, monitoring, wake | 6 |
+    | `stData` Storage Blob Data Contributor(Reader는 유지) | agent-assess | 1 |
+    | `pseudonym-key` Key Vault Secrets User | agent-assemble, consent, wake | 3 |
+    | AI 계정 Foundry User·Cognitive Services OpenAI User | agent-assemble | 2 |
+    | `sbx-amalend` SandboxGroup Data Owner | agent-assemble | 1 |
+
+  - 직후 `status`: **`missing 0, extra 0`**.
+- **시나리오(정리 뒤):**
+
+    | 시나리오 | ID와 결과 |
+    |---|---|
+    | `ops smoke` | `job-smoke-41xelpo` 33건 실패 0. 여정 `smoke-20261223-224356` 승인($5,000), 동의 `5f62c411ac744803b6f2919887957a6e` 만료·삭제 증명 완료 |
+    | 신청 → 결정 | `app-20261224-fb47a0`(seller-kitchen-12) Eligible, 검토 2회 통과, 승인($10,000). 추가로 `app-20261224-2634b7`(seller-glowlab-03) Refer → 거절, `app-20261224-ee7f20`(seller-ceramic-08) Ineligible → 심사역 override 승인 |
+    | 동의 철회 → 삭제 증명 | `app-20261224-624fd5`(seller-mangwon-02), 동의 `21815abd617d4bd88076debedb8664cf`. Blob 원본·Foundry 대화 2개·코드 실행 컨테이너 삭제 확인, 신청 Closed |
+    | 고충 → 결정 | `grv-6f002bbf9b77`(seller-glowlab-03) 재심 승인($5,000). 신청은 설계대로 Declined 유지 |
+    | 사후 26주 재생 | `rp-9710c9d13f`(seller-kitchen-12) 26/26, 6/6 상환. `rp-8b78afc9fe`(seller-ceramic-08) 26/26, High 경보, 6회차 미납, 추심 `rc-rp-8b78afc9fe-i6` 승인·발송 |
+    | 사전 번역 | 경보 30·대출 10·신청 54·고충 4건, 실패·거부·오류 0 |
+
+  - **재조정 결정은 실행하지 않았습니다.** 시연 장면이 없는 셀러는 대부분 안정 흐름이고, seller-ceramic-08은 마지막 회차만 미납이라 조건 변경 제안이 나오지 않습니다(2단계 `no_options`).
+  - `ops smoke`는 고정 동작으로 장면 셀러 `seller-dailylook-01`을 씁니다. 나머지는 장면이 없는 셀러만 썼습니다.
+- **403 확인(07:32~09:32, 진단 로그):**
+
+    | 대상 | 요청 | 403 |
+    |---|---|---|
+    | Cosmos | 7,978 | 0(substatus 5301 포함) |
+    | Key Vault | 31 | 0(401 14건은 정상 인증 challenge) |
+    | Blob | 103 | 0 |
+    | Foundry | 1,130 | 2(워커 주체 0, 401은 0) |
+
+  - Foundry 403 2건(07:38, 07:45)은 `Microsoft Defender for Cloud for AI`(appId `1efb1569-5fd6-4938-8b8d-9f3aa07c658d`, objectId `ad118cdd-67a0-4089-8dbe-b4416c7062d4`, Azure 역할 할당 없음)의 `GET /api/projects/proj-lending/indexes`입니다. 정리 전(07:13)에도 났고 2026-12-10부터 매일(UTC 기준 7~18건) 반복돼 이번 변경과 무관합니다.
+  - 스로틀링 429는 APIM 5건, Foundry 4건이었습니다(RBAC 무관).
+  - 24시간 뒤 재조회는 아직 하지 않았습니다(관문이 아닌 관찰).
+- **끝 상태:** 창 닫힘. App Gateway `agw-amalend`는 시나리오 뒤 다시 정지했습니다(`Stopped`).
+
+## 2026-12-24 RBAC 분리 후속 보강 라이브 검증(PR #172, `2c53c07b`)
+
+시각은 KST입니다. 다음 네 가지를 라이브에 반영하고 확인했습니다([ADR-014 개정](../adr/ADR-014-servicebus-aca-runtime.md#2026-12-24-개정-워커-데이터-평면-권한-분리)).
+- decision API 허용 목록 축소(`journey`만)
+- Cosmos 할당 조건부 배포(`COSMOS_GRANTS_HASH`)
+- 경보 `alert-worker-data-403`
+- 앞 항목에서 남긴 재조정 결정 경로와 pause 경로
+
+- **배포:**
+
+    | 단계 | 시간 | Cosmos 배포 |
+    |---|---|---|
+    | 12:07 `ops window open --acr --provision` | 387초 | `sqlRoleAssignments` 37건, PT49.85S. 해시가 처음 저장됨(`kfiy5rblr2xiw`) |
+    | 12:16\~12:23 `ops window close --provision` | 381초 | **`sqlRoleAssignments` 0건**, PT38.77S |
+
+  - 두 번째 provision은 해시가 같아 할당을 건너뛰었습니다. 다만 이번에는 할당이 이미 있어 37건도 빨리 끝났으므로, 줄어든 시간은 약 11초로 작습니다. 할당이 새로 생기는 배포(앞 항목에서 직렬 할당 약 16분)에서만 효과가 큽니다.
+  - `ops rbac workers status`: `missing 0, extra 0`. APIM decision API 허용 목록은 `id-wk-journey`·`id-eval` 두 개입니다.
+  - 경보 `alert-worker-data-403`은 사용 상태입니다(Sev2, 15분 평가, 15분 창, `ag-ops`).
+- **재조정 결정 경로(12:27\~13:00):**
+  - App Gateway는 12:27:45\~12:34:06에 시작했습니다.
+  - 신청 `app-20261224-88b4cc`(seller-dailylook-01, $5,000, 6개월, 자동 조정 켬):
+    - 12:35:40 제출
+    - 12:38:43 심사역 대기
+    - 12:44:22 승인
+  - 재생 `rp-f85cdbc4bf`(servicebus)를 12:45:18에 시작했습니다.
+    - 14주차에 3회차 미납 추심 `rc-rp-f85cdbc4bf-i3`로 멈췄습니다.
+    - 12:50:16에 hardship 포함(`include_hardship=1`)으로 승인했습니다.
+    - 12:50:48에 재조정 요청이 심사역 대기가 됐습니다.
+    - 12:50:57에 재조정을 사유와 함께 승인했습니다. 케이스는 `restructure_approved`("Restructuring consultation request approved")가 됐습니다.
+  - 12:51:37에 재개했습니다. 이후 i4(18주)·i5(23주)·i6(26주) 제안은 hardship 없이 승인했습니다.
+  - 12:59:57에 재생이 끝났습니다(상환 2/6, 미납 4).
+  - 이 경로에서 워커 403은 0건입니다(아래).
+- **pause 경로(13:02\~13:49):**
+  - 검증용 신청 2건(USD 신청 이력이 없는 셀러)을 만들었습니다.
+    - `app-20261224-92e11b`(seller-knitroom-04, $3,000): 13:05:17 심사역 대기
+    - `app-20261224-1554df`(seller-leather-14): 13:06:24 심사역 대기
+  - pause 전 DLQ는 모두 0이었습니다.
+  - 13:06:35\~13:35:21 `ops pause`: **1,726초**, 종료 코드 0, "Service Bus를 삭제했습니다".
+    - provision은 DRAINING 6분 1초, FENCED 6분 24초, 마지막 5분 42초였습니다.
+    - 2026-12-19는 1,856초였습니다.
+  - pause 중 콘솔에서 동의 명령을 두 건 보냈습니다.
+
+    | 시각 | 명령 | 동의 | 결과 |
+    |---|---|---|---|
+    | 13:36:21 | 철회 | knitroom `b313d1fcb2e34c549d12726f07000237` | 202 |
+    | 13:36:23 | `expire_now` | leather `eadd27e84ba64a2ea07866a4704db1cf` | 202 |
+
+  - 두 건 모두 `consent_commands` inbox로 들어갔습니다.
+    - 펜스 상태의 `job-wake-29968117`(13:37:00\~13:37:38, Succeeded)이 새 `id-wake` 권한으로 버스 없이 처리했습니다.
+    - 13:37에 두 삭제 증명이 **Complete**였습니다(이벤트 `servicebus_disabled`, 시도 1회).
+    - Blob 원천, 동의 레지스트리 tombstone, Foundry 대화, 코드 실행 컨테이너의 삭제 확인과 sha256 목록이 들어 있습니다.
+  - 13:38:52\~13:46:40 `ops resume`: **468초**(provision 7분 33초), 종료 코드 0.
+    - resume 전 두 신청은 심사역 대기 그대로였습니다.
+    - 13:47:03까지 `92e11b`가 Closed (revoked)가 됐습니다. outbox가 resume 뒤 철회를 보냈습니다.
+  - `ops smoke` 성공(`job-smoke-u6asail`, 13:49:38 종료).
+- **403·경보:**
+  - 경보 규칙의 쿼리를 그대로 07:37\~14:00(prune 뒤 약 6.4시간)에 돌렸습니다. 결과는 **0행**입니다.
+  - 대조로 같은 쿼리의 2xx를 12:00\~14:00에 셌습니다.
+
+    | 대상 | 2xx 건수 |
+    |---|---|
+    | Cosmos | 2,217 |
+    | Key Vault | 15 |
+    | Foundry | 336 |
+    | Blob | 38 |
+
+  - 최근 1일 `rg-amalend` 발생 경보는 0건입니다.
+  - APIM 게이트웨이 로그에 401·403은 없고, decision API는 200 4건이었습니다.
+  - 24시간 재조회(2026-12-25 07:37 이후)는 아직 하지 않았습니다.
+- **정리:**
+  - `1554df`는 심사역 대기였습니다. job-smoke 명령을 재정의해 실행했습니다(`job-smoke-zvtck12`, 13:51:33, Succeeded). journey 큐에 `ops-cleanup` 거절을 넣었고 Declined가 됐습니다.
+  - `92e11b`는 이미 Closed (revoked)라 건드리지 않았습니다.
+- **끝 상태:**
+  - App Gateway: 13:53:48\~13:55:33에 정지(`Stopped`)
+  - 창 닫힘: ACR `publicNetworkAccess` Disabled
+  - Service Bus: `SERVICEBUS_ENABLED=true`, `DRAINING=false`, `FENCED=false`

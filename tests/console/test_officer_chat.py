@@ -257,6 +257,21 @@ def test_snapshot_policy_rules_and_trace(make_usd_doc, key):
     assert not any(s["applied"] for s in trace["substitutions"])
 
 
+def test_snapshot_policy_degrades_when_rules_store_is_unavailable(make_usd_doc, key, monkeypatch):
+    from policy.store import RuleStore, RulesUnavailable
+
+    doc = _decided_doc(make_usd_doc)
+
+    def down(self, version):
+        raise RulesUnavailable("down")
+
+    monkeypatch.setattr(RuleStore, "for_version", down)
+    p = _policy_of(doc, key)
+    assert p["decision"] == doc["policy"]["decision"]
+    assert p["rules"] is None and p["trace"] is None
+    assert p["trace_note"] == "The stored evidence could not verify this policy trace."
+
+
 def test_snapshot_trace_null_on_mismatch(make_usd_doc, key):
     doc = _decided_doc(make_usd_doc)
     doc["policy"]["max_amount_cents"] -= 10_000

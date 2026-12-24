@@ -7,3 +7,4 @@ PyYAML==6.0.5
 azure-monitor-opentelemetry==1.8.13
 azure-identity==1.27.1
 azure-storage-blob==12.31.1
+azure-appconfiguration==1.10.1

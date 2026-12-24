@@ -1,7 +1,7 @@
 import json
 import re
 
-from tests.infra.test_console import INFRA, _compile, _fold_workers, _resources
+from tests.infra.test_console import INFRA, WORKER_IDENTITIES, _compile, _resources
 
 KV = "Microsoft.KeyVault/vaults"
 ROLE_KV_VALUE_READER = "4633458b-17de-408a-b874-0445c86b69e6"
@@ -28,15 +28,16 @@ def test_key_vault_roles_for_identities_and_operator(closed):
 
 def test_key_vault_value_access_is_least_privilege(closed, opened):
     # 볼트 범위에는 비밀 값 읽기가 없고, smoke만 목록(메타데이터)을 받습니다.
-    # 가명 키는 역할별 워커 ID·콘솔이, TLS 인증서는 App Gateway가 그 비밀 범위로만 읽습니다. apps(mockapi·policy)는 없습니다.
+    # 가명 키는 매트릭스의 pseudonymKey 워커 역할·콘솔이, TLS 인증서는 App Gateway가 그 비밀 범위로만 읽습니다.
+    # apps(mockapi·policy)는 없습니다.
     [kv] = [m for m in _resources(_compile(INFRA / "resources.bicep")) if m.get("name") == "keyvault"]
     pattern = r"outputs\.(\w+)PrincipalId\.value.{0,80}?role'\)\.(\w+)"
     vault = re.findall(pattern, json.dumps(kv["properties"]["parameters"]["roleAssignments"]))
     assert sorted(vault) == [("smoke", "kvReader")]
-    secret = kv["properties"]["parameters"]["secretRoleAssignments"]
-    assert re.findall(pattern, _fold_workers(json.dumps(secret))) == [("workers", "kvValueReader"),
-                                                                  ("console", "kvValueReader"),
-                                                                  ("appgw", "kvValueReader")]
+    secret = json.dumps(kv["properties"]["parameters"]["secretRoleAssignments"])
+    assert "variables('workerDataGrants')" in secret and ".value.pseudonymKey" in secret
+    assert [(who, r) for who, r in re.findall(pattern, secret) if who not in WORKER_IDENTITIES] == [
+        ("console", "kvValueReader"), ("appgw", "kvValueReader")]
     # 펼치기는 관리 ID principalId를 모두 같은 자리표시 값으로 채워 두 할당이 하나로 합쳐지므로 범위·역할만 봅니다.
     scoped = [r for r in closed.of_type("Microsoft.Authorization/roleAssignments")
               if r.get("scope", "").endswith("/secrets/pseudonym-key")]
@@ -70,4 +71,4 @@ def test_workload_user_assigned_identities(closed):
     assert names == {"id-wk-journey-amatest", "id-wk-assemble-amatest", "id-wk-assess-amatest",
                      "id-wk-consent-amatest", "id-wk-monitoring-amatest", "id-wake-amatest",
                      "id-apps-amatest", "id-smoke-amatest", "id-console-amatest", "id-eval-amatest",
-                     "id-ops-amatest", "id-appgw-amatest", "id-mockapi-amatest", "id-keda-amatest"}
+                     "id-ops-amatest", "id-rules-amatest", "id-appgw-amatest", "id-mockapi-amatest", "id-keda-amatest"}

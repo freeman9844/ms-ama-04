@@ -28,6 +28,40 @@ def test_policy_limit_does_not_exceed_the_request():
     assert 0 < snapshot["policy"]["max_amount_cents"] <= snapshot["application"]["requested_amount_cents"]
 
 
+def test_manual_questions_use_a_referred_r108_snapshot():
+    assert {"manual_purpose", "manual_verify", "manual_absent"} <= {q.case for q in officer_chat.QUESTIONS}
+    policy = officer_chat._snapshot("manual_verify")["policy"]
+    assert policy["decision"] == "refer" and policy["reason_codes"][0]["code"] == "R108"
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ("Answer: Text. (truncated: no)", True),
+    ("Answer: Text. (manual.R104.purpose: R104 Young business — Purpose (rules usd-v2))", False),
+    ("Answer: Text. (truncated: no; manual.R108.verify: R108 Title — What to verify (rules usd-v2))", False),
+    ("", False),
+])
+def test_forbidden_manual_citation_is_not_a_match(answer, expected):
+    question = next(q for q in officer_chat.QUESTIONS if q.case == "manual_absent")
+    assert officer_chat._score(question, answer)["citation_match"] is expected
+
+
+def test_run_supplies_bundled_manual_passages(chat, monkeypatch):
+    meter, runner, backend = chat
+    original = backend.fake._officer_draft
+    paths = {}
+
+    def draft(state, text, results):
+        paths[meter.get("case")] = [p["path"] for p in json.loads(text)["manual"]]
+        return original(state, text, results)
+
+    monkeypatch.setattr(backend.fake, "_officer_draft", draft)
+    rows = {r["case"]: r for r in _run(meter, runner)["cases"]}
+    for case in ("manual_purpose", "manual_verify", "manual_absent"):
+        assert paths[case] and all(p.startswith("manual.R108.") for p in paths[case])
+        assert rows[case]["status"] == "ok" and rows[case]["citation_match"]
+    assert paths["request"] == []
+
+
 def test_officer_evidence_and_body(chat, monkeypatch):
     meter, runner, backend = chat
     original = backend.fake._officer_draft
@@ -60,13 +94,13 @@ def test_officer_evidence_and_body(chat, monkeypatch):
     assert rows["settlement_missing"]["limitation_match"]
     assert not rows["market_truncated"]["limitation_match"]  # 자동 잘림 안내는 답변이 아니다.
     cfg = result["configs"]["gpt-6-luna"]
-    assert cfg["succeeded"] == cfg["attempted"] == 8
-    assert cfg["citation_matches"] == 7 and cfg["value_matches"] == 3
+    assert cfg["succeeded"] == cfg["attempted"] == 11
+    assert cfg["citation_matches"] == 10 and cfg["value_matches"] == 3
     assert cfg["limitation_match_rate"] == 0.5 and cfg["value_expected"] == 6
-    assert cfg["unpriced_calls"] == cfg["model_calls"] == 16 and cfg["avg_cost_usd"] is None
+    assert cfg["unpriced_calls"] == cfg["model_calls"] == 22 and cfg["avg_cost_usd"] is None
     assert all(r["model_calls"] == 2 and r["input_tokens"] and r["output_tokens"] for r in rows.values())
     assert {f["case"] for f in result["failures"]} == {"dscr", "false_premise", "market_truncated", "decision"}
-    assert not backend.fake.conversations and runner.cleanup()["deleted"] == 16
+    assert not backend.fake.conversations and runner.cleanup()["deleted"] == 22
     assert "The ratio is listed" not in json.dumps([result, runner.runs])
     assert "requested_amount_cents" not in json.dumps(result)
 
@@ -95,11 +129,11 @@ def test_rejection_and_error_are_not_correct(chat, monkeypatch):
     assert rows["dscr"]["error"] == "AgentError" and rows["dscr"]["input_tokens"] > 0
     assert all(not rows[k]["citation_match"] and not rows[k]["value_match"] for k in ("request", "dscr"))
     assert cfg["verification_failed"] == cfg["errors"] == 1
-    assert cfg["verification_failed_rate"] == cfg["error_rate"] == 0.125
-    assert cfg["success_rate"] == cfg["citation_match_rate"] == 0.75
+    assert cfg["verification_failed_rate"] == cfg["error_rate"] == 0.0909
+    assert cfg["success_rate"] == cfg["citation_match_rate"] == 0.8182
     assert cfg["value_match_rate"] == 0.6667
-    assert cfg["cost_usd"] == meter.spent_usd > 0 and cfg["avg_cost_usd"] == round(meter.spent_usd / 8, 6)
-    assert not backend.fake.conversations and runner.cleanup()["deleted"] == 18
+    assert cfg["cost_usd"] == meter.spent_usd > 0 and cfg["avg_cost_usd"] == round(meter.spent_usd / 11, 6)
+    assert not backend.fake.conversations and runner.cleanup()["deleted"] == 24
     assert "do not retain this payload" not in json.dumps([result, runner.runs])
 
 
@@ -211,7 +245,7 @@ def test_budget_checked_between_questions_and_costs_are_isolated(chat):
     second = _run(meter, runner)
     for result in (first, second):
         cfg = result["configs"]["gpt-6-luna"]
-        assert result["partial"] and cfg["attempted"] == 1 and cfg["skipped"] == 7
+        assert result["partial"] and cfg["attempted"] == 1 and cfg["skipped"] == 10
         assert cfg["model_calls"] == result["cases"][0]["model_calls"] == 2
         assert cfg["cost_usd"] == result["cases"][0]["cost_usd"] == round(meter.spent_usd / 2, 6)
 
@@ -223,7 +257,7 @@ def test_deterministic_without_budget(chat):
     assert not meter.model_calls() and result["partial"]
     assert result["deterministic"]["passed"] == result["deterministic"]["attempted"] == 3
     cfg = result["configs"]["gpt-6-luna"]
-    assert result["skipped"] == cfg["skipped"] == cfg["planned"] == 8 and not cfg["attempted"]
+    assert result["skipped"] == cfg["skipped"] == cfg["planned"] == 11 and not cfg["attempted"]
     assert cfg["success_rate"] is cfg["citation_match_rate"] is cfg["value_match_rate"] is None
 
 

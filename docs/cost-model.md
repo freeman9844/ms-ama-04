@@ -33,6 +33,7 @@
 - **건당 AI 비용**: 실측 토큰 × 모델 단가의 합을 신청 수로 나눈 값. 토큰 집계와 단가 적용은 `src/opsmetrics/cost.py`의 `ai_cost`가, 물량별 건당 환산은 `unit_economics`가 계산한다. 단가는 `src/evals/prices.json`(Azure OpenAI Global Standard, USD/1M 토큰)에서 읽는다.
 - **건당 AI 부대비용**: 모델 호출에 비례해 붙는 Content Safety 텍스트 레코드(Cost Management `Foundry Tools`)와 Defender for AI 토큰(`Microsoft Defender for Cloud`의 `Standard Tokens` 미터)이다. `src/ops/costs.py`가 고정비와 같은 창에서 이 청구를 Foundry Models 청구로 나눈 비율을 내고, `summarize`(`src/opsmetrics/summary.py`)가 건당 AI 비용에 곱한다. 분모는 캐시 할인이 반영된 실제 청구이고 곱하는 값은 할인 미반영 상한이라 이 값도 상한이다. 창에 모델 청구가 없거나 고정비를 수동 입력하면 미측정으로 표시하고 합계에 넣지 않는다. 2026-12-19 부하일 하루에 두 미터가 $54.70로 같은 날 모델 청구($31.23)보다 많아 고정비로 두면 7일 창 고정비가 월 약 $234 부풀기 때문에 2026-12-20에 분리했다. 그 전 보고서의 고정비에는 이 미터가 들어 있다.
 - **월 고정비**: 모델 사용량과 무관하게 매달 드는 인프라 비용. 물량이 늘수록 건당 분담액이 줄어 규모의 경제가 작동한다.
+- **규정 해설 임베딩(2026-12-22, [ADR-015](adr/ADR-015-policy-manual-search.md))**: 해설 색인과 심사역 질문 검색이 `text-embedding-3-small`(Global Standard, 1M 토큰당 $0.02)을 부른다. 사용량 비례지만 게이트웨이를 거치지 않고 Foundry를 직접 불러(`src/agents/manual_search.py`의 `Embedder`) 게이트웨이 토큰 계량과 건당 AI 비용에 잡히지 않는다. 해설 원문은 버전 두 개를 합쳐 약 2만 자(약 5천 토큰 추정)라 전체 재색인 1번이 $0.001 미만이고, 질문 하나는 짧은 문장 하나만 임베딩해 무시할 수준이다. 모두 계산값이며 Cost Management로 따로 재지 않았다.
 - 단가를 확인하지 못한 호출(이전 `decision-1`)은 금액에 들어가지 않고 "단가 미확인 호출 수"로만 남는다(`src/evals/prices.json`에서 단가 `null`). `decision-1-1`은 Microsoft 발표(2026-11-17) 단가 입력 $0.042/1M·출력 무료를 넣었다. 다만 운영 계량은 Decision 호출을 토큰 0으로 기록하므로(`src/orchestrator/journey/metering.py`) 부하 보고서에서는 $0으로 잡힌다(계산 추정 건당 $0.0002 미만). USD 심사는 2026-11-30부터 규칙 미분류 적요만 Decision-1.1에 묻고(데모 셀러는 신청당 약 1회), 기권·저신뢰·오류만 `gpt-5.6-luna` 폴백에 보낸다([ADR-005](adr/ADR-005-classification-model.md#usd-경로-복원2026-11-30)). 운영 계량에서 Decision 금액은 여전히 $0으로 잡힌다.
 
 ## 건당 AI 비용 — 초기 실측(이력)
@@ -123,16 +124,18 @@
 - 12월 증가(원인 확인): 2026-12-01\~12-07 `rg-amalend` 일별 실제 청구는 $25.49에서 $51.81 사이이고 일평균 약 $41.7(월 환산 약 $1,250, 2026-12-09 조회)이다. 위 30일 평균(약 $29.9/일)보다 높다. 서비스별로 나누면 대부분 2026-12-03 재개 뒤 켜 둔 Service Bus Premium이다([11/30 → 12/09 비용 변화 분해](#1130--1209-비용-변화-분해)).
 - 이전 측정값(이력): 월 $304.73(`ops/reports/load-20261102110233/report.md` 2장). Cost Management 2026-10-25\~10-31 중 데이터가 있는 하루(10-31) × 30이고, APIM·Functions always ready·App Gateway가 생기기 전 값이다(`docs/runbook/deploy-history.md:578`). 아래 물량별 단가 첫 표는 이 값 기준이다.
 - 한계: 일시 정지(`ops pause`)·배포 창 여닫기·App Gateway 가동 시간·Defender 요금에 따라 달라진다(`docs/runbook/deploy-history.md:604`).
+- 경보 추가(2026-12-24 후속 보강): `alert-worker-data-403`(로그 경보, 15분 주기, 시계열 1개)은 공개 가격 월 $0.50이다([Azure Monitor 가격](https://azure.microsoft.com/en-gb/pricing/details/monitor/)). 위 측정 고정비에는 들어 있지 않다.
 
 아래는 초기 설계 단계의 리소스별 월 비용 추정표(`docs/runbook/deploy-history.md:62`)다. 측정 고정비는 Cost Management 실측을 30배로 환산한 값이고, 이 추정표는 설계 시점의 리소스별 대략값이라 **집계 방식·시점이 달라 측정값과 직접 비교 대상은 아니다**. 참고용으로 나란히 둔다.
 
 | 항목 | 월 비용(초기 추정) | 비고 |
 |---|---|---|
 | Service Bus Premium 1 MU | 약 $677 | 2026-12-19부터 런타임의 메시지 경로(워커 큐·토픽)라 `ops pause`로 내리면 그동안 신청·결정·재생이 멈춘다. 12월 실측 몫은 7일 $96.46(월 환산 약 $413, 12-01\~07)이다 |
-| AI Search Basic | 약 $74 | Foundry 벡터 저장소 |
+| AI Search Basic | 약 $74 | Foundry 벡터 저장소·규정 해설 색인 |
+| App Configuration Developer | 약 $3.6 | 2026-12-22 규칙 저장소 포인터용. 하루 $0.12(Retail Prices API, `koreacentral`)이고 하루 3,000건 요청이 포함되며 초과분은 1,000건당 $0.04다. SLA는 없다([한계](limitations.md#규칙-저장소)). 포인터는 마지막 확인 뒤 60초가 지나 규칙을 쓸 때만 다시 읽는다(`src/policy/store.py`). 상시 켜진 policy 앱(복제본 1개)은 상태 확인(`/healthz`) 프로브가 규칙을 읽어 하루 최대 약 1,440건이고, 콘솔은 화면·채팅에서 규칙을 쓸 때만 읽는다. 둘을 합쳐도 하루 최대 약 2,880건으로 포함량 안이라 계산했다(실측 아님). 측정 고정비($1,206.97, 12-11\~12-17 창)는 도입 전 값이라 들어 있지 않다. Private Endpoint 1개는 아래 행에 있다 |
 | ACR Premium | 약 $50 | Private Endpoint 필요 |
 | API Management Developer | 약 $51 | AI 게이트웨이, SLA 없음([ADR-010](adr/ADR-010-ai-gateway.md)). 이전 측정 고정비($304.73)는 도입 전 값이라 빠져 있고, $1,195.40·$1,253.15·최신 $1,206.97에는 들어 있다 |
-| Private Endpoint 약 17개 | 약 $125 | 개당 약 $7.3. 2026-12-19 Functions 사이트·Storage 큐·테이블 Private Endpoint를 지워 현행은 9개다 |
+| Private Endpoint 약 17개 | 약 $125 | 개당 약 $7.3. 2026-12-19 Functions 사이트·Storage 큐·테이블 Private Endpoint를 지웠고, 2026-12-22 규칙 저장소(`strul` blob·App Configuration) 2개를 더해 현행은 11개다(Service Bus pause 중 10개, [아키텍처](architecture.md#네트워크)) |
 | Functions Flex always ready 3개(제거됨, 이력) | $0(삭제). 전환 전 약 $62 | `durable`·`officer_decision`·`start_application` 그룹 각 1개(2GB × $0.000004/GB-s 대기 단가). 심사역 결정·신청 접수의 콜드 스타트를 없앤다. 이전 측정 고정비($304.73)에는 없고 $1,195.40·$1,253.15에는 들어 있다. 2026-12-19에 앱을 정지하고 T17에서 Bicep·코드를 지운 뒤 같은 날 앱·플랜 리소스도 지웠다. 현행 고정비 항목이 아니며, Cost Management에서 2026-12-19부터 과금 $0을 확인했다(2026-12-20 조회) |
 | Service Bus 워커 5개·job-wake | 사용량 기반 | Container Apps Consumption. 워커는 최소 0이라 유휴 시 0(부하 뒤 약 5분 안에 0으로 내려감, 실측), job-wake는 1분마다 짧게 돈다. 12-20 부분일 환산 유휴 약 $1.5/일(추정). 정식 7일 실측은 아직 없다 |
 | ACA Sandboxes(선택) | 사용량 기반 | `ANALYST_CODE_RUNTIME=sandbox`일 때만 실행마다 sandbox 하나(open 약 0.8초·delete 약 0.5초). 기본값 `foundry`라 운영 비용은 0이다 |

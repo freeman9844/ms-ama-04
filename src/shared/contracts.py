@@ -4,7 +4,8 @@ from datetime import date
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, model_serializer, model_validator
+from pydantic import (AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, StringConstraints, model_serializer,
+                      model_validator)
 
 from shared.money import RequestedUsdCents
 
@@ -28,8 +29,9 @@ class UsdProduct(Contract):
 
 
 USD_V1 = UsdProduct(product_version="usd-v1", currency="USD", language="en")
-UsdRulesVersion = Literal["usd-v1", "usd-v2"]
+UsdRulesVersion = Annotated[str, StringConstraints(pattern=r"^usd-v\d+$")]
 PlatformCode = Literal["naver_smart_store", "coupang", "11st", "ebay", "qoo10"]
+MonitorMetric = Literal["recon_ratio", "orders_vs_prior_year"]
 Cents = Annotated[StrictInt, Field(ge=0)]
 
 
@@ -182,6 +184,15 @@ class UsdCashOnlyDecision(UsdProduct):
         return self
 
 
+class MonitorBasis(Contract):
+    """대체(S###) 적용의 사후 감시 근거. 규칙셋의 monitor 값을 판정에 그대로 싣는다."""
+
+    code: str
+    metric: MonitorMetric
+    feature: str | None = None
+    floor: float
+
+
 class UsdPolicyDecision(UsdCashOnlyDecision):
     schema_version: SchemaV1 = "1"
     application_id: str = Field(min_length=1)
@@ -189,6 +200,7 @@ class UsdPolicyDecision(UsdCashOnlyDecision):
     rules_version: UsdRulesVersion
     cash_only: UsdCashOnlyDecision | None = None
     applied_substitutions: tuple[Annotated[str, Field(pattern=r"^S\d{3}$")], ...] = ()
+    monitor_basis: tuple[MonitorBasis, ...] = ()
 
     @model_validator(mode="after")
     def _valid_band(self):

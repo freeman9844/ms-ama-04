@@ -27,6 +27,8 @@ param evalImage string
 param runtimeImage string = ''
 @description('분석 코드 실행 Sandbox 디스크(python3가 있는 이미지) 리소스 ID. 비면 sandbox 기본 디스크를 씁니다.')
 param sandboxDiskId string = ''
+@description('직전 성공 provision의 Cosmos 역할 할당 해시(azd env COSMOS_GRANTS_HASH). 같으면 할당을 건너뜁니다.')
+param appliedCosmosGrantsHash string = ''
 @description('콘솔에 접속할 운영자 공인 IPv4(App Gateway WAF 사용자 지정 규칙). 비면 TEST-NET 주소만 허용해 사실상 막습니다(fail-closed).')
 param consoleIp string
 @description('false면 WAF 운영자 IP 사용자 지정 규칙을 끕니다(테스트 기간 전용). 관리 규칙은 그대로입니다.')
@@ -46,6 +48,12 @@ param aiGatewayRouting bool
 @description('콘솔 TLS 인증서의 Key Vault 비밀 ID(ops window open이 설정). 비면 App Gateway 공용 IP만 만듭니다.')
 #disable-next-line secure-secrets-in-params // 비밀 값이 아니라 Key Vault 비밀의 URI입니다.
 param appGwCertSecretId string
+@description('true면 정책·콘솔·평가가 규칙을 App Configuration + WORM Blob에서 읽습니다(RULES_* env). 리소스·권한·job-rules는 늘 만듭니다.')
+param rulesStoreEnabled bool = false
+@description('규칙 Blob 컨테이너(rulesets)의 시간 기반 보존 일수(unlocked WORM).')
+param rulesRetentionDays int = 1825
+@description('true면 rulesets 보존 정책이 이미 잠겨 있어 템플릿이 immutabilityPolicies를 배포하지 않습니다.')
+param rulesWormLocked bool = false
 
 var sfx = uniqueString(subscription().id, resourceGroup().id, environmentName)
 
@@ -57,6 +65,8 @@ var names = {
   stAgents: 'stagt${sfx}'
   stData: 'stdat${sfx}'
   stAuthority: 'stfn${sfx}' // 옛 Functions 계정 이름 유지(스토리지 계정 이름은 바꿀 수 없음)
+  stRules: 'strul${sfx}'
+  appcs: 'appcs-${sfx}'
   cosmos: 'cosmos-${sfx}'
   search: 'srch-${sfx}'
   ais: 'ais-${sfx}'
@@ -76,11 +86,13 @@ var names = {
   idConsole: 'id-console-${environmentName}'
   idEval: 'id-eval-${environmentName}'
   idOps: 'id-ops-${environmentName}'
+  idRules: 'id-rules-${environmentName}'
   idAppgw: 'id-appgw-${environmentName}'
   idKeda: 'id-keda-${environmentName}'
   smokeJob: 'job-smoke'
   evalJob: 'job-eval'
   opsJob: 'job-ops'
+  rulesJob: 'job-rules'
   wakeJob: 'job-wake'
   wkJourney: 'wk-journey'
   wkAssemble: 'wk-agent-assemble'
@@ -111,6 +123,7 @@ var dnsZoneNames = [
   'privatelink.vaultcore.azure.net'
   'privatelink.servicebus.windows.net'
   'privatelink.azurecr.io'
+  'privatelink.azconfig.io'
   'azure-api.net'
 ]
 
@@ -135,12 +148,22 @@ var role = {
   acrPush: '8311e382-0749-4cb8-b61a-304f252e45ec'
   metricsPublisher: '3913510d-42f4-4e42-8a64-420c390055eb'
   monitoringReader: '43d0d8ad-25c7-4714-9337-8ba259a9fe05'
+  searchIndexReader: '1407120a-92aa-4202-b7e9-c0e197c71c8f'
+  searchIndexContributor: '8ebe5a00-799e-43f5-93ac-243d3dce84a7'
+  searchServiceContributor: '7ca78c08-252a-4471-8644-bb5ff32d4ba0'
 }
 var sp = 'ServicePrincipal'
 var hasOperator = !empty(operatorPrincipalId)
 var evalReportsContainer = 'eval-reports'
 // 분석 에이전트 모델. 운영(ANALYST_MODEL)과 평가 full 구성(EVAL_FULL_MODEL)이 같은 값을 써야 기준선이 맞으므로 한 곳에서 바꿉니다.
 var analystModel = 'gpt-5.6-sol'
+// 정책 해설 검색(agents.manual_search). 콘솔(읽기)과 job-rules(색인)만 받습니다.
+var manualEnv = [
+  { name: 'MANUAL_SEARCH_ENDPOINT', value: 'https://${names.search}.search.windows.net' }
+  { name: 'MANUAL_INDEX', value: 'policy-manual' }
+  { name: 'EMBEDDING_DEPLOYMENT', value: 'text-embedding-3-small' }
+  { name: 'EMBEDDING_ENDPOINT', value: 'https://${names.ais}.openai.azure.com' }
+]
 
 // ── 네트워크와 Private DNS (T1) ─────────────────────────────────────────
 module network 'modules/network.bicep' = {
@@ -183,6 +206,7 @@ module identities 'modules/identities.bicep' = {
       console: names.idConsole
       eval: names.idEval
       ops: names.idOps
+      rules: names.idRules
       appgw: names.idAppgw
       keda: names.idKeda
     }
@@ -191,8 +215,9 @@ module identities 'modules/identities.bicep' = {
   }
 }
 
-// Service Bus 워커·job-wake 실행 ID. 데이터 권한(Cosmos·Blob·Key Vault·Foundry·APIM·Sandbox·ACR)은 모두 같고,
-// Service Bus 권한만 아래 workerBusGrants로 역할마다 다릅니다.
+// Service Bus 워커·job-wake 실행 ID. 데이터 권한은 `worker-data-grants.json` 매트릭스, Service Bus는 `workerBusGrants`로
+// 역할마다 다릅니다. Metrics Publisher·AcrPull은 모두 같습니다.
+var workerDataGrants = loadJsonContent('worker-data-grants.json')
 var workerPrincipalIds = [
   identities.outputs.wkJourneyPrincipalId
   identities.outputs.wkAssemblePrincipalId
@@ -209,6 +234,14 @@ var workerPrincipalByRole = {
   monitoring: identities.outputs.wkMonitoringPrincipalId
   wake: identities.outputs.wakePrincipalId
 }
+var workerClientByRole = {
+  journey: identities.outputs.wkJourneyClientId
+  'agent-assemble': identities.outputs.wkAssembleClientId
+  'agent-assess': identities.outputs.wkAssessClientId
+  consent: identities.outputs.wkConsentClientId
+  monitoring: identities.outputs.wkMonitoringClientId
+  wake: identities.outputs.wakeClientId
+}
 
 module monitoring 'modules/monitoring.bicep' = {
   name: 'monitoring'
@@ -224,6 +257,7 @@ module monitoring 'modules/monitoring.bicep' = {
       { principalId: identities.outputs.mockapiPrincipalId, roleId: role.metricsPublisher, principalType: sp }
       { principalId: identities.outputs.evalPrincipalId, roleId: role.metricsPublisher, principalType: sp }
       { principalId: identities.outputs.opsPrincipalId, roleId: role.metricsPublisher, principalType: sp }
+      { principalId: identities.outputs.rulesPrincipalId, roleId: role.metricsPublisher, principalType: sp }
     ])
   }
 }
@@ -238,8 +272,8 @@ module keyVault 'modules/keyvault.bicep' = {
     peSubnetId: subnetId['snet-pe']
     zoneId: zoneId['privatelink.vaultcore.azure.net']
     secrets: { 'pseudonym-key': pseudonymKey }
-    // 가명 키는 워커·콘솔만 읽으므로 그 비밀 하나로 범위를 좁힙니다(ops provision이 PSEUDONYM_KEY를 늘 채웁니다).
-    secretRoleAssignments: concat(map(workerPrincipalIds, p => { secretName: 'pseudonym-key', principalId: p, roleId: role.kvValueReader, principalType: sp }), [
+    // 가명 키는 일부 워커 역할·콘솔만 읽으므로 그 비밀 하나로 범위를 좁힙니다(ops provision이 PSEUDONYM_KEY를 늘 채웁니다).
+    secretRoleAssignments: concat(flatten(map(items(workerDataGrants), g => g.value.pseudonymKey ? [ { secretName: 'pseudonym-key', principalId: workerPrincipalByRole[g.key], roleId: role.kvValueReader, principalType: sp } ] : [])), [
       { secretName: 'pseudonym-key', principalId: identities.outputs.consolePrincipalId, roleId: role.kvValueReader, principalType: sp }
     ], empty(appGwCertSecretId) ? [] : [
       // App Gateway는 TLS 인증서 비밀 하나만 읽습니다. 비밀은 첫 provision 뒤 ops가 만들고 그때 ID가 채워지므로,
@@ -288,7 +322,7 @@ module stData 'modules/storage.bicep' = {
     endpoints: [ { groupId: 'blob', zoneId: zoneId[blobZone] } ]
     softDeleteDays: 0
     containers: [ evalReportsContainer ]
-    roleAssignments: concat(map(workerPrincipalIds, p => { principalId: p, roleId: role.blobContributor, principalType: sp }), [
+    roleAssignments: concat(map(items(workerDataGrants), g => { principalId: workerPrincipalByRole[g.key], roleId: g.value.blob == 'reader' ? role.blobReader : role.blobContributor, principalType: sp }), [
       { principalId: identities.outputs.appsPrincipalId, roleId: role.blobContributor, principalType: sp }
       { principalId: identities.outputs.smokePrincipalId, roleId: role.blobReader, principalType: sp }
       { principalId: identities.outputs.consolePrincipalId, roleId: role.blobReader, principalType: sp }
@@ -314,11 +348,67 @@ module stAuthority 'modules/storage.bicep' = {
   }
 }
 
+// ── 규칙 저장소: WORM Blob + App Configuration ─────────────────────────
+// 규칙 원문은 전용 계정(strul*)의 rulesets 컨테이너에 unlocked 시간 기반 보존으로 쌓습니다. stdat*는 워커·앱이
+// 계정 범위 쓰기 권한을 가지므로 분리합니다. 쓰기는 id-rules(job-rules)만, 읽기는 정책(id-apps)·콘솔·평가만 합니다.
+// rulesStoreEnabled와 관계없이 리소스·권한·job-rules를 만들어 두고, 앱 RULES_* env만 켜고 끕니다.
+var rulesContainer = 'rulesets'
+var rulesBlobContainerUrl = 'https://${names.stRules}.blob.${storageSuffix}/${rulesContainer}'
+var appConfigEndpoint = 'https://${names.appcs}.azconfig.io'
+// 둘 중 하나만 있으면 앱이 시작을 거부하므로(src/policy/store.py) 늘 함께 넣거나 함께 뺍니다.
+var rulesEnv = rulesStoreEnabled ? [
+  { name: 'RULES_APPCONFIG_ENDPOINT', value: appConfigEndpoint }
+  { name: 'RULES_BLOB_CONTAINER_URL', value: rulesBlobContainerUrl }
+] : []
+
+module stRules 'modules/storage.bicep' = {
+  name: 'storage-rules'
+  params: {
+    lawId: monitoring.outputs.lawId
+    name: names.stRules
+    location: location
+    tags: tags
+    peSubnetId: subnetId['snet-pe']
+    endpoints: [ { groupId: 'blob', zoneId: zoneId[blobZone] } ]
+    wormContainers: [ { name: rulesContainer, retentionDays: rulesRetentionDays } ]
+    wormPolicyManaged: !rulesWormLocked
+    roleAssignments: [
+      { principalId: identities.outputs.appsPrincipalId, roleId: role.blobReader, principalType: sp }
+      { principalId: identities.outputs.consolePrincipalId, roleId: role.blobReader, principalType: sp }
+      { principalId: identities.outputs.evalPrincipalId, roleId: role.blobReader, principalType: sp }
+      { principalId: identities.outputs.rulesPrincipalId, roleId: role.blobContributor, principalType: sp }
+    ]
+  }
+}
+
+module appConfig 'modules/appconfig.bicep' = {
+  name: 'appconfig'
+  params: {
+    name: names.appcs
+    location: location
+    tags: tags
+    subnetId: subnetId['snet-pe']
+    dnsZoneId: zoneId['privatelink.azconfig.io']
+    workspaceId: monitoring.outputs.lawId
+    readerPrincipalIds: [
+      identities.outputs.appsPrincipalId
+      identities.outputs.consolePrincipalId
+      identities.outputs.evalPrincipalId
+    ]
+    ownerPrincipalIds: [ identities.outputs.rulesPrincipalId ]
+  }
+}
+
+output RULES_STORE_NAME string = stRules.outputs.name
+output APPCONFIG_NAME string = appConfig.outputs.name
+output APPCONFIG_ENDPOINT string = appConfig.outputs.endpoint
+
 module cosmos 'modules/cosmos.bicep' = {
   name: 'cosmos'
   params: {
     lawId: monitoring.outputs.lawId
     name: names.cosmos
+    appliedGrantsHash: appliedCosmosGrantsHash
     location: location
     tags: tags
     peSubnetId: subnetId['snet-pe']
@@ -336,7 +426,8 @@ module cosmos 'modules/cosmos.bicep' = {
       // 콘솔이 남기는 동의 명령(철회 등). job-wake가 처리합니다. 콘솔의 유일한 Cosmos 쓰기 권한입니다.
       { name: 'consent_commands', partitionKey: '/consent_id' }
     ]
-    sqlRoleAssignments: concat(map(workerPrincipalIds, p => { principalId: p, roleDefinitionGuid: '00000000-0000-0000-0000-000000000002', scope: 'database' }), [
+    // 워커는 매트릭스의 컨테이너 범위만 받습니다(read → Data Reader, write → Data Contributor).
+    sqlRoleAssignments: concat(flatten(map(items(workerDataGrants), g => map(items(g.value.cosmos), c => { principalId: workerPrincipalByRole[g.key], roleDefinitionGuid: c.value == 'read' ? '00000000-0000-0000-0000-000000000001' : '00000000-0000-0000-0000-000000000002', scope: 'container:${c.key}' }))), [
       { principalId: identities.outputs.appsPrincipalId, roleDefinitionGuid: '00000000-0000-0000-0000-000000000002', scope: 'database' }
       { principalId: identities.outputs.smokePrincipalId, roleDefinitionGuid: '00000000-0000-0000-0000-000000000001', scope: 'account' }
       { principalId: identities.outputs.consolePrincipalId, roleDefinitionGuid: '00000000-0000-0000-0000-000000000001', scope: 'database' }
@@ -357,6 +448,12 @@ module search 'modules/search.bicep' = {
     tags: tags
     peSubnetId: subnetId['snet-pe']
     zoneId: zoneId['privatelink.search.windows.net']
+    // 해설 인덱스: 앱 ID 중에서는 id-rules만 만들고 쓰며 콘솔은 읽기만. Foundry 프로젝트 MI도 쓰기 가능(modules/foundry/roles-pre.bicep).
+    roleAssignments: [
+      { principalId: identities.outputs.rulesPrincipalId, roleId: role.searchIndexContributor, principalType: sp }
+      { principalId: identities.outputs.rulesPrincipalId, roleId: role.searchServiceContributor, principalType: sp }
+      { principalId: identities.outputs.consolePrincipalId, roleId: role.searchIndexReader, principalType: sp }
+    ]
   }
 }
 
@@ -364,6 +461,7 @@ output DATA_STORAGE_NAME string = stData.outputs.name
 output AUTHORITY_STORAGE_NAME string = stAuthority.outputs.name
 output COSMOS_ENDPOINT string = cosmos.outputs.endpoint
 output COSMOS_DATABASE string = cosmos.outputs.databaseName
+output COSMOS_GRANTS_HASH string = cosmos.outputs.grantsHash
 output SEARCH_NAME string = search.outputs.name
 
 // ── Foundry (T4) ────────────────────────────────────────────────────────
@@ -382,14 +480,18 @@ module aiAccount 'modules/foundry/account.bicep' = {
       zoneId['privatelink.cognitiveservices.azure.com']
     ]
     modelDeployments: modelDeployments
-    roleAssignments: concat(map(workerPrincipalIds, p => { principalId: p, roleId: role.foundryUser, principalType: sp }),
-      map(workerPrincipalIds, p => { principalId: p, roleId: role.openAiUser, principalType: sp }), [
+    roleAssignments: concat(flatten(map(items(workerDataGrants), g => g.value.foundry ? [
+      { principalId: workerPrincipalByRole[g.key], roleId: role.foundryUser, principalType: sp }
+      { principalId: workerPrincipalByRole[g.key], roleId: role.openAiUser, principalType: sp }
+    ] : [])), [
       { principalId: identities.outputs.smokePrincipalId, roleId: role.foundryUser, principalType: sp }
       { principalId: identities.outputs.smokePrincipalId, roleId: role.openAiUser, principalType: sp }
       { principalId: identities.outputs.evalPrincipalId, roleId: role.foundryUser, principalType: sp }
       { principalId: identities.outputs.evalPrincipalId, roleId: role.openAiUser, principalType: sp }
       { principalId: identities.outputs.consolePrincipalId, roleId: role.foundryUser, principalType: sp }
       { principalId: identities.outputs.consolePrincipalId, roleId: role.openAiUser, principalType: sp }
+      // 해설 색인의 임베딩 호출
+      { principalId: identities.outputs.rulesPrincipalId, roleId: role.openAiUser, principalType: sp }
     ], hasOperator ? [
       { principalId: operatorPrincipalId, roleId: role.foundryUser, principalType: 'User' }
       { principalId: operatorPrincipalId, roleId: role.openAiUser, principalType: 'User' }
@@ -572,6 +674,7 @@ module acr 'modules/acr.bicep' = {
       { principalId: identities.outputs.consolePrincipalId, roleId: role.acrPull, principalType: sp }
       { principalId: identities.outputs.evalPrincipalId, roleId: role.acrPull, principalType: sp }
       { principalId: identities.outputs.opsPrincipalId, roleId: role.acrPull, principalType: sp }
+      { principalId: identities.outputs.rulesPrincipalId, roleId: role.acrPull, principalType: sp }
     // 워커 앱·job-wake는 각자의 실행 ID로 런타임 이미지를 받습니다.
     ], map(workerPrincipalIds, p => { principalId: p, roleId: role.acrPull, principalType: sp }), hasOperator ? [
       { principalId: operatorPrincipalId, roleId: role.acrPush, principalType: 'User' }
@@ -630,7 +733,10 @@ module caPolicy 'modules/container-app.bicep' = {
       { name: 'OTEL_SERVICE_NAME', value: 'policy' }
       { name: 'OTEL_PYTHON_FASTAPI_EXCLUDED_URLS', value: 'healthz' }
     ]
+    optionalEnvVars: rulesEnv
   }
+  // RULES_* env를 켜면 시작 때 규칙 저장소를 읽으므로 저장소·읽기 권한이 먼저 있어야 합니다.
+  dependsOn: [ stRules, appConfig ]
 }
 
 // 실제 이미지(ops deploy 이후)인데 동의 서명 비밀이 비면 배포를 멈춥니다. 그대로 PUT하면
@@ -759,15 +865,17 @@ module caConsole 'modules/container-app.bicep' = {
       { name: 'MONITOR_APPI_ID', value: monitoring.outputs.appiId }
       { name: 'MONITOR_WORKBOOK_ID', value: opsInsights.outputs.workbookId }
       { name: 'MONITOR_APIM_ID', value: resourceId('Microsoft.ApiManagement/service', names.apim) }
-    ], consoleAuthEnabled ? [] : [
+    ], manualEnv, consoleAuthEnabled ? [] : [
       { name: 'CONSOLE_AUTH_MODE', value: 'demo' }
       { name: 'CONSOLE_DEMO_ROLE', value: consoleDemoRole }
       // 데모 장면용 로그인 화면(/login). 인증이 아니며 접근 차단은 WAF 운영자 IP 규칙입니다(ADR-007).
       { name: 'CONSOLE_DEMO_LOGIN', value: 'true' }
     ])
+    optionalEnvVars: rulesEnv
     // 데모 로그인 비밀번호(비면 module이 빼므로 아무 비밀번호나 받습니다). IP 규칙을 끈 테스트 기간의 진입 차단입니다.
     secretEnv: consoleAuthEnabled ? {} : { CONSOLE_DEMO_PASSWORD: consoleDemoPassword }
   }
+  dependsOn: [ stRules, appConfig ]
 }
 
 // 시스템 상태 화면은 로그 쿼리와 Resource Health를 리소스 그룹 전체에서 읽습니다(읽기 전용).
@@ -823,6 +931,8 @@ var smokePrivateHosts = concat([
   '${names.stAgents}.blob.${storageSuffix}'
   '${names.stData}.blob.${storageSuffix}'
   '${names.stAuthority}.blob.${storageSuffix}'
+  '${names.stRules}.blob.${storageSuffix}'
+  '${names.appcs}.azconfig.io'
   '${names.cosmos}.documents.azure.com'
   '${names.kv}${environment().suffixes.keyvaultDns}'
   '${names.acr}${environment().suffixes.acrLoginServer}'
@@ -847,7 +957,7 @@ module smokeJob 'modules/smoke-job.bicep' = {
       // 드레인(R16) 중에는 smoke도 생산자이므로 버스 송신 검사를 건너뜁니다.
       servicebus_host: producerBus ? serviceBusFqdn : ''
       servicebus_topic: 'flow.updated'
-      chat_models: map(filter(modelDeployments, m => m.format == 'OpenAI'), m => m.name)
+      chat_models: map(filter(modelDeployments, m => m.format == 'OpenAI' && !(m.?embedding ?? false)), m => m.name)
       agent_model: 'gpt-5.6-luna'
       private_hosts: smokePrivateHosts
       cosmos_database: cosmos.outputs.databaseName
@@ -856,6 +966,8 @@ module smokeJob 'modules/smoke-job.bicep' = {
       e2e_applicant: 'seller-dailylook-01'
       ai_account_endpoint: 'https://${names.ais}.services.ai.azure.com'
       decision_deployment: 'decision-1-1'
+      // ca-policy /healthz가 알리는 규칙 출처. RULES_* env를 켰으면 azure, 아니면 이미지에 구운 bundled.
+      rules_source: rulesStoreEnabled ? 'azure' : 'bundled'
     }
   }
 }
@@ -913,8 +1025,9 @@ module evalJob 'modules/eval-job.bicep' = {
       { name: 'AI_GATEWAY_URL', value: gatewaySettings.AI_GATEWAY_URL }
       { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
       { name: 'OTEL_SERVICE_NAME', value: 'eval' }
-    ], sandboxEnv)
+    ], sandboxEnv, rulesEnv)
   }
+  dependsOn: [ stRules, appConfig ]
 }
 
 output EVAL_JOB_NAME string = evalJob.outputs.name
@@ -947,6 +1060,38 @@ module opsJob 'modules/eval-job.bicep' = {
     ]
   }
 }
+
+// ── 규칙 게시 Job ──────────────────────────────────────────────────────
+// 운영자 PC는 데이터 평면(Private Endpoint)에 닿지 않으므로, 게시·상태 확인은 VNet 안의 이 Job이 합니다.
+// 같은 eval 이미지의 opsjob을 쓰고, ops rules가 실행마다 OPS_TASK·RULES_VERSION·RULES_CURRENT_PRODUCT를 덮어씁니다.
+module rulesJob 'modules/eval-job.bicep' = {
+  name: 'rules-job'
+  params: {
+    name: names.rulesJob
+    location: location
+    tags: tags
+    environmentId: acaInt.outputs.id
+    identityId: identities.outputs.rulesId
+    identityClientId: identities.outputs.rulesClientId
+    registryServer: acr.outputs.loginServer
+    image: evalImage
+    containerName: 'rules'
+    command: [ '/opt/venv/bin/python', '-m', 'opsjob' ]
+    replicaTimeout: 600
+    envVars: concat([
+      { name: 'OPS_TASK', value: 'rules-status' }
+      { name: 'RULES_APPCONFIG_ENDPOINT', value: appConfigEndpoint }
+      { name: 'RULES_BLOB_CONTAINER_URL', value: rulesBlobContainerUrl }
+      // 카탈로그에 남기는 게시 이미지. 자리표시 이미지(evalImage 빈 값)에서는 비고, 그때 job은 게시를 하지 않습니다.
+      { name: 'RULES_SOURCE_IMAGE', value: evalImage }
+      { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
+      { name: 'OTEL_SERVICE_NAME', value: 'rules' }
+    ], manualEnv)
+  }
+  dependsOn: [ stRules, appConfig ]
+}
+
+output RULES_JOB_NAME string = rulesJob.outputs.name
 
 // ── AI 게이트웨이(APIM) ────────────────────────────────────────────────
 // 에이전트마다 제품·구독·Foundry 연결 하나. TPM은 Task 11 실측(운영 부하+평가) 피크 기준입니다.
@@ -989,15 +1134,10 @@ module apim 'modules/apim.bicep' = {
     appiName: monitoring.outputs.appiName
     appiConnectionString: monitoring.outputs.appiConnectionString
     lawId: monitoring.outputs.lawId
-    allowedAppIds: [
-      identities.outputs.wkJourneyClientId
-      identities.outputs.wkAssembleClientId
-      identities.outputs.wkAssessClientId
-      identities.outputs.wkConsentClientId
-      identities.outputs.wkMonitoringClientId
-      identities.outputs.wakeClientId
+    // PSRule 펼치기(테스트)가 filter()를 빈 배열로 계산해서 flatten + 조건식으로 고릅니다.
+    allowedAppIds: concat(flatten(map(items(workerDataGrants), g => g.value.gateway ? [ workerClientByRole[g.key] ] : [])), [
       identities.outputs.evalClientId
-    ]
+    ])
     gateways: gateways
   }
   // azure-api.net 영역(dns 모듈)은 aiAccount 출력 참조를 거쳐 먼저 만들어집니다.
@@ -1034,6 +1174,8 @@ module opsInsights 'modules/ops-insights.bicep' = {
     projectName: aiProject.outputs.name
     projectPrincipalId: aiProject.outputs.principalId
     alertEmail: opsAlertEmail
+    workerPrincipalIds: workerPrincipalIds
+    assessPrincipalId: workerPrincipalByRole['agent-assess']
   }
   // caphost 프로비저닝 중 프로젝트 연결 PUT은 409가 나므로 뒤에 둡니다.
   dependsOn: [ aiCapHost ]
@@ -1043,7 +1185,7 @@ output OPS_JOB_NAME string = opsJob.outputs.name
 
 // ── Service Bus 워커 런타임 ─────────────────────────────────────────────
 // 같은 런타임 이미지를 역할별 앱으로 띄웁니다(python -m runtime <role>). 실행 ID는 역할마다 따로 둡니다
-// (공통: Cosmos 데이터베이스 쓰기·Key Vault 가명 키·Foundry·APIM·Sandbox. Service Bus는 workerBusGrants 범위만).
+// (데이터 권한은 worker-data-grants.json 매트릭스, Service Bus는 workerBusGrants 범위만).
 var workerEnv = concat(map(items(runtimeSettings), s => { name: s.key, value: s.value }), [
   { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appiConnectionString }
   { name: 'SERVICEBUS_ENABLED', value: serviceBusEnabled ? 'true' : 'false' }
@@ -1126,7 +1268,7 @@ module sandboxGroup 'modules/sandbox-group.bicep' = {
     name: names.sandboxGroup
     location: location
     tags: tags
-    roleAssignments: concat(map(workerPrincipalIds, p => { principalId: p, roleId: role.sandboxDataOwner, principalType: sp }), [
+    roleAssignments: concat(flatten(map(items(workerDataGrants), g => g.value.sandbox ? [ { principalId: workerPrincipalByRole[g.key], roleId: role.sandboxDataOwner, principalType: sp } ] : [])), [
       { principalId: identities.outputs.evalPrincipalId, roleId: role.sandboxDataOwner, principalType: sp }
     ])
   }

@@ -31,12 +31,6 @@ SEASON_BAND = (0.8, 1.25)  # last year's loan-period pace vs its pre-loan pace i
 PRIOR_YEAR_DAYS = 364  # 52 weeks: same weekday
 PRE3_DAYS = 21
 RECON_DAYS = 21
-# Substitution code -> (week-row metric, underwriting feature holding the approved value, floor)
-BASIS_METRICS = {
-    "S003": ("recon_ratio", "pg_reconciliation_ratio", 0.95),
-    "S005": ("recon_ratio", "pg_reconciliation_ratio", 0.90),
-    "S004": ("orders_vs_prior_year", None, 0.75),
-}
 _SETTLEMENT_BASIS = {"S003", "S005"}
 
 # Signal code -> (data source, strength), in the order signals are listed.
@@ -114,15 +108,26 @@ def usd_baseline(uw):
             **{k: features[k] for k in ("cash_buffer_days", "revenue_volatility", "tax_bank_match_ratio")}}
 
 
-def approval_basis(substitutions: Sequence[str], features: Mapping[str, Any]) -> list[dict]:
+def _monitor_specs(policy: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The decision's own monitors. A decision saved before `monitor_basis` existed (or saved empty by an older policy
+    image while substitutions were applied) gets them from its rules version."""
+    substitutions = policy.get("applied_substitutions") or ()
+    if "monitor_basis" in policy and (policy["monitor_basis"] or not substitutions):
+        return list(policy["monitor_basis"] or ())
+    from policy.rules import rules_for_version
+
+    rules = rules_for_version(policy.get("rules_version"))
+    if rules is None:
+        return []
+    monitors = {s.code: s.monitor for s in rules.substitutions if s.monitor}
+    return [{"code": code, **monitors[code].model_dump()} for code in substitutions if code in monitors]
+
+
+def approval_basis(policy: Mapping[str, Any], features: Mapping[str, Any]) -> list[dict]:
     """What each applied substitution relied on, and the weekly metric that keeps watching it."""
-    out = []
-    for code in substitutions:
-        if (spec := BASIS_METRICS.get(code)) is not None:
-            metric, feature, floor = spec
-            out.append({"code": code, "metric": metric, "approved": features.get(feature) if feature else None,
-                        "floor": floor})
-    return out
+    return [{"code": s["code"], "metric": s["metric"],
+             "approved": features.get(s["feature"]) if s.get("feature") else None, "floor": s["floor"]}
+            for s in _monitor_specs(policy)]
 
 
 def _scheduled(pg, hi: date, recon: float | None) -> dict[str, tuple[date, dict[date, int]]]:
@@ -285,13 +290,15 @@ def _market_week(row, market, start: date, hi: date) -> list[str]:
     return fired
 
 
-def signal_list(codes, row, week: int) -> tuple[dict, ...]:
-    """Signals in SIGNALS order, each citing the week-row or forecast fields that fired it."""
+def signal_list(codes, row, week: int, basis: Sequence[Mapping[str, Any]] = ()) -> tuple[dict, ...]:
+    """Signals in SIGNALS order, each citing the week-row or forecast fields that fired it. `basis` is the loan's
+    approval basis; a basis_breach cites the metric of the first breached code."""
+    metric_of = {b["code"]: b["metric"] for b in basis}
     out = []
     for code, (source, strength) in SIGNALS.items():
         if code not in codes:
             continue
-        refs = (f"W:{BASIS_METRICS[row['basis_breached'][0]][0]}",) if code == "basis_breach" else _EVIDENCE[code]
+        refs = (f"W:{metric_of[row['basis_breached'][0]]}",) if code == "basis_breach" else _EVIDENCE[code]
         out.append({"code": code, "source": source, "strength": strength,
                     "metric_ids": [f"{ref.split(':')[0]}:{week}:{ref.split(':')[1]}" for ref in refs]})
     return tuple(out)
@@ -322,7 +329,7 @@ def observe_usd(loan, visible, pg, week, dues, market: UsdMarketFlow | None = No
     market_codes = _market_week(row, market, start, hi) if market is not None else []
     if pg is None:
         return UsdObservation(rows, list(bank_only), [], cats, bank_proj, bank_only, [], [],
-                              signal_list({*bank_only, *market_codes}, row, week))
+                              signal_list({*bank_only, *market_codes}, row, week, ()))
 
     ledger, single = _ledger_week(row, rows, recent, pg, visible, start, lo, hi)
     basis = []
@@ -356,4 +363,4 @@ def observe_usd(loan, visible, pg, week, dues, market: UsdMarketFlow | None = No
     candidates = _candidates([*mon["weeks"], {"week": week, "triggers": triggers}], rows)
     codes = {*triggers, *(c for c in single if _SINGLE_WEEK_OF[c] not in triggers), *market_codes}
     return UsdObservation(rows, triggers, candidates, cats, proj, bank_only, explained, basis,
-                          signal_list(codes, row, week))
+                          signal_list(codes, row, week, basis))

@@ -1,0 +1,26 @@
+{
+  "journey": {
+    "cosmos": {"applications": "write", "consents": "write", "classifications": "write", "loans": "write", "consent_commands": "write", "deletion_proofs": "write"},
+    "blob": "contributor", "pseudonymKey": true, "foundry": true, "sandbox": true, "gateway": true
+  },
+  "agent-assemble": {
+    "cosmos": {"applications": "write", "consents": "write", "deletion_proofs": "write"},
+    "blob": "contributor", "pseudonymKey": false, "foundry": false, "sandbox": false, "gateway": false
+  },
+  "agent-assess": {
+    "cosmos": {"applications": "write", "consents": "write", "deletion_proofs": "write"},
+    "blob": "reader", "pseudonymKey": true, "foundry": true, "sandbox": true, "gateway": false
+  },
+  "consent": {
+    "cosmos": {"consents": "write", "deletion_proofs": "write", "applications": "write", "consent_commands": "write"},
+    "blob": "contributor", "pseudonymKey": false, "foundry": true, "sandbox": true, "gateway": false
+  },
+  "monitoring": {
+    "cosmos": {"applications": "read", "grievances": "write", "loans": "write", "alerts": "write", "translations": "write", "consents": "write", "consent_commands": "write", "deletion_proofs": "write"},
+    "blob": "contributor", "pseudonymKey": true, "foundry": true, "sandbox": true, "gateway": false
+  },
+  "wake": {
+    "cosmos": {"applications": "write", "consents": "write", "consent_commands": "write", "deletion_proofs": "write", "loans": "read", "alerts": "read", "grievances": "read"},
+    "blob": "contributor", "pseudonymKey": false, "foundry": true, "sandbox": true, "gateway": false
+  }
+}

@@ -130,7 +130,7 @@ def run_collections(deps: Deps, loan_id: str, case_id: str, *, replay_id: str | 
     raw = load_case_raw("loans", loan, deps.raw, lambda *_: None)
     if raw is None:
         raise ValueError("Missing USD collection sources")
-    mask = build_pseudonymizer(deps.pseudonym_key, *raw).mask
+    mask = build_pseudonymizer(deps.key(), *raw).mask
     case, now = RepaymentCase.from_doc(doc), deps.clock()
     prior = deps.store.prior_contact_slots(loan["applicant_id"], (case.contact_on - timedelta(days=6)).isoformat(),
                                           case.contact_on.isoformat())

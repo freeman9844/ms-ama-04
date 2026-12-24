@@ -480,6 +480,62 @@ def test_teardown_order_and_group_retry(fake_runner):
     assert runner.env["DEPLOY_CAPHOST"] == "true"
 
 
+def test_teardown_drops_unlocked_rules_policy_before_group_and_resets_flag(fake_runner):
+    runner = (fake_runner({**ENV, "RULES_STORE_NAME": "strulx", "RULES_STORE_ENABLED": "true"})
+              .on("az", "rest", "--method", "get", results=[NOT_FOUND])
+              .on("az", "storage", "container", "immutability-policy", "show", results=['{"etag": "\\"0x8D\\""}']))
+    teardown(runner, "rg-amalend", sleep=lambda s: None)
+
+    show = runner.index("az", "storage", "container", "immutability-policy", "show")
+    delete = runner.index("az", "storage", "container", "immutability-policy", "delete")
+    assert show < delete < runner.index("az", "group", "delete")
+    call = runner.calls[delete]
+    assert call[call.index("--account-name") + 1] == "strulx"
+    assert call[call.index("--container-name") + 1] == "rulesets"
+    assert call[call.index("-g") + 1] == "rg-amalend"
+    assert call[call.index("--if-match") + 1] == '"0x8D"'
+    # immutability-policy는 관리 평면 명령이라 --auth-mode를 받지 않는다(실제 CLI는 exit 2).
+    for cmd in (runner.calls[show], call):
+        assert "--auth-mode" not in cmd
+    assert runner.calls[show][runner.calls[show].index("-g") + 1] == "rg-amalend"
+    assert runner.env["RULES_STORE_ENABLED"] == "false"
+
+
+@pytest.mark.parametrize("shown", ["", "{}", '{"etag": null}', '{"etag": ""}'])
+def test_teardown_skips_delete_when_policy_show_has_no_etag(fake_runner, shown):
+    runner = (fake_runner({**ENV, "RULES_STORE_NAME": "strulx"})
+              .on("az", "rest", "--method", "get", results=[NOT_FOUND])
+              .on("az", "storage", "container", "immutability-policy", "show", results=[shown]))
+    teardown(runner, "rg-amalend", sleep=lambda s: None)
+    assert len(runner.commands("az", "storage", "container", "immutability-policy", "show")) == 1
+    assert runner.commands("az", "storage", "container", "immutability-policy", "delete") == []
+    assert len(runner.commands("az", "group", "delete")) == 1
+
+
+def test_teardown_tolerates_missing_rules_policy(fake_runner):
+    runner = (fake_runner({**ENV, "RULES_STORE_NAME": "strulx"})
+              .on("az", "rest", "--method", "get", results=[NOT_FOUND])
+              .on("az", "storage", "container", "immutability-policy", "show", results=[NOT_FOUND]))
+    teardown(runner, "rg-amalend", sleep=lambda s: None)
+    assert runner.commands("az", "storage", "container", "immutability-policy", "delete") == []
+    assert len(runner.commands("az", "group", "delete")) == 1
+
+
+def test_teardown_without_rules_store_still_resets_flag(fake_runner):
+    runner = fake_runner(ENV).on("az", "rest", "--method", "get", results=[NOT_FOUND])
+    teardown(runner, "rg-amalend", sleep=lambda s: None)
+    assert runner.commands("az", "storage") == []
+    assert runner.env["RULES_STORE_ENABLED"] == "false"
+
+
+def test_teardown_clears_cosmos_grants_hash(fake_runner):
+    # 새 Cosmos 계정에 할당을 다시 써야 하므로 직전 provision의 해시를 지운다.
+    runner = fake_runner({**ENV, "COSMOS_GRANTS_HASH": "abc123"}).on("az", "rest", "--method", "get",
+                                                                     results=[NOT_FOUND])
+    teardown(runner, "rg-amalend", sleep=lambda s: None)
+    assert runner.env["COSMOS_GRANTS_HASH"] == ""
+
+
 def test_teardown_removes_sre_group_before_main_resources(fake_runner):
     runner = (fake_runner({**ENV, "AZURE_ENV_NAME": "amalend"})
               .on("az", "group", "exists", results=["true\n"])

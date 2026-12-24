@@ -1,6 +1,7 @@
 """번역 요청 쓰기 시 발행(PublishingStore)·재발행(run_wake)·처리(handle_pretranslate) 테스트."""
 
 import logging
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -176,3 +177,19 @@ def test_build_deps_without_bus(monkeypatch):
     deps = adapters.build_deps({**DEPS_ENV, "SERVICEBUS_FQDN": "ns.servicebus"})
     assert (deps.bus, deps.events, deps.queue) == (None, None, None)
     assert type(deps.store).__name__ == "CosmosStore"
+
+
+def test_build_deps_does_not_read_key_vault_at_startup(monkeypatch):
+    adapters = fake_adapters(monkeypatch)
+    calls = []
+    monkeypatch.setattr(adapters, "load_pseudonym_key", lambda env, cred: calls.append(1) or b"k")
+    deps = adapters.build_deps(DEPS_ENV)
+    assert calls == []
+    assert deps.key() == b"k" and deps.key() == b"k"
+    assert calls == [1]
+
+
+def test_deps_key_accepts_bytes_or_loader():
+    deps = make_deps(FakeTranslator())
+    assert replace(deps, pseudonym_key=b"x").key() == b"x"
+    assert replace(deps, pseudonym_key=lambda: b"y").key() == b"y"

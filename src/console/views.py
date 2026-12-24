@@ -14,6 +14,7 @@ from agents.evidence import build_catalog
 from console.i18n import CATALOGS, _, label
 from console.officer_chat import verified_policy
 from policy.rules import UsdRuleSet, rules_for_version
+from policy.store import RulesUnavailable
 from shared.contracts import UsdProduct, UsdTransaction
 from shared.product_context import require_product, validate_usd_evidence
 from shared.opinions import opinion_state, published_opinion
@@ -212,7 +213,10 @@ def _policy_compare(policy: Any) -> dict[str, Any] | None:
     cash = policy.get("cash_only") if isinstance(policy, Mapping) else None
     if not isinstance(cash, Mapping):
         return None
-    rules = rules_for_version(policy.get("rules_version"))
+    try:
+        rules = rules_for_version(policy.get("rules_version"))
+    except RulesUnavailable:
+        return None  # 기준 규정을 못 읽으면 어느 쪽 비교인지 알 수 없어 숨긴다
     return {"cash": {"decision": cash.get("decision"), "max": cash.get("max_amount_cents")},
             "seller": {"decision": policy.get("decision"), "max": policy.get("max_amount_cents")},
             "bank_tax": isinstance(rules, UsdRuleSet) and bool(rules.alt_data_features)}
@@ -293,7 +297,10 @@ def _policy_change(policy: Any, trace: Mapping[str, Any], features: Mapping[str,
     compare = _policy_compare(policy)
     if not compare or not compare["bank_tax"]:
         return None
-    rules = rules_for_version(policy.get("rules_version"))
+    try:
+        rules = rules_for_version(policy.get("rules_version"))
+    except RulesUnavailable:
+        return None
     cash = policy["cash_only"]
     ops = {c.code: c.op for c in (*rules.knockouts, *rules.refers)} | {"R900": "lt", "R901": "lt"}
     subs = {s.code: s for s in rules.substitutions}

@@ -455,7 +455,7 @@ def test_missing_prior_year_keeps_flat_expectation():
 
 
 def test_no_substitution_loan_has_empty_basis():
-    assert approval_basis((), {"pg_reconciliation_ratio": .99}) == []
+    assert approval_basis({"applied_substitutions": []}, {"pg_reconciliation_ratio": .99}) == []
     assert all(o.basis == [] for o in replay("seller-bakery-20")[0])
 
 

@@ -11,7 +11,7 @@
 | `python -m ops window close` | 배포 창 닫기(작업 후 반드시 실행). 실측 10.8분(P2) |
 | `python -m ops deploy [policy\|mockapi\|console\|eval\|runtime\|all]` | 앱 배포(P3·P4b): 정책·Mock·콘솔·평가(`eval`)·Service Bus 워커(`runtime`) 이미지 ACR Build → 이미지 교체. `window open --acr` 필요 |
 | `python -m ops smoke` | VNet 안 smoke Job 실행 → App Gateway가 멈춰 있으면 시작(약 6분) → 운영자 PC에서 콘솔 로그인 관문 확인(P4b) |
-| `python -m ops pause [--discard-dlq]` / `resume` | Service Bus Premium 삭제/복구(비용 절감). 실측 pause 1,856초(펜스 포함)·resume 444초(2026-12-19 `4e6e154`). 펜스 전 pause 907초·resume 466초(2026-12-19, 이력), 전환 전 pause 5.8분, resume 4.7분(P2) |
+| `python -m ops pause [--discard-dlq]` / `resume` | Service Bus Premium 삭제/복구(비용 절감). 실측 pause 1,726초(펜스 포함)·resume 468초(2026-12-24 `2c53c07b`), 1,856초·444초(2026-12-19 `4e6e154`). 펜스 전 pause 907초·resume 466초(2026-12-19, 이력), 전환 전 pause 5.8분, resume 4.7분(P2) |
 | `python -m ops waf ip-filter off\|on\|status [--ip <IP>]` | 콘솔 WAF 운영자 IP 규칙 끄기(데모 비밀번호로 대신)·켜기·상태. [deploy](deploy.md#콘솔-테스트-기간에-ip-규칙-끄기) |
 | `python -m ops sandbox probe` | 분석가 Sandbox 격리 확인(결과 `ops/reports/sandbox-probe-<UTC>/`). [deploy](deploy.md#sandbox-격리-확인) |
 | `python -m ops teardown --confirm rg-amalend` | SRE Agent(`rg-<env>-sre`가 있으면 `sre down`) → capability host → Foundry 계정 purge → 리소스 그룹 삭제 → Key Vault purge |
@@ -66,6 +66,19 @@ azd 환경에 이전 `AI_ACCOUNT_NAME`이 남아 있어, `ops window/pause/resum
 - Job이 끝나면 App Gateway 상태를 봅니다. 테넌트 비용 자동화가 매일 밤 게이트웨이를 멈추고(2026-12-01 확인), 2026-12-20부터는 데모 사이에 운영자도 멈춰 두므로 `Stopped`이면 시작하고 "App Gateway가 멈춰 있어 다시 시작했습니다."를 출력합니다(`src/ops/console_access.py`의 `ensure_gateway_running`, 약 6분). 그래서 콘솔을 쓰기 전에는 `ops smoke`부터 돌립니다.
 - 콘솔 관문은 `src/ops/console_gate.py`가 확인합니다(운영자 IP가 `CONSOLE_IP`와 다르면 403. WAF IP 규칙을 끈 데모 비밀번호 모드에서는 로그인 화면이 열림).
 - 실패 원인별 대응은 [troubleshooting](troubleshooting.md)을 봅니다.
+
+## 규칙·규정 해설 게시
+
+VNet 안 `job-rules`가 실행합니다. eval 이미지에 든 원문만 올리므로 원문을 바꿨으면 먼저 `python -m ops deploy eval`을 합니다.
+
+| 명령 | 용도 |
+|------|------|
+| `python -m ops rules publish <version> [--current <product_version>]` | 규칙 게시. `MANUAL_SEARCH_ENDPOINT`가 있으면 해설도 WORM에 올리고 색인합니다. 포인터를 옮긴 뒤 해설 단계가 실패하면 게시 결과를 출력한 뒤 종료 코드 1로 끝나고 오류에 포인터 변경 내용이 담깁니다 |
+| `python -m ops rules manual <version>` | 해설만 개정 게시·색인(`published.json`의 `revision`·해시를 PR로 먼저 올림). 규칙 Blob·포인터는 건드리지 않습니다 |
+| `python -m ops rules index <version>` | 인덱스를 잃었거나 어긋났을 때 WORM의 현재 개정 Blob에서 다시 색인합니다(Blob은 쓰지 않음) |
+| `python -m ops rules status` | 규칙은 카탈로그와 `published.json` 해시만 비교하고(Blob·포인터는 목록 출력), 해설은 Blob·개정·문서 수(코드 수 × 3)를 비교해 `drift`에 보고합니다. 해설 점검이 실패하면 `manual.error`에 담고 규칙 상태는 그대로 출력합니다 |
+
+`publish`와 `manual`의 사전 점검은 추적 변경 없음·HEAD ⊆ `origin/main`·로컬 해시와 `published.json` 일치입니다. 해설 검색이 어긋나도 판정과 채팅은 막히지 않습니다(해설 없이 답하고 `officer_chat manual_unavailable` 로그). 처음 켜는 순서는 [deploy](deploy.md#규정-해설-최초-전환)입니다.
 
 ## 평가(eval)
 
@@ -144,6 +157,8 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 숫자는 `src/console/system_rules.py` 상수 한 곳에만 있고, 경보 4개의 이름·창·KQL은 `src/shared/ops_alerts.json` 하나에서 정합니다(bicep과 콘솔이 같은 파일을 읽으므로 화면과 경보 메일의 기준이 어긋나지 않습니다).
 
 이 4개와 별도로 `alert-law-daily-cap`이 `log-<접미사>` 일일 상한(2 GB) 도달을 알립니다(콘솔 화면에는 없음). 상한에 닿으면 다음 재설정 시각까지 수집이 멈추고, 위 경보와 콘솔 화면도 빈 데이터라 조용해집니다. 급할 때는 `az monitor log-analytics workspace update -g rg-<환경> -n log-<접미사> --quota -1`로 풉니다. 다음 `azd provision`(`ops pause`·`ops resume` 포함)이 상한을 다시 2 GB로 되돌리므로, 원인을 줄인 뒤에 재배포합니다.
+
+`alert-worker-data-403`(15분, 콘솔 화면에는 없음)은 워커 관리 ID 6개의 Cosmos·Key Vault·Blob 쓰기/삭제·Foundry 403을 셉니다(`agent-assess`의 Blob 삭제 403은 job-wake가 다시 지우는 의도한 경로라 제외). 울리면 경보 쿼리 결과의 `svc`·`who`·`op`로 어느 역할(`az identity list -g rg-<환경> --query "[].{n:name,p:principalId}"`)이 무엇을 거부당했는지 보고, `infra/worker-data-grants.json` 매트릭스에 그 칸을 더할지 코드 경로가 잘못됐는지 판단합니다. 매트릭스를 바꾼 뒤에는 provision과 `python -m ops rbac workers status`로 확인합니다.
 
 | 대상 | 주의(▲) | 이상(■) | 회색 |
 |---|---|---|---|
@@ -224,9 +239,9 @@ python -m ops sre down --confirm rg-amalend-sre   # 본 그룹의 역할 할당 
 | 항목 | 비용 | 비고 |
 |------|------|------|
 | Service Bus Premium 1 MU | 약 $677 | 쓰지 않을 때 `pause` |
-| AI Search Basic | 약 $74 | Foundry 벡터 저장소 |
+| AI Search Basic | 약 $74 | Foundry 벡터 저장소·규정 해설 색인(`policy-manual`, 2026-12-23) |
 | ACR Premium | 약 $50 | Private Endpoint 필요 |
-| Private Endpoint 약 17개 | 약 $125 | 개당 약 $7.3. 현행 9개(Functions·Storage 큐·테이블 PE 정리 뒤, 2026-12-21) |
+| Private Endpoint 약 17개 | 약 $125 | 개당 약 $7.3. 현행 11개(Functions·Storage 큐·테이블 PE 정리 뒤 규칙 저장소 `strul` blob·App Configuration 2개 추가, 2026-12-22). `pause` 중에는 Service Bus PE가 없어 10개 |
 | 모델, Container Apps(Service Bus 워커 5개 최소 0·`job-wake`), Cosmos serverless | 사용량 기반 | 유휴 시 거의 0. Functions 앱은 2026-12-19 정지 뒤 제거(T17) |
 | Application Gateway WAF v2 | 약 $370 | 콘솔 진입점([ADR-011](../adr/ADR-011-appgw-waf-entry.md)). 테넌트 자동화가 매일 밤 멈추고, 2026-12-20부터 데모 사이에는 정지(`ops smoke`가 다시 시작) |
 

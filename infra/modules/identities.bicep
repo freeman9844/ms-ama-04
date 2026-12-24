@@ -1,10 +1,11 @@
 // 워크로드별 사용자 할당 관리 ID. Service Bus 워커 역할별(5개)·job-wake, 앱(Container Apps), smoke Job, 심사역 콘솔, 평가 Job,
-// 운영 지표 Job, KEDA 스케일러, App Gateway.
+// 운영 지표 Job, 규칙 게시 Job, KEDA 스케일러, App Gateway.
 param names object
 param location string
 param tags object
 
-// Service Bus 워커는 역할마다 ID를 따로 둡니다. 데이터 권한은 같고, Service Bus 권한만 역할이 쓰는 큐·토픽·구독으로 좁힙니다.
+// Service Bus 워커는 역할마다 ID를 따로 둡니다. 데이터 권한은 ../worker-data-grants.json 매트릭스로, Service Bus 권한은
+// 역할이 쓰는 큐·토픽·구독으로 좁힙니다.
 resource wkJourney 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   name: names.wkJourney
   location: location
@@ -80,6 +81,13 @@ resource ops 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   tags: tags
 }
 
+// 규칙 게시 Job(job-rules)만 규칙 Blob 쓰기와 App Configuration 소유 권한을 가집니다. 앱은 읽기만 합니다.
+resource rules 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: names.rules
+  location: location
+  tags: tags
+}
+
 // KEDA Service Bus 스케일러는 큐 런타임 지표를 읽으려면 Manage(Data Owner)가 필요합니다.
 // 워커 컨테이너가 이 토큰을 얻지 못하도록 스케일 규칙 전용으로만 붙입니다(identitySettings lifecycle None).
 resource keda 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
@@ -131,6 +139,9 @@ output evalClientId string = eval.properties.clientId
 output opsId string = ops.id
 output opsPrincipalId string = ops.properties.principalId
 output opsClientId string = ops.properties.clientId
+output rulesId string = rules.id
+output rulesPrincipalId string = rules.properties.principalId
+output rulesClientId string = rules.properties.clientId
 output kedaId string = keda.id
 output kedaPrincipalId string = keda.properties.principalId
 output appgwId string = appgw.id
