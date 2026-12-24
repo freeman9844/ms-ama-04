@@ -290,9 +290,53 @@ def test_command_raises_event_and_withdraws_running_journey(phase):
     (envelope,) = bus.sent
     assert (envelope.queue, envelope.session_id, envelope.message_id) == ("journey", "app-1", "app-1:withdrawn:c-1")
     assert envelope.body == {"kind": "withdrawn", "application_id": "app-1", "consent_id": "c-1",
-                             "requested_by": "borrower:a"}
+                             "requested_by": "borrower:a", "reason": "consent_revoked"}
     assert h.store.read("applications", "app-1", "app-1")["run"]["outbox"] == []
     assert h.lc["result"]["reason"] == "revoked"
+
+
+def test_expire_now_withdraws_running_journey_as_expired():
+    # 만료 명령에는 신청 번호가 없어도 동의 문서의 신청 번호로 대기 중인 신청을 끝낸다.
+    bus = FakeBus()
+    h = Harness(bus=bus)
+    application(h, "waiting", 1)
+    h.command("expire_now", requested_by="officer")
+    (envelope,) = bus.sent
+    assert envelope.message_id == "app-1:withdrawn:c-1"
+    assert envelope.body == {"kind": "withdrawn", "application_id": "app-1", "consent_id": "c-1",
+                             "requested_by": "officer", "reason": "consent_expired"}
+
+
+def test_timer_expiry_withdraws_running_journey():
+    bus = FakeBus()
+    h = Harness(bus=bus)
+    application(h, "waiting", 1)
+    h.clock.now = EXPIRES
+    h.driver.handle("c-1", ConsentEvent("timer"))
+    (envelope,) = bus.sent
+    assert envelope.body == {"kind": "withdrawn", "application_id": "app-1", "consent_id": "c-1",
+                             "requested_by": "system", "reason": "consent_expired"}
+    assert h.lc["result"]["reason"] == "expired"
+
+
+def test_purpose_end_timer_does_not_withdraw():
+    bus = FakeBus()
+    h = Harness(bus=bus)
+    application(h, "waiting", 1)
+    h.command("purpose_end", **purpose_fields())
+    h.clock.now = EXPIRES
+    h.driver.handle("c-1", ConsentEvent("timer"))
+    assert h.lc["ended"]["action"] == "purpose_end"
+    assert not bus.sent and h.store.read("applications", "app-1", "app-1")["run"]["outbox"] == []
+
+
+def test_expiry_of_finished_journey_sends_nothing():
+    bus = FakeBus()
+    h = Harness(bus=bus)
+    application(h, "done", 1)
+    h.command("expire_now", requested_by="officer")
+    assert bus.sent == [] and h.store.read("applications", "app-1", "app-1")["run"]["outbox"] == []
+    assert h.lc["result"]["reason"] == "expired"
 
 
 def test_command_does_not_withdraw_finished_journey_or_on_other_actions():
@@ -493,7 +537,7 @@ def test_revoke_command_sends_withdrawal_to_journey_session():
     # 신청 드라이버가 철회 이벤트로 읽는다(세대 검사 면제, R15).
     application_id, event = event_from_message(envelope.body, envelope.session_id)
     assert (application_id, event.kind) == ("app-1", "withdrawn")
-    assert event.payload == {"consent_id": "c-1", "requested_by": "borrower:a"}
+    assert event.payload == {"consent_id": "c-1", "requested_by": "borrower:a", "reason": "consent_revoked"}
     # 재전달된 철회 명령도 같은 MessageId로 철회만 다시 낸다(중복은 버스가 거른다).
     assert h.command(application_id="app-1") == "raised"
     assert [e.message_id for e in bus.sent] == ["app-1:withdrawn:c-1"]

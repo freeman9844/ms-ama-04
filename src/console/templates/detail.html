@@ -41,7 +41,7 @@
   {% if d.sla %}{% if d.status == "escalated" %}<dt>{{ _("Closes undecided at") }}</dt><dd>{{ d.sla.deadline|kst }} ({{ _("SLA breached") }})</dd>{% else %}<dt>{{ _("SLA deadline") }}</dt><dd>{{ d.sla.deadline|kst }}{% if d.sla.escalated %} ({{ _("Overdue") }}){% endif %}</dd>{% endif %}{% endif %}
   {% if d.flags %}<dt>{{ _("Flags") }}</dt><dd>{% for f in d.flags %}<span class="chip warn">{{ f }}</span>{% endfor %}</dd>{% endif %}
   {% if ui.gateway_blocks %}<dt>{{ _("AI gateway") }}</dt><dd>{% for b in ui.gateway_blocks %}<span class="chip warn">{{ _("Content blocked · %(b)s", b=b) }}</span>{% endfor %}</dd>{% endif %}
-  {% if d.withdrawal %}<dt>{{ _("Revoke consent") }}</dt><dd>{{ d.withdrawal.consent_id }} · {{ d.withdrawal.requested_by }} · {{ d.withdrawal.at|kst }}</dd>{% endif %}
+  {% if d.withdrawal %}<dt>{% if d.withdrawal.reason == "consent_expired" %}{{ _("Consent expired") }}{% else %}{{ _("Revoke consent") }}{% endif %}</dt><dd>{{ d.withdrawal.consent_id }} · {{ d.withdrawal.requested_by }} · {{ d.withdrawal.at|kst }}</dd>{% endif %}
   {% if d.error %}<dt>{{ _("Error") }}</dt><dd class="error" role="alert">{{ d.error.stage }}: {{ d.error.message }}</dd>{% endif %}
 </dl>
 </section>

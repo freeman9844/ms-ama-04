@@ -833,6 +833,16 @@ def test_escalated_detail_shows_undecided_close_time(env, make_usd_doc):
     assert "<dt>미결 종료 예정</dt><dd>2026-11-08 09:00 (SLA 초과)</dd>" in page
 
 
+def test_detail_labels_expiry_withdrawal_as_consent_expired(env, make_usd_doc):
+    client, _ = env
+    doc = make_usd_doc(status="withdrawn")
+    doc["withdrawal"] = {"consent_id": "c-1", "requested_by": "system", "at": "2026-11-08T00:00:00Z",
+                         "reason": "consent_expired"}
+    client.app.state.deps.store.docs["app-1"] = doc
+    page = client.get("/applications/app-1", headers=OFFICER).text
+    assert "<dt>동의 만료</dt><dd>c-1 · system · 2026-11-08 09:00</dd>" in page
+
+
 @pytest.mark.parametrize("configured", [True, False])
 def test_main_exports_otel_only_when_monitor_is_on(monkeypatch, configured):
     import importlib

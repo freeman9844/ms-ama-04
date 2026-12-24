@@ -417,7 +417,8 @@ def test_fenced_wake_keeps_inbox_revoke_in_outbox_until_resume():
     assert run_wake(deps, bus, clock)["outbox"] == 1
     [sent] = bus.sent
     assert (sent.queue, sent.message_id, sent.session_id) == ("journey", item["message_id"], APP)
-    assert sent.body == {"kind": "withdrawn", "application_id": APP, "consent_id": "c-1", "requested_by": "borrower:a"}
+    assert sent.body == {"kind": "withdrawn", "application_id": APP, "consent_id": "c-1", "requested_by": "borrower:a",
+                         "reason": "consent_revoked"}
     assert store.read("applications", APP, APP)["run"]["outbox"] == []
 
 

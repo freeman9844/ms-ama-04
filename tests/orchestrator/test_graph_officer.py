@@ -176,8 +176,37 @@ def test_withdrawal_of_application_consent_ends_withdrawn():
     step = transition(doc, Event("withdrawn", payload=WITHDRAW), LATER)
     new = step.doc
     assert new["status"] == "withdrawn" and step.commands == []
-    assert new["withdrawal"] == {**WITHDRAW, "at": LATER.isoformat()}
+    assert new["withdrawal"] == {**WITHDRAW, "at": LATER.isoformat(), "reason": "consent_revoked"}
     assert new["run"]["phase"] == "done" and new["run"]["wake_at"] is None
+
+
+def test_decision_after_consent_ended_withdraws_instead():
+    doc = awaiting()
+    step = transition(doc, Event("officer_decision", payload=APPROVE, consent_ended="consent_revoked"), LATER)
+    new = step.doc
+    assert new["status"] == "withdrawn" and new["officer_decision"] is None and step.commands == []
+    assert errors(new)[-1] == "consent_ended"
+    assert new["withdrawal"] == {"consent_id": "c-1", "requested_by": "system", "at": LATER.isoformat(),
+                                 "reason": "consent_revoked"}
+
+
+def test_expiry_withdrawal_records_reason():
+    doc = awaiting()
+    payload = {"consent_id": "c-1", "requested_by": "system", "reason": "consent_expired"}
+    assert transition(doc, Event("withdrawn", payload=payload), LATER).doc["withdrawal"]["reason"] == "consent_expired"
+
+
+def test_unknown_withdrawal_reason_defaults_to_revoked():
+    doc = awaiting()
+    step = transition(doc, Event("withdrawn", payload={**WITHDRAW, "reason": "bogus"}), LATER)
+    assert step.doc["withdrawal"]["reason"] == "consent_revoked"
+
+
+def test_expiry_held_before_officer_keeps_reason():
+    doc, _ = before_assessed()
+    held = transition(doc, Event("withdrawn", payload={**WITHDRAW, "reason": "consent_expired"}), NOW)
+    new = assessed(held.doc).doc
+    assert new["status"] == "withdrawn" and new["withdrawal"]["reason"] == "consent_expired"
 
 
 def test_withdrawal_of_other_consent_keeps_waiting():
@@ -191,11 +220,11 @@ def test_withdrawal_before_awaiting_ends_withdrawn_on_officer_entry():
     doc, _ = before_assessed()
     held = transition(doc, Event("withdrawn", payload=json.dumps(WITHDRAW)), NOW)
     assert held.commands == [] and held.doc["status"] == doc["status"]
-    assert held.doc["run"]["pending_withdrawal"] == {**WITHDRAW, "at": NOW.isoformat()}
+    assert held.doc["run"]["pending_withdrawal"] == {**WITHDRAW, "at": NOW.isoformat(), "reason": "consent_revoked"}
     step = assessed(held.doc)
     new = step.doc
     assert statuses(new)[-3:] == ["assessed", "awaiting_officer", "withdrawn"]
-    assert new["withdrawal"] == {**WITHDRAW, "at": LATER.isoformat()}
+    assert new["withdrawal"] == {**WITHDRAW, "at": LATER.isoformat(), "reason": "consent_revoked"}
     assert step.commands == [] and new["run"]["phase"] == "done" and new["run"]["pending_withdrawal"] is None
     assert new["officer_decision"] is None
 
@@ -412,7 +441,7 @@ def test_withdrawal_while_awaiting_officer_ends_journey():
     doc, trace = drive(START, acts(), [("withdraw", WITHDRAW)])
     assert (doc["application_id"], doc["status"]) == ("app-1", "withdrawn")
     assert statuses(doc)[-2:] == ["awaiting_officer", "withdrawn"]
-    assert doc["withdrawal"] == {**WITHDRAW, "at": doc["updated_at"]}
+    assert doc["withdrawal"] == {**WITHDRAW, "at": doc["updated_at"], "reason": "consent_revoked"}
     assert doc["officer_decision"] is None and not trace.called("register_monitoring")
     assert doc["run"]["wake_at"] is None and doc["run"]["phase"] == "done"
 
