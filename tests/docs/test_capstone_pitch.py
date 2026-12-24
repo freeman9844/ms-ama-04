@@ -263,6 +263,13 @@ def test_removed_slide_facts_kept():
     assert all(f in body for f in ("22.2%", "84.7%", "$3,500"))
 
 
+def test_dense_act5_slides_trimmed():
+    slides = {s["id"]: s for s in load()["slides"]}
+    for sid, cap in (("three-parties", 5), ("adoption", 3)):
+        leaves = sum(len(b.get("parts", [b])) for b in slides[sid]["body"])
+        assert leaves <= cap, (sid, leaves)
+
+
 def test_value_at_stake_on_main_with_caveat():
     slides = {s["id"]: s for s in load()["slides"]}
     text = " ".join(surface(slides["why-now"]) + surface(slides["lender-value"]))
