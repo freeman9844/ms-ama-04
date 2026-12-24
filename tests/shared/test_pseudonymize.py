@@ -126,3 +126,32 @@ def test_tokens_returns_only_complete_tokens():
     text = "[[BIZNAME_0123456789]] 와 [[PERSON_abcdef0123]] 그리고 [[PHONE_12]] [[bad_0123456789]] [[BIZNAME_0123456789]]"
     assert tokens(text) == {"[[BIZNAME_0123456789]]", "[[PERSON_abcdef0123]]"}
     assert tokens("평문") == set()
+
+@pytest.mark.parametrize("raw", ["a.b@x.com", "010 1234 5678", "+82 10 1234 5678", "02 123 4567",
+                                 "4111 1111 1111 1111", "4111111111111111", "110-123-456789",
+                                 "010.1234.5678", "+82-10-1234-5678", "4111-1111-1111-1111"])
+def test_mask_free_text_hides_contact_and_account_values(raw):
+    p = Pseudonymizer(KEY)
+    text = f"Is {raw} the owner contact?"
+    masked = p.mask_free_text(text)
+    assert raw not in masked and "[[" in masked
+    assert p.restore(masked) == text
+
+
+@pytest.mark.parametrize("kept", ["$5,000", "2026-12-25", "R108", "usd-v2", "36 months", "1.25", "5000000",
+                                  "DSCR 1.25 on 2026-12-25 for 36 months"])
+def test_mask_free_text_keeps_business_values(kept):
+    text = f"Why did {kept} matter?"
+    assert Pseudonymizer(KEY).mask_free_text(text) == text
+
+
+def test_mask_keeps_existing_behavior():
+    text = "Call 010 1234 5678 or a.b@x.com about 4111 1111 1111 1111"
+    assert Pseudonymizer(KEY).mask(text) == text
+
+
+def test_mask_free_text_keeps_existing_tokens_and_entities():
+    p = Pseudonymizer(KEY, ENTITIES)
+    masked = p.mask_free_text("김민수 a.b@x.com")
+    assert "김민수" not in masked and "a.b@x.com" not in masked
+    assert p.mask_free_text(masked) == masked

@@ -237,7 +237,7 @@ def register(app: FastAPI, ctx: RouteContext) -> None:
         result, answer = "ok", None
         failed_usage = (0, 0)
         try:
-            answer = await run_in_threadpool(partial(deps.chat.ask, mask=masker.mask), snapshot,
+            answer = await run_in_threadpool(partial(deps.chat.ask, mask=masker.mask_free_text), snapshot,
                                              clean_history(body.get("history")), question, "en")
             if answer.verification_failed:
                 result = "verification_failed"
