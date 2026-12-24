@@ -124,6 +124,7 @@
 - 12월 증가(원인 확인): 2026-12-01\~12-07 `rg-amalend` 일별 실제 청구는 $25.49에서 $51.81 사이이고 일평균 약 $41.7(월 환산 약 $1,250, 2026-12-09 조회)이다. 위 30일 평균(약 $29.9/일)보다 높다. 서비스별로 나누면 대부분 2026-12-03 재개 뒤 켜 둔 Service Bus Premium이다([11/30 → 12/09 비용 변화 분해](#1130--1209-비용-변화-분해)).
 - 이전 측정값(이력): 월 $304.73(`ops/reports/load-20261102110233/report.md` 2장). Cost Management 2026-10-25\~10-31 중 데이터가 있는 하루(10-31) × 30이고, APIM·Functions always ready·App Gateway가 생기기 전 값이다(`docs/runbook/deploy-history.md:578`). 아래 물량별 단가 첫 표는 이 값 기준이다.
 - 한계: 일시 정지(`ops pause`)·배포 창 여닫기·App Gateway 가동 시간·Defender 요금에 따라 달라진다(`docs/runbook/deploy-history.md:604`).
+- 경보 추가(2026-12-24 후속 보강): `alert-worker-data-403`(로그 경보, 15분 주기, 시계열 1개)은 공개 가격 월 $0.50이다([Azure Monitor 가격](https://azure.microsoft.com/en-gb/pricing/details/monitor/)). 위 측정 고정비에는 들어 있지 않다.
 
 아래는 초기 설계 단계의 리소스별 월 비용 추정표(`docs/runbook/deploy-history.md:62`)다. 측정 고정비는 Cost Management 실측을 30배로 환산한 값이고, 이 추정표는 설계 시점의 리소스별 대략값이라 **집계 방식·시점이 달라 측정값과 직접 비교 대상은 아니다**. 참고용으로 나란히 둔다.
 

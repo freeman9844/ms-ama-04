@@ -47,8 +47,9 @@
   - `job-wake`(`id-wake`)는 유지보수 sweep이라 여러 컨테이너에 걸친 넓은 권한을 가진다.
   - Foundry 계정은 공유한다(`agent-assemble`을 뺀 다섯 ID).
   - `agent-assess`는 Blob Reader라, 드문 동의 복구 경로의 원천 삭제는 403이 되고 job-wake의 `sweep_raw_repairs`가 다시 지운다(의도한 동작).
-  - decision API 허용 목록(`allowedAppIds`)에는 `agent-assess`·`monitoring`이 남아 있지만 워커 토큰으로 그 API를 부르는 것은 `journey`의 `_semantic`뿐이라 더 좁힐 수 있다(후속).
+  - decision API 허용 목록(`allowedAppIds`)은 워커 토큰으로 그 API를 부르는 유일한 역할인 `journey`만 남겼다(2026-12-24 후속 보강, `agent-assess`·`monitoring` 제외).
   - `ops pause` 상태에서 job-wake가 직접 처리하는 경로는 새 권한으로 확인하지 않았다.
+  - 경보 `alert-worker-data-403`(15분, `infra/modules/ops-insights.bicep`)은 워커 ID의 Cosmos·Key Vault·Blob 쓰기/삭제·Foundry 403만 본다. `stData` 진단 설정이 `StorageWrite`·`StorageDelete`만 보내므로 Blob 읽기 거부는 잡지 못하고, Service Bus·Sandbox 거부도 보지 않는다(Service Bus 거부는 처리 실패·DLQ 경보로 드러난다). `agent-assess`의 Blob 삭제 403(위 의도한 동작)은 뺐다.
 - 고객 신청 페이지(`/apply`)는 같은 진입 통제(WAF 운영자 IP 규칙, 데모 비밀번호가 설정돼 있으면 데모 로그인 세션도)를 받고, Easy Auth 모드에서는 CreditOfficer·CreditManager 역할이 있어야 대리로 들어간다(그 외 403). 고객 본인 인증·사업자 실명 확인은 범위 밖이라 고객 콘솔 첫 화면(`/borrower`)에서 데모 셀러(장면 셀러 29곳 중 시연 장면이 있는 16곳이 목록에 보임, `src/console/app.py`의 `SCENE_APPLICANTS`) 중 하나를 고르고 그 사업자로만 신청하며(사업자 없는 `/apply`는 선택 화면으로 돌아감), 진행 현황(`/apply/{id}`)은 신청번호만 알면 고객 콘솔에 들어온 사용자 누구나 본다(고객 신청 건만, 내부 근거 없이). 운영 설계는 고객용 Entra External ID와 신청-사용자 바인딩이다. (P9)
 
 ## 데이터·외부 연동
@@ -292,7 +293,7 @@
 - [ ] 공인 CA 인증서·사용자 도메인으로 게이트웨이 TLS 교체(자체 서명 경고 제거), WAF 운영자 IP 규칙 대신 Entra 단일 진입, DRS 오탐 조정([ADR-011](adr/ADR-011-appgw-waf-entry.md)).
 - [ ] **파일럿 관문 G1** 모델 처리 위치: Global Standard → Korea Central regional 또는 국내 PTU(Data Zone은 중간 단계일 뿐 국내 처리가 아님), 또는 법률 검토로 국외 이전 요건 충족 근거 확보([ADR-002](adr/ADR-002-model-deployment.md), [위협 모델의 규제 매핑](security/threat-model.md#규제--통제--증거--공백-매핑)). 닫히기 전에는 섀도 모드로만 운영.
 - [ ] 분산 서킷 브레이커(인스턴스별 → 공유 상태).
-- [ ] 워커 데이터 평면 권한 분리 마무리: Service Bus(2026-12-20, PR #142)에 이어 Cosmos 컨테이너·Blob 읽기/쓰기·`pseudonym-key`·Foundry·Sandbox 권한은 역할별로 나눠 라이브에 반영했다(2026-12-24, `infra/worker-data-grants.json`, [배포 기록](runbook/deploy-history.md#2026-12-24-워커-데이터-평면-권한-분리pr-170-b702043e)). 남은 일은 24시간 뒤 403 재조회, 재조정 결정 경로 확인, `stData` 범위 축소(ABAC 조건 등), `wake`·Foundry 계정 분리 검토, decision API 허용 목록 축소다.
+- [ ] 워커 데이터 평면 권한 분리 마무리: Service Bus(2026-12-20, PR #142)에 이어 Cosmos 컨테이너·Blob 읽기/쓰기·`pseudonym-key`·Foundry·Sandbox 권한은 역할별로 나눠 라이브에 반영했다(2026-12-24, `infra/worker-data-grants.json`, [배포 기록](runbook/deploy-history.md#2026-12-24-워커-데이터-평면-권한-분리pr-170-b702043e)). 남은 일은 24시간 뒤 403 재조회, 재조정 결정 경로 확인, `stData` 범위 축소(ABAC 조건 등), `wake`·Foundry 계정 분리 검토다(decision API 허용 목록 축소는 2026-12-24 후속 보강에서 반영).
 - [ ] 다중 리전 DR(현재 단일 리전).
 - [ ] 규칙 저장소 운영 전환: WORM 보존 정책 잠금(승인 뒤 한 번, 되돌릴 수 없음)과 `RULES_WORM_LOCKED=true`, App Configuration을 SLA가 있는 SKU로 올리기, 규칙 변경 승인 절차(2인 결재·편집 도구 필요 여부) 결정([런북](runbook/deploy.md#worm-잠금)).
 - [ ] 단일 리전 안의 가용성·송신 통제: 비용 때문에 ACA 환경·ACR의 영역 중복을 껐고(`infra/modules/aca-env.bicep:33`, `infra/modules/acr.bicep:26`), App Gateway 자동 확장 최소는 0(`infra/modules/appgw.bicep:104`), 콘솔 등 일반 앱은 1복제본 고정이다(`infra/modules/container-app.bicep:79`). 서브넷 NSG는 Azure 기본 규칙만 써 인터넷 아웃바운드가 열려 있다(Sandbox만 egress Deny). 운영 전환 시 영역 중복·최소 2인스턴스와 Azure Firewall(또는 NAT + NSG) 송신 허용 목록을 둔다.

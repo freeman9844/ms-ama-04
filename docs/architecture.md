@@ -341,7 +341,7 @@ flowchart LR
 
 워커·콘솔·Policy·Mock API는 App Insights(작업 영역 기반, Log Analytics)로 보내고, Foundry 프로젝트 트레이스도 같은 App Insights에 연결된다(`infra/modules/ops-insights.bicep`의 `AppInsights` 연결). Service Bus 워커는 받은 메시지의 `traceparent`(없으면 `Diagnostic-Id`)를 부모로 하는 CONSUMER 스팬 `ServiceBus.process <엔터티>`를 열고 그 안에서 처리하므로, 처리기의 호출과 후속 발행이 보낸 쪽 추적에 붙는다(`src/runtime/worker.py`, 2026-12-20). 텔레메트리가 실패해도 처리는 막지 않는다. 배포 뒤 1시간 동안 `ServiceBus.process` 33개가 모두 부모를 가졌고 그중 26개는 다른 워커의 송신 스팬과 이어졌으며, 한 추적이 워커 4종·mockapi·policy·APIM·Foundry까지 8개 역할에 걸쳤다(나머지 7개는 송신 스팬이 수집되지 않는 경로로 추정, [배포 기록](runbook/deploy-history.md#2026-12-20-워커-역할별-관리-id엔터티-범위-service-bus-rbac-배포pr-141142-7f7df3d)). job-wake가 나중에 다시 깨우거나 남은 outbox를 다시 보내는 경로는 새 추적으로 시작하므로, 신청 한 건 전체는 여전히 `application_id` KQL 조인으로 본다([한계](limitations.md#운영관측)). 운영 워크북(`infra/modules/ops-workbook.json`)이 같은 데이터를 보여 주고, 콘솔 시스템 상태 화면도 경보 조건과 최근 예외를 보여 준다([운영](runbook/operate.md#시스템-상태-화면)).
 
-경보는 모두 Sev2다. `alertEmail` 파라미터가 있을 때만 Action Group `ag-ops`(이메일)로 보내고, 없으면 발생 기록만 남는다. Azure SRE Agent(선택)의 일일 점검은 이 중 일일 상한을 뺀 다섯 경보를 조회한다(`infra/sre-agent/automations.json`).
+경보는 모두 Sev2다. `alertEmail` 파라미터가 있을 때만 Action Group `ag-ops`(이메일)로 보내고, 없으면 발생 기록만 남는다. Azure SRE Agent(선택)의 일일 점검은 이 중 일일 상한과 워커 403을 뺀 다섯 경보를 조회한다(`infra/sre-agent/automations.json`).
 
 | 경보 | 조건 | 창·주기 | 정의 |
 |---|---|---|---|
@@ -350,6 +350,7 @@ flowchart LR
 | `alert-gateway-throttle` | AI 게이트웨이(APIM) 429 비율 > 5%, 표본 ≥ 20 | 1시간·15분 | 같음 |
 | `alert-runtime-exceptions` | 워커(`wk-*`)·job-wake 예외 ≥ 3건 | 1시간·15분 | 같음 |
 | `alert-law-daily-cap` | Log Analytics 일일 상한 도달(`_LogOperation`) | 15분·15분 | `infra/modules/ops-insights.bicep` |
+| `alert-worker-data-403` | 워커 관리 ID 6개의 Cosmos·Key Vault·Blob 쓰기/삭제·Foundry 403 > 0(`agent-assess` Blob 삭제 403 제외). 권한 매트릭스 누락 신호 | 15분·15분 | `infra/modules/ops-insights.bicep` |
 | `alert-sb-deadletter` | Service Bus DLQ 메시지 > 0(네임스페이스 최대값, 자동 해제) | 5분·1분 | `infra/modules/servicebus.bicep`(pause 때 네임스페이스와 함께 지워짐) |
 
 `alert-runtime-exceptions`는 SDK가 재시도로 회복한 일시 장애에도 울린다. 2026-12-21 12:13 KST에 job-wake 시작 시 Cosmos 계정 조회 연결 시간 초과(3초) 3회가 재시도마다 예외로 기록돼 발생했지만, 재시도로 회복된 뒤 호출은 정상이었다.

@@ -23,6 +23,7 @@ param consoleImage = readEnvironmentVariable('SERVICE_CONSOLE_IMAGE_NAME', '')
 param evalImage = readEnvironmentVariable('SERVICE_EVAL_IMAGE_NAME', '')
 param runtimeImage = readEnvironmentVariable('SERVICE_RUNTIME_IMAGE_NAME', '')
 param sandboxDiskId = readEnvironmentVariable('SANDBOX_DISK_ID', '')
+param appliedCosmosGrantsHash = readEnvironmentVariable('COSMOS_GRANTS_HASH', '')
 param consoleIp = readEnvironmentVariable('CONSOLE_IP', '')
 param consoleIpFilter = readEnvironmentVariable('WAF_IP_FILTER', 'true') != 'false'
 param consoleDemoPassword = readEnvironmentVariable('CONSOLE_DEMO_PASSWORD', '')

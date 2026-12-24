@@ -95,6 +95,18 @@ Service Bus 이벤트까지 보려면 앞에 `python -m ops resume`을, 비용�
 5. `python -m ops rbac workers status`가 `missing 0, extra 0`(종료 코드 0)인지 확인합니다.
 6. RBAC 전파를 몇 분 기다린 뒤 `python -m ops smoke`와 드문 경로(동의 철회·삭제 증명, 고충 결정, 26주 재생, 사전 번역)를 돌리고 Cosmos·Key Vault·Blob·Foundry 403을 확인합니다. 권한이 없는 컨테이너는 처음 접근할 때만 실패합니다. 빠진 칸이 있으면 매트릭스에 더해 다시 배포합니다.
 
+### Cosmos 할당 조건부 배포
+
+Cosmos SQL 역할 할당은 계정 잠금 때문에 하나씩 쓰므로 건당 약 25초가 걸립니다. 그래서 `infra/modules/cosmos.bicep`은 할당 목록의 해시를 출력(`COSMOS_GRANTS_HASH`, azd 환경에 자동 저장)하고, 다음 provision에서 해시가 같으면 할당을 건너뜁니다.
+
+- 새 환경(해시 없음), 매트릭스나 주체가 바뀐 경우, 직전 provision이 실패한 경우(azd는 성공한 provision의 출력만 저장)에는 할당을 다시 씁니다. `ops teardown`은 해시를 비웁니다.
+- 누가 포털 등에서 할당을 지운 드리프트는 해시로 감지하지 못합니다. `python -m ops rbac workers status`가 `missing`을 보이면 해시를 비우고 다시 provision합니다.
+
+```powershell
+azd env set COSMOS_GRANTS_HASH ""
+python -m ops window open --provision   # 이어서 window close
+```
+
 ## AI 게이트웨이 켜기/끄기
 
 모든 LLM 호출을 APIM AI 게이트웨이로 보낼지는 azd 환경 값 `AI_GATEWAY_ROUTING`이 정합니다([ADR-010](../adr/ADR-010-ai-gateway.md)). 에이전트별 연결(`gw-*`)·TPM·Foundry 연결은 Bicep이 선언하고, 앱 설정 `AI_GATEWAY`·`AI_GATEWAY_URL`이 라우팅을 켭니다.
