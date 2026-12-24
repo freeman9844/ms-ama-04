@@ -234,3 +234,29 @@ def test_cover_and_closing(tmp_path):
     num = _run(cover, "약 2.9분")
     assert (num.font.size.pt, str(num.font.color.rgb)) == (26, "FFD58A")
     assert _run(closing, CLOSING["ask"]).font.size.pt == 16
+
+
+def test_body_starts_higher_without_lead(tmp_path):
+    slide = {**CONTENT, "body": [{"type": "table", "rows": [["a", "b"], ["1", "2"]]}]}
+    del slide["lead"]
+    table = next(sh for sh in spec(tmp_path, [slide]).slides[0].shapes if sh.has_table)
+    assert table.top == 114 * 9525
+
+
+def test_icons_grid_draws_icon_name_and_text(tmp_path):
+    items = [{"icon": "icon-service-bus.png", "name": f"서비스{i}", "text": "세션 큐로 흐름 소유"} for i in range(6)]
+    body = [{"type": "icons", "cols": 3, "items": items, "h": 300}]
+    s = spec(tmp_path, [{**CONTENT, "body": body}]).slides[0]
+    pics = [sh for sh in s.shapes if sh.shape_type == MSO_SHAPE_TYPE.PICTURE]
+    assert len(pics) == 6
+    assert len({p.top for p in pics}) == 2 and len({p.left for p in pics}) == 3
+    names = [sh for sh in s.shapes if sh.has_text_frame and sh.text_frame.text.startswith("서비스")]
+    assert len(names) == 6 and small_runs(s.part.package.presentation_part.presentation, 12) == []
+
+
+def test_cite_line_sits_in_footer_row_with_link(tmp_path):
+    cite = {"text": "출처: Mills & McCarthy (2014), HBS Working Paper 15-004", "url": "https://www.hbs.edu/x.pdf"}
+    s = spec(tmp_path, [{**CONTENT, "cite": cite}]).slides[0]
+    box = next(sh for sh in s.shapes if sh.has_text_frame and sh.text_frame.text == cite["text"])
+    assert (box.left, box.top) == (48 * 9525, 682 * 9525)
+    assert box.text_frame.paragraphs[0].runs[0].hyperlink.address == cite["url"]
