@@ -491,3 +491,11 @@ def test_monitor_basis_defaults_empty_and_round_trips():
     d = UsdPolicyDecision(**ELIGIBLE, monitor_basis=[basis])
     assert d.model_dump(mode="json")["monitor_basis"] == [basis]
 
+
+def test_rules_sha256_is_optional_hex64():
+    assert UsdPolicyDecision(**ELIGIBLE).rules_sha256 is None  # 해시가 없던 이전 판정도 그대로 검증된다
+    assert UsdPolicyDecision(**ELIGIBLE, rules_sha256="a" * 64).rules_sha256 == "a" * 64
+    for bad in ("a" * 63, "A" * 64, "g" * 64):
+        with pytest.raises(ValidationError):
+            UsdPolicyDecision(**ELIGIBLE, rules_sha256=bad)
+

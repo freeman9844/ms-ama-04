@@ -8,8 +8,8 @@ import pytest
 from azure.core.exceptions import ResourceNotFoundError
 
 from policy.rules import RULESETS_DIR, bundled_versions, current_usd_rules, published_hashes, rules_for_version
-from policy.store import (CLIENT_OPTIONS, AzureSource, Pointer, RulesUnavailable, RuleStore, default_store,
-                          reset_default_store, store_from_env)
+from policy.store import (CLIENT_OPTIONS, AzureSource, Pointer, RulesIntegrityError, RulesUnavailable, RuleStore,
+                          default_store, reset_default_store, store_from_env)
 
 
 class FakeSource:
@@ -107,8 +107,68 @@ def test_pointer_to_tampered_version_is_rejected(fake, clock):
     store.current("usd-v1")
     fake.bodies["usd-v1"] = fake.bodies["usd-v1"] + b"\n# tampered\n"
     fake.point("usd-v1", "usd-v1"); clock.advance(61)
-    assert store.current("usd-v1").version == "usd-v2" and store.status()["stale"] is True
-    assert store.for_version("usd-v1") is None
+    with pytest.raises(RulesIntegrityError):
+        store.current("usd-v1")
+    fake.point("usd-v1", "usd-v2")
+    assert store.current("usd-v1").version == "usd-v2" and store.status()["stale"] is False
+
+
+def test_pointer_sha_mismatch_is_integrity_error(fake, clock):
+    store = RuleStore(fake, refresh_s=60, clock=clock)
+    store.current("usd-v1")
+    fake.pointers["usd-v1"] = Pointer("usd-v2", "0" * 64); clock.advance(61)
+    with pytest.raises(RulesIntegrityError):
+        store.current("usd-v1")
+    with pytest.raises(RulesIntegrityError):  # 이전 정상값으로 돌아가지 않는다
+        store.current("usd-v1")
+
+
+def test_for_version_integrity_error_raises(fake, clock):
+    fake.bodies["usd-v1"] = fake.bodies["usd-v1"] + b"\n# tampered\n"
+    store = RuleStore(fake, clock=clock)
+    with pytest.raises(RulesIntegrityError):
+        store.for_version("usd-v1")
+    assert store.for_version("usd-v9") is None
+
+
+def test_integrity_failure_logs_fixed_event(fake, clock, caplog):
+    fake.bodies["usd-v1"] = fake.bodies["usd-v1"] + b"\n# tampered\n"
+    with caplog.at_level(logging.WARNING, logger="policy.rules"), pytest.raises(RulesIntegrityError):
+        RuleStore(fake, clock=clock).for_version("usd-v1")
+    (rec,) = [r for r in caplog.records if r.getMessage() == "rules_integrity_failed"]
+    assert (rec.name, rec.levelno, rec.rules_version) == ("policy.rules", logging.ERROR, "usd-v1")
+    assert rec.expected == published_hashes()["usd-v1"] and rec.actual != rec.expected
+
+
+def test_outage_keeps_last_good_for_fifteen_minutes(fake, clock):
+    store = RuleStore(fake, refresh_s=60, clock=clock)
+    store.current("usd-v1")
+    fake.fail = True
+    for _ in range(14):
+        clock.advance(61)
+        assert store.current("usd-v1").version == "usd-v2" and store.status()["stale"] is True
+    clock.advance(899 - 14 * 61)
+    assert store.current("usd-v1").version == "usd-v2"
+
+
+def test_stale_rules_expire_after_max_stale(fake, clock):
+    store = RuleStore(fake, refresh_s=60, clock=clock)
+    store.current("usd-v1")
+    fake.fail = True
+    clock.advance(61); store.current("usd-v1")
+    clock.advance(838); store.current("usd-v1")  # 마지막 정상 확인 뒤 899초: 아직 쓴다
+    clock.advance(2)
+    with pytest.raises(RulesUnavailable):
+        store.current("usd-v1")
+    with pytest.raises(RulesUnavailable):  # refresh_s 안의 다음 호출도 오래된 규칙을 주지 않는다
+        store.current("usd-v1")
+    fake.fail = False
+    assert store.current("usd-v1").version == "usd-v2" and store.status()["stale"] is False
+
+
+def test_store_from_env_reads_max_stale():
+    assert store_from_env({"RULES_MAX_STALE_S": "120"}).max_stale_s == 120
+    assert store_from_env({}).max_stale_s == 900
 
 
 def test_loaded_versions_are_cached_forever(fake, clock):

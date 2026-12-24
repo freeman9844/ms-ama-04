@@ -163,7 +163,8 @@ def bundled_versions() -> tuple[str, ...]:
 
 
 def rules_for_version(version: object) -> UsdRuleSet | None:
-    """판정에 적힌 규정 버전의 규칙을 돌려준다. 모르는 버전이면 None. 규칙 저장소(`policy.store`)에 위임한다."""
+    """판정에 적힌 규정 버전의 규칙을 돌려준다. 모르는 버전이면 None, 무결성 불일치면 `RulesIntegrityError`.
+    규칙 저장소(`policy.store`)에 위임한다."""
     from policy.store import default_store
 
     return default_store().for_version(version)
@@ -180,8 +181,9 @@ def is_usd_rules(version: object) -> bool:
 def current_usd_rules(product_version: str) -> UsdRuleSet:
     """USD 상품 버전의 현행 규칙. 모르는 상품 버전이거나 USD 규정이 아니면 ValueError.
 
-    규칙 저장소를 읽지 못하면 `RulesUnavailable`이 난다. 내용이 게시 해시와 다르면 경고 로그를 남기고 그 규칙을 쓰지 않으므로
-    (`RulesIntegrityError`를 올리지 않는다) 마지막 정상본이 있으면 그것을, 없으면 `RulesUnavailable`로 끝난다.
+    규칙 저장소를 읽지 못하면 마지막 정상본을 마지막 정상 확인 뒤 15분(`RULES_MAX_STALE_S`)까지만 쓰고, 그 뒤나 첫 읽기 실패면
+    `RulesUnavailable`이 난다. 내용·포인터 해시가 게시 기록과 다르면 `rules_integrity_failed` 로그를 남기고 이전 정상본으로
+    돌아가지 않고 `RulesIntegrityError`(`RulesUnavailable`의 하위 클래스)를 올린다.
     """
     from policy.store import default_store
 

@@ -173,7 +173,7 @@ flowchart TB
 |---|---|
 | 불변 보관 | 저장소 계정 `strul<sfx>`의 컨테이너 `rulesets`, **컨테이너 수준 WORM**(시간 기반 보존 1,825일, 처음에는 unlocked). Blob 이름 `<version>.yaml`, 메타데이터 `sha256`·`source_image`. 덮어쓰기·삭제는 보존 기간 동안 거부된다(`allowProtectedAppendWrites: false`) |
 | 포인터 | App Configuration `appcs-<sfx>`(Developer SKU). `policy:ruleset:<version>`은 `{sha256, published_at, source_image}`, `policy:current:<product_version>`은 `{rules_version, sha256}`. 앱은 포인터가 가리키는 Blob을 읽고 해시가 다르면 거부한다 |
-| 읽는 쪽 | policy·콘솔·eval이 60초(`RULES_REFRESH_S`)마다 포인터를 확인한다. 마지막 정상본을 유지하며 읽지 못하면 `rules_stale`로 표시한다. policy는 규칙을 한 번도 못 읽었거나 해시가 맞지 않으면 503 `rules_unavailable`을 돌려주고 오케스트레이터는 fail-closed로 `awaiting_officer`에 보낸다. 포인터가 없는 상품 버전은 400 `unsupported_product_version`이다. `/healthz`는 `rules_version`·`rules_source`(`bundled`\|`azure`)·`rules_stale`을 보여 준다 |
+| 읽는 쪽 | policy·콘솔·eval이 60초(`RULES_REFRESH_S`)마다 포인터를 확인한다. 통신 장애 때는 마지막 정상본을 마지막 정상 확인 뒤 15분(`RULES_MAX_STALE_S`)까지만 쓰며 `rules_stale`로 표시한다. policy는 규칙을 한 번도 못 읽었거나 15분을 넘겼거나, 해시가 맞지 않으면(이전 정상본으로 돌아가지 않음, 경보 `alert-rules-integrity`) 503 `rules_unavailable`을 돌려주고 오케스트레이터는 fail-closed로 `awaiting_officer`에 보낸다. 포인터가 없는 상품 버전은 400 `unsupported_product_version`이다. `/healthz`는 `rules_version`·`rules_source`(`bundled`\|`azure`)·`rules_stale`을 보여 준다 |
 | 쓰는 쪽 | 전용 Job `job-rules`(`id-rules`)만 쓴다. 입력은 자기 이미지에 든 YAML뿐이라 임의 내용을 넣을 수 없고, `If-None-Match: *`로 올려 멱등이다. 결과는 `RULESRESULT {json}`으로 출력한다 |
 | 네트워크 | Blob·App Configuration 모두 `publicNetworkAccess: disabled`, 로컬(키) 인증 끔, PE 전용. App Configuration 감사 로그는 Log Analytics로 보낸다 |
 | 파생 값 | 콘솔 신호등 기준과 조기경보 하한은 결정이 기록한 `rules_version`을 따른다(`signal_rules(rules_version)`, `monitor_basis`). 평가는 현행 버전 기준으로 채점한다(버전별 `UW_EXPECTED`) |
@@ -341,12 +341,13 @@ flowchart LR
 
 워커·콘솔·Policy·Mock API는 App Insights(작업 영역 기반, Log Analytics)로 보내고, Foundry 프로젝트 트레이스도 같은 App Insights에 연결된다(`infra/modules/ops-insights.bicep`의 `AppInsights` 연결). Service Bus 워커는 받은 메시지의 `traceparent`(없으면 `Diagnostic-Id`)를 부모로 하는 CONSUMER 스팬 `ServiceBus.process <엔터티>`를 열고 그 안에서 처리하므로, 처리기의 호출과 후속 발행이 보낸 쪽 추적에 붙는다(`src/runtime/worker.py`, 2026-12-20). 텔레메트리가 실패해도 처리는 막지 않는다. 배포 뒤 1시간 동안 `ServiceBus.process` 33개가 모두 부모를 가졌고 그중 26개는 다른 워커의 송신 스팬과 이어졌으며, 한 추적이 워커 4종·mockapi·policy·APIM·Foundry까지 8개 역할에 걸쳤다(나머지 7개는 송신 스팬이 수집되지 않는 경로로 추정, [배포 기록](runbook/deploy-history.md#2026-12-20-워커-역할별-관리-id엔터티-범위-service-bus-rbac-배포pr-141142-7f7df3d)). job-wake가 나중에 다시 깨우거나 남은 outbox를 다시 보내는 경로는 새 추적으로 시작하므로, 신청 한 건 전체는 여전히 `application_id` KQL 조인으로 본다([한계](limitations.md#운영관측)). 운영 워크북(`infra/modules/ops-workbook.json`)이 같은 데이터를 보여 주고, 콘솔 시스템 상태 화면도 경보 조건과 최근 예외를 보여 준다([운영](runbook/operate.md#시스템-상태-화면)).
 
-경보는 모두 Sev2다. `alertEmail` 파라미터가 있을 때만 Action Group `ag-ops`(이메일)로 보내고, 없으면 발생 기록만 남는다. Azure SRE Agent(선택)의 일일 점검은 이 중 일일 상한과 워커 403을 뺀 다섯 경보를 조회한다(`infra/sre-agent/automations.json`).
+경보는 모두 Sev2다. `alertEmail` 파라미터가 있을 때만 Action Group `ag-ops`(이메일)로 보내고, 없으면 발생 기록만 남는다. Azure SRE Agent(선택)의 일일 점검은 이 중 일일 상한·워커 403·규칙 무결성을 뺀 다섯 경보를 조회한다(`infra/sre-agent/automations.json`).
 
 | 경보 | 조건 | 창·주기 | 정의 |
 |---|---|---|---|
 | `alert-agent-step-failure` | 에이전트 단계(assemble·classify·assess) 실패·안전망 비율 > 1%, 표본 ≥ 10 | 1시간·15분 | `src/shared/ops_alerts.json` → `infra/modules/ops-insights.bicep` |
 | `alert-policy-circuit-open` | Policy 서킷 open 이벤트 | 15분·5분 | 같음 |
+| `alert-rules-integrity` | 규칙 무결성 실패(본문·포인터 해시 불일치) 이벤트 `rules_integrity_failed` | 15분·5분 | 같음 |
 | `alert-gateway-throttle` | AI 게이트웨이(APIM) 429 비율 > 5%, 표본 ≥ 20 | 1시간·15분 | 같음 |
 | `alert-runtime-exceptions` | 워커(`wk-*`)·job-wake 예외 ≥ 3건 | 1시간·15분 | 같음 |
 | `alert-law-daily-cap` | Log Analytics 일일 상한 도달(`_LogOperation`) | 15분·15분 | `infra/modules/ops-insights.bicep` |

@@ -255,7 +255,7 @@
 - **WORM은 unlocked:** 보존 정책(1,825일)은 처음에 잠그지 않았다. 충분한 권한의 관리자는 정책을 지우고 게시본을 바꿀 수 있다. 잠그면(`az storage container immutability-policy lock`, 잠근 뒤 `RULES_WORM_LOCKED=true`) 되돌릴 수 없고 보존 기간 동안 규칙 계정과 리소스 그룹을 지울 수 없으므로, 승인된 운영 전환 때까지 미룬다. 잠금은 자동화하지 않았다.
 - **편집 GUI 없음:** 규칙은 코드 저장소의 YAML을 PR로 바꾸고 `ops rules publish`로 게시해서만 바뀐다. 포털에서 값을 고치는 경로는 일부러 두지 않았고, 비개발 담당자가 임계값을 직접 조정할 수 없다.
 - **새 버전 게시는 eval 이미지 배포가 필요:** 게시 Job(`job-rules`)은 자기 이미지에 든 YAML만 올리고 평가도 그 이미지의 버전별 기대치(`UW_EXPECTED`)로 채점한다. 그래서 새 규칙 버전은 eval 이미지를 먼저 배포해야 게시할 수 있다(policy·콘솔·런타임은 재배포하지 않음).
-- **App Configuration Developer SKU:** SLA가 없고 시간당 약 6,000건 요청 한도가 있다(하루 3,000건 포함량 초과분은 과금). policy·콘솔·eval이 60초마다 포인터를 읽으므로 여유가 크지 않다. 읽지 못하면 마지막 정상본으로 판정하고 `rules_stale`로 알리며, 최초 로드 실패·해시 불일치에서는 503 `rules_unavailable`로 닫혀 신청이 `awaiting_officer`로 간다. 운영 전환 시 Standard 이상을 검토한다. 소프트 삭제는 켜지 않았다.
+- **App Configuration Developer SKU:** SLA가 없고 시간당 약 6,000건 요청 한도가 있다(하루 3,000건 포함량 초과분은 과금). policy·콘솔·eval이 60초마다 포인터를 읽으므로 여유가 크지 않다. 읽지 못하면 마지막 정상본으로 판정하고 `rules_stale`로 알리되 마지막 정상 확인 뒤 15분(`RULES_MAX_STALE_S`)까지만 쓴다. 최초 로드 실패·15분 초과·해시 불일치(이전 정상본으로 돌아가지 않음)에서는 503 `rules_unavailable`로 닫혀 신청이 `awaiting_officer`로 간다. 그래서 App Configuration이 15분 넘게 응답하지 않으면 그동안 새 신청은 모두 심사역 대기로 간다. 운영 전환 시 Standard 이상을 검토한다. 소프트 삭제는 켜지 않았다.
 - **게시 권한 = 배포 권한:** 게시 Job은 이미지 안 YAML만 올리지만, 이미지를 배포할 수 있는 사람은 새 버전을 게시할 수 있다. 정당성은 PR·머지 승인과 `ops rules publish` 사전 점검(HEAD ⊆ origin/main)에 기댄다([위협 모델](security/threat-model.md#stride) T6).
 - **라이브 전환은 한 번만 확인:** 2026-12-22 라이브 `rg-amalend` 전환에서 `ops rules status`의 `drift`는 `[]`였고 smoke·테스트 신청 1건이 통과했다([운영 실행 기록](runbook/deploy-history.md#2026-12-22-규칙-저장소-전환pr-163-9d961ed0)). 저장소 장애(503 `rules_unavailable`·`rules_stale`)와 WORM 덮어쓰기 거부는 라이브에서 일부러 일으켜 보지 않았고 단위·인프라 테스트로만 확인했다.
 
