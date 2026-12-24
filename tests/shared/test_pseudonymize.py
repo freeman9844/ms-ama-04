@@ -139,7 +139,9 @@ def test_mask_free_text_hides_contact_and_account_values(raw):
 
 
 @pytest.mark.parametrize("kept", ["$5,000", "2026-12-25", "R108", "usd-v2", "36 months", "1.25", "5000000",
-                                  "DSCR 1.25 on 2026-12-25 for 36 months"])
+                                  "DSCR 1.25 on 2026-12-25 for 36 months", "2024.01.01-2024.12.31",
+                                  "2024.01.01 2024.12.31", "20240101-20241231", "20240101 20241231",
+                                  "$12345678.90", "12345678.90 USD"])
 def test_mask_free_text_keeps_business_values(kept):
     text = f"Why did {kept} matter?"
     assert Pseudonymizer(KEY).mask_free_text(text) == text

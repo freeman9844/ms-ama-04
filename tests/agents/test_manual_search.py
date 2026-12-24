@@ -241,6 +241,23 @@ def test_build_retriever_without_container_url_is_fail_closed(monkeypatch):
     assert retriever.lookup("usd-v2", ["R108"], "verify") == ()
 
 
+def test_build_retriever_reads_manifests_from_manual_container_only(monkeypatch):
+    from azure.storage.blob import ContainerClient
+
+    opened = []
+    monkeypatch.setattr(manual_search, "AzureManualRetriever", lambda *args, **kwargs: FakeInner([]))
+    monkeypatch.setattr(ContainerClient, "from_container_url",
+                        classmethod(lambda cls, url, **kwargs: opened.append(url) or FakeContainer({})))
+    env = {"MANUAL_SEARCH_ENDPOINT": "https://search", "EMBEDDING_ENDPOINT": "https://foundry",
+           "EMBEDDING_DEPLOYMENT": "text-embedding-3-small",
+           "MANUAL_MANIFEST_CONTAINER_URL": "https://strul.blob.core.windows.net/rulesets"}
+    build_retriever(env, object())
+    # 규칙 저장소 스위치용 RULES_BLOB_CONTAINER_URL만 있으면 manifest를 읽지 않는다(그 env는 꺼질 수 있다).
+    build_retriever({**{k: v for k, v in env.items() if k != "MANUAL_MANIFEST_CONTAINER_URL"},
+                     "RULES_BLOB_CONTAINER_URL": "https://other/rulesets"}, object())
+    assert opened == ["https://strul.blob.core.windows.net/rulesets"]
+
+
 class FakeContainer:
     def __init__(self, blobs):
         self.blobs = blobs

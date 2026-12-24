@@ -158,9 +158,11 @@ var evalReportsContainer = 'eval-reports'
 // 분석 에이전트 모델. 운영(ANALYST_MODEL)과 평가 full 구성(EVAL_FULL_MODEL)이 같은 값을 써야 기준선이 맞으므로 한 곳에서 바꿉니다.
 var analystModel = 'gpt-5.6-sol'
 // 정책 해설 검색(agents.manual_search). 콘솔(읽기)과 job-rules(색인)만 받습니다.
+// manifest 주소는 규칙 저장소 전환(rulesEnv)과 관계없이 넣습니다. 계정과 콘솔 읽기 권한은 늘 있습니다.
 var manualEnv = [
   { name: 'MANUAL_SEARCH_ENDPOINT', value: 'https://${names.search}.search.windows.net' }
   { name: 'MANUAL_INDEX', value: 'policy-manual' }
+  { name: 'MANUAL_MANIFEST_CONTAINER_URL', value: rulesBlobContainerUrl }
   { name: 'EMBEDDING_DEPLOYMENT', value: 'text-embedding-3-small' }
   { name: 'EMBEDDING_ENDPOINT', value: 'https://${names.ais}.openai.azure.com' }
 ]

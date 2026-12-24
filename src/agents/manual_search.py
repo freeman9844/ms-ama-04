@@ -246,7 +246,7 @@ def build_retriever(env: Mapping[str, str], credential: Any) -> ManualRetriever 
     # 콘솔의 OTel 로거가 `console`이라 그 아래 로거의 이벤트만 App Insights로 나간다.
     log = logging.getLogger("console.manual")
     inner = AzureManualRetriever(endpoint, env.get("MANUAL_INDEX", "policy-manual"), embedder, credential, log=log)
-    container_url = env.get("RULES_BLOB_CONTAINER_URL")
+    container_url = env.get("MANUAL_MANIFEST_CONTAINER_URL")
     if container_url:
         from azure.storage.blob import ContainerClient
 

@@ -60,7 +60,8 @@ def test_console_runs_in_internal_environment_with_own_identity(closed):
                    "MONITOR_WORKSPACE_ID", "MONITOR_SCOPE", "MONITOR_APPI_ID", "MONITOR_WORKBOOK_ID",
                    "MONITOR_APIM_ID",
                    # 규정 해설 검색(ADR-015)
-                   "MANUAL_SEARCH_ENDPOINT", "MANUAL_INDEX", "EMBEDDING_DEPLOYMENT", "EMBEDDING_ENDPOINT"}
+                   "MANUAL_SEARCH_ENDPOINT", "MANUAL_INDEX", "MANUAL_MANIFEST_CONTAINER_URL", "EMBEDDING_DEPLOYMENT",
+                   "EMBEDDING_ENDPOINT"}
     values = {e["name"]: e.get("value") for e in app["properties"]["template"]["containers"][0]["env"]}
     assert values["USD_ORIGINATION_ENABLED"] == "false"
     assert values["CHAT_MODEL"] == "gpt-6-luna" and values["AI_GATEWAY"] == "apim"
