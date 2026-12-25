@@ -2069,3 +2069,24 @@ python -m ops smoke
 - **끝 상태:**
   - 창 닫힘: ACR `publicNetworkAccess` Disabled
   - App Gateway `agw-amalend`: 12:15쯤 정지(`Stopped`)
+
+## 2026-12-25 1단계 미룬 세 건 배포(PR #185, `c7f1ea1c`)
+
+시각은 KST입니다. 다음을 라이브에 반영했습니다.
+- 철회 사유별 상태 라벨: 콘솔은 만료 종료·목적 종료·무동의 종료, 고객 화면은 "동의 만료로 종료" 등. 고객 철회와 모르는 사유는 지금처럼 "철회 종료"입니다.
+- Policy의 중복 except 정리(동작 같음)
+
+- **배포:**
+  - 14:47 `ops window open --acr`. 75초 기다린 뒤 `ops deploy console`(`console:20261225054944`, 리비전 `ca-console--0000124`)과 `ops deploy policy`(`policy:20261225055217`, 리비전 `ca-policy--0000043`)를 배포했습니다. Bicep 변경이 없어 provision은 하지 않았습니다.
+  - `ops window close` 뒤 `ops smoke` 성공(`job-smoke-l2msx6d`, 14:57:17\~15:02:46). App Gateway가 멈춰 있어 smoke가 다시 시작했고, 콘솔 로그인 관문도 통과했습니다.
+- **SRE Agent 일일 점검 프롬프트(`alert-rules-integrity` 추가)는 반영하지 못했습니다:**
+  - 14:55 `ops sre up`이 `OperationConflict`("Agent 'sre-amalend' is stopped")로 실패했습니다. 에이전트 설정은 바뀌지 않았습니다.
+  - 시작(`POST .../start`)도 "monthly agent unit limit has been exceeded (771.49/500)"로 거부됐습니다. 이번 달 사용량이 월 상한 500 AAU를 넘어 서비스가 에이전트를 자동으로 멈춘 상태입니다. 상한은 칼같이 끊기지 않아 실제 사용량은 상한의 약 1.5배였습니다.
+  - 상한을 올리지 않고 그대로 두었습니다. 다음 달 사용량이 초기화된 뒤 `python -m ops sre up`으로 반영하거나, 면제가 끝나기 전 `ops sre down`을 검토합니다([운영](operate.md#azure-sre-agent선택)).
+- **라이브 확인(15:05\~15:08):**
+  1. 동의 만료로 끝난 `app-20261225-42f777`: 상세 헤더와 상태 이력이 **만료 종료**입니다(배포 전에는 철회 종료).
+  2. 목록: `42f777`은 만료 종료, 만료가 아닌 철회 건 `app-20261224-92e11b`·`app-20261224-624fd5`는 그대로 철회 종료입니다.
+  3. 두 리비전 모두 Healthy, 트래픽 100%입니다. 배포 뒤 정책 `POST /v1/decisions`는 1건 모두 200이었습니다.
+- **끝 상태:**
+  - 창 닫힘: ACR `publicNetworkAccess` Disabled
+  - App Gateway `agw-amalend`: 15:10에 정지 요청
