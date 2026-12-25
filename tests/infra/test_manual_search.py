@@ -58,9 +58,12 @@ def test_embedding_not_in_smoke_or_gateway(closed):
 def test_manual_env_only_on_console_and_rules_job(closed):
     search = closed.one(SEARCH, "srch-")["name"]
     account = closed.one(ACCOUNT, "ais-")["name"]
+    rules = closed.one("Microsoft.Storage/storageAccounts", "strul")["name"]
+    # closed는 RULES_STORE_ENABLED=false다. 해설 manifest 주소는 규칙 저장소 전환과 관계없이 들어가야 한다.
     expected = {
         "MANUAL_SEARCH_ENDPOINT": f"https://{search}.search.windows.net",
         "MANUAL_INDEX": "policy-manual",
+        "MANUAL_MANIFEST_CONTAINER_URL": f"https://{rules}.blob.core.windows.net/rulesets",
         "EMBEDDING_DEPLOYMENT": EMBEDDING,
         "EMBEDDING_ENDPOINT": f"https://{account}.openai.azure.com",
     }

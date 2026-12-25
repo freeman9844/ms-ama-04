@@ -1,5 +1,6 @@
 """규정 해설 원문(`manuals/<rules_version>.md`)의 로더와 파서. 해설은 판정에 쓰지 않는다."""
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -90,3 +91,20 @@ def read_manual(version: str, manuals_dir: Path = MANUALS_DIR) -> bytes:
 
 def manual_blob_name(version: str, revision: int) -> str:
     return f"manual-{version}-r{revision}.md"
+
+
+def manual_manifest_name(version: str, revision: int) -> str:
+    return f"manual-{version}-r{revision}.manifest.json"
+
+
+def passage_sha256(title: str, content: str) -> str:
+    return hashlib.sha256(f"{title}\n{content}".encode()).hexdigest()
+
+
+def manual_manifest(version: str, manuals_dir: Path = MANUALS_DIR) -> bytes:
+    """WORM에 남겨 콘솔이 검색 결과를 대조하는 단락별 해시. 같은 원문이면 같은 바이트다."""
+    record = manual_published(manuals_dir)[version]
+    passages = parse_manual(version, read_manual(version, manuals_dir))
+    return json.dumps({"version": version, "revision": record["revision"], "sha256": record["sha256"],
+                       "passages": {p.id: passage_sha256(p.title, p.content) for p in passages}},
+                      sort_keys=True, separators=(",", ":")).encode("utf-8")

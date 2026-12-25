@@ -349,7 +349,7 @@ azd env set RULES_WORM_LOCKED true
 
 ## 규정 해설 최초 전환
 
-심사역 채팅의 [규정 해설 검색](../architecture.md#규정-해설-검색2026-12-22)([ADR-015](../adr/ADR-015-policy-manual-search.md))을 라이브에 켜는 순서입니다. 규칙 저장소 전환(`RULES_STORE_ENABLED`)과는 독립입니다.
+심사역 채팅의 [규정 해설 검색](../architecture.md#규정-해설-검색2026-12-22)([ADR-015](../adr/ADR-015-policy-manual-search.md))을 라이브에 켜는 순서입니다. 규칙 저장소 전환(`RULES_STORE_ENABLED`)과는 독립입니다. 콘솔은 해설 manifest를 규칙 계정 `rulesets` 컨테이너에서 `MANUAL_MANIFEST_CONTAINER_URL`로 읽는데, 이 계정과 콘솔 읽기 권한은 스위치와 관계없이 늘 있습니다(2026-12-25).
 
 1. `python -m ops window open --acr` → `python -m ops deploy console`, `python -m ops deploy eval`(`job-rules`가 쓰는 이미지에 해설 원문이 들어 있어야 합니다). 설정이 없으면 새 콘솔도 해설 없이 동작합니다.
 2. `python -m ops deploy --provision`(또는 `azd provision`)으로 임베딩 배포 `text-embedding-3-small`, 검색 역할(`id-console` 읽기, `id-rules` 색인), `ca-console`·`job-rules`의 `MANUAL_SEARCH_ENDPOINT` 등 환경 변수를 만듭니다.
@@ -359,6 +359,7 @@ azd env set RULES_WORM_LOCKED true
    python -m ops rules manual usd-v2
    python -m ops rules status   # drift [], 문서 수 = 코드 수 × 3
    ```
+   `rules manual`은 본문 다음에 단락별 해시 manifest(`manual-<version>-r<N>.manifest.json`)도 올립니다. `rules index`는 manifest를 올리지 않습니다. 콘솔은 manifest가 없는 버전의 해설을 보이지 않으므로(fail-closed), manifest가 생기기 전(2026-12-25 이전)에 색인한 환경은 버전마다 `rules manual <version>`을 다시 실행합니다. `rules status`가 `issue: manifest`를 보고하면 같은 조치입니다.
 4. 콘솔에서 R108에 걸린 신청의 심사 도우미에 "What should I verify for R108?"를 물어 `manual.R108.verify` 인용을 확인하고, App Insights에서 `customEvents | where name == "manual_retrieval"`을 봅니다. 끝나면 `python -m ops window close`.
 
 ## Service Bus 구독 규칙 확인

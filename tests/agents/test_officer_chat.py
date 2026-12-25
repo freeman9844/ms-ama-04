@@ -12,6 +12,7 @@ from agents.officer_chat import (
 from agents.runtime import AgentError, AgentRun, GatewayBlocked, GatewayThrottled
 from policy.manual import ManualPassage
 from shared.contracts import USD_V1
+from shared.pseudonymize import Pseudonymizer
 
 
 def _app(requested=500_000, **extra):
@@ -297,6 +298,19 @@ def test_manual_retrieval_uses_masked_question():
     OfficerChat(FakeRunner(result=_run()), "m", retriever).ask(
         _with_codes(["R108"]), [], "Is Private Store fine?", mask=lambda t: t.replace("Private Store", "[[B]]"))
     assert retriever.calls == [("usd-v2", ("R108",), "Is [[B]] fine?")]
+
+
+def test_ask_masks_pii_before_retrieval_and_models():
+    retriever = FakeRetriever([_passage()])
+    runner = FakeRunner(result=_run("manual.R108.verify"))
+    history = [{"role": "user", "text": "Owner mail a.b@x.com"}]
+    OfficerChat(runner, "m", retriever).ask(
+        _with_codes(["R108"]), history, "Is card 4111 1111 1111 1111 linked to a.b@x.com?",
+        mask=Pseudonymizer(b"k" * 32).mask_free_text)
+    sent = json.dumps([retriever.calls, [call[1] for call in runner.calls]])
+    assert "a.b@x.com" not in sent and "4111 1111 1111 1111" not in sent
+    assert "[[EMAIL_" in retriever.calls[0][2] and "[[ACCOUNT_" in retriever.calls[0][2]
+    assert "[[EMAIL_" in runner.calls[0][1]["history"][0]["text"]
 
 
 def test_no_codes_means_no_manual_retrieval():

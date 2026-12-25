@@ -1,5 +1,6 @@
 """규정 해설 검색. 검색 결과는 심사역 설명에만 쓰고 판정에는 쓰지 않는다."""
 
+import json
 import logging
 import re
 import time
@@ -9,7 +10,16 @@ from typing import Any, Protocol
 
 import httpx
 
-from policy.manual import MANUALS_DIR, SECTIONS, ManualPassage, parse_manual, read_manual
+from policy.manual import (
+    MANUALS_DIR,
+    SECTIONS,
+    ManualPassage,
+    manual_manifest_name,
+    manual_published,
+    parse_manual,
+    passage_sha256,
+    read_manual,
+)
 
 MANUAL_TOP = 3
 VECTOR_K = 10
@@ -142,6 +152,88 @@ class BundledManualRetriever:
         return {(passage.code, passage.section): passage for passage in parsed}
 
 
+class VerifiedManualRetriever:
+    """검색 결과를 WORM manifest와 대조해, 요청과 다른 문서나 해시가 다른 발췌를 버린다.
+
+    manifest를 읽지 못한 버전은 발췌를 보이지 않는다(fail-closed). 버전마다 따로 판정한다.
+    """
+
+    def __init__(self, inner: ManualRetriever, manifests: Callable[[str], Mapping[str, str] | None], *,
+                 log: logging.Logger = logging.getLogger("agents.manual_search")) -> None:
+        self.inner = inner
+        self._manifests = manifests
+        self._log = log
+
+    def retrieve(self, rules_version: str, codes: Sequence[str], question: str) -> tuple[ManualPassage, ...]:
+        hashes = self._hashes(rules_version)
+        if hashes is None:
+            return ()
+        return self._verified(rules_version, codes, None, hashes,
+                              self.inner.retrieve(rules_version, codes, question))
+
+    def lookup(self, rules_version: str, codes: Sequence[str], section: str) -> tuple[ManualPassage, ...]:
+        hashes = self._hashes(rules_version)
+        if hashes is None:
+            return ()
+        return self._verified(rules_version, codes, section, hashes,
+                              self.inner.lookup(rules_version, codes, section))
+
+    def _hashes(self, rules_version: str) -> Mapping[str, str] | None:
+        hashes = self._manifests(rules_version)
+        if hashes is None:
+            self._log.warning("manual_manifest_unavailable", extra={
+                "microsoft.custom_event.name": "manual_manifest_unavailable", "rules_version": rules_version})
+        return hashes
+
+    def _verified(self, rules_version: str, codes: Sequence[str], section: str | None, hashes: Mapping[str, str],
+                  passages: Sequence[ManualPassage]) -> tuple[ManualPassage, ...]:
+        kept: list[ManualPassage] = []
+        for passage in passages:
+            if (passage.rules_version != rules_version or passage.code not in codes
+                    or (section is not None and passage.section != section)):
+                reason = "identity"
+            elif hashes.get(passage.id) != passage_sha256(passage.title, passage.content):
+                reason = "sha256"
+            else:
+                kept.append(passage)
+                continue
+            # 본문은 남기지 않는다. 어느 문서가 왜 빠졌는지만 남긴다.
+            self._log.warning("manual_manifest_mismatch", extra={
+                "microsoft.custom_event.name": "manual_manifest_mismatch", "rules_version": rules_version,
+                "doc_id": passage.id, "reason": reason})
+        return tuple(kept)
+
+
+class BlobManifests:
+    """WORM 컨테이너에서 이미지의 `published.json` 개정에 맞는 manifest를 읽는다. 성공한 것만 캐시한다."""
+
+    def __init__(self, container: Any, manuals_dir: Path = MANUALS_DIR) -> None:
+        self._container = container
+        self._manuals_dir = manuals_dir
+        self._cache: dict[str, dict[str, str]] = {}
+
+    def __call__(self, rules_version: str) -> dict[str, str] | None:
+        if rules_version in self._cache:
+            return self._cache[rules_version]
+        record = manual_published(self._manuals_dir).get(rules_version)
+        if record is None:
+            return None
+        try:
+            raw = self._container.download_blob(manual_manifest_name(rules_version, record["revision"])).readall()
+            manifest = json.loads(raw)
+            passages = manifest["passages"]
+            matches = (manifest["version"], manifest["revision"], manifest["sha256"]) == (
+                rules_version, record["revision"], record["sha256"])
+        except Exception as error:  # noqa: BLE001 - 읽지 못하면 그 버전을 숨기고 다음 요청에서 다시 읽는다.
+            logging.getLogger("console.manual").warning(
+                "manual manifest %s unreadable: %s", rules_version, type(error).__name__)
+            return None
+        if not matches or not isinstance(passages, dict):
+            return None
+        self._cache[rules_version] = passages
+        return passages
+
+
 def build_retriever(env: Mapping[str, str], credential: Any) -> ManualRetriever | None:
     endpoint = env.get("MANUAL_SEARCH_ENDPOINT")
     if not endpoint:
@@ -152,5 +244,20 @@ def build_retriever(env: Mapping[str, str], credential: Any) -> ManualRetriever 
         raise ValueError("MANUAL_SEARCH_ENDPOINT needs EMBEDDING_ENDPOINT and EMBEDDING_DEPLOYMENT")
     embedder = Embedder(embedding_endpoint, deployment, lambda: credential.get_token(COGNITIVE_SCOPE).token)
     # 콘솔의 OTel 로거가 `console`이라 그 아래 로거의 이벤트만 App Insights로 나간다.
-    return AzureManualRetriever(endpoint, env.get("MANUAL_INDEX", "policy-manual"), embedder, credential,
-                                log=logging.getLogger("console.manual"))
+    log = logging.getLogger("console.manual")
+    inner = AzureManualRetriever(endpoint, env.get("MANUAL_INDEX", "policy-manual"), embedder, credential, log=log)
+    container_url = env.get("MANUAL_MANIFEST_CONTAINER_URL")
+    if container_url:
+        from azure.storage.blob import ContainerClient
+
+        manifests: Callable[[str], Mapping[str, str] | None] = BlobManifests(
+            ContainerClient.from_container_url(container_url, credential=credential,
+                                               connection_timeout=CONNECT_TIMEOUT_S, read_timeout=READ_TIMEOUT_S,
+                                               retry_total=1))
+    else:
+        manifests = _no_manifest
+    return VerifiedManualRetriever(inner, manifests, log=log)
+
+
+def _no_manifest(rules_version: str) -> None:
+    return None

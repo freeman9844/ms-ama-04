@@ -142,6 +142,50 @@ def test_outbox_survives_send_failure():
     assert e.driver.flush_outbox(APP) == 0
 
 
+def test_flush_records_dispatch_due_for_remote_step():
+    e = Env()
+    e.driver.handle(APP, start())
+    assert e.doc()["run"]["dispatch"] == {
+        "token": "assemble_data:1", "due": (NOW + timedelta(minutes=30)).isoformat(), "resends": 0}
+
+
+def outbox_doc(envelope, **run):
+    doc = transition(None, start(), NOW).doc
+    doc["run"].update(token=envelope.body["token"], outbox=[envelope.to_dict()], **run)
+    return doc
+
+
+def remote(token, not_before=None):
+    from runtime.bus import Envelope
+    return Envelope("agent-assess", {"application_id": APP, "step": "assess_credit", "token": token,
+                                     "payload": {}, "generation": 1}, f"{APP}:{token}", not_before=not_before)
+
+
+def test_flush_dispatch_due_starts_at_not_before():
+    e = Env()
+    e.seed(outbox_doc(remote("assess_credit:2", NOW + timedelta(seconds=60))))
+    e.driver.flush_outbox(APP)
+    assert e.doc()["run"]["dispatch"]["due"] == (NOW + timedelta(seconds=60, minutes=30)).isoformat()
+
+
+def test_flush_keeps_resends_for_same_token():
+    e = Env()
+    e.seed(outbox_doc(remote("assess_credit:2"),
+                      dispatch={"token": "assess_credit:2", "due": NOW.isoformat(), "resends": 2}))
+    e.driver.flush_outbox(APP)
+    assert e.doc()["run"]["dispatch"]["resends"] == 2
+
+
+def test_flush_inline_or_timer_envelope_records_no_dispatch():
+    from runtime.bus import Envelope
+    e = Env()
+    timer = Envelope("journey", {"kind": "timer", "token": "assess_credit:2", "generation": 1}, f"{APP}:timer",
+                     session_id=APP)
+    e.seed(outbox_doc(timer))
+    e.driver.flush_outbox(APP)
+    assert "dispatch" not in e.doc()["run"]
+
+
 def test_redelivered_message_flushes_left_outbox_without_rerun():
     e = Env()
     e.bus.fail_next = 1

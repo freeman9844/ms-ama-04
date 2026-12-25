@@ -86,6 +86,13 @@ def test_consent_done_sends_assemble_to_agent_queue():
     assert doc["status"] == "received"  # 입력 문서는 바꾸지 않는다
 
 
+def test_next_command_clears_previous_dispatch():
+    doc = at_consent_done()
+    doc["run"]["dispatch"] = {"token": "request_consent:1", "due": NOW.isoformat(), "resends": 1}
+    new = transition(doc, Event("step_done", token="request_consent:1", payload=CONSENT), NOW).doc
+    assert new["run"]["token"] == "assemble_data:1" and "dispatch" not in new["run"]
+
+
 def test_incomplete_assembly_skips_to_officer_with_flag():
     incomplete = {**COMPLETE, "status": "incomplete", "missing_sources": ["transactions"]}
     doc, trace = drive(START, acts(assemble_data=lambda _: incomplete))
@@ -187,6 +194,16 @@ def test_step_failed_inline_fails_journey_with_stage():
     assert step.doc["status"] == "failed" and step.doc["error"] == {"stage": "underwrite", "message": "boom"}
     (cmd,) = step.commands
     assert (cmd.step, cmd.payload["purpose"]) == ("end_consent_purpose", "failed")
+
+
+def test_assess_dispatch_unclaimed_does_not_retry():
+    _, trace = drive(START, acts())
+    at_assess = next(d for d in trace.saved if d["run"]["token"] == "assess_credit:1")
+    payload = "DispatchUnclaimed: dispatch_unclaimed after 3 resends"
+    step = transition(at_assess, Event("step_failed", token="assess_credit:1", payload=payload), NOW)
+    assert step.doc["status"] == "failed" and step.doc["error"]["stage"] == "assess_credit"
+    assert [c.step for c in step.commands] == ["end_consent_purpose"]
+    assert step.doc["steps"][-1]["step"] == "assess" and step.doc["steps"][-1]["outcome"] == "failed"
 
 
 def test_duplicate_start_is_ignored():

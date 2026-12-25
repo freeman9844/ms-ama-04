@@ -1,5 +1,6 @@
 // capability host 생성 후 역할(샘플 15와 동일).
-// - Foundry BYO Storage: 이 프로젝트의 에이전트 컨테이너(<workspaceId>*-azureml-agent)에만 Blob Data Owner(ABAC 조건)
+// - Foundry BYO Storage: 에이전트 전용 BYO 스토리지 계정 전체의 Storage Blob Data Owner. ABAC 조건은 태그 읽기·쓰기와 filter 동작만
+//   이 프로젝트의 에이전트 컨테이너(<workspaceId>*-azureml-agent)로 제한하고, 그 밖의 Blob 읽기·쓰기·삭제는 계정 안 모든 컨테이너에 허용된다
 // - Cosmos: caphost가 만든 enterprise_memory DB에 SQL 기본 제공 Data Contributor
 param projectPrincipalId string
 param workspaceId string

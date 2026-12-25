@@ -30,6 +30,8 @@ ASSESS_ATTEMPTS = 2
 # journey_version 2부터: 일시 장애 뒤 ASSESS_BACKOFF_S·2^(k-1)초 기다리고 시도 상한을 ASSESS_MAX_ATTEMPTS로 늘린다.
 ASSESS_MAX_ATTEMPTS = 3
 ASSESS_BACKOFF_S = 60
+# job-wake가 잡히지 않은 원격 단계를 끝낼 때 쓰는 step_failed 오류 이름(리뷰 #6). assess도 재시도하지 않는다.
+DISPATCH_UNCLAIMED_ERROR = "DispatchUnclaimed"
 # 시작 입력에 찍는 여정 버전. 입력에 없으면 1로 보고 그 버전의 동작을 따른다.
 # journey_version 3부터: 예외 승인 금액을 신청 금액 이하로 제한한다(amount_exceeds_request).
 JOURNEY_VERSION = 3
@@ -192,6 +194,7 @@ def _command(doc: dict[str, Any], phase: str, step: str, payload: dict[str, Any]
     token = f"{step}:{attempt}"
     run = doc["run"]
     run.update(phase=phase, token=token, attempt=attempt, running=None, result=None, wake_at=None, wake_kind=None)
+    run.pop("dispatch", None)
     return _emit(doc, step, payload, token, not_before)
 
 
@@ -513,8 +516,13 @@ def _on_assess(doc: dict[str, Any], event: Event, now: datetime) -> Step:
     attempts = doc.setdefault("assessment_attempts", [])
     started = _started(doc, now)
     if event.kind == "step_failed":
-        doc["steps"].append(failed_record("assess", started, now, _step_error(event.payload)))
+        error = _step_error(event.payload)
+        doc["steps"].append(failed_record("assess", started, now, error))
         attempts.append({"attempt": attempt, "outcome": "activity_failed", "rounds": []})
+        if type(error).__name__ == DISPATCH_UNCLAIMED_ERROR:
+            # job-wake가 3회 다시 보내도 워커가 잡지 않았다(리뷰 #6). 다시 시도해도 같은 큐라 여기서 끝낸다.
+            doc["flags"].append(FLAG_ASSESSMENT_UNAVAILABLE)
+            return _fail(doc, "assess_credit", "Assess command was not claimed after 3 resends.", now)
     else:
         result = _metered(doc, "assess", event.payload, started, now)
         summary = result.get("attempt")

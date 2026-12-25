@@ -113,6 +113,7 @@ def _claim(
             return False
         # 다시 실행할 입력은 남기지 않는다. 조립 단계 입력에 동의 토큰이 있다(판정 R7).
         run["running"] = {"token": token, "started_at": now.isoformat(), "step": step, "owner": owner}
+        run.pop("dispatch", None)  # 워커가 잡았으니 job-wake 재전송 대상이 아니다
         outcome = ("run", doc, None)
         return None
 

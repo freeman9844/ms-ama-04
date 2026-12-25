@@ -26,6 +26,19 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ACCOUNT", re.compile(r"(?<!\d)\d{10,14}(?!\d)")),
 )
 
+# 심사역 자유 질문 전용 추가 패턴. 전역 _PATTERNS를 넓히면 번역 캐시 ID(마스킹 문구 해시)가 바뀌므로 따로 둔다.
+# 금액·ISO 날짜·규칙 코드·버전·7자리 이하 숫자는 남기고, 이메일·구분자 있는 전화번호·10~19자리 카드/계좌형 숫자를 가린다.
+# 카드/계좌형 숫자는 공백·하이픈으로만 잇는다. 점까지 이으면 2024.01.01 같은 날짜 범위와 센트 금액이 가려진다.
+_FREE_TEXT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("EMAIL", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")),
+    ("PHONE", re.compile(r"(?<![\d+])(?:\+82[ .-]?(?:0?1[016789]|0?[2-6]\d?)|0(?:1[016789]|2|[3-6]\d))"
+                         r"[ .-]\d{3,4}[ .-]\d{4}(?!\d)")),
+    ("ACCOUNT", re.compile(rf"(?<![\d.\-])(?!{_DATE})\d(?:[ -]?\d){{9,18}}(?!\d)")),
+)
+_DATE8 = r"(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])"
+# 20240101-20241231처럼 구분자로 이은 8자리 날짜 범위는 계좌형 숫자로 보지 않는다.
+_DATE8_RUN = re.compile(rf"{_DATE8}(?:[ -]+{_DATE8})+")
+
 
 def _entity_regex(known_entities: Mapping[str, str]) -> re.Pattern[str] | None:
     if not known_entities:
@@ -86,6 +99,14 @@ class Pseudonymizer:
             )
         for kind, pattern in _PATTERNS:
             text = _sub_outside_tokens(text, pattern, lambda m, k=kind: self._token(k, m.group(0)))
+        return text
+
+    def mask_free_text(self, text: str) -> str:
+        """심사역이 직접 쓴 질문용. `mask()` 뒤 이메일·전화·카드/계좌형 숫자를 더 가린다. 사람 이름은 못 막는다."""
+        text = self.mask(text)
+        for kind, pattern in _FREE_TEXT_PATTERNS:
+            text = _sub_outside_tokens(text, pattern, lambda m, k=kind: (
+                m.group(0) if k == "ACCOUNT" and _DATE8_RUN.fullmatch(m.group(0)) else self._token(k, m.group(0))))
         return text
 
     def restore(self, text: str) -> str:

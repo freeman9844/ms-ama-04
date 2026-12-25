@@ -65,6 +65,11 @@ class WakeStore(MemoryStore):
         return [("applications", d["id"]) for d, r in self._runs()
                 if r.get("outbox") and self.written[("applications", d["id"])] <= before]
 
+    def unclaimed_dispatches(self, now_iso):
+        now = datetime.fromisoformat(now_iso)
+        return [d["id"] for d, r in self._runs() if isinstance(r.get("dispatch"), dict)
+                and datetime.fromisoformat(r["dispatch"]["due"]) <= now]
+
     def due_consents(self, now_iso):
         now = datetime.fromisoformat(now_iso)
         return [d["id"] for d in self._docs("consents")
@@ -314,6 +319,81 @@ def test_wake_leaves_fresh_running_marker_alone():
     store.upsert("applications", at_step("underwrite", NOW)[0])
     bus = FakeBus()
     assert run_wake(deps, bus, clock)["stale"] == 0 and bus.sent == []
+
+
+# ---- 잡히지 않은 원격 단계(리뷰 #6) ----
+
+
+def dispatched(name, resends=0, due=NOW):
+    """name 원격 명령을 브로커가 받았지만 워커가 잡지 않은 문서."""
+    doc, cmd = at_step(name, NOW)
+    doc["run"]["running"] = None
+    doc["run"]["dispatch"] = {"token": cmd.token, "due": due.isoformat(), "resends": resends}
+    return doc, cmd
+
+
+def test_redispatch_resends_unclaimed_remote_step():
+    deps, store, clock = env(NOW + timedelta(seconds=1))
+    doc, cmd = dispatched("assemble_data")
+    store.upsert("applications", doc)
+    bus = FakeBus()
+    counts = run_wake(deps, bus, clock)
+    assert counts["redispatch"] == 1 and counts["stale"] == 0
+    (envelope,) = bus.sent
+    assert envelope.queue == "agent-assemble"
+    assert envelope.message_id == f"{APP}:{cmd.token}:redispatch:1"
+    assert envelope.body == {**cmd.envelope.body, "payload": {**cmd.payload, "token": "reissued-token"}}
+    assert store.read("applications", APP, APP)["run"]["dispatch"] == {
+        "token": cmd.token, "resends": 1, "due": (clock.now + timedelta(minutes=30)).isoformat()}
+    # 같은 회차를 다시 돌려도 기한이 늘어 다시 보내지 않는다.
+    assert run_wake(deps, bus, clock)["redispatch"] == 0 and len(bus.sent) == 1
+
+
+@pytest.mark.parametrize("change", ["claimed", "recorded", "moved", "not_due"])
+def test_redispatch_skips_claimed_or_recorded_or_moved(change):
+    deps, store, clock = env(NOW + timedelta(seconds=1))
+    doc, cmd = dispatched("assess_credit")
+    run = doc["run"]
+    if change == "claimed":
+        run["running"] = {"token": cmd.token, "started_at": clock.now.isoformat(), "step": cmd.step, "owner": "o"}
+    elif change == "recorded":
+        run["result"] = {"token": cmd.token, "value": {}}
+    elif change == "moved":
+        run["dispatch"]["token"] = "assemble_data:1"
+    else:
+        run["dispatch"]["due"] = (clock.now + timedelta(seconds=1)).isoformat()
+    store.upsert("applications", doc)
+    bus = FakeBus()
+    assert run_wake(deps, bus, clock)["redispatch"] == 0 and bus.sent == []
+
+
+def test_redispatch_permanent_source_error_fails_step():
+    deps, store, clock = env(NOW + timedelta(seconds=1))
+    doc, cmd = dispatched("assemble_data")
+    store.upsert("applications", doc)
+    deps.mock.error = SourceError(401, "consent_revoked")
+    bus = FakeBus()
+    assert run_wake(deps, bus, clock)["redispatch"] == 1
+    (envelope,) = bus.sent
+    assert (envelope.queue, envelope.message_id) == ("journey", f"{APP}:{cmd.token}:done")
+    assert envelope.body["kind"] == "step_failed" and envelope.body["payload"] == "SourceError: consent_revoked"
+
+
+def test_unclaimed_after_three_resends_fails_journey():
+    deps, store, clock = env(NOW + timedelta(seconds=1))
+    doc, cmd = dispatched("assemble_data", resends=3)
+    store.upsert("applications", doc)
+    bus = FakeBus()
+    assert run_wake(deps, bus, clock)["redispatch"] == 1
+    (envelope,) = bus.sent
+    assert (envelope.queue, envelope.session_id) == ("journey", APP)
+    assert envelope.message_id == f"{APP}:{cmd.token}:done"
+    assert envelope.body["kind"] == "step_failed"
+    assert envelope.body["payload"] == "DispatchUnclaimed: dispatch_unclaimed after 3 resends"
+    assert deps.mock.reissued == []
+    _, event = event_from_message(envelope.body, envelope.session_id)
+    step = transition(store.read("applications", APP, APP), event, clock.now)
+    assert step.doc["status"] == "failed" and step.doc["error"]["stage"] == "assemble_data"
 
 
 # ---- 동의 타이머 ----

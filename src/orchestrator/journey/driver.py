@@ -20,7 +20,9 @@ from typing import Any, TypeVar
 from pydantic import ValidationError
 
 from journey.activities import ACTIVITIES, Conflict, Deps, consent_end_reason, update_doc
-from journey.graph import INLINE_STEPS, JOURNEY_VERSION, Command, Event, generation_of, message_id, transition
+from journey.graph import (
+    INLINE_STEPS, JOURNEY_VERSION, REMOTE_STEPS, Command, Event, generation_of, message_id, transition,
+)
 from journey.metering import STEPS, run_metered
 from journey.models import OfficerMessage, UsdOfficerDecision, UsdStartRequest
 from runtime.bus import BusSender, Envelope
@@ -130,6 +132,8 @@ class JourneyDriver:
         for item in outbox:
             self.bus.send(Envelope.from_dict(item))
         sent = {item["message_id"] for item in outbox}
+        now = self.clock()
+        remote_queues = set(REMOTE_STEPS.values())
 
         def clear(d: dict[str, Any]) -> bool | None:
             r = d.get("run")
@@ -140,6 +144,7 @@ class JourneyDriver:
             if len(after) == len(before):
                 return False
             r["outbox"] = after
+            _record_dispatch(r, [item for item in before if item["message_id"] in sent], remote_queues, now)
             return None
 
         update_doc(self.store, CONTAINER, application_id, application_id, clear, SAVE_ATTEMPTS)
@@ -372,6 +377,22 @@ def _check_generation(doc: dict[str, Any] | None, event: Event) -> None:
 def run_message_id(doc: dict[str, Any], *parts: str) -> str:
     """문서의 현재 세대로 여정 MessageId를 만든다(완료·타이머·resume 등, 판정 R12). 예: run_message_id(doc, "resume", at)."""
     return message_id(doc["application_id"], generation_of(doc), *parts)
+
+
+def _record_dispatch(run: dict[str, Any], sent: list[dict[str, Any]], remote_queues: set[str], now: datetime) -> None:
+    """지금 단계의 원격 명령을 브로커가 받았으면 수신 기한(run.dispatch)을 남긴다(리뷰 #6).
+
+    워커가 기한 안에 잡지 않으면 job-wake가 다시 보낸다. 같은 토큰을 다시 보낸 것(assess 백오프)은 재전송 횟수를 잇는다.
+    """
+    token = run.get("token")
+    for item in sent:
+        if item.get("queue") not in remote_queues or item.get("body", {}).get("token") != token:
+            continue
+        not_before = item.get("not_before")
+        start = max(now, datetime.fromisoformat(not_before)) if not_before else now
+        previous = run.get("dispatch")
+        resends = previous.get("resends", 0) if isinstance(previous, dict) and previous.get("token") == token else 0
+        run["dispatch"] = {"token": token, "due": (start + STALE_RUNNING).isoformat(), "resends": resends}
 
 
 def _marker(cmd: Command, now: datetime, owner: str) -> dict[str, Any]:

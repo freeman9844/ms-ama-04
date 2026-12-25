@@ -99,6 +99,20 @@ def test_chat_model_masks_only_this_cases_display_alias(make_usd_doc, usd_raw, k
     assert len(payload["history"]) == 2 and all("[[BIZNAME_" in t["text"] for t in payload["history"])
 
 
+def test_free_question_route_uses_free_text_mask(make_usd_doc, usd_raw, key):
+    runner = FakeRunner(result=_run())
+    client = _client(make_usd_doc, usd_raw, key, OfficerChat(runner, "offline"))
+    history = [{"role": "user", "text": "Mail a.b@x.com"}]
+    response = _post(client, key, {"question": "Call 010 1234 5678 about card 4111 1111 1111 1111?",
+                                   "history": history})
+    assert response.status_code == 200
+    sent = json.dumps(runner.calls[0][1])
+    for raw in ("a.b@x.com", "010 1234 5678", "4111 1111 1111 1111"):
+        assert raw not in sent
+    assert "[[PHONE_" in runner.calls[0][1]["question"] and "[[ACCOUNT_" in runner.calls[0][1]["question"]
+    assert "[[EMAIL_" in runner.calls[0][1]["history"][0]["text"]
+
+
 def test_chat_refuses_when_raw_cannot_be_read(make_usd_doc, key):
     class Broken:
         def get_json(self, container, name):

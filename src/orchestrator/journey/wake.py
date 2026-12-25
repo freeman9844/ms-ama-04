@@ -1,7 +1,8 @@
 """job-wake 한 회차(스펙 5.3, 5.4, 5.5b). 1분마다 도는 Container Apps Job이 부른다.
 
 - Service Bus가 켜져 있으면 1분 넘게 남은 신청 outbox를 다시 보내고, 만기된 신청 타이머(`run.wake_at`)와
-  30분 넘은 실행 중 표시(`run.running`)를 메시지로 깨운다. 또 2~10분 전에 바뀐 번역 대상 문서의 번역 요청을
+  30분 넘은 실행 중 표시(`run.running`)를 메시지로 깨운다. 브로커는 받았지만 30분 안에 워커가 잡지 않은 원격 단계
+  (`run.dispatch`)는 3회까지 다시 보내고 그 뒤 실패 처리한다. 또 2~10분 전에 바뀐 번역 대상 문서의 번역 요청을
   같은 MessageId로 다시 보낸다. 꺼져 있으면(pause) 신청 여정은 멈춰 있으므로 건너뛴다. pause 펜스
   (SERVICEBUS_FENCED, 판정 R22) 동안에도 버스 없이 돌아 철회·동의 타이머의 철회 봉투를 신청 outbox에만 남긴다.
   resume 뒤 첫 회차가 그 outbox를 보낸다.
@@ -24,7 +25,9 @@ from journey.agent_steps import _result_envelope
 from journey.consent import sweep_raw_repairs
 from journey.consent_graph import ConsentDriver, ConsentEvent
 from journey.driver import CONTAINER, SAVE_ATTEMPTS, STALE_RUNNING, JourneyDriver, _failure, run_message_id
-from journey.graph import INLINE_STEPS, REMOTE_STEPS, _assemble_payload, _assess_payload, generation_of
+from journey.graph import (
+    DISPATCH_UNCLAIMED_ERROR, INLINE_STEPS, REMOTE_STEPS, _assemble_payload, _assess_payload, generation_of,
+)
 from journey.publishing import pretranslate_envelope
 from runtime.bus import BusSender, Envelope
 from shared.consent_inbox import INBOX_CONTAINER
@@ -37,6 +40,9 @@ PRETRANSLATE_WINDOW = timedelta(minutes=10)
 PRETRANSLATE_GRACE = timedelta(minutes=2)
 # 동의 토큰 재발급의 영구 실패(철회·만료 401, 권한 403, 모르는 동의 404). 나머지(503, 연결 오류)는 다음 분에 다시 한다.
 PERMANENT_SOURCE_STATUS = frozenset({401, 403, 404})
+# 잡히지 않은 원격 단계를 다시 보내는 최대 횟수(리뷰 #6). 그 뒤에는 이 오류로 단계를 실패 처리한다.
+REDISPATCH_LIMIT = 3
+DISPATCH_UNCLAIMED = f"{DISPATCH_UNCLAIMED_ERROR}: dispatch_unclaimed after {REDISPATCH_LIMIT} resends"
 T = TypeVar("T")
 
 
@@ -44,7 +50,8 @@ def run_wake(deps: Deps, bus: BusSender | None, clock: Callable[[], datetime]) -
     """한 회차를 돈다. 항목별 처리 수를 돌려준다."""
     now = clock()
     store = deps.store
-    counts = dict.fromkeys(("journey_timers", "stale", "outbox", "pretranslate", "consent_timers", "inbox", "repairs"), 0)
+    counts = dict.fromkeys(("journey_timers", "stale", "redispatch", "outbox", "pretranslate", "consent_timers",
+                            "inbox", "repairs"), 0)
     if bus is not None:
         journeys = JourneyDriver(deps, bus, clock)
         counts["outbox"] = _each("outbox", lambda: store.pending_outboxes((now - OUTBOX_GRACE).isoformat()),
@@ -53,6 +60,8 @@ def run_wake(deps: Deps, bus: BusSender | None, clock: Callable[[], datetime]) -
                                          lambda app: _send_timer(deps, bus, app, now))
         counts["stale"] = _each("stale", lambda: store.stale_runnings((now - STALE_RUNNING).isoformat()),
                                 lambda app: _resend_stale(deps, bus, app, now))
+        counts["redispatch"] = _each("redispatch", lambda: store.unclaimed_dispatches(now.isoformat()),
+                                     lambda app: _redispatch(deps, bus, app, now))
         counts["pretranslate"] = _resend_pretranslate(deps, bus, now)
     consents = ConsentDriver(deps, bus, clock)
     before = None if bus is None else (now - INBOX_GRACE).isoformat()
@@ -149,24 +158,75 @@ def _resend_stale(deps: Deps, bus: BusSender, application_id: str, now: datetime
         # 결과는 기록됐고 step_done만 유실됐다(판정 R13). 다시 실행하지 않고 기록된 결과를 보낸다.
         envelope = _result_envelope(doc, token, result)
     elif step in REMOTE_STEPS:
-        try:
-            payload = _step_payload(deps, doc, step)
-        except SourceError as e:
-            if e.status not in PERMANENT_SOURCE_STATUS:
-                raise
-            # 동의가 철회·만료됐거나 없다. 매분 같은 실패를 반복하지 않게 단계 실패로 끝낸다(driver._recorded_event와 같이).
-            log.warning("job-wake stale 동의 토큰 재발급 영구 실패 status=%s", e.status)
-            envelope = _result_envelope(doc, token, {"token": token, "error": _failure(e)})
-        else:
-            body = {"application_id": application_id, "step": step, "token": token,
-                    "payload": payload, "generation": generation}
-            envelope = Envelope(REMOTE_STEPS[step], body, run_message_id(doc, token, "stale", started_at))
+        envelope = _remote_envelope(deps, doc, step, token, run_message_id(doc, token, "stale", started_at))
     elif step in INLINE_STEPS:
         envelope = Envelope(JOURNEY_QUEUE, {"kind": "resume", "generation": generation},
                             run_message_id(doc, "resume", started_at), session_id=application_id)
     else:
         return False
     bus.send(envelope)
+    return True
+
+
+def _remote_envelope(deps: Deps, doc: dict[str, Any], step: str, token: str, message_id: str) -> Envelope:
+    """원격 단계 명령을 문서로 다시 만든다. 동의가 끝나 토큰 재발급이 영구 실패하면 step_failed 봉투를 돌려준다."""
+    try:
+        payload = _step_payload(deps, doc, step)
+    except SourceError as e:
+        if e.status not in PERMANENT_SOURCE_STATUS:
+            raise
+        # 동의가 철회·만료됐거나 없다. 매분 같은 실패를 반복하지 않게 단계 실패로 끝낸다(driver._recorded_event와 같이).
+        log.warning("job-wake 동의 토큰 재발급 영구 실패 status=%s", e.status)
+        return _result_envelope(doc, token, {"token": token, "error": _failure(e)})
+    body = {"application_id": doc["application_id"], "step": step, "token": token,
+            "payload": payload, "generation": generation_of(doc)}
+    return Envelope(REMOTE_STEPS[step], body, message_id)
+
+
+def _redispatch(deps: Deps, bus: BusSender, application_id: str, now: datetime) -> bool:
+    """브로커는 받았는데 수신 기한(run.dispatch.due)까지 워커가 잡지 않은 원격 단계를 다시 보낸다(리뷰 #6).
+
+    느린 큐와 잃어버린 메시지를 구분하지 않는다. 중복 명령은 워커의 실행 중 표시·기록된 결과가 한 번만 실행되게 한다.
+    REDISPATCH_LIMIT번 다시 보낸 뒤에도 잡히지 않으면 DispatchUnclaimed step_failed로 신청을 끝낸다. 그 봉투는
+    "<token>:done" MessageId라 늦게 끝난 워커의 step_done은 중복 감지로 버려진다.
+    """
+    live = _live_run(deps, application_id)
+    if live is None:
+        return False
+    doc, run = live
+    dispatch, token = run.get("dispatch"), run.get("token")
+    if not isinstance(dispatch, dict) or not token or dispatch.get("token") != token:
+        return False
+    running, result = run.get("running"), run.get("result")
+    if (isinstance(running, dict) and running.get("token") == token) or (
+            isinstance(result, dict) and result.get("token") == token):
+        return False
+    try:
+        if datetime.fromisoformat(str(dispatch.get("due"))) > now:
+            return False
+    except ValueError:
+        pass
+    step = token.rpartition(":")[0]
+    if step not in REMOTE_STEPS:
+        return False
+    resends = int(dispatch.get("resends") or 0)
+    if resends >= REDISPATCH_LIMIT:
+        log.warning("job-wake 원격 단계 미수신 %s회 재전송 뒤 실패 종료 step=%s", resends, step)
+        bus.send(_result_envelope(doc, token, {"token": token, "error": DISPATCH_UNCLAIMED}))
+        return True
+    bus.send(_remote_envelope(deps, doc, step, token, run_message_id(doc, token, "redispatch", str(resends + 1))))
+    due = (now + STALE_RUNNING).isoformat()
+
+    def mutate(d: dict[str, Any]) -> bool | None:
+        r = d.get("run")
+        current = r.get("dispatch") if isinstance(r, dict) else None
+        if not isinstance(current, dict) or r.get("token") != token or current.get("token") != token:
+            return False
+        r["dispatch"] = {"token": token, "due": due, "resends": resends + 1}
+        return None
+
+    # 기록이 실패해도 다음 회차가 같은 MessageId로 다시 보내므로 중복 감지가 거른다.
+    update_doc(deps.store, CONTAINER, application_id, application_id, mutate, SAVE_ATTEMPTS)
     return True
 
 
