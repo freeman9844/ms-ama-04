@@ -250,13 +250,62 @@ def test_business_case_pilot_gates_are_measurable_and_disjoint():
     assert f"승인률 30%면 신청당 약 {hours * 0.3:.1f}시간" in pnl
 
     pilot = text.split("### 파일럿 요청과 계속/중단 기준", 1)[1].split("\n### ", 1)[0]
-    shadow, expand, stop = (
+    from opsmetrics.fairness import DEFAULT_GAP_PP
+    zero, shadow, expand, stop = (
         pilot.split(f"- **{k}:**", 1)[1].split("\n", 1)[0]
-        for k in ("섀도 → 제한 실행", "제한 실행 → 확대", "중단")
+        for k in ("0단계 → 섀도", "섀도 → 제한 실행", "제한 실행 → 확대", "중단")
     )
-    assert "officer_pilot" in shadow and "승인률" in shadow
-    assert "기존 포트폴리오" in expand
-    assert "손실률 2배" not in stop
+    assert all(g in zero for g in ("G1", "G2", "G4", "G5")) and "합성" in zero
+    assert "officer_pilot" in shadow and "승인률" in shadow and "G3" in shadow
+    assert f"{DEFAULT_GAP_PP:g}%p" in shadow and "기존 심사" in shadow
+    assert "기존 포트폴리오" in expand and "같은 경과월" in expand
+    assert "실제 손실률로 다시 계산" not in expand
+    assert "손실률 2배" not in stop and "리스크 책임자" in stop
+
+
+def test_threat_model_pilot_gate_has_synthetic_phase():
+    tm = (ROOT / "docs" / "security" / "threat-model.md").read_text(encoding="utf-8")
+    gate = tm.split("**파일럿 전 관문(go/no-go).**", 1)[1].split("\n", 1)[0]
+    assert "섀도 모드(결정에 쓰지 않음)로만 돈다" not in gate
+    assert "합성" in gate and "G3" in gate
+    lim = (ROOT / "docs" / "limitations.md").read_text(encoding="utf-8")
+    g1 = lim.split("**파일럿 관문 G1**", 1)[1].split("\n", 1)[0]
+    assert "섀도 모드로만 운영" not in g1 and "합성" in g1
+    adr = (ROOT / "docs" / "adr" / "ADR-002-model-deployment.md").read_text(encoding="utf-8")
+    assert "섀도 모드로만" not in adr and "합성 0단계" in adr
+
+
+def test_business_case_pilot_budget_matches_calculator():
+    from opsmetrics.loan_pnl import BASE, loan_pnl
+    text = (ROOT / "docs" / "business-case.md").read_text(encoding="utf-8")
+    pilot = text.split("### 파일럿 요청과 계속/중단 기준", 1)[1].split("\n### ", 1)[0]
+    six = loan_pnl(**{**BASE, "months": 6})
+    assert "$190" not in pilot
+    assert f"약 ${round(1000 * (0.2430 + 0.3823))}" in pilot
+    for v in (six["expected_loss"] * 300, six["funding"] * 300, six["contribution"]):
+        assert f"${v:,.0f}" in pilot
+    assert "기간 구성" in pilot
+    officer = next(l for l in pilot.splitlines() if l.startswith("| 심사역 시간"))
+    assert "첫 관문" not in officer and "섀도 → 제한 실행" in officer
+
+
+def test_lead_time_path_formula_notes_stable_exception():
+    skip = ("deck", "demo", "superpowers")
+    docs = [ROOT / "README.md", *(p for p in (ROOT / "docs").rglob("*.md")
+                                  if p.relative_to(ROOT / "docs").parts[0] not in skip)]
+    for p in docs:
+        for line in p.read_text(encoding="utf-8").splitlines():
+            if "셀러 12 ×" in line or "12 usd-v2 sellers ×" in line or "셀러 12명 ×" in line:
+                assert "stable은 0일만" in line or "stable only at day 0" in line, p.name
+
+
+def test_credit_cost_per_loan_states_balance_basis():
+    from opsmetrics.loan_pnl import BASE, loan_pnl
+    text = (ROOT / "docs" / "business-case.md").read_text(encoding="utf-8")
+    row = next(l for l in text.splitlines() if l.startswith("| 신용비용 100bp의 가치"))
+    assert "$60" in row and "평균 잔액" in row
+    assert f"약 ${round(loan_pnl(**BASE)['avg_balance'] * 0.01)}" in row
+    assert "재현할 수 없" in text.split("판정은 5/21쌍", 1)[1].split("\n", 1)[0]
 
 def test_threat_model_d3_names_every_waf_exclusion():
     bicep = (ROOT / "infra" / "modules" / "appgw.bicep").read_text(encoding="utf-8")
