@@ -271,6 +271,8 @@ def test_threat_model_pilot_gate_has_synthetic_phase():
     lim = (ROOT / "docs" / "limitations.md").read_text(encoding="utf-8")
     g1 = lim.split("**파일럿 관문 G1**", 1)[1].split("\n", 1)[0]
     assert "섀도 모드로만 운영" not in g1 and "합성" in g1
+    adr = (ROOT / "docs" / "adr" / "ADR-002-model-deployment.md").read_text(encoding="utf-8")
+    assert "섀도 모드로만" not in adr and "합성 0단계" in adr
 
 
 def test_business_case_pilot_budget_matches_calculator():
@@ -283,10 +285,14 @@ def test_business_case_pilot_budget_matches_calculator():
     for v in (six["expected_loss"] * 300, six["funding"] * 300, six["contribution"]):
         assert f"${v:,.0f}" in pilot
     assert "기간 구성" in pilot
+    officer = next(l for l in pilot.splitlines() if l.startswith("| 심사역 시간"))
+    assert "첫 관문" not in officer and "섀도 → 제한 실행" in officer
 
 
 def test_lead_time_path_formula_notes_stable_exception():
-    docs = [ROOT / "README.md", *(ROOT / "docs").glob("*.md")]
+    skip = ("deck", "demo", "superpowers")
+    docs = [ROOT / "README.md", *(p for p in (ROOT / "docs").rglob("*.md")
+                                  if p.relative_to(ROOT / "docs").parts[0] not in skip)]
     for p in docs:
         for line in p.read_text(encoding="utf-8").splitlines():
             if "셀러 12 ×" in line or "12 usd-v2 sellers ×" in line or "셀러 12명 ×" in line:
