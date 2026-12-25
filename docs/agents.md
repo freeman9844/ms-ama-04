@@ -46,7 +46,7 @@
 - **평가(USD, 2026-11-30):** 분류 suite(`src/evals/suites/classify.py`)는 두 구성을 같은 정답으로 잰다. `rules:classify-v1`(모델 없음, 기준선)과 운영 구성 `decision-1-1+gpt-5.6-luna`(규칙 결과에 `classify_unresolved`를 더함)다. USD 합성 거래(generated), 규칙이 풀어야 하는 영문 적요(rule_bank), 규칙 키워드에 걸리지 않는 영문 적요(hard_bank)의 정답 범주와 비교해 `macro_f1`·`txn_accuracy`·`unresolved_rate`·`fallback_rate`와 구간·라벨별 점수를 낸다(리포트 "2. 거래 분류(규칙 vs Decision-1.1 운영 구성)", `METRIC_MAP`에 `classify.fallback_rate` 대응). 위 모델 근거는 KRW 때 의미 분류 측정이다.
   - **실측(`eval/reports/job-eval-xv9ktac/report.md`, 2026-11-30, 비용 $0.002438, 부분 결과 아님):** 신청 10건·거래 9,737건, 규칙 해결 75.1%(규칙 해결 비율은 KRW 기준(이력) 76.3% 대비 −1.2%p).
 
-    | 구성 | 거래 정확도 | macro F1 | 미해결 | hard_bank(144건) | 모델 호출 | 비용 |
+    | 구성 | 거래 정확도 | macro F1(옛 정의) | 미해결 | hard_bank(144건) | 모델 호출 | 비용 |
     |---|---|---|---|---|---|---|
     | `rules:classify-v1` | 98.85% | 0.778 | 1.15% | 22.2% | 0 | $0 |
     | `decision-1-1+gpt-5.6-luna` | 99.77% | 0.920 | 0.06% | 84.7% | 88 | $0.002438 |
