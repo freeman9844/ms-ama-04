@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from policy.engine import decision_payload, evaluate
 from policy.rules import current_usd_rules
-from policy.store import RulesIntegrityError, RulesUnavailable, default_store
+from policy.store import RulesUnavailable, default_store
 from shared.contracts import USD_V1, UsdCashFlowFeatures
 
 FAULT_MODES = ("none", "unavailable")
@@ -38,7 +38,7 @@ def create_app(fault: str = "none") -> FastAPI:
         # 규칙 저장소 장애로 헬스 프로브가 컨테이너를 재시작시키지 않게 항상 200을 준다.
         try:
             version = current_usd_rules(USD_V1.product_version).version
-        except (RulesUnavailable, RulesIntegrityError, ValueError):
+        except (RulesUnavailable, ValueError):
             version = None
         status = default_store().status()
         return {"status": "ok", "rules_version": version, "rules_source": status["source"],
@@ -55,7 +55,7 @@ def create_app(fault: str = "none") -> FastAPI:
             rules = current_usd_rules(version)
         except ValueError:
             return unsupported
-        except (RulesUnavailable, RulesIntegrityError):
+        except RulesUnavailable:
             return JSONResponse({"code": "rules_unavailable"}, status_code=503)
         try:
             features = UsdCashFlowFeatures.model_validate(payload)
