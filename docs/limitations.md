@@ -292,7 +292,7 @@
 
 - [ ] Entra 로그인 복원: `CONSOLE_AUTH_ENABLED=true` + 재배포 + 앱 등록 + 테넌트 관리자 동의, 암시적 id_token 대신 인증 코드 흐름([ADR-007](adr/ADR-007-demo-auth-mode.md)).
 - [ ] 공인 CA 인증서·사용자 도메인으로 게이트웨이 TLS 교체(자체 서명 경고 제거), WAF 운영자 IP 규칙 대신 Entra 단일 진입, DRS 오탐 조정([ADR-011](adr/ADR-011-appgw-waf-entry.md)).
-- [ ] **파일럿 관문 G1** 모델 처리 위치: Global Standard → Korea Central regional 또는 국내 PTU(Data Zone은 중간 단계일 뿐 국내 처리가 아님), 또는 법률 검토로 국외 이전 요건 충족 근거 확보([ADR-002](adr/ADR-002-model-deployment.md), [위협 모델의 규제 매핑](security/threat-model.md#규제--통제--증거--공백-매핑)). 닫히기 전에는 섀도 모드로만 운영.
+- [ ] **파일럿 관문 G1** 모델 처리 위치: Global Standard → Korea Central regional 또는 국내 PTU(Data Zone은 중간 단계일 뿐 국내 처리가 아님), 또는 법률 검토로 국외 이전 요건 충족 근거 확보([ADR-002](adr/ADR-002-model-deployment.md), [위협 모델의 규제 매핑](security/threat-model.md#규제--통제--증거--공백-매핑)). 닫히기 전에는 실데이터를 넣지 않는다(합성 0단계만).
 - [ ] 분산 서킷 브레이커(인스턴스별 → 공유 상태).
 - [ ] 워커 데이터 평면 권한 분리 마무리: Service Bus(2026-12-20, PR #142)에 이어 Cosmos 컨테이너·Blob 읽기/쓰기·`pseudonym-key`·Foundry·Sandbox 권한은 역할별로 나눠 라이브에 반영했다(2026-12-24, `infra/worker-data-grants.json`, [배포 기록](runbook/deploy-history.md#2026-12-24-워커-데이터-평면-권한-분리pr-170-b702043e)). 남은 일은 24시간 뒤 403 재조회, `stData` 범위 축소(ABAC 조건 등), `wake`·Foundry 계정 분리 검토다. decision API 허용 목록 축소, 재조정 결정 경로 확인, pause 경로 확인은 2026-12-24 후속 보강에서 마쳤다([후속 검증](runbook/deploy-history.md#2026-12-24-rbac-분리-후속-보강-라이브-검증pr-172-2c53c07b)).
 - [ ] 다중 리전 DR(현재 단일 리전).

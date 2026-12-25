@@ -158,7 +158,7 @@ flowchart TB
 | 전자금융감독규정(클라우드 이용·접근통제) | 중요 업무 클라우드 이용 평가·보고, 접근통제·암호화 | 전 PaaS Private Endpoint, 배포 창 토글, App Gateway WAF, Managed Identity, Key Vault | [ADR-004](../adr/ADR-004-private-network-deploy-window.md), [ADR-011](../adr/ADR-011-appgw-waf-entry.md) | 데모 인증은 공유 비밀번호([ADR-007](../adr/ADR-007-demo-auth-mode.md)), 클라우드 이용 중요도 평가·보고 미수행 | 데모 완화 |
 | 인공지능 기본법(2026-01-22 시행, 고영향 AI) | 대출 심사 같은 고영향 AI의 위험관리·설명·사람 감독·문서화·이용자 고지 | 사람 감독(심사역 최종 결정), 결정론 정책, 평가 하니스·위협 모델·ADR 문서화 | [ADR-003](../adr/ADR-003-deterministic-policy.md), `eval/reports/`, 이 문서 | 신청 화면·안내문에 "AI가 심사를 보조한다"는 사전 고지 문구 없음(`src/agents/notices.py`), 영향평가 미작성 | 부분 완화 |
 
-**파일럿 전 관문(go/no-go).** 실데이터를 넣기 전에 아래를 모두 닫는다. 하나라도 열려 있으면 섀도 모드(결정에 쓰지 않음)로만 돈다.
+**파일럿 전 관문(go/no-go).** 실데이터를 넣기 전에 G1·G2·G4·G5를 닫는다. 이 넷 중 하나라도 열려 있으면 합성 데이터로만 돈다(0단계, [파일럿 요청](../business-case.md#파일럿-요청과-계속중단-기준)). 실제 결정에 쓰려면 G3까지 모두 닫혀야 하고, G3만 열려 있으면 섀도(결정에 쓰지 않음)까지만 간다.
 
 - **G1 처리 위치:** 모델 배포를 Korea Central regional 또는 국내 PTU로 바꾸거나, 법률 검토로 국외 이전 요건(§28-8)을 충족한 근거를 남긴다. Data Zone Standard(APAC)는 범위만 줄일 뿐 국내 처리가 아니다([ADR-002](../adr/ADR-002-model-deployment.md)). SKU는 `infra/main.bicep` 파라미터라 코드 변경 없이 바뀐다.
 - **G2 동의:** 범위별 opt-in UI와 실제 마이데이터 연동.
