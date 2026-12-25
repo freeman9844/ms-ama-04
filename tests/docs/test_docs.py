@@ -257,3 +257,15 @@ def test_business_case_pilot_gates_are_measurable_and_disjoint():
     assert "officer_pilot" in shadow and "승인률" in shadow
     assert "기존 포트폴리오" in expand
     assert "손실률 2배" not in stop
+
+def test_threat_model_d3_names_every_waf_exclusion():
+    bicep = (ROOT / "infra" / "modules" / "appgw.bicep").read_text(encoding="utf-8")
+    block = bicep.split("var chatTextExclusion", 1)[1].split("\n]\n", 1)[0]
+    ids = re.findall(r"ruleId: '(\d+)'", block)
+    groups = re.findall(r"ruleGroupName: '([^']+)'", block)
+    assert ids and groups
+    threat = _text(ROOT / "docs" / "security" / "threat-model.md")
+    row = next(l for l in threat.splitlines() if l.startswith("| D3 |"))
+    for token in ids + groups:
+        assert token in row, token
+    assert "오탐 조정을 하지 않았다" not in row
