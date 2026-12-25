@@ -63,6 +63,9 @@ def test_list_recent_queries_projection_across_partitions():
     assert "ORDER BY c.updated_at DESC" in query and "c.assessment.recommendation" in query
     assert "c.source" in query
     assert "c.assessment " not in query.replace("c.assessment.recommendation", "")
+    # 목록 상태 라벨에는 철회 사유만 필요하다. 동의 ID·요청자는 읽지 않는다.
+    assert '{"reason": c.withdrawal.reason} AS withdrawal' in query
+    assert "c.withdrawal " not in query and "c.withdrawal," not in query
 
 
 def test_list_recent_excludes_smoke_load_and_fault_runs():

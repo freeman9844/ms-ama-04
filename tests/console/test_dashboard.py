@@ -66,6 +66,12 @@ def test_journey_steps_withdrawn_fails_next_step_with_status_label(make_doc):
     assert steps[2]["label"] == "철회 종료" and steps[2]["time"] == "09:03:00"
 
 
+def test_journey_steps_expired_consent_uses_expiry_label(make_doc):
+    doc = make_doc("withdrawn", timeline=tl(("received", 0), ("consent_granted", 0), ("withdrawn", 3)),
+                   withdrawal={"reason": "consent_expired"})
+    assert dashboard.journey_steps(doc)[2]["label"] == "만료 종료"
+
+
 def test_journey_steps_failed_without_timeline_entry(make_doc):
     steps = dashboard.journey_steps(make_doc("failed", timeline=tl(("received", 0))))
     assert states(steps)[:3] == ["done", "failed", "todo"] and steps[1]["label"] == "실패" and steps[1]["at"] is None
