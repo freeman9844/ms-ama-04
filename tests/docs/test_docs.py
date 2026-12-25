@@ -257,3 +257,42 @@ def test_business_case_pilot_gates_are_measurable_and_disjoint():
     assert "officer_pilot" in shadow and "승인률" in shadow
     assert "기존 포트폴리오" in expand
     assert "손실률 2배" not in stop
+
+def test_threat_model_d3_names_every_waf_exclusion():
+    bicep = (ROOT / "infra" / "modules" / "appgw.bicep").read_text(encoding="utf-8")
+    block = bicep.split("var chatTextExclusion", 1)[1].split("\n]\n", 1)[0]
+    ids = re.findall(r"ruleId: '(\d+)'", block)
+    groups = re.findall(r"ruleGroupName: '([^']+)'", block)
+    assert ids and groups
+    threat = _text(ROOT / "docs" / "security" / "threat-model.md")
+    row = next(l for l in threat.splitlines() if l.startswith("| D3 |"))
+    for token in ids + groups:
+        assert token in row, token
+    assert "오탐 조정을 하지 않았다" not in row
+
+def test_failure_domains_list_non_zone_redundant_platforms():
+    modules = ROOT / "infra" / "modules"
+    arch = _text(ROOT / "docs" / "architecture.md")
+    section = arch.split("## 장애 도메인", 1)[1].split("\n## ", 1)[0]
+    rows = {l.split("|")[1].strip(): l for l in section.splitlines() if l.startswith("| ")}
+    expected = {
+        "Container Apps 환경": ("aca-env.bicep", "zoneRedundant: false"),
+        "Cosmos DB": ("cosmos.bicep", "isZoneRedundant: false"),
+    }
+    for label, (bicep, marker) in expected.items():
+        if marker in (modules / bicep).read_text(encoding="utf-8"):
+            assert label in rows, label
+            assert f"infra/modules/{bicep}" in rows[label], label
+
+def test_cost_model_declares_one_baseline_matching_summary():
+    text = _text(ROOT / "docs" / "cost-model.md")
+    declared = re.findall(r"비용 기준값은 [^\n$]*?\(\$(\d+\.\d+)\)", text)
+    summary = re.search(r"^\| 건당 AI 비용 \| \*\*\$(\d+\.\d+)\*\*", text, re.M).group(1)
+    assert declared == [summary]
+
+def test_readme_fact_sources_are_repo_paths():
+    readme = _text(ROOT / "README.md")
+    mentions = re.findall(r"`([^`\s]*(?:spec\.md|facts\.json))`", readme)
+    assert mentions
+    for m in mentions:
+        assert "/" in m and (ROOT / m).is_file(), m

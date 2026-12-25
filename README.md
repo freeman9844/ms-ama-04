@@ -23,7 +23,7 @@ Case Study 18 캡스톤 데모다. **은행·카드 기록만으로는 대출이
 
 편집형 소스: [YAML](docs/diagrams/architecture-v6-en-agents/amalend-architecture-agents-en.yaml) · [PPTX](docs/diagrams/architecture-v6-en-agents/amalend-architecture-agents-en.pptx). 2026-12-22부터 신용 규칙은 `job-rules`만 쓰는 Blob WORM + App Configuration 포인터에서 읽고([ADR-003 개정](docs/adr/ADR-003-deterministic-policy.md#2026-12-22-개정-규칙-저장소-분리)), 심사역 채팅은 판정 규칙 버전·걸린 코드로 좁힌 AI Search 하이브리드 검색으로 규정 해설을 인용한다([ADR-015](docs/adr/ADR-015-policy-manual-search.md)). 2026-12-19부터 대출 단계는 Service Bus 큐·토픽과 Container Apps 워커 5개(최소 0, KEDA)·1분 주기 `job-wake`가 조율한다. Functions 앱·플랜과 Durable 코드·작업 허브 리소스는 지웠다([ADR-014](docs/adr/ADR-014-servicebus-aca-runtime.md), [아키텍처](docs/architecture.md#상태-그래프), [정리 기록](docs/runbook/deploy-history.md#2026-12-19-functionsdurable-제거-배포와-남은-리소스-정리pr-136-082640b)). 전환 뒤 콘솔에서 대표 셀러 3건의 신청·승인·거절·사후 26주 재생이 끝까지 도는 것을 확인했다([e2e 기록](docs/runbook/deploy-history.md#2026-12-19-대표-케이스-콘솔-e2e-확인)). 현행 AI 에이전트는 9개이고 USD 데이터 수집(`data-collect`)은 LLM 없는 결정적 코드다([에이전트](docs/agents.md#데이터-수집결정적-l3)). 추심은 저위험 첫 연체 자동 발송·고위험 심사역 승인(단계 자율), 사전 동의(`aa-v1`) 고객은 2·3단계 상환 자동 조정(콘솔 철회 가능)을 적용한다([ADR-013](docs/adr/ADR-013-agent-autonomy-mapping.md)). 그림 이후 2026-12-24에 워커 5개의 Cosmos 컨테이너·Blob·가명 키·Foundry·Sandbox 권한을 역할별 매트릭스로 나눴다(`infra/worker-data-grants.json`, [아키텍처](docs/architecture.md#컨테이너), [옛 할당 정리](docs/runbook/deploy.md#워커-데이터-평면-권한-분리-뒤-정리)).
 
-인프라 관점(이력): [Durable Functions 시기 v5 구성도](docs/diagrams/architecture-v5-en-agents/01-amalend-agents-en.png) · [as-built 구성도](docs/diagrams/architecture-v4-en/01-amalend-asbuilt-en.png) · [이전 v4 에이전트 구성도](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)(당시 에이전트 10개, 현재 Foundry 에이전트 9개 + 결정적 수집). 사실의 기준은 `spec.md`·`facts.json` 및 `docs/architecture.md`다.
+인프라 관점(이력): [Durable Functions 시기 v5 구성도](docs/diagrams/architecture-v5-en-agents/01-amalend-agents-en.png) · [as-built 구성도](docs/diagrams/architecture-v4-en/01-amalend-asbuilt-en.png) · [이전 v4 에이전트 구성도](docs/diagrams/architecture-v4-en-agents/01-amalend-agents-en.png)(당시 에이전트 10개, 현재 Foundry 에이전트 9개 + 결정적 수집). 사실의 기준은 현행 [아키텍처](docs/architecture.md)이고, v4 구성도의 사실 원천은 `docs/diagrams/architecture-v4-en/spec.md`·`docs/diagrams/architecture-v4-en/facts.json`(as-built)과 `docs/diagrams/architecture-v4-en-agents/spec.md`·`docs/diagrams/architecture-v4-en-agents/facts.json`(에이전트)이다(그린 시점의 사실).
 
 심사역 채팅은 판정에 걸린 규칙·대체의 영어 규정 해설을 Azure AI Search `policy-manual`에서 하이브리드로 검색해 `manual.*`로 인용한다. 판정과 점수는 규칙 코드가 정하며 검색에 실패해도 해설 없이 답한다([ADR-015](docs/adr/ADR-015-policy-manual-search.md), 2026-12-23 라이브 반영 — [배포 기록](docs/runbook/deploy-history.md#2026-12-23-규정-해설-하이브리드-검색-배포pr-165-00db5cd6)).
 
@@ -56,6 +56,17 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 이 버전의 콘솔 기본 화면은 영어이며 USD 신청·대출·이의와 운영 지표를 조회한다. 신규 USD 신청 스위치 `USD_ORIGINATION_ENABLED`는 Bicep 기본값이 닫힘(`false`)이고, 데모 환경은 전환 검증 뒤 열어 두었다(2026-11-30 확인 `true`, [USD 전환 승인 절차](docs/runbook/usd-cutover.md)). `python -m consolepreview`로 로컬 합성 USD 화면을 확인할 수 있다.
 
 두 콘솔 모두 사이드바의 `English · 한국어` 링크나 `?lang=ko`로 언어를 바꿀 수 있다. 언어는 `?lang=` → `ama_locale_v2` 쿠키(1년) → 영어 순으로 정하고 이전 `lang` 쿠키와 브라우저 언어는 무시한다. 화면 문구의 원문은 영어이고 한국어는 카탈로그(`src/console/locales/ko/*.json`)에서 온다. 데이터 문구는 저장 번역이나 기계 번역으로 화면 언어에 맞춘다. 언어를 바꿔도 금액·상품·원문은 바뀌지 않는다. 번역 규칙과 새 언어 추가 방법은 [src/console/locales/README.md](src/console/locales/README.md)에 있다.
+
+## 심사자 읽는 순서
+
+루브릭으로 채점한다면 이 순서로 읽으면 근거를 따라가기 쉽다.
+
+1. [근거 색인](docs/evidence.md): 루브릭 항목별로 근거 문서·보고서·실측을 모아 둔 출발점이다.
+2. [아키텍처](docs/architecture.md): 현행 구성, 상태 그래프, 장애 도메인, 확장 경로를 본다.
+3. [한계와 운영 전환](docs/limitations.md): 측정하지 않은 것과 운영 전환 체크리스트를 본다.
+4. [위협 모델](docs/security/threat-model.md): STRIDE 위협별 완화와 남은 위험을 본다.
+5. [비용 모델](docs/cost-model.md): 건당 AI 비용, 고정비, 계산식을 본다.
+6. [ADR 색인](docs/adr/README.md): 결정마다 고른 대안과 재검토 조건을 본다.
 
 ## 문서 지도
 
@@ -98,7 +109,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 - 대출 기간은 6\~12개월(기본 6개월)이고, 사후 재생은 26주(상환 6회차까지, 12개월 대출의 7회차 이후는 예정으로 남음)다. 조기경보 리드 타임은 USD 합성 900경로 백테스트(셀러 12 × 시나리오 9 × 충격 시점 0·28·56일 × 시드 3, 첫 미납 258건, 2026-12-02 eBay·Qoo10 채널과 플랫폼별 반품·취소율 반영 재실행)에서 watch 이상 평균 67.9일(중앙값 67일, 정밀도 0.354)이다. 평균은 목표 60\~90일 안이지만 시나리오 구성에 좌우되고(시나리오별 14.2\~89.2일, 충격 시점 0·28·56일별 75.1·64.1·64.7일), 무충격 경로의 watch 오경보율은 0.396(57건 모두 market_blip, high 0.0)이다. 결정적 탐지기만 쟀고 실제 부도 이력은 없다([`usd-lead-20261202113554`](eval/reports/usd-lead-20261202113554/report.md)).
 - USD 거래 분류는 규칙 `classify-v1`으로 먼저 나누고, 규칙이 못 푼 적요만 Decision-1.1 + luna 폴백으로 분류한다(2026-11-30 복원). 규칙 키워드 밖 영문 은행 적요 144건 정확도는 규칙만 쓸 때 22.2%에서 84.7%가 됐지만, 4대보험류 적요 4건이 `tax`로 가는 라벨 공백과 고금리 대출 적요 2건 누락이 남았다([ADR-005](docs/adr/ADR-005-classification-model.md), [`job-eval-xv9ktac`](eval/reports/job-eval-xv9ktac/report.md)).
 - 동의·삭제·이의제기 수명주기는 구현했으나 갱신·재조정·회신은 기록·시뮬레이션에 그치고, 데모 시나리오에 동의 철회 장면은 없다.
-- 신용 규칙 저장소(Blob WORM + App Configuration)의 WORM 잠금은 기본이 풀린 상태(unlocked)라 보관 기간 안에서도 정책을 지울 수 있고, App Configuration은 Developer SKU(SLA 없음)다. 라이브 전환·실측은 아직 없다([규칙 저장소 한계](docs/limitations.md#규칙-저장소)).
+- 신용 규칙 저장소(Blob WORM + App Configuration)의 WORM 잠금은 기본이 풀린 상태(unlocked)라 보관 기간 안에서도 정책을 지울 수 있고, App Configuration은 Developer SKU(SLA 없음)다. 라이브 전환은 2026-12-22에 끝났고, 전환 뒤 규칙 해시 불일치(drift)는 없었다([전환 기록](docs/runbook/deploy-history.md#2026-12-22-규칙-저장소-전환pr-163-9d961ed0), [규칙 저장소 한계](docs/limitations.md#규칙-저장소)).
 - 콘솔 진입은 자체 서명 인증서의 App Gateway WAF라 브라우저 경고가 뜬다. 운영 전환 과제(Entra 복원·공인 인증서·분산 서킷·다중 리전·모델 처리 위치)는 [한계와 운영 전환](docs/limitations.md)의 체크리스트에 모았다.
 
 ## 단계별 이력
