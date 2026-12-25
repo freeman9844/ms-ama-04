@@ -272,6 +272,18 @@ def test_threat_model_pilot_gate_has_synthetic_phase():
     g1 = lim.split("**파일럿 관문 G1**", 1)[1].split("\n", 1)[0]
     assert "섀도 모드로만 운영" not in g1 and "합성" in g1
 
+
+def test_business_case_pilot_budget_matches_calculator():
+    from opsmetrics.loan_pnl import BASE, loan_pnl
+    text = (ROOT / "docs" / "business-case.md").read_text(encoding="utf-8")
+    pilot = text.split("### 파일럿 요청과 계속/중단 기준", 1)[1].split("\n### ", 1)[0]
+    six = loan_pnl(**{**BASE, "months": 6})
+    assert "$190" not in pilot
+    assert f"약 ${round(1000 * (0.2430 + 0.3823))}" in pilot
+    for v in (six["expected_loss"] * 300, six["funding"] * 300, six["contribution"]):
+        assert f"${v:,.0f}" in pilot
+    assert "기간 구성" in pilot
+
 def test_threat_model_d3_names_every_waf_exclusion():
     bicep = (ROOT / "infra" / "modules" / "appgw.bicep").read_text(encoding="utf-8")
     block = bicep.split("var chatTextExclusion", 1)[1].split("\n]\n", 1)[0]
