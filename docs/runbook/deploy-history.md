@@ -2079,10 +2079,16 @@ python -m ops smoke
 - **배포:**
   - 14:47 `ops window open --acr`. 75초 기다린 뒤 `ops deploy console`(`console:20261225054944`, 리비전 `ca-console--0000124`)과 `ops deploy policy`(`policy:20261225055217`, 리비전 `ca-policy--0000043`)를 배포했습니다. Bicep 변경이 없어 provision은 하지 않았습니다.
   - `ops window close` 뒤 `ops smoke` 성공(`job-smoke-l2msx6d`, 14:57:17\~15:02:46). App Gateway가 멈춰 있어 smoke가 다시 시작했고, 콘솔 로그인 관문도 통과했습니다.
-- **SRE Agent 일일 점검 프롬프트(`alert-rules-integrity` 추가)는 반영하지 못했습니다:**
+- **SRE Agent 일일 점검 프롬프트(`alert-rules-integrity` 추가)는 배포 때 반영하지 못했고, 후속으로 반영했습니다:**
   - 14:55 `ops sre up`이 `OperationConflict`("Agent 'sre-amalend' is stopped")로 실패했습니다. 에이전트 설정은 바뀌지 않았습니다.
   - 시작(`POST .../start`)도 "monthly agent unit limit has been exceeded (771.49/500)"로 거부됐습니다. 이번 달 사용량이 월 상한 500 AAU를 넘어 서비스가 에이전트를 자동으로 멈춘 상태입니다. 상한은 칼같이 끊기지 않아 실제 사용량은 상한의 약 1.5배였습니다.
-  - 상한을 올리지 않고 그대로 두었습니다. 다음 달 사용량이 초기화된 뒤 `python -m ops sre up`으로 반영하거나, 면제가 끝나기 전 `ops sre down`을 검토합니다([운영](operate.md#azure-sre-agent선택)).
+  - 처음에는 상한을 올리지 않고 그대로 두었습니다.
+  - **후속(15:21\~15:27):** 사용자 요청으로 다음 순서로 반영했습니다.
+    1. 상한을 900으로 잠시 올리고(ARM PATCH) 에이전트를 시작했습니다.
+    2. Bicep은 12-04 이후 바뀌지 않았으므로 `sre up` 전체 대신 `sre_agent.apply_automations`만 돌렸습니다. 인시던트 플랫폼, `alert-investigator`, `amalend-ops-alerts`, `daily-health-check`를 적용했습니다.
+    3. 라이브 예약 작업 프롬프트에 `alert-rules-integrity`가 들어간 것을 확인했습니다(`0 0 * * *`). `ops sre check`는 9항목 모두 OK였습니다.
+    4. 에이전트를 다시 중지(`Stopped`)하고 상한을 500으로 되돌렸습니다. 중지 직후에는 provisioning 중이라 PATCH가 `OperationConflict`였고, 30초 뒤 다시 시도해 성공했습니다.
+  - 끝 상태는 적용 전과 같습니다(`Stopped`, 상한 500). 다음 달 사용량이 초기화되기 전에는 상한 때문에 다시 시작할 수 없습니다. 면제가 끝나기 전 `ops sre down`을 검토합니다([운영](operate.md#azure-sre-agent선택)).
 - **라이브 확인(15:05\~15:08):**
   1. 동의 만료로 끝난 `app-20261225-42f777`: 상세 헤더와 상태 이력이 **만료 종료**입니다(배포 전에는 철회 종료).
   2. 목록: `42f777`은 만료 종료, 만료가 아닌 철회 건 `app-20261224-92e11b`·`app-20261224-624fd5`는 그대로 철회 종료입니다.
