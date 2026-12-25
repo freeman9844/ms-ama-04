@@ -284,6 +284,23 @@ def test_business_case_pilot_budget_matches_calculator():
         assert f"${v:,.0f}" in pilot
     assert "기간 구성" in pilot
 
+
+def test_lead_time_path_formula_notes_stable_exception():
+    docs = [ROOT / "README.md", *(ROOT / "docs").glob("*.md")]
+    for p in docs:
+        for line in p.read_text(encoding="utf-8").splitlines():
+            if "셀러 12 ×" in line or "12 usd-v2 sellers ×" in line or "셀러 12명 ×" in line:
+                assert "stable은 0일만" in line or "stable only at day 0" in line, p.name
+
+
+def test_credit_cost_per_loan_states_balance_basis():
+    from opsmetrics.loan_pnl import BASE, loan_pnl
+    text = (ROOT / "docs" / "business-case.md").read_text(encoding="utf-8")
+    row = next(l for l in text.splitlines() if l.startswith("| 신용비용 100bp의 가치"))
+    assert "$60" in row and "평균 잔액" in row
+    assert f"약 ${round(loan_pnl(**BASE)['avg_balance'] * 0.01)}" in row
+    assert "재현할 수 없" in text.split("판정은 5/21쌍", 1)[1].split("\n", 1)[0]
+
 def test_threat_model_d3_names_every_waf_exclusion():
     bicep = (ROOT / "infra" / "modules" / "appgw.bicep").read_text(encoding="utf-8")
     block = bicep.split("var chatTextExclusion", 1)[1].split("\n]\n", 1)[0]
