@@ -130,7 +130,7 @@ Service Bus(`workerBusGrants`), Monitoring Metrics Publisher, AcrPull, 워커가
   - `ops resume`: 468초.
   - 403: 경보 쿼리는 prune 뒤 약 6.4시간 0행이었다.
 
-  24시간 뒤 재조회는 아직이다([배포 기록](../runbook/deploy-history.md#2026-12-24-워커-데이터-평면-권한-분리pr-170-b702043e), [후속 검증](../runbook/deploy-history.md#2026-12-24-rbac-분리-후속-보강-라이브-검증pr-172-2c53c07b), [한계](../limitations.md#인증접근)).
+  2026-12-25 24시간 재조회에서도 워커 주체 403은 0건이었다([재조회](../runbook/deploy-history.md#2026-12-25-워커-데이터-평면-403-24시간-재조회), [배포 기록](../runbook/deploy-history.md#2026-12-24-워커-데이터-평면-권한-분리pr-170-b702043e), [후속 검증](../runbook/deploy-history.md#2026-12-24-rbac-분리-후속-보강-라이브-검증pr-172-2c53c07b), [한계](../limitations.md#인증접근)).
 
 ## 재검토 조건
 - KEDA 목표가 4를 넘는 부하에서 R21 상한(동시 8)의 429·SLO2를 직접 측정했을 때, 또는 `gw-analyst` TPM을 올릴 때.
