@@ -269,3 +269,17 @@ def test_threat_model_d3_names_every_waf_exclusion():
     for token in ids + groups:
         assert token in row, token
     assert "오탐 조정을 하지 않았다" not in row
+
+def test_failure_domains_list_non_zone_redundant_platforms():
+    modules = ROOT / "infra" / "modules"
+    arch = _text(ROOT / "docs" / "architecture.md")
+    section = arch.split("## 장애 도메인", 1)[1].split("\n## ", 1)[0]
+    rows = {l.split("|")[1].strip(): l for l in section.splitlines() if l.startswith("| ")}
+    expected = {
+        "Container Apps 환경": ("aca-env.bicep", "zoneRedundant: false"),
+        "Cosmos DB": ("cosmos.bicep", "isZoneRedundant: false"),
+    }
+    for label, (bicep, marker) in expected.items():
+        if marker in (modules / bicep).read_text(encoding="utf-8"):
+            assert label in rows, label
+            assert f"infra/modules/{bicep}" in rows[label], label
