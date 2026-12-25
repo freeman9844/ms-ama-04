@@ -283,3 +283,9 @@ def test_failure_domains_list_non_zone_redundant_platforms():
         if marker in (modules / bicep).read_text(encoding="utf-8"):
             assert label in rows, label
             assert f"infra/modules/{bicep}" in rows[label], label
+
+def test_cost_model_declares_one_baseline_matching_summary():
+    text = _text(ROOT / "docs" / "cost-model.md")
+    declared = re.findall(r"비용 기준값은 [^\n$]*?\(\$(\d+\.\d+)\)", text)
+    summary = re.search(r"^\| 건당 AI 비용 \| \*\*\$(\d+\.\d+)\*\*", text, re.M).group(1)
+    assert declared == [summary]
