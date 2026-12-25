@@ -289,3 +289,10 @@ def test_cost_model_declares_one_baseline_matching_summary():
     declared = re.findall(r"비용 기준값은 [^\n$]*?\(\$(\d+\.\d+)\)", text)
     summary = re.search(r"^\| 건당 AI 비용 \| \*\*\$(\d+\.\d+)\*\*", text, re.M).group(1)
     assert declared == [summary]
+
+def test_readme_fact_sources_are_repo_paths():
+    readme = _text(ROOT / "README.md")
+    mentions = re.findall(r"`([^`\s]*(?:spec\.md|facts\.json))`", readme)
+    assert mentions
+    for m in mentions:
+        assert "/" in m and (ROOT / m).is_file(), m
