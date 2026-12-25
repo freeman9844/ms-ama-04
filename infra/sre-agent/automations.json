@@ -38,7 +38,7 @@
         "name": "daily-health-check",
         "description": "매일 본 환경({targetResourceGroup}) 상태 요약",
         "cronExpression": "0 0 * * *",
-        "agentPrompt": "지난 24시간 동안 {targetResourceGroup}의 상태를 한국어로 요약하세요. (1) 발생한 Azure Monitor 경보(alert-agent-step-failure, alert-policy-circuit-open, alert-gateway-throttle, alert-runtime-exceptions, alert-sb-deadletter)와 그 원인, (2) App Insights 예외 상위 5개와 건수, (3) 오케스트레이터 런타임(AppRoleName이 wk-로 시작하거나 job-wake) 예외·의존성 실패 건수와 Service Bus DLQ 수, (4) AI 게이트웨이(AppRoleName이 apim-으로 시작) 429 비율, (5) 조치가 필요한 항목. 읽기 전용으로 조사하고 리소스를 바꾸지 마세요.",
+        "agentPrompt": "지난 24시간 동안 {targetResourceGroup}의 상태를 한국어로 요약하세요. (1) 발생한 Azure Monitor 경보(alert-agent-step-failure, alert-policy-circuit-open, alert-rules-integrity, alert-gateway-throttle, alert-runtime-exceptions, alert-sb-deadletter)와 그 원인, (2) App Insights 예외 상위 5개와 건수, (3) 오케스트레이터 런타임(AppRoleName이 wk-로 시작하거나 job-wake) 예외·의존성 실패 건수와 Service Bus DLQ 수, (4) AI 게이트웨이(AppRoleName이 apim-으로 시작) 429 비율, (5) 조치가 필요한 항목. 읽기 전용으로 조사하고 리소스를 바꾸지 마세요.",
         "agent": "",
         "agentMode": "Review",
         "isEnabled": true
