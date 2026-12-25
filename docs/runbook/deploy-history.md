@@ -2115,3 +2115,21 @@ python -m ops smoke
 - **Foundry 403 11건:** 모두 `Microsoft Defender for Cloud for AI`(objectId `ad118cdd-67a0-4089-8dbe-b4416c7062d4`)의 `Projects_Wildcard_Get`입니다. 2026-12-24에 확인한 것과 같은 주체이고 2026-12-10부터 매일 반복돼 권한 분리와 무관합니다.
 - **경보:** `alert-worker-data-403`은 사용 상태(Sev2)이고, Resource Graph `alertsmanagementresources`에 발생 기록이 없습니다.
 - **결론:** 매트릭스에서 빠진 칸의 신호는 없습니다. Service Bus·Sandbox 거부는 이 집계 범위 밖입니다([한계](../limitations.md#인증접근)).
+
+## 2026-12-25 라이브 시나리오 3건 점검(신청\~사후 26주)
+
+시각은 KST입니다. 사용자 요청으로 대출 신청부터 사후 재생까지 라이브 콘솔에서 HTTP로 끝까지 돌렸습니다(16:59\~17:08). 코드와 리소스는 바꾸지 않았습니다. 사후 재생은 26주입니다(`src/agents/monitoring.py` `WEEKS = 26`).
+
+- **준비:** App Gateway `agw-amalend`를 시작하고, 데모 계정으로 로그인한 스크립트가 고객 `/apply`에 $3,000·6개월 신청을 넣었습니다. `awaiting_officer`에서 심사역 승인을 보내고, 대출이 생기면 재생 버튼을 한 번 눌렀습니다. 세 건을 동시에 진행했습니다.
+- **신청 흐름:** 세 건 모두 `received` → `consent_granted` → `underwritten` → `awaiting_officer` → 승인(202) → `approved`였습니다. 접수부터 심사역 대기까지 약 3\~4.5분입니다.
+- **사후 26주:**
+
+    | 셀러(시나리오) | 신청 ID | 결과 |
+    |---|---|---|
+    | snackbox-22(ADVANCE_AFTER_LOAN) | `app-20261225-087d67` | 3주차 승인 근거(S003 정산 대사율) 붕괴 Medium 경보, 26주 완료, 6/6 상환 |
+    | gearstore-06(SETTLEMENT_HOLD) | `app-20261225-ddc11b` | 3주차 정산 보류 Medium 경보, 7주차 보류금 일괄 지급, 9주차 해소, 26주 완료, 6/6 상환 |
+    | petcare-16(MISSED_DEBIT) | `app-20261225-0b6eea` | 1회차 미납 → 추심 에이전트 제안(`rc-rp-ef9e3f03c4-i1`) → 정책 점검 모두 Pass(연락 시간 17:03, 7일 1회) → `Sent by agent (auto, pre-approved script)`, 전달 결과 Sent. 이후 상환해 6/6 |
+
+- **에이전트 fallback 2회:** snackbox 7주차와 gearstore 4주차는 조기경보 에이전트 대신 규칙 단계(`fallback_alert`, 화면 "Agent unavailable · rule stage")로 처리됐습니다. 같은 시각(08:05:43 UTC) APIM `gw-early-warning` 제품(150K TPM)이 `OpenAITokenLimitExceeded` 429를 2건 돌려줬습니다. 재생 3건을 동시에 돌려 토큰 한도를 넘긴 것이고, 경보 단계는 규칙으로 유지됐습니다. 데모처럼 재생을 한 건씩 돌리면 이 한도에 닿을 가능성이 낮습니다.
+- **그 밖:** 같은 구간 App Insights 경고 이상은 위 429 2건뿐이고, Service Bus 큐 9개는 active 0, DLQ 0입니다.
+- **끝 상태:** App Gateway `agw-amalend`는 17:10에 다시 정지(`Stopped`)했습니다.
