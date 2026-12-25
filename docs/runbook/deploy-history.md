@@ -1932,7 +1932,7 @@ python -m ops smoke
 
   - Foundry 403 2건(07:38, 07:45)은 `Microsoft Defender for Cloud for AI`(appId `1efb1569-5fd6-4938-8b8d-9f3aa07c658d`, objectId `ad118cdd-67a0-4089-8dbe-b4416c7062d4`, Azure 역할 할당 없음)의 `GET /api/projects/proj-lending/indexes`입니다. 정리 전(07:13)에도 났고 2026-12-10부터 매일(UTC 기준 7~18건) 반복돼 이번 변경과 무관합니다.
   - 스로틀링 429는 APIM 5건, Foundry 4건이었습니다(RBAC 무관).
-  - 24시간 뒤 재조회는 아직 하지 않았습니다(관문이 아닌 관찰).
+  - 24시간 뒤 재조회(2026-12-25)에서도 워커 주체 403은 0건이었습니다([재조회](#2026-12-25-워커-데이터-평면-403-24시간-재조회)).
 - **끝 상태:** 창 닫힘. App Gateway `agw-amalend`는 시나리오 뒤 다시 정지했습니다(`Stopped`).
 
 ## 2026-12-24 RBAC 분리 후속 보강 라이브 검증(PR #172, `2c53c07b`)
@@ -2003,7 +2003,7 @@ python -m ops smoke
 
   - 최근 1일 `rg-amalend` 발생 경보는 0건입니다.
   - APIM 게이트웨이 로그에 401·403은 없고, decision API는 200 4건이었습니다.
-  - 24시간 재조회(2026-12-25 07:37 이후)는 아직 하지 않았습니다.
+  - 24시간 재조회(2026-12-25)에서도 워커 주체 403은 0건이었습니다([재조회](#2026-12-25-워커-데이터-평면-403-24시간-재조회)).
 - **정리:**
   - `1554df`는 심사역 대기였습니다. job-smoke 명령을 재정의해 실행했습니다(`job-smoke-zvtck12`, 13:51:33, Succeeded). journey 큐에 `ops-cleanup` 거절을 넣었고 Declined가 됐습니다.
   - `92e11b`는 이미 Closed (revoked)라 건드리지 않았습니다.
@@ -2096,3 +2096,22 @@ python -m ops smoke
 - **끝 상태:**
   - 창 닫힘: ACR `publicNetworkAccess` Disabled
   - App Gateway `agw-amalend`: 15:10에 정지 요청
+
+## 2026-12-25 워커 데이터 평면 403 24시간 재조회
+
+시각은 KST입니다. 2026-12-24 07:37 prune([권한 분리](#2026-12-24-워커-데이터-평면-권한-분리pr-170-b702043e)) 뒤 24시간 동안 워커 관리 ID의 데이터 평면 403을 다시 셌습니다(관문이 아닌 관찰). 리소스는 바꾸지 않았습니다.
+
+- **방법:** `log-amalend`에서 경보 `alert-worker-data-403`과 같은 네 원천(`CDBDataPlaneRequests`, `AZKVAuditLogs`, `StorageBlobLogs`, Foundry `RequestResponse`)을 전체 요청과 함께 셌습니다. 워커 주체는 경보 규칙에 들어 있는 6개 ID입니다. 경보와 달리 Blob 읽기 403도 셌습니다.
+- **24시간 창(2026-12-24 07:37\~2026-12-25 07:37):**
+
+    | 대상 | 요청 | 403 | 워커 주체 403 | 비고 |
+    |---|---|---|---|---|
+    | Cosmos | 41,985 | 0 | 0 | |
+    | Key Vault | 157 | 0 | 0 | 401 48건은 정상 인증 challenge |
+    | Blob | 351 | 0 | 0 | 읽기 포함 |
+    | Foundry | 2,748 | 10 | 0 | 429 6건 |
+
+- **그 뒤(2026-12-25 07:37\~16:10):** Cosmos 11,630건, Key Vault 44건(401 15건), Blob 64건, Foundry 251건 가운데 403은 Foundry 1건이고 워커 주체 403은 0건입니다. 이 구간에는 가드레일 2단계·PR #185 배포와 `ops smoke`가 들어 있습니다.
+- **Foundry 403 11건:** 모두 `Microsoft Defender for Cloud for AI`(objectId `ad118cdd-67a0-4089-8dbe-b4416c7062d4`)의 `Projects_Wildcard_Get`입니다. 2026-12-24에 확인한 것과 같은 주체이고 2026-12-10부터 매일 반복돼 권한 분리와 무관합니다.
+- **경보:** `alert-worker-data-403`은 사용 상태(Sev2)이고, Resource Graph `alertsmanagementresources`에 발생 기록이 없습니다.
+- **결론:** 매트릭스에서 빠진 칸의 신호는 없습니다. Service Bus·Sandbox 거부는 이 집계 범위 밖입니다([한계](../limitations.md#인증접근)).
