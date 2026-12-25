@@ -2045,3 +2045,27 @@ python -m ops smoke
   - 창 닫힘: ACR `publicNetworkAccess` Disabled
   - App Gateway `agw-amalend`: 01:06\~01:08에 정지(`Stopped`)
   - 검증용 신청 두 건(`503d8a` 승인, `42f777` 동의 만료 종료)은 그대로 두었습니다.
+
+## 2026-12-25 가드레일 보강 2단계 배포(PR #181, `4e764d02`)
+
+시각은 KST입니다. 다음 네 가지를 라이브에 반영했습니다([plan](../superpowers/plans/2026-12-25-guardrail-hardening-stage2.md)).
+- 송신이 끝나지 않은 단계 메시지 재송신(redispatch)
+- 규정 해설 발췌를 WORM manifest와 해시로 대조(manifest를 못 읽은 버전은 해설을 숨김, `MANUAL_MANIFEST_CONTAINER_URL`)
+- 심사 도우미 자유 질문의 이메일·전화번호·계좌형 숫자 마스킹(`mask_free_text`)
+- Foundry 에이전트 스토리지 Blob 권한 서술 정정(주석·위협 모델)
+
+- **배포:**
+  - 11:37 `ops window open --acr` 뒤 `ops deploy runtime`(`runtime:20261225023707`). 워커 5개와 `job-wake`가 새 이미지입니다.
+  - 11:42 `ops deploy eval`(`eval:20261225024217`).
+  - `ops rules manual usd-v1`(문서 42건), `ops rules manual usd-v2`(문서 63건). 두 버전 모두 manifest revision 1을 게시했습니다.
+  - 11:47 `ops deploy console --provision`(provision 5분 20초, `console:20261225024750`). 콘솔 env에 `MANUAL_MANIFEST_CONTAINER_URL`이 들어갔습니다.
+  - `ops rules status`의 drift는 `[]`입니다.
+  - `ops window close` 뒤 `ops smoke` 성공(`job-smoke-ya30gez`, 11:57\~12:09). App Gateway가 멈춰 있어 smoke가 다시 시작했습니다.
+- **라이브 확인(12:10\~12:13):**
+  1. 신청 `app-20261224-ee7f20`(R107·R109 해당)에서 "checks" 칩: 200, 답 끝에 `Policy manual: R002`, `R107`, `R109` 해설 세 줄이 붙었습니다. manifest 대조를 통과한 발췌만 보입니다.
+  2. 같은 신청에 합성 이메일·전화번호·카드번호를 넣은 자유 질문: 200(약 19초). 답에는 질문의 개인정보가 나오지 않았습니다.
+  3. App Insights 15분 창: `manual_retrieval` 1건, `manual_manifest_unavailable`·`manual_manifest_mismatch`는 0건입니다.
+  - 참고: `app-20261225-503d8a`는 걸린 규칙이 없어 칩에 해설이 붙지 않습니다(정상).
+- **끝 상태:**
+  - 창 닫힘: ACR `publicNetworkAccess` Disabled
+  - App Gateway `agw-amalend`: 12:15쯤 정지(`Stopped`)
