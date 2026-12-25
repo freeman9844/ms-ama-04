@@ -358,6 +358,7 @@ class MemoryApplications:
     def list_recent(self, limit: int) -> list[dict[str, Any]]:
         rows = [{"id": d["id"], "applicant_id": d["applicant_id"], "status": d["status"],
                  **{k: d[k] for k in ("requested_amount_cents", "currency") if k in d}, "updated_at": d["updated_at"],
+                 "withdrawal": {"reason": (d.get("withdrawal") or {}).get("reason")},
                  "recommendation": opinion_state(d.get("assessment"))} for d in self.docs.values()
                 if in_portfolio(d) and not d["id"].startswith("smoke-") and d.get("source") not in ("load", "fault")]
         return sorted(rows, key=lambda r: r["updated_at"], reverse=True)[:limit]

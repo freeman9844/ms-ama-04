@@ -89,6 +89,12 @@ def test_automations_fill_target_group():
     assert "rg-other" in task["agentPrompt"] and "{targetResourceGroup}" not in json.dumps(spec)
 
 
+def test_daily_prompt_covers_every_log_alert():
+    prompt = sre_agent.load_automations(sre_agent.ROOT, "rg-x")["scheduledTasks"][0]["properties"]["agentPrompt"]
+    alerts = json.loads((sre_agent.ROOT / "src" / "shared" / "ops_alerts.json").read_text(encoding="utf-8"))
+    assert [a["name"] for a in alerts if a["name"] not in prompt] == []
+
+
 def test_down_requires_sre_group_confirmation(fake_runner):
     runner = fake_runner(ENV)
     with pytest.raises(OpsError, match="rg-amalend-sre"):

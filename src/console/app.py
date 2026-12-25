@@ -119,7 +119,8 @@ from console.route_context import (
     state_tag as state_tag,
     watch_url as watch_url,
 )
-from console.statuses import STATUS_LABELS
+from console.statuses import STATUS_LABELS as STATUS_LABELS
+from console.statuses import status_labels_for
 from console.system_service import SystemHealth
 from console.system_view import flow_view, thresholds
 from console.translate import MachineTranslation, PageTexts, mt_filters, page_scope, validate_texts
@@ -183,7 +184,7 @@ def _templates() -> Environment:
     env.filters["usd_seller"] = lambda s: USD_SELLERS[s].business_name if s in USD_SELLERS else s
     env.filters["channel"] = lambda s: USD_CHANNEL_NAMES.get(s, s)
     env.filters["kst"] = _kst
-    env.filters["status_label"] = lambda s: i18n.label(STATUS_LABELS, s)
+    env.filters["status_label"] = lambda s, withdrawal=None: i18n.label(status_labels_for(withdrawal), s)
     env.filters["path"] = lambda s: quote(str(s), safe="")
     env.filters["monitoring_label"] = lambda s: i18n.label(MONITORING_LABELS, s, "Not started")
     env.filters["severity_label"] = lambda s: i18n.label(SEVERITY_LABELS, s)

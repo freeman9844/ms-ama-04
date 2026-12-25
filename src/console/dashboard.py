@@ -13,7 +13,7 @@ from console import charts, i18n
 from console.i18n import _
 from console.monitoring import CONTACT_STATUS_LABELS, PROPOSAL_LABELS, SEVERITY_LABELS, TRIGGER_LABELS
 from console.ops import segment_value
-from console.statuses import FLAG_LABELS, STATUS_LABELS, TERMINAL
+from console.statuses import FLAG_LABELS, STATUS_LABELS, TERMINAL, status_labels_for
 from console.watch_chart import watch_chart
 from opsmetrics.labels import STEP_LABELS
 from shared.contracts import MKT_FEATURES
@@ -182,7 +182,7 @@ def journey_steps(doc: Mapping[str, Any]) -> list[dict[str, Any]]:
         at = first_at.get(i)
         label = _(label)
         if fail_at is not None and i == fail_at:
-            state, label, at = "failed", i18n.label(STATUS_LABELS, status), closed_at
+            state, label, at = "failed", i18n.label(status_labels_for(doc.get("withdrawal")), status), closed_at
         elif fail_at is not None and i > fail_at:
             state = "todo"
         elif i < last or (i == last and finished):

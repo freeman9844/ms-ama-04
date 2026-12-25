@@ -843,6 +843,27 @@ def test_detail_labels_expiry_withdrawal_as_consent_expired(env, make_usd_doc):
     assert "<dt>동의 만료</dt><dd>c-1 · system · 2026-11-08 09:00</dd>" in page
 
 
+@pytest.mark.parametrize("withdrawal, label", [
+    ({"reason": "consent_expired"}, "만료 종료"),
+    ({"reason": "consent_purpose_ended"}, "목적 종료"),
+    ({"reason": "consent_missing"}, "무동의 종료"),
+    ({"reason": "consent_revoked"}, "철회 종료"),
+    ({"reason": "unknown_reason"}, "철회 종료"),
+    (None, "철회 종료"),
+])
+def test_withdrawn_status_label_follows_withdrawal_reason(env, make_usd_doc, withdrawal, label):
+    client, _ = env
+    doc = make_usd_doc(status="withdrawn")
+    doc["timeline"].append({"status": "withdrawn", "at": "2026-11-08T00:00:00Z"})
+    if withdrawal:
+        doc["withdrawal"] = {"consent_id": "c-1", "requested_by": "system", "at": "2026-11-08T00:00:00Z", **withdrawal}
+    client.app.state.deps.store.docs["app-1"] = doc
+    span = f'<span class="status s-withdrawn">{label}</span>'
+    detail = client.get("/applications/app-1", headers=OFFICER).text
+    assert f"app-1 {span}" in detail and f"<li>{span} 2026-11-08 09:00</li>" in detail
+    assert f"<td>{span}</td>" in client.get("/applications/rows", headers=OFFICER).text
+
+
 @pytest.mark.parametrize("configured", [True, False])
 def test_main_exports_otel_only_when_monitor_is_on(monkeypatch, configured):
     import importlib

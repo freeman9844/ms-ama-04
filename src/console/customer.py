@@ -72,7 +72,17 @@ def customer_status(doc: dict[str, Any] | None) -> CustomerStatus:
         return CustomerStatus(_("Under review"), "pending", _("We are reviewing your application with the data you provided."), True, 1)
     step = _interrupted_step(doc)
     if status == "withdrawn":
-        return CustomerStatus(_("Closed: consent revoked"), "bad", _("The review has ended because your consent to data use was revoked."), False, step, stopped=True)
+        withdrawal = doc.get("withdrawal")
+        reason = withdrawal.get("reason") if isinstance(withdrawal, dict) else None
+        if reason == "consent_expired":
+            title, text = _("Closed: consent expired"), _("The review has ended because your consent to data use expired.")
+        elif reason == "consent_purpose_ended":
+            title, text = _("Closed: consent purpose ended"), _("The review has ended because the purpose of your consent to data use has ended.")
+        elif reason == "consent_missing":
+            title, text = _("Closed: consent not found"), _("The review has ended because we could not confirm your consent to data use.")
+        else:
+            title, text = _("Closed: consent revoked"), _("The review has ended because your consent to data use was revoked.")
+        return CustomerStatus(title, "bad", text, False, step, stopped=True)
     return CustomerStatus(_("Closed"), "bad", _("Processing of your application has ended. Please contact customer service for details."), False, step, stopped=True)
 
 

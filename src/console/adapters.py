@@ -47,7 +47,7 @@ LOAN_SCOPE = portfolio_sql(cents="amount_cents")
 REAL_ONLY = "NOT STARTSWITH(c.id, 'smoke-') AND (NOT IS_STRING(c.source) OR c.source NOT IN ('load', 'fault'))"
 _LIST_QUERY = (
     "SELECT TOP @limit c.id, c.applicant_id, c.status, c.product_version, c.currency, c.language, "
-    "c.requested_amount_cents, c.updated_at, c.source, "
+    "c.requested_amount_cents, c.updated_at, c.source, {\"reason\": c.withdrawal.reason} AS withdrawal, "
     f"{_OPINION} FROM c "
     f"WHERE {{scope}} AND {REAL_ONLY} "
     "ORDER BY c.updated_at DESC"
