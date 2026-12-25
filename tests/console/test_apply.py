@@ -199,6 +199,19 @@ def test_status_mapping_hides_internal_evidence(env, status, label, refresh):
         assert internal not in html
 
 
+@pytest.mark.parametrize(("reason", "label", "message"), [
+    ("consent_expired", "동의 만료로 종료", "데이터 이용 동의 기간이 끝나 심사를 마쳤습니다."),
+    ("consent_purpose_ended", "동의 목적 종료로 종료", "데이터 이용 동의의 목적이 끝나 심사를 마쳤습니다."),
+    ("consent_missing", "동의 확인 불가로 종료", "데이터 이용 동의를 확인할 수 없어 심사를 마쳤습니다."),
+    ("consent_revoked", "동의 철회로 종료", "데이터 이용 동의가 철회되어 심사를 마쳤습니다."),
+])
+def test_withdrawn_status_tells_customer_the_withdrawal_reason(env, reason, label, message):
+    client, store, _ = env
+    store.docs["app-cust"].update(status="withdrawn", withdrawal={"reason": reason})
+    html = client.get("/apply/app-cust", headers=CUSTOMER).text
+    assert f">{label}</p>" in html and message in html
+
+
 def test_approved_status_shows_officer_amount(env):
     client, store, _ = env
     store.docs["app-cust"].update(status="approved", officer_decision={"decision": "approve", "amount_cents": 600_000})
