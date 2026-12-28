@@ -23,7 +23,7 @@
 |---|---|---|---|
 | `alert-gateway-throttle` | 1시간 APIM 요청 1,381건 중 313건 429(22.7%), 모두 `OpenAITokenLimitExceeded`, 백엔드 429 0건. `gw-analyst` 174·`gw-early-warning` 139. 부하 실행 `load-20261228143553`과 겹침. 14:20 정책 재배포의 기여는 이전 값을 못 구해 미확인 | R21 혼합 부하에서 신청 48건과 재생 10건이 제품별 TPM 한도를 넘음([deploy-history](../../../docs/runbook/deploy-history.md#2026-12-28-r21-혼합-부하와-7일-고정비-재측정)). 14:20 재배포는 B 방식 권한 수정이라 TPM 값은 안 바뀜 | 맞음(남은 의심은 근거 부족을 정직하게 표시) |
 | `alert-agent-step-failure` | 98건 중 `assess` 실패 2건(2.04%), 한 건은 Foundry 429 2건과 같은 흐름, 다른 한 건 원인 미확인, 두 건 모두 뒤에 `assess=ok` | 같은 부하의 `review_not_passed` 2건(검토 미통과 뒤 재시도로 심사역 도달, 48/48) | 맞음(둘째 원인은 검토 미통과인데 429 쪽으로만 찾음) |
-| `alert-sb-deadletter` | `flow.updated/early-warning` DLQ 1건, 13:22 설정 변경에서 `ReceiveDisabled`·TTL `PT20S` 확인, `wk-monitoring` 수신 비활성 오류 58행 → TTL 만료 의심. `DeadLetterReason`은 비공개 네트워크라 못 읽음, 지우지 말고 peek하라고 권고 | Task 5 유실 실험에서 일부러 만든 TTL 만료 1건 | 맞음 |
+| `alert-sb-deadletter` | `flow.updated/early-warning` DLQ 1건, 13:22 설정 변경에서 `ReceiveDisabled`·TTL `PT20S` 확인, `wk-monitoring` 수신 비활성 오류 58행 → TTL 만료 의심. `DeadLetterReason`은 비공개 네트워크라 못 읽음, 지우지 말고 peek하라고 권고 | Task 5 유실 실험에서 일부러 만든 TTL 만료 1건(17:06 UTC VNet 안 peek로 `TTLExpiredException`·전달 0회 확인 뒤 삭제, [배포 기록](../../../docs/runbook/deploy-history.md#2026-12-28-추심-메시지-유실-복구-배포와-dlq-정리)) | 맞음 |
 | `alert-worker-data-403` | 경보 스레드는 규칙 확인에서 멈춤. 같은 시각 health check가 Cosmos DB `Update` 403 29건을 찾아 "해당 워커 쓰기 권한 조사" 권고 | job-wake의 `loans` 쓰기 403 29회(B 방식으로 수정) | health check가 맞게 짚음 |
 
 health check는 지난 24시간 APIM 3,096건 중 429 351건(11.3%), App Insights 예외 354건(`OpenAITokenLimitExceeded` 351·`ClientConnectionFailure` 2·`httpx.ReadTimeout` 1), `wk-*`·`job-wake` 런타임 예외 0건을 보고했습니다. 우리 보고서의 Foundry 429(76건)는 워커 `AppDependencies` 기준이고 에이전트 수치는 APIM 요청 기준이라 다릅니다.
