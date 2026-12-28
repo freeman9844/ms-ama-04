@@ -20,10 +20,10 @@ slides:
       - {value: "4 data sources", label: "Bank·tax + consented market·PG", desc: "Read only within consent scope, deleted when consent ends"}
       - {value: "~2.7 min", label: "Automated underwriting p95", desc: "From intake to officer queue — about 2 weeks today"}
       - {value: "9", label: "Foundry agents", desc: "AI classifies, opines, alerts · code decides · officer makes the decision"}
-      - {value: "38", label: "Bicep files", desc: "Installed as-is in the lender's subscription — data and decisions stay inside"}
+      - {value: "39", label: "Bicep files", desc: "Installs in the lender's subscription — storage and decisions stay inside"}
     bottom: "AMALend · AMA Capstone · December 2026"
     notes: |
-      Hello, I'm here to introduce AMALend. There are sellers on online marketplaces who sell every day and get settled every week. Most have no financial statements and thin bank histories, so they struggle to get a loan. AMALend is an agentic underwriting platform that helps lenders lend to exactly these sellers with confidence. It installs inside the lender's Azure subscription, so data and decisions never leave the institution. Today's numbers come from synthetic seller scenarios in our validation environment. I'll walk through the problem and the solution, the screens that actually run, and then the technical and business value. I'll take questions at the end.
+      Hello, I'm here to introduce AMALend. There are sellers on online marketplaces who sell every day and get settled every week. Most have no financial statements and thin bank histories, so they struggle to get a loan. AMALend is an agentic underwriting platform that helps lenders lend to exactly these sellers with confidence. It installs inside the lender's Azure subscription, so data storage and decisions stay inside the institution. Today's numbers come from synthetic seller scenarios in our validation environment. I'll walk through the problem and the solution, the screens that actually run, and then the technical and business value. I'll take questions at the end.
 
   - id: summary
     kind: content
@@ -61,7 +61,7 @@ slides:
           - {value: "4 data sources", label: "Bank·tax + consented market·PG"}
           - {value: "~2.7 min", label: "Automated underwriting p95"}
           - {value: "9", label: "Foundry agents"}
-          - {value: "38", label: "Bicep files"}
+          - {value: "39", label: "Bicep files"}
     notes: |
       Here's today's talk on one slide. The top three boxes are the thesis. Bank and tax records alone can't tell whether a marketplace seller is really selling well, and careful manual review of small loans fails on cost and time. So within the seller's consent scope, we combine four sources, including marketplace and PG data. Agents handle classification and opinions, code decides, and the officer makes the decision. Today's ask: join a shadow-mode pilot as a partner financial institution.
 
@@ -322,7 +322,7 @@ slides:
     notes: |
       First, how underwriting changes with AMALend. In one sentence, agents and code take the repetitive work, and people keep the decisions and exception checks.
 
-      Down the table: today the seller submits documents and the officer gathers the data, but in AMALend code collects the four consented scopes. Reconciling the settlement ledger with account deposits and classifying transaction memos are automatic too, so people only review flagged mismatches and unclassified transactions. The policy ruleset the lender versions makes the policy decision, the analyst agent writes a credit memo with evidence IDs, and an independent reviewer verifies it. The officer reviews three or fewer check items and approves or declines. There's no auto-approval. After disbursement, the system raises alerts and collections proposals, and people approve collections and repayment adjustments.
+      Down the table: today the seller submits documents and the officer gathers the data, but in AMALend code collects the four consented scopes. Reconciling the settlement ledger with account deposits and classifying transaction memos are automatic too, so people only review flagged mismatches and unclassified transactions. The policy ruleset the lender versions makes the policy decision, the analyst agent writes a credit memo with evidence IDs, and an independent reviewer verifies it. The officer reviews three or fewer check items and approves or declines. There's no auto-approval. After disbursement, the system sends alerts and notices, and people approve collections and repayment changes outside a preset scope.
 
       So even as underwriting that took about two weeks drops to about 2.7 minutes at p95 in the automated stretch, decision authority and accountability stay with the lender. And sellers get underwritten with consent instead of paperwork. Now let's see the principles we used to hard-code this boundary.
 
@@ -612,7 +612,7 @@ slides:
       right:
         - type: screen
           file: console-tab-policy.png
-          caption: "Policy decision · Cash flow only vs. with settlement and marketplace data"
+          caption: "Bank and tax records only vs. with settlement and marketplace data"
         - type: tiles
           h: 72
           items:
@@ -752,7 +752,7 @@ slides:
     kind: content
     act: 3
     section: "Post-loan monitoring screen"
-    title: "After the loan, staged alerts spot risk first, and people approve the actions"
+    title: "After the loan, staged alerts spot risk first, and automatic actions have a fixed scope"
     lead: "Three steps: alert → notice → human approval — a false alarm doesn't immediately become a customer penalty"
     body:
       left:
@@ -765,7 +765,7 @@ slides:
           items:
             - {text: "① Alert · fires when the stage rises", role: ai}
             - {text: "② Notice · low balance → reschedule or split", role: code}
-            - {text: "③ Human approval · collection, restructure", role: human}
+            - {text: "③ Human approval · other actions", role: human}
         - type: box
           title: "What the screen shows"
           items:
@@ -778,7 +778,7 @@ slides:
           title: "Controls"
           items:
             - "LLM moves the rule stage ±1 only; rule value if the check fails"
-            - "Notices: balance warning → due-date move or split; no recall or limit cut"
+            - "Due-date move or split is automatic only if pre-consented; no recall or limit cut"
             - "Auto-collect only a low-risk first delinquency; otherwise officer approval"
         - type: tiles
           h: 72
@@ -787,9 +787,9 @@ slides:
             - {value: "14/26 wks", label: "Weeks replayed"}
             - {value: "High 1", label: "Open since week 4"}
             - {value: "Medium 1", label: "Open alongside"}
-    value: "Alert fast, act carefully — model discretion is capped at one stage, and people approve actions that affect customers"
+    value: "Alert fast, act carefully — model discretion is capped at one stage, and actions without human approval are only notices, pre-consented changes, and low-risk first-delinquency notices"
     notes: |
-      The second case is Seongsu Daily Look, where hardship signals piled up. The point: alerts fire early, but people approve any action affecting the customer. Top cards show a 5,000 dollar loan, replayed through week 14 of 26, with one High and one Medium alert. Chips show how many weeks a signal has lasted, and the band below shows the stage rising from watch to high. The LLM can move the rule-set stage by only one step, and collections are automatic only for a low-risk first delinquency. Notices escalate from a balance warning to an offer to move the due date or split the payment, with no recall or limit action. A false alarm doesn't immediately become a customer penalty. That was the real screen. Now let's set it beside today's underwriting in numbers.
+      The second case is Seongsu Daily Look, where hardship signals piled up. The point: alerts fire early, but only a preset scope of actions reaches the customer without human approval. Top cards show a 5,000 dollar loan, replayed through week 14 of 26, with one High and one Medium alert. Collections are automatic only for a low-risk first delinquency. Notices escalate from a balance warning to moving the due date or splitting the payment; the schedule changes automatically only for pre-consented loans, with no recall or limit action. That was the real screen. Now let's set it beside today's underwriting in numbers.
 
   - id: before-after
     kind: content
@@ -802,7 +802,7 @@ slides:
         widths: [1.3, 2, 3, 2.8]
         rows:
           - ["Metric", "Today", "With AMALend", "Still unknown"]
-          - ["Evaluation basis", "Bank and card only · sellers lacking documents or history declined", "4 consented sources combined · 8 cases that changed or held the decision (5 opportunity · 3 risk)", "Policy response, not approval results or loss reduction"]
+          - ["Evaluation basis", "Bank and card only · sellers lacking documents or history declined", "4 consented sources combined · 8 cases that changed or held the decision (4 opportunity · 3 risk · 1 held)", "Policy response, not approval results or loss reduction"]
           - ["Processing time", "~2 weeks", "Automated stage p95 ~2.7 min", "Excludes officer review and real API latency"]
           - ["Technology cost", "Manual ~$3,500/case (literature assumption)", "~$1.70/case at 1,000 cases/month", "Excludes officer labor cost"]
           - ["Early warning", "Alert at default", "Alert 67.9 days before first missed payment on average", "Detector only · not a real-loan backtest"]
@@ -1048,9 +1048,9 @@ slides:
           - type: box
             title: "Rule storage and switching"
             items:
-              - "Published rulesets in Blob WORM — overwrite/delete denied"
+              - "Published rulesets kept in Blob WORM · lock at production cutover"
               - "Switch via App Configuration pointer, no redeploy"
-              - "Hash mismatch or read failure → awaiting officer"
+              - "Hash mismatch at once · outage after 15 min → officer"
           - type: box
             style: value
             title: "Where the LLM fits"
@@ -1064,7 +1064,7 @@ slides:
 
       The first row is decline rules, for too-short history or thin repayment capacity. The second row sends a case to a person instead of auto-approval when signals like sales volatility, channel concentration, or settlement reconciliation fire, but not if the metric is missing. The third row is distinctly AMALend. With enough marketplace and settlement history, some declines become an officer check, with the limit capped at $5,000. The console case where S005 substituted R004 is exactly this. The last row is rate bands and product range, all demo values the institution swaps for its own.
 
-      Bottom left: where rules live and how they change. Published rulesets sit in Blob storage with WORM, so nobody can overwrite or delete them, and one App Configuration pointer picks the version. You move the pointer with no redeploy, and if the hash doesn't match or the rules can't be read, the case goes to the officer instead of getting a decision.
+      Bottom left: where rules live and how they change. Published rulesets sit in Blob storage under a WORM retention policy, so overwrites and deletes are denied, and one App Configuration pointer picks the version. You move the pointer with no redeploy, and if the hash doesn't match, at once, or if an outage blocks reading, after up to 15 minutes on the last good copy, the case goes to the officer instead of getting a decision.
 
       Same input and same version always give the same decision, and every decision records its version, so audit or regulatory questions get answered with the rules in force at the time. Agents only cite the result; they never recalculate it. So what does the LLM do?
 
@@ -1172,7 +1172,7 @@ slides:
     act: 4
     section: "Post-loan monitoring design"
     title: "Post-loan monitoring reacts first, but model discretion is only ±1 level"
-    lead: "Settlement and marketplace signals see it before the bank does; customer-facing actions need human approval"
+    lead: "Settlement and marketplace signals see it first; automatic actions stop at notices and pre-consented schedule changes"
     body:
       - type: steps
         h: 72
@@ -1187,7 +1187,7 @@ slides:
         items:
           - {value: "67.9 days", label: "Avg. alert lead before 1st miss"}
           - {value: "258/258", label: "1st misses with prior alert"}
-          - {value: "1–2 weeks", label: "Earlier than bank-only"}
+          - {value: "30.0 days", label: "High lead · precision 0.891"}
           - {value: "0%", label: "Recall · limit-cut advice"}
       - type: steps
         h: 64
@@ -1212,16 +1212,16 @@ slides:
               - "watch precision 0.35 — false alerts exist"
               - "Lead time 14–89 days, wide spread"
               - "Detector measurement, not a real-loan backtest"
-              - "So actions need human approval"
-    value: "Watching settlement and marketplace together raises alerts 1–2 weeks earlier than bank-only, and false alerts are filtered at human approval"
+              - "So automation stops at notices · pre-consented changes"
+    value: "Alerts fire 67.9 days before the first missed payment on average, and automatic customer notices go out only at high, with precision 0.891"
     notes: |
       The AI's job doesn't end at disbursement. The point is that it reacts early, but the model can move things by only one level.
 
       Each week we collect account, settlement, and marketplace metrics, and rules set the base level: watch, medium, or high. The LLM can move it only one level up or down, and failing validation falls back to the rule value. Alerts fire only when the level rises, and notices escalate from a balance warning to a proposal to shift the due date or split payments. Collection is automatic only for a low-risk first delinquency; the rest waits for the officer.
 
-      In validation, all 258 first missed payments had a prior alert, 67.9 days earlier on average, and 14 to 89 days by scenario. Settlement plus marketplace was one to two weeks faster than the bank alone, and no language ever advised recall or a limit cut.
+      In validation, all 258 first missed payments had a prior alert, 67.9 days earlier on average, and 14 to 89 days by scenario. High alerts alone led by 30 days on average with precision 0.891, and no language ever advised recall or a limit cut.
 
-      Still, watch-level precision is around 0.35, so false alerts exist. Actions need human approval, and real precision is a metric to confirm in the pilot.
+      Still, watch-level precision is around 0.35, so false alerts exist. So automatic actions stop at notices and pre-consented schedule changes, and real precision is a metric to confirm in the pilot.
 
   - id: responsible-ai
     kind: content
@@ -1562,7 +1562,7 @@ slides:
             items:
               - "Sellers reviewed or declined on bank records alone"
               - "Settlement reconciliation · sales history prove the business is real"
-              - "Turned eligible or limit increased"
+              - "Turned eligible/review or limit increased"
               - "Per-scenario decisions in Appendix A10"
           - type: box
             style: warn
@@ -1590,11 +1590,11 @@ slides:
     notes: |
       Here's what lenders gain. I most want to stress the two boxes on the left: more approvals and hidden risk caught. Cost and speed are the conditions that make them possible.
 
-      First, more approvals. We reproduced four scenarios where a seller reviewed or declined on bank records alone became eligible or got a higher limit, because settlement reconciliation and sales history showed a real, running business. So we can now win good sellers we missed for thin paperwork. Per-scenario decision changes are in Appendix A10.
+      First, more approvals. We reproduced four scenarios where a seller reviewed or declined on bank records alone moved up to eligible or review, or got a higher limit, because settlement reconciliation and sales history showed a real, running business. So we can now win good sellers we missed for thin paperwork. Per-scenario decision changes are in Appendix A10.
 
       Second, hidden risk caught. Some sellers have clean bank records but have already assigned settlement proceeds to an advance settlement provider, or their cancellation rate has suddenly jumped. In three scenarios these sellers went to officer review instead of auto-pass. With bank data alone, they'd have gone straight through. Lending more while getting safer: that's the message here.
 
-      On the right, cost and speed are conditions. Manual underwriting, by literature assumption, costs about $3,500 per case. AMALend's technology cost is about $1.70 per case at 1,000 applications a month, excluding officer labor. Speed was a p95 of about 2.7 minutes to the officer queue. It has to be this cheap and fast for a $6,000 small loan to pay, and for approvals and caught risk to become results. Per the business plan, $300M to $500M in assets is at stake. At 1%, that's $3M to $5M a year in credit cost, a value to verify in the pilot. Let me show it works.
+      On the right, cost and speed are conditions. Manual underwriting, by literature assumption, costs about $3,500 per case. AMALend's technology cost is about $1.70 per case at 1,000 applications a month, excluding officer labor. Speed was a p95 of about 2.7 minutes to the officer queue. It has to be this cheap and fast for a $6,000 small loan to pay, and for approvals and caught risk to become results. As a business-plan scenario value, $300M to $500M in assets is at stake. At 1%, that's $3M to $5M a year in credit cost, a value to verify in the pilot. Let me show it works.
 
   - id: poc
     kind: content
@@ -1614,7 +1614,7 @@ slides:
         widths: [1.2, 2, 2, 3.4]
         rows:
           - ["Scene", "Bank data only", "With marketplace data", "What surfaced"]
-          - ["Opportunity", "Review · decline", "Eligible · limit increased", "Settlement reconciliation and sales history show the business is real"]
+          - ["Opportunity", "Review · decline", "Eligible · review · limit increased", "Settlement reconciliation and sales history show the business is real"]
           - ["Risk", "Eligible", "Refer to officer", "Cancellation spike · advance settlement assignment found first"]
           - ["Hold", "Decline", "Decline kept", "Weak repayment capacity isn't covered by reputation"]
       - type: tiles
@@ -1646,7 +1646,7 @@ slides:
     notes: |
       We've talked value; now proof. Real seller data needs consent and a contract, so synthetic seller scenarios reproduce scenes where marketplace data changes or holds a decision.
 
-      We decide one application on bank and tax data alone, then with marketplace data, and compare side by side in the console. First row, the opportunity scene: a seller flagged for review or declined becomes eligible or gets a higher limit, via settlement reconciliation and sales history. Second row, the risk scene, is the reverse: an eligible seller is referred to an officer for a cancellation spike or signs of advance settlement assignment. Third row matters: a seller without enough repayment capacity stays declined, even with a good marketplace reputation.
+      We decide one application on bank and tax data alone, then with marketplace data, and compare side by side in the console. First row, the opportunity scene: a seller flagged for review or declined moves up to eligible or review, or gets a higher limit, via settlement reconciliation and sales history. Second row, the risk scene, is the reverse: an eligible seller is referred to an officer for a cancellation spike or signs of advance settlement assignment. Third row matters: a seller without enough repayment capacity stays declined, even with a good marketplace reputation.
 
       Marketplace data isn't a key that unlocks everything. It opens opportunity, surfaces risk, and keeps the rules that must hold. New data doesn't loosen the standard, institutions' biggest fear. This is a proof of concept: real approval and loss rates are for the pilot, and all eight scenes are in the appendix.
 
@@ -1721,7 +1721,7 @@ slides:
         rows:
           - ["Metric to confirm in pilot", "Value in validation", "Added in pilot"]
           - ["How far early warning leads actual delinquency", "67.9 days ahead on average", "Compare with real delinquency records"]
-          - ["Whether fairness gap by industry is within threshold", "Within threshold · small sample", "Re-measure in shadow on real data"]
+          - ["Whether fairness gap by industry is within threshold", "Industry gap alert · mediation finds no industry effect", "Re-measure in shadow on real data"]
           - ["End-to-end time incl. officer review", "Automated p95 ~2.7 min", "Officer review time"]
           - ["Cost per case incl. labor", "Technology cost ~$1.70", "Officer labor"]
       - type: row
@@ -1738,7 +1738,7 @@ slides:
     notes: |
       These four steps are our proposed pilot. We install in the lender's Azure subscription with Bicep and azd, and run in shadow mode beside existing underwriting. AMALend's results are only recorded, never used for decisions. We agree pass metrics together, compare against your current scorecard as the control group, and widen the seller, marketplace, and automation scope only when the bar is met. Decisions stay unchanged, so if we miss the bar, we stop.
 
-      The table lists metrics to confirm. Early warning led by 67.9 days on average in validation, but must be re-measured against real delinquency records. The fairness gap was within threshold, but the sample is small. Processing time needs the automated p95 of about 2.7 minutes plus officer review; cost needs the technology cost of about $1.70 plus labor.
+      The table lists metrics to confirm. Early warning led by 67.9 days on average in validation, but must be re-measured against real delinquency records. Fairness raised an industry gap alert, but mediation analysis found no evidence of an industry-specific effect, and the sample is small. Processing time needs the automated p95 of about 2.7 minutes plus officer review; cost needs the technology cost of about $1.70 plus labor.
 
       Before the pilot we must resolve console identity integration, a public certificate, and marketplace API contracts. Whether to continue or stop is always the institution's call, on pre-set criteria and measured values. Finally, let me sum up.
 
@@ -1748,10 +1748,10 @@ slides:
     label: "Conclusion · how we start together"
     title: "Let's open marketplace seller lending with lenders"
     values:
-      - {title: "New market", text: "Consented settlement and sales data assess sellers bank records miss. Opportunity scenes turned eligible or got higher limits."}
-      - {title: "Risk seen first", text: "Advance settlement assignment, cancellation spikes at review; sales decline weekly after the loan. People approve actions."}
+      - {title: "New market", text: "Consented settlement and sales data assess sellers bank records miss. Opportunity scenes moved up or got higher limits."}
+      - {title: "Risk seen first", text: "Advance settlement assignment, cancellation spikes at review; sales decline weekly after the loan. Auto actions are scoped."}
       - {title: "Control", text: "Versioned code decides policy; officers make the decision. Agent opinion numbers are source-checked and carry evidence IDs."}
-      - {title: "Institution ownership", text: "Installs in the lender's Azure subscription with the same Bicep. Data and decisions never leave the institution."}
+      - {title: "Institution ownership", text: "Installs in the lender's Azure subscription via Bicep. Data storage and decisions stay inside."}
     rubric:
       - {criterion: "C1 Business value · problem", where: "4–7·8·43–45·App. A10"}
       - {criterion: "B3 Demo · live screens", where: "12–13·14·15–19·20–22·36"}
@@ -1765,7 +1765,7 @@ slides:
       - {criterion: "B6·B7·D Value · principles", where: "2·42·47·App. A11–A13·A17"}
     ask: "Ask — join a shadow-mode pilot as a partner financial institution, and set the pass metrics with us"
     notes: |
-      The four cards on the left sum up today. First, a new market: we assess sellers bank records alone miss, using marketplace data. Second, risk seen first: we spot hidden risk earlier, at underwriting and after the loan. Third, control: code makes the policy decision, the officer makes the final decision, and every opinion carries evidence. Fourth, institution ownership: it installs in your Azure subscription, so data and decisions never leave. On the right are the slides with evidence for each judging criterion; I'll open them during Q&A. Every video and console screen today is a system that actually runs.
+      The four cards on the left sum up today. First, a new market: we assess sellers bank records alone miss, using marketplace data. Second, risk seen first: we spot hidden risk earlier, at underwriting and after the loan. Third, control: code makes the policy decision, the officer makes the final decision, and every opinion carries evidence. Fourth, institution ownership: it installs in your Azure subscription, so data storage and decisions stay inside, and where models process data is settled at a pilot gate. On the right are the slides with evidence for each judging criterion; I'll open them during Q&A. Every video and console screen today is a system that actually runs.
 
       The first step doesn't have to be big. Shadow mode beside existing underwriting is enough, and we widen only past metrics agreed in advance. Sellers are assessed on records instead of paperwork, marketplaces get seller growth, and lenders get a new market and risk seen first. So my final ask: join a shadow-mode pilot as a partner financial institution, and set the pass metrics with us. Thank you. Questions are welcome.
 
@@ -2004,7 +2004,7 @@ slides:
           - ["Service Bus Premium", "9 queues · 5 topics, sessions · duplicate detection", "All async delivery, ordering·idempotency guaranteed", "Paused day to day → application processing stops"]
           - ["AI Search (Basic)", "Foundry vector store · regulation commentary index", "Required by standard setup · hybrid search", "Key auth off, PE only"]
           - ["Log Analytics · App Insights", "Agent·token metrics, audit logs, 4+2 alerts", "KQL ops reports, alerts on step failures·429·dead-letter", "Bodies not logged · 2 GB daily cap"]
-          - ["Bicep + azd", "38 .bicep files (incl. 4 for SRE Agent)", "Reproducible via provision + ops commands", "CI only compiles Bicep"]
+          - ["Bicep + azd", "39 .bicep files (incl. 4 for SRE Agent)", "Reproducible via provision + ops commands", "CI only compiles Bicep"]
       - type: box
         style: warn
         h: 92
@@ -2098,7 +2098,7 @@ slides:
               - ["010 · 012 · 013", "AI gateway · USD·English i18n · autonomy-level response"]
           - type: box
             title: "Code size and CI"
-            items: ["181 src .py · 144 test_*.py (file counts, 12-13)", "38 .bicep (incl. 4 for SRE Agent)", "Not test-case counts or coverage", "CI: offline pytest · Bicep compile · image build·Trivy · weekly Dependabot", "IaC lint · deployment tests · fresh-subscription reproduction outside CI"]
+            items: ["181 src .py · 144 test_*.py (file counts, 12-13)", "39 .bicep (incl. 4 for SRE Agent)", "Not test-case counts or coverage", "CI: offline pytest · Bicep compile · image build·Trivy · weekly Dependabot", "IaC lint · deployment tests · fresh-subscription reproduction outside CI"]
     value: "Decisions, alternatives and outcomes live in ADRs, so the why behind the design is traceable outside the code"
     notes: |
       Here's the short version for Q&A. We recorded our design decisions in 14 ADRs. ADR 006 was superseded by 011. And 001, which chose Durable Functions, was superseded by 014, which moved us to Service Bus workers. In CI, we run offline pytest, Bicep compilation, image builds with Trivy scanning, and weekly Dependabot. IaC linting, Bicep deployment tests, and reproduction in a fresh subscription are still outside CI.
@@ -2199,7 +2199,7 @@ slides:
         h: 60
         items:
           - {text: "azd env new · create environment", role: code}
-          - {text: "azd provision · 34 Bicep files", role: code}
+          - {text: "azd provision · 35 Bicep files", role: code}
           - {text: "window open · allow operator IP", role: human}
           - {text: "ops smoke · pre-deploy check", role: code}
           - {text: "ops deploy all · 5 images", role: code}

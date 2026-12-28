@@ -134,7 +134,7 @@
 ### Q18. 검색이 실패하면 어떻게 되나?
 
 - **결론:** 해설 없이 답한다(fail-open). 판정과 채팅은 막지 않는다. 규칙 저장소는 반대로 fail-closed다.
-- **근거:** 검색·임베딩이 연결 3초·읽기 5초 안에 답하지 않으면 재시도 없이 해설을 빼고 `officer_chat manual_unavailable`을 남긴다([ADR-015](../adr/ADR-015-policy-manual-search.md)). 해설은 설명일 뿐 판정 근거가 아니기 때문이다. 반면 규칙을 처음 읽지 못하거나 해시가 맞지 않으면 정책 엔진이 503 `rules_unavailable`을 내고 신청은 판정 없이 심사역에게 간다. 이미 읽은 규칙이 있으면 마지막 정상본으로 판정하며 `rules_stale`을 표시한다([문제 대응](../runbook/troubleshooting.md#규칙-저장소규정-해설)).
+- **근거:** 검색·임베딩이 연결 3초·읽기 5초 안에 답하지 않으면 재시도 없이 해설을 빼고 `officer_chat manual_unavailable`을 남긴다([ADR-015](../adr/ADR-015-policy-manual-search.md)). 해설은 설명일 뿐 판정 근거가 아니기 때문이다. 반면 규칙을 처음 읽지 못하거나 해시가 맞지 않으면 정책 엔진이 503 `rules_unavailable`을 내고 신청은 판정 없이 심사역에게 간다. 통신 장애로 못 읽을 때만 마지막 정상본을 마지막 정상 확인 뒤 15분까지 쓰며 `rules_stale`을 표시하고, 15분이 지나면 같은 503으로 닫는다. 해시 불일치는 마지막 정상본으로 돌아가지 않고 즉시 닫는다([문제 대응](../runbook/troubleshooting.md#규칙-저장소규정-해설)).
 - **약점:** `manual_unavailable` 경고는 App Insights로 내보내지 않는 로거에 남아 컨테이너 로그에서만 보이고, `ops smoke`는 검색을 확인하지 않는다. 장애가 조용히 지나갈 수 있다.
 - **다음 검증:** 경고를 App Insights로 보내고 smoke에 검색 확인을 넣는다.
 
