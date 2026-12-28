@@ -1,5 +1,7 @@
 # When Autoscaling Makes AI Agents Slower: Lessons from Azure Container Apps and Token-Based Rate Limiting
 
+> This English article is a separate manuscript, with a different title and structure from the [Korean edition](token-aware-autoscaling.md). The per-application analyst token figures in the Korean edition (29,610 draft, 32,228 rewrite, 46,672 in the second run) are reproduced from the committed load-run records in the [token reproduction report](../ops/reports/token-rewrite-20261219/report.md).
+
 In a load test of our AI-assisted lending workflow on Azure, all 48 synthetic loan applications reached a human officer's queue within our ten-minute target. Then I opened the AI gateway logs for the same interval and found **447 HTTP 429 (Too Many Requests) responses**.
 
 As messages accumulated in Azure Service Bus, Azure Container Apps scaled the assessment worker out to seven replicas. We could now run 14 assessments at once. Across all seven replicas, though, the analyst agent still had the same 250,000 tokens per minute to spend.
