@@ -3,8 +3,8 @@
 - Service Bus가 켜져 있으면 1분 넘게 남은 신청 outbox를 다시 보내고, 만기된 신청 타이머(`run.wake_at`)와
   30분 넘은 실행 중 표시(`run.running`)를 메시지로 깨운다. 브로커는 받았지만 30분 안에 워커가 잡지 않은 원격 단계
   (`run.dispatch`)는 3회까지 다시 보내고 그 뒤 실패 처리한다. 또 2~10분 전에 바뀐 번역 대상 문서의 번역 요청을
-  같은 MessageId로 다시 보낸다. 다음 주차 메시지가 유실돼 15분 넘게 replaying에 멈춘 사후 재생은 monitoring-replay
-  큐에 recover 명령을 보내 monitoring 워커가 같은 주차를 다시 발행하게 한다(같은 주차 3회까지, 넘으면 failed).
+  같은 MessageId로 다시 보낸다. 다음 주차나 추심 메시지가 유실돼 15분 넘게 replaying에 멈춘 사후 재생은 monitoring-replay
+  큐에 recover 명령을 보내 monitoring 워커가 그 메시지를 다시 발행하게 한다(같은 주차 3회까지, 넘으면 failed).
   job-wake는 loans를 읽기만 한다. 꺼져 있으면(pause) 신청 여정은 멈춰 있으므로 건너뛴다. pause 펜스
   (SERVICEBUS_FENCED, 판정 R22) 동안에도 버스 없이 돌아 철회·동의 타이머의 철회 봉투를 신청 outbox에만 남긴다.
   resume 뒤 첫 회차가 그 outbox를 보낸다.

@@ -4099,18 +4099,45 @@ def test_recover_waits_stall_between_attempts(mock_app):
     assert len(flows(outbox)) == published and loan(deps)["monitoring"]["recovery"]["count"] == 1
 
 
-def test_recover_skips_week_with_open_case(mock_app):
+def test_recover_republishes_lost_collections_message(mock_app):
     outbox = Outbox()
     deps = missing_first_due(make_deps(mock_app, events=outbox, agents=ScriptedAgents()))
     approved_loan(deps)
     replay(deps)
-    pump(deps, outbox, topics=(TOPIC_FLOW,))  # 추심 메시지(repayment.updated)를 아직 처리하지 않았다
+    pump(deps, outbox, topics=(TOPIC_FLOW,))  # 추심 메시지(repayment.updated)가 유실됐다
     mon = loan(deps)["monitoring"]
     assert (mon["status"], mon["processed_week"]) == ("replaying", 5)
-    assert [c["status"] for c in cases(deps)] == ["open"]
+    [case] = cases(deps)
+    assert case["status"] == "open"
     published = len(flows(outbox))
-    assert recover_stalled_replay(deps, LOAN, STALLED) is False
-    assert len(flows(outbox)) == published and "recovery" not in loan(deps)["monitoring"]
+    assert recover_stalled_replay(deps, LOAN, STALLED) is True
+    topic, message, message_id, session = outbox.sent[-1]
+    assert (topic, message["case_id"], message_id, session) == (
+        TOPIC_REPAYMENT, case["id"], f"{TOPIC_REPAYMENT}:{case['id']}", LOAN)
+    assert len(flows(outbox)) == published  # 다음 주차는 추심 처리가 끝난 뒤 추심 핸들러가 낸다
+    recovery = loan(deps)["monitoring"]["recovery"]
+    assert (recovery["week"], recovery["count"]) == (6, 1)
+    pump(deps, outbox)
+    assert cases(deps)[0]["status"] != "open"
+    assert loan(deps)["monitoring"]["status"] == "paused"  # 추심 제안이 심사역 승인으로 간다
+
+
+def test_recover_lost_collections_message_counts_toward_limit(mock_app):
+    outbox = Outbox()
+    deps = missing_first_due(make_deps(mock_app, events=outbox, agents=ScriptedAgents()))
+    approved_loan(deps)
+    replay(deps)
+    pump(deps, outbox, topics=(TOPIC_FLOW,))
+    at = STALLED
+    for _ in range(REPLAY_RECOVERY_LIMIT):
+        assert recover_stalled_replay(deps, LOAN, at) is True
+        outbox.delivered = len(outbox.sent)  # 다시 낸 추심 메시지도 유실된다
+        at += timedelta(minutes=16)
+    sent = len(outbox.sent)
+    assert recover_stalled_replay(deps, LOAN, at) is True
+    mon = loan(deps)["monitoring"]
+    assert (mon["status"], mon["error"]) == ("failed", REPLAY_WEEK_LOST)
+    assert len(outbox.sent) == sent
 
 
 @pytest.mark.parametrize("status", ["paused", "awaiting_resume", "awaiting_customer", "stopped", "completed", "failed"])
