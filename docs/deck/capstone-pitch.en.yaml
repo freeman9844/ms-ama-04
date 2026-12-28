@@ -1,0 +1,2393 @@
+deck:
+  title: "AMALend — Agentic underwriting that opens lending to marketplace sellers"
+  lang: en
+  footer: "AMALend · AMA Capstone"
+  output: capstone-pitch.en.pptx
+  duration_min: 60
+  words_per_min: 150
+  assets: assets
+
+slides:
+  # ── Act 1 Problem and opportunity ─────────────────────────
+  - id: cover
+    kind: cover
+    act: 1
+    label: "AMA CAPSTONE · Agentic underwriting platform proposal"
+    title: "AMALend"
+    subtitle: "Helping lenders lend with confidence to marketplace sellers without financial statements"
+    desc: "We underwrite small sellers that bank records alone can't assess using consented settlement and sales data, and agent automation makes small loans viable. AI recommends, code decides on rules, the officer makes the decision."
+    cards:
+      - {value: "4 data sources", label: "Bank·tax + consented market·PG", desc: "Read only within consent scope, deleted when consent ends"}
+      - {value: "~2.7 min", label: "Automated underwriting p95", desc: "From intake to officer queue — about 2 weeks today"}
+      - {value: "9", label: "Foundry agents", desc: "AI classifies, opines, alerts · code decides · officer makes the decision"}
+      - {value: "38", label: "Bicep files", desc: "Installed as-is in the lender's subscription — data and decisions stay inside"}
+    bottom: "AMALend · AMA Capstone · December 2026"
+    notes: |
+      Hello, I'm here to introduce AMALend. There are sellers on online marketplaces who sell every day and get settled every week. Most have no financial statements and thin bank histories, so they struggle to get a loan. AMALend is an agentic underwriting platform that helps lenders lend to exactly these sellers with confidence. It installs inside the lender's Azure subscription, so data and decisions never leave the institution. Today's numbers come from synthetic seller scenarios in our validation environment. I'll walk through the problem and the solution, the screens that actually run, and then the technical and business value. I'll take questions at the end.
+
+  - id: summary
+    kind: content
+    act: 1
+    section: "One-page summary"
+    title: "Marketplace data opens seller lending, and the decision stays with the lender"
+    lead: "Underwrite with 4 consented data sources; code decides, the officer makes the decision"
+    body:
+      - type: row
+        h: 132
+        parts:
+          - type: box
+            title: "Problem"
+            text: "Bank and tax records can't show a seller's revenue quality, and manual review of small loans fails on cost and speed"
+          - type: box
+            style: value
+            title: "Solution"
+            text: "Within consent scope, we add marketplace·PG settlements and sales performance. Agents opine · policy engine decides · officer makes the decision"
+          - type: box
+            style: warn
+            title: "Ask"
+            text: "Join a shadow-mode pilot as a partner financial institution and set the pass metrics with us"
+      - type: table
+        widths: [1.4, 1, 4.2, 1.6]
+        rows:
+          - ["Act", "Slides", "What we show", "Criteria"]
+          - ["1 · Problem and opportunity", "3–7", "Thesis, missed market, why it's blocked, why now", "Business value"]
+          - ["2 · The AMALend solution", "8–11", "How work changes, design principles, loan journey, agents", "Design · business value"]
+          - ["3 · It actually runs", "12–23", "E2E videos, Underwriter console, post-loan monitoring, before and after", "Implementation · usability"]
+          - ["4 · Technology", "24–42", "Architecture·flow, policy engine, model choice, Responsible AI·threats·regulation, operations·SRE·failure, differentiators", "Technical depth · reliability"]
+          - ["5 · Value and proposal", "43–47", "Lender value, proof of concept, pilot, conclusion", "Business value · feasibility"]
+      - type: tiles
+        h: 72
+        items:
+          - {value: "4 data sources", label: "Bank·tax + consented market·PG"}
+          - {value: "~2.7 min", label: "Automated underwriting p95"}
+          - {value: "9", label: "Foundry agents"}
+          - {value: "38", label: "Bicep files"}
+    notes: |
+      Here's today's talk on one slide. The top three boxes are the thesis. Bank and tax records alone can't tell whether a marketplace seller is really selling well, and careful manual review of small loans fails on cost and time. So within the seller's consent scope, we combine four sources, including marketplace and PG data. Agents handle classification and opinions, code decides, and the officer makes the decision. Today's ask: join a shadow-mode pilot as a partner financial institution.
+
+      The middle table is today's running order: five acts, with the right column showing which judging criteria each act answers. Detailed evidence is in the appendix.
+
+      The bottom four numbers match the cover. Four consented data sources, about 2.7 minutes from intake to the officer queue, nine Foundry agents with separate roles, and thirty-eight Bicep files installing as-is in the lender's subscription. These sources opened the door for four sellers blocked by bank records alone and caught early risk in three who looked fine on the surface. First, let's watch a short video about one seller.
+
+  - id: video-intro
+    kind: video
+    act: 1
+    section: "Problem and opportunity"
+    title: "Video · A seller stopped at the lender's door"
+    file: amalend-missing-beat-3d.en.mp4
+    duration: "1:00"
+    notes: |
+      Let's start with a one-minute video of a seller who sells well but still gets stopped at the lender's door. When it ends, I'll begin with why this seller got stopped. Video 1:00
+
+  - id: thesis
+    kind: content
+    act: 1
+    section: "Project thesis"
+    title: "Bank and card data aren't enough, so we underwrite with marketplace seller data"
+    lead: "Narrow the target to marketplace sellers and make marketplace settlement and sales data the core underwriting input"
+    body:
+      - type: row
+        h: 230
+        widths: [2.1, 1]
+        parts:
+          - type: table
+            widths: [1.3, 1.5, 2.6, 2.6]
+            rows:
+              - ["Data", "Shows", "Limit or strength", "AMALend use"]
+              - ["Bank·card (existing)", "Cash in/out, cash flow", "Revenue quality, returns, settlement lag hidden", "Cash flow, baseline"]
+              - ["Settlement ledger (PG)", "Payouts, fees, deductions", "Deposit reconciliation finds advance settlement, delays", "Settlement metrics · reconciliation rules"]
+              - ["Sales performance", "Ratings, reviews, returns, suspensions", "Business quality and durability signals", "7 marketplace metrics · alternative rules"]
+          - type: box
+            style: value
+            title: "Why marketplace sellers"
+            items:
+              - "Revenue, settlement and reputation are recorded on the marketplace"
+              - "A bank-only view drops good sellers and passes risk"
+              - "A clear data holder (the marketplace) makes consent design possible"
+              - "Deterministic code computes the metrics"
+      - type: heading
+        text: "Collaboration model — business model assumption, demo uses a Mock API"
+      - type: steps
+        h: 72
+        items:
+          - {text: "Seller consent · 4 scopes", role: neutral}
+          - {text: "Marketplace data · Mock API", role: code}
+          - {text: "Deterministic metrics", role: code}
+          - {text: "YAML policy ruleset", role: code}
+          - {text: "Officer decision", role: human}
+      - type: box
+        style: warn
+        title: "Business model assumptions and implementation scope"
+        text: "Marketplace partnerships and data contracts are business model assumptions; the repository validated the structure with consent scopes and a Mock API."
+    value:
+      label: "Technical value"
+      text: "Marketplace data isn't more data but a different kind of evidence — the reasons a decision changes are kept as rules and reason codes"
+    notes: |
+      Why was the seller in the video stopped? The lender only looks at bank and card records. Our thesis is one sentence. Bank and card data aren't enough, so let's underwrite with marketplace seller data. That existing approach alone can't properly see revenue quality or hidden risk.
+
+      So we target marketplace sellers. In the table, bank and card data show cash flow. The settlement ledger, reconciled against account deposits, finds suspected advance settlements and settlement delays. And sales performance shows business quality and durability directly. As the right box says, a marketplace seller's revenue, settlements and reputation are recorded on the marketplace, and the data provider is clear, so we can design the consent scope and purpose.
+
+      Below is the collaboration model. When the seller consents, the marketplace provides the data, deterministic code computes the metrics, the YAML policy ruleset decides, and the officer makes the decision. The marketplace partnership itself is a business model assumption, and in the demo we simulated that contract with a Mock API. Now let's see what kind of market these sellers are for lenders.
+
+  - id: market-gap
+    kind: content
+    act: 1
+    section: "Problem and opportunity"
+    title: "For marketplace sellers without financial statements, transaction and settlement records are their credit"
+    lead: "Assess sellers that bank data alone drops with settlement and sales data, and a new market opens"
+    body:
+      left:
+        - type: box
+          title: "What lenders see today"
+          items:
+            - "Bank transactions, financial statements, tax filings"
+            - "Revenue quality, returns and settlement lag stay hidden"
+            - "Short-history sellers can't even be assessed and drop out"
+            - "Result: declined or pushed into 2 weeks of manual review"
+        - type: box
+          style: value
+          title: "What marketplaces already hold"
+          items:
+            - "Settlements, fees, deductions in the settlement ledger (PG)"
+            - "7 sales performance metrics (ratings, returns, suspensions, etc.)"
+            - "Deposit–settlement reconciliation reveals advance-settlement assignments"
+            - "Result: direct proof the business is actually running"
+      right:
+        - type: heading
+          text: "Viability — unit economics of a $6,000 small loan"
+        - type: table
+          widths: [2.2, 1.8, 2.6]
+          rows:
+            - ["Item", "Value", "Nature"]
+            - ["Manual handling cost", "$3,500/loan (58% of loan amount)", "Literature assumption"]
+            - ["60% reduction target cost", "$1,400/loan or less", "Business target"]
+            - ["Tech cost (1,000 loans/month)", "~$1.83/loan", "Measured in validation env + calculation"]
+            - ["Value of 100bp credit cost", "$60/year per loan", "Business target"]
+        - type: box
+          style: warn
+          title: "How to read it — a means, not the goal"
+          text: "The goal is not cutting cost but opening seller lending. ~$1.83 per loan is the technical unit cost that supports detailed underwriting."
+          h: 118
+    value: "Good sellers who were dropped get through and hidden risk gets filtered — a closed customer segment becomes a new market"
+    cite:
+      text: "Literature assumption source: Mills & McCarthy (2014), The State of Small Business Lending (HBS 15-004) · hbs.edu/ris/download.aspx?name=15-004.pdf"
+      url: "https://www.hbs.edu/ris/download.aspx?name=15-004.pdf"
+    notes: |
+      These sellers are exactly today's customers. One message here: for marketplace sellers without financial statements, transaction and settlement records are their credit.
+
+      Top left is what lenders look at today. Bank transactions and tax filings don't show revenue quality, returns, settlement lag or advance-settlement assignments, so sellers with short histories drop out unassessed. Below are the records already on the marketplace. The settlement ledger and sales performance show directly whether the business is actually running. The consent scope covers four sources, bank, tax, PG and marketplace, and there are seven marketplace sales performance metrics. A customer segment the lender had kept closed becomes a new market.
+
+      The right table shows what this market needs to work. Put a $3,500 manual review on a $6,000 loan and you lose money on handling alone. That figure is a literature assumption: the midpoint of the 3,000 to 4,000 dollar cost to process one small business loan, from Mills and McCarthy's 2014 Harvard Business School report, The State of Small Business Lending, cited below. Detailed underwriting only works if we bring the tech cost down to about $1.83 per loan. So why hasn't anyone opened this market until now? Let's look at four reasons.
+
+  - id: why-hard
+    kind: content
+    act: 1
+    section: "Limits of current underwriting"
+    title: "The current approach blocks data, control, speed and cost all at once"
+    lead: "We solve assessment data with marketplace records, control with structure, and speed and cost with automation"
+    body:
+      - type: row
+        h: 214
+        parts:
+          - type: box
+            style: value
+            title: "① Assessment data (core)"
+            items:
+              - "Short-history sellers are hard to assess at all"
+              - "Revenue quality and settlement lag are invisible in bank records"
+              - "Need: marketplace records as evidence within the consent scope"
+          - type: box
+            title: "② Control·consent"
+            items:
+              - "Using AI raises explanation, grievance and decision rights"
+              - "Marketplace data needs consent scope, purpose and retention controls"
+              - "Need: code for rules, people for decisions, evidence kept"
+          - type: box
+            title: "③ Small-loan speed"
+            items:
+              - "Manual processing takes about 2 weeks"
+              - "Urgent sellers leave in the meantime"
+              - "Need: automate collection, reconciliation and opinions in minutes"
+          - type: box
+            style: warn
+            title: "④ Small-loan cost (viability)"
+            items:
+              - "Manual review on a $6,000 loan loses money"
+              - "Not cost cutting but a condition to sustain"
+              - "Need: lower the tech cost per loan through automation"
+      - type: table
+        widths: [1.5, 4, 1.8]
+        rows:
+          - ["Who asks", "Question", "Answered on"]
+          - ["Growth lead", "Can we grow by lending to marketplace sellers bank data couldn't serve?", "Slides 4 · 5 · 43"]
+          - ["Credit risk lead", "Does AI stay out of credit decisions and still filter hidden risk?", "Slides 10 · 30 · 34"]
+          - ["Loan officer", "Do I decide on evidence, and are wrong opinions filtered out?", "Slides 14–19 · 31"]
+          - ["Audit·regulation", "Are consent, deletion and explanation records kept and reproducible?", "Slides 19 · 34"]
+    value: "The four limits became the requirements — data from marketplace records, control at code boundaries, speed and cost through automation"
+    notes: |
+      The current approach is blocked for four reasons, which became AMALend's requirements.
+
+      First and most important is assessment data. Sellers without paperwork can't be assessed on bank records and financial statements. We use marketplace records as evidence within the consent scope. Second, control and consent. Once you use AI, people ask about explanation, grievances and decision rights, so code applies the rules, people decide, and we keep the evidence. Third and fourth stem from small loans. While sellers wait two weeks, they leave, and at manual cost you lose money. Each box's Need line is AMALend's answer, and control was built in from the start, not bolted on. All four are blocked together, so solving just one doesn't open the market.
+
+      The table below shows who asks about each and which slide answers it. Growth asks whether the market opens, credit risk whether control holds, the officer whether the evidence is trustworthy, and audit whether records are kept. Cost reduction isn't the goal but the condition for sustaining seller lending. So why can we solve this now?
+
+  - id: why-now
+    kind: content
+    act: 1
+    section: "Why now"
+    title: "Data, AI and cloud controls are all in place at the same time"
+    lead: "With all three conditions in place, the cost of waiting to open the market piles up every month"
+    body:
+      - type: heading
+        text: "Why it's possible now"
+      - type: row
+        h: 132
+        parts:
+          - type: box
+            style: value
+            title: "Recorded data"
+            items:
+              - "Marketplaces·PGs record settlements, ratings, returns digitally"
+              - "Received only within the seller's consent scope"
+          - type: box
+            style: value
+            title: "Agentic AI"
+            items:
+              - "Auto-classifies unstructured transaction memos"
+              - "Writes opinions with evidence IDs in minutes"
+          - type: box
+            style: value
+            title: "Cloud controls"
+            items:
+              - "Policy engine decides; the LLM makes no scores"
+              - "Private network, managed identity, IaC, in the lender's subscription"
+      - type: heading
+        text: "The cost of waiting"
+      - type: row
+        parts:
+          - type: box
+            style: warn
+            title: "Good sellers leave"
+            items:
+              - "Sellers short on working capital leave during the ~2-week wait"
+              - "Missed asset growth of $300M–500M (business plan figure)"
+          - type: box
+            style: warn
+            title: "Hidden risk passes"
+            items:
+              - "Advance-settlement assignment, settlement delays, ad-spend offsets are invisible in bank records"
+              - "100bp of credit cost is $3M–5M a year (arithmetic, not demo-verified)"
+          - type: box
+            style: warn
+            title: "Small loans lose money"
+            items:
+              - "A $6,000 loan loses money on manual handling cost alone"
+              - "If the cost doesn't add up, the market can't open at all"
+    value: "With data, AI and controls all in place, now is when lenders can be first to open the closed marketplace seller market"
+    notes: |
+      The key is that three conditions arrived at once. Look at the top three boxes. Marketplaces and PGs already record settlements, ratings and returns digitally, and agentic AI classifies unstructured memos and writes evidence-backed opinions in minutes. With a policy engine, a private network, managed identity and IaC, we can have financial-grade controls from day one. A few years ago, one was always missing.
+
+      The middle row is the cost of waiting. Good sellers leave, hidden risk surfaces only after delinquency, and small loans lose money. The case's asset growth target is 300 to 500 million dollars, a business plan figure the demo didn't verify. Cut the credit cost on those assets by just one percentage point and that's 3 to 5 million dollars a year.
+
+      One alone wouldn't have solved it. Now all three are here, so it's time to open this market. AMALend tied all three into one platform from the start. Data goes into the consent ledger, AI into role-specific agents, and controls into the policy engine and IaC. So let's see how AMALend bundled this into one solution.
+
+  # ── Act 2 solution ──────────────────────────────────────
+  - id: solution
+    kind: content
+    act: 2
+    section: "The AMALend solution"
+    title: "How underwriting changes — agents and code do the repetition, people decide"
+    lead: "Agents and code take the repetitive work; people keep the decisions and exception checks"
+    body:
+      - type: tiles
+        h: 72
+        items:
+          - {value: "~2 weeks → ~2.7 min", label: "Underwriting time · automated p95"}
+          - {value: "4 data sources", label: "Bank·tax·PG·marketplace consent scope"}
+          - {value: "No auto-approval", label: "Code decides · officer makes the decision"}
+      - type: table
+        widths: [1.2, 2.4, 3.2, 2.4]
+        rows:
+          - ["Task", "Today (manual)", "AMALend", "Left for people"]
+          - ["Data collection", "Seller submits documents, officer gathers them", "Code collects the 4 consented scopes · no LLM", "Seller only consents · can withdraw or file a grievance"]
+          - ["Settlement reconciliation", "Deposits matched to settlements by hand", "Settlement ledger auto-reconciled with deposits · mismatches flagged", "Check flagged mismatches"]
+          - ["Transaction classification", "People read the memos", "Rules first, only leftover memos go to Decision-1.1", "Check unclassified transactions"]
+          - ["Policy decision", "Officer experience and criteria sheet", "Versioned YAML ruleset sets decision, limit, reason codes", "Lender sets rules and criteria"]
+          - ["Credit memo", "Officer writes it", "Analyst writes with evidence IDs, independent reviewer verifies", "Review 3 or fewer check items"]
+          - ["Decision", "Officer", "Even on engine failure, no auto-approval; awaits officer", "Approve or decline"]
+          - ["Post-loan monitoring", "Alert at default", "Tiered alerts and collections proposals from weekly signals", "Approve collections and repayment adjustments"]
+    value:
+      label: "Business value"
+      text: "Repetitive work shrinks to minutes so small seller loans work, and decision authority and accountability stay with the lender's officers"
+    notes: |
+      First, how underwriting changes with AMALend. In one sentence, agents and code take the repetitive work, and people keep the decisions and exception checks.
+
+      Down the table: today the seller submits documents and the officer gathers the data, but in AMALend code collects the four consented scopes. Reconciling the settlement ledger with account deposits and classifying transaction memos are automatic too, so people only review flagged mismatches and unclassified transactions. The policy ruleset the lender versions makes the policy decision, the analyst agent writes a credit memo with evidence IDs, and an independent reviewer verifies it. The officer reviews three or fewer check items and approves or declines. There's no auto-approval. After disbursement, the system raises alerts and collections proposals, and people approve collections and repayment adjustments.
+
+      So even as underwriting that took about two weeks drops to about 2.7 minutes at p95 in the automated stretch, decision authority and accountability stay with the lender. And sellers get underwritten with consent instead of paperwork. Now let's see the principles we used to hard-code this boundary.
+
+  - id: principles
+    kind: content
+    act: 2
+    section: "Design principles"
+    title: "Design principles: code boundaries for recommendation, policy decision, decision and verification"
+    lead: "The four principles aren't slogans but boundaries enforced by code"
+    body:
+      - type: row
+        h: 168
+        parts:
+          - type: box
+            style: value
+            title: "① AI recommends"
+            items: ["Structured contract object (recommendation, opinion, proposal)", "Writes: raise_alert·propose", "Never judges or mentions approval, limit or rate"]
+          - type: box
+            title: "② Code decides on rules"
+            items: ["Versioned YAML ruleset → pure function", "Amounts in integer cents, fail-closed on error", "Rulesets usd-v1·usd-v2"]
+          - type: box
+            style: warn
+            title: "③ People decide"
+            items: ["Flow ends at awaiting_officer", "Policy engine failure → officer queue too", "Auto-send collections only on low-risk first delinquency"]
+          - type: box
+            title: "④ Evidence verifies"
+            items: ["check_grounding (numbers 2%) → independent review → up to 3 rounds", "Every number has a run ID"]
+      - type: table
+        widths: [3, 6, 1.6]
+        rows:
+          - ["Alternatives not adopted", "Why", "Basis"]
+          - ["Agent runs the whole application autonomously", "No control or reproducibility — flow is a deterministic state graph, autonomy only within a step", "ADR-001·014"]
+          - ["Pure rule engine only", "Classification and post-loan signals need flexibility — LLM limited to recommendation and explanation", "ADR-003, 005"]
+          - ["LLM computes the credit limit directly", "Explanation, reproducibility, fairness can't be verified — limit and policy decision by policy engine alone", "ADR-003"]
+    value: "Agents only recommend, versioned code decides credit rules, and if the engine stops it goes to the officer queue with no auto-approval"
+    notes: |
+      So what holds this boundary? Four principles, not slogans but boundaries enforced by code.
+
+      First, AI only recommends. Agents output a fixed contract object and have just two write tools, alerts and proposals, so they can't touch approval, limits or rates. Second, code decides on the rules. A pure function runs a versioned YAML ruleset, and amounts are computed in integer cents. Third, people make the decision. The flow always ends awaiting the officer; even if the policy engine stops, nothing leaks into auto-approval. Fourth, evidence verifies. Opinion numbers are checked against the source within 2%, with up to three rounds of independent review.
+
+      The table below shows the paths we deliberately didn't take. Hand the whole process to an agent and you lose control and reproducibility. Rules alone leave no flexibility for memo classification or post-loan signals. Let the LLM set the limit directly and explanation and fairness checks become impossible. Now let's see how one application flows on these principles.
+
+  - id: journey
+    kind: content
+    act: 2
+    section: "Loan journey"
+    title: "From application to post-loan monitoring, a journey with fixed points where people step in"
+    lead: "Mint = AI agent, dark teal = code, cream = human decision — a deterministic state graph runs the flow via Service Bus workers"
+    body:
+      - type: steps
+        h: 72
+        items:
+          - {text: "① Apply·consent", role: neutral}
+          - {text: "② Collect data", role: code}
+          - {text: "③ Classify transactions", role: ai}
+          - {text: "④ Policy decision", role: code}
+          - {text: "⑤ Credit memo", role: ai}
+          - {text: "⑥ Officer decision", role: human}
+          - {text: "⑦ Post-loan monitoring", role: ai}
+      - type: table
+        widths: [1.1, 1.8, 3, 3]
+        rows:
+          - ["Step", "Owner", "Output", "On failure·exception"]
+          - ["① Apply·consent", "Customer console", "Consent ledger for 4 scopes (expiry·withdrawal) + intake message", "Sources outside the consent scope are not used"]
+          - ["② Collect data", "Deterministic collection code (no LLM)", "Pseudonymized packet: account·tax·PG·marketplace metrics", "Up to 3 retries · missing required source means incomplete data"]
+          - ["③ Classify transactions", "Rules → Decision-1.1", "Category per transaction (unclassified allowed)", "On model failure, continue with rule classification"]
+          - ["④ Policy decision", "Policy engine (YAML ruleset)", "Decision, limit, reason codes", "On engine failure, awaiting officer (no auto-approval)"]
+          - ["⑤ Credit memo", "Analyst + independent reviewer", "Opinion with evidence IDs, 3 or fewer check items", "No opinion if review fails"]
+          - ["⑥ Officer decision", "Underwriter console", "Approve/decline command → decision record", "Waits until decided"]
+          - ["⑦ Post-loan monitoring", "Early warning · collections proposal", "Tiered alerts, collections proposals", "Collections only after officer approval"]
+    value: "Autonomy inside the steps, flow and decisions outside — failures converge on 'hand to a person', not 'auto-approve', so they fail safe"
+    notes: |
+      Let's follow one application end to end. Where people step in is fixed in advance.
+
+      Mint is AI agents, dark teal is code, and cream is human decisions. Once the seller consents to the four scopes, code collects the data without an LLM, and transaction classification runs rules first and sends only leftover memos to Decision-1.1. The YAML ruleset makes the policy decision, the analyst agent writes the opinion, an independent reviewer verifies the evidence, and the officer makes the decision. After disbursement, early warning and collections proposals follow, and collections also need officer approval. Sellers track their application's step in the customer console.
+
+      The last column is what lenders will find most reassuring. Even if the policy engine stops, there's no auto-approval. It goes to the officer queue. If required data is missing, it stops as incomplete data, and if the classification model fails, it continues with rule classification. Either way, it converges on handing over to a person. Now let's look at AI's part of this journey, agent by agent.
+
+  - id: agents
+    kind: content
+    act: 2
+    section: "9 AI agents"
+    title: "Each of the 9 agents has its own permissions, model and failure behavior"
+    lead: "The only write permissions are alerts and proposals; no agent judges approval, limits or rates"
+    body:
+      - type: table
+        widths: [1.6, 1.6, 1.7, 0.6, 1.1, 2.4]
+        rows:
+          - ["Agent", "What it does", "Model", "Level", "Write access", "On failure"]
+          - ["(Data collection)", "Collect 4 sources", "None · code", "L3", "None", "Incomplete data after 3 retries"]
+          - ["Transaction classification", "Classify leftover memos", "Decision-1.1 · luna fallback", "L2", "None", "Continue with rule classification"]
+          - ["Credit analyst", "Write grounded opinion", "gpt-5.6-sol", "L2", "None", "Fail after 1 retry"]
+          - ["Independent reviewer", "Check opinion evidence", "luna", "L2", "None", "No opinion if not passed"]
+          - ["Early warning investigation", "Interpret post-loan signals", "luna", "L4", "Alert", "Detector-only alert"]
+          - ["Collections proposal", "Propose collections", "luna", "L3", "Proposal", "Fallback needs officer approval"]
+          - ["Consent notice", "Renewal and deletion", "luna", "L4", "None", "Template text instead"]
+          - ["Grievance reply", "Reply to grievances", "None · template", "—", "None", "Reply without a model"]
+          - ["Underwriting assistant · console translation", "Console chat and translation", "gpt-6-luna", "L1", "None", "Notice text · show original"]
+      - type: row
+        h: 96
+        parts:
+          - type: box
+            style: value
+            title: "Least privilege"
+            text: "Only two write tools: alerts and proposals"
+          - type: box
+            style: value
+            title: "Model separation"
+            text: "sol only for the analyst, isolated by per-agent TPM limits"
+          - type: box
+            style: value
+            title: "Fixed failure behavior"
+            text: "Classification failure falls back to rules; failed review means no opinion"
+    value: "Per-role least privilege and model separation isolate cost and failure impact — code guarantees where AI stops"
+    notes: |
+      Here are the journey's AI steps, by agent. The point is that each agent has its own permissions, model and failure behavior.
+
+      Going down the table, data collection and grievance replies run without a model, on code and templates. Transaction classification uses Decision-1.1, the credit analyst uses gpt-5.6-sol, and the independent reviewer and the post-loan agents use luna. The level column is the L1 to L4 autonomy scale from the brief. Only alerts and consent notices act on their own at L4, and the credit opinion stays at L2, advisory. The only write permissions are raise_alert, which raises an alert, and propose, which proposes collections. No agent judges approval, limits or rates. The failure column matters too. If the analyst fails, it retries once, and if the reviewer doesn't pass the evidence, the case goes to the officer with no opinion. Our view is that no opinion beats a wrong opinion.
+
+      The three boxes below are the design principles. Least privilege, model separation, and fixed failure behavior. We use the expensive sol only for the analyst, and per-agent TPM limits split cost and failure impact. For a lender, this means code guarantees how far AI goes and where it stops. Now let's watch on video how these agents move on a real application.
+
+  # ── Act 3 the screens that actually run ──────────────────
+  - id: video-snackbox
+    kind: video
+    act: 3
+    section: "Opportunity case"
+    title: "Video · A seller that stalled on bank records alone reaches approval"
+    file: snackbox-loan-e2e-recording-en.mp4
+    duration: "1:50"
+    notes: |
+      First, the opportunity case. On bank records alone, Mapo Snack Box would stall at the officer check. Add settlement data, and it goes all the way to approval. This video follows it from application to the end. Video 1:50
+
+  - id: video-toyland
+    kind: video
+    act: 3
+    section: "Risk case"
+    title: "Video · Catching the risk in a seller that looks fine on the surface"
+    file: toyland-loan-e2e-recording-en.mp4
+    duration: "2:24"
+    notes: |
+      Now the opposite direction. On bank records, Bucheon Toy Land looked approvable. But its marketplace cancel rate caught the risk first, and the case was handed to an officer. Video 2:24
+
+  - id: demo
+    kind: content
+    act: 3
+    section: "Underwriting Console"
+    title: "Officers check the evidence and decide on one screen"
+    lead: "One application's journey and evidence come together on one screen — we open the tabs with one borderline seller"
+    body:
+      left:
+        - type: box
+          title: "What this screen shows"
+          items:
+            - "7-step timeline from intake to approval"
+            - "Time per step and status history"
+            - "8 tabs — from summary to officer decision"
+            - "A decision is recorded only when the officer clicks"
+        - type: box
+          title: "Application on screen"
+          text: "Seongsu Daily Look · $5,000 · 6 months — we meet it again in post-loan monitoring"
+          h: 96
+        - type: box
+          style: value
+          title: "Case we open next"
+          text: "Boseong Tea House · $3,000 · 6 months — declined on bank and tax alone, moves to review with marketplace data"
+          h: 116
+      right:
+        - type: screen
+          file: console-application-summary.png
+          caption: "Application summary · 7-step timeline and 8 evidence tabs"
+        - type: tiles
+          h: 72
+          items:
+            - {value: "7 steps", label: "Intake→approval"}
+            - {value: "8 tabs", label: "Officer evidence"}
+            - {value: "1 min 20 s", label: "To assessment"}
+            - {value: "1 button", label: "Officer decides"}
+    value: "Evidence already collected, analyzed, and verified sits on one screen, so officers check and decide instead of searching"
+    notes: |
+      The two videos showed one opportunity and one risk flow end to end. Now let's open the officer's console behind them. The point: the officer checks evidence and decides on one screen.
+
+      The timeline at the top shows seven steps from intake to approval, and intake to agent assessment took 1 minute 20 seconds. Below it, eight tabs hold the officer's evidence, and a decision is recorded only when the officer clicks the button. The console only reads data. The button sends a command to Service Bus, and a worker validates it again. Awaiting officer to approval took 4 minutes 19 seconds. The tabs run from summary to decision, so reading left to right completes the judgment. Now let's open them one by one with a borderline seller, Boseong Tea House.
+
+  - id: console-cashflow
+    kind: content
+    act: 3
+    section: "Underwriting Console · Cash flow"
+    title: "One tab compares 12 months of cash flow with repayment capacity"
+    lead: "Even with deficit months, adding this loan leaves just one short month — chart, metrics, and thresholds come from the same ledger"
+    body:
+      left:
+        - type: screen
+          file: console-tab-cashflow-capacity.png
+          caption: "Cash flow · Repayment capacity with this loan added"
+        - type: box
+          title: "How to read it"
+          items:
+            - "Existing + new repayments atop operating headroom"
+            - "Spending tops revenue by $232 · owner draw $3,268"
+          h: 104
+      right:
+        - type: screen
+          file: console-tab-cashflow-monthly.png
+          caption: "Cash flow · Monthly revenue, spending, net cash flow (red = deficit)"
+        - type: tiles
+          h: 72
+          items:
+            - {value: "4 months", label: "Net deficit"}
+            - {value: "1/12", label: "Short months"}
+            - {value: "$10,593", label: "Monthly spending"}
+            - {value: "1/12", label: "Metric warnings"}
+    value: "Charts and metrics come from the same transaction ledger, so officers don't jump between screens to reconcile numbers"
+    notes: |
+      The first tab is cash flow. Boseong Tea House applied for 3,000 dollars over 6 months. On the monthly chart at right, the four red-dot months had negative net cash flow. The repayment capacity chart on the left shows that even with this loan's 512 dollar monthly payment, only one month in twelve falls short. Monthly spending is 232 dollars above revenue, and 3,268 dollars of that is owner draw. Of twelve metrics, only the tax-to-bank match rate warns, and as a reference metric it can't cause a decline alone. Repayment capacity is operating headroom minus existing and new repayments. Chart, metrics, and thresholds all come from one transaction ledger, in one tab. So why is that match rate low? Let's look at the marketplace tab.
+
+  - id: console-marketplace
+    kind: content
+    act: 3
+    section: "Underwriting Console · Marketplace & settlement"
+    title: "Marketplace results and settlement reconciliation reveal sales outside tax filings"
+    lead: "We match settlement by settlement to check that sales the platform reported actually reached the bank account"
+    body:
+      left:
+        - type: screen
+          file: console-tab-marketplace.png
+          caption: "Marketplace seller · 90-day results by channel"
+          h: 170
+        - type: box
+          title: "What we checked"
+          items:
+            - "Coupang 44.9% · Naver 40.0% · Qoo10 15.0%"
+            - "369 settlements matched within 3 business days"
+            - "Rating 4.6–4.8 · no penalties"
+            - "$6,288 pending settlements not counted as cash"
+          h: 140
+        - type: box
+          style: value
+          title: "Why tax-filed sales were low"
+          items:
+            - "Tax-filed sales are 40% of bank revenue"
+            - "Missing sales arrive as marketplace settlements"
+            - "This reconciliation flips the next tab's decision"
+      right:
+        - type: screen
+          file: console-tab-settlement.png
+          caption: "Cash flow · Settlement ledger vs. bank deposits"
+        - type: tiles
+          h: 72
+          items:
+            - {value: "$36,219", label: "Market sales 90d"}
+            - {value: "100%", label: "Deposit rate"}
+            - {value: "45%", label: "Top channel share"}
+            - {value: "369", label: "Reconciled"}
+    value: "We keep settlement-level evidence that the sales are real — proof bank records alone can't provide"
+    notes: |
+      Tax-filed sales came in below bank deposits because of the marketplace channels. On the settlement reconciliation screen on the right, 369 settlements matched same-amount deposits within 3 business days of payout, and the deposit rate was 100%. That covers six months of settlements, and turning a sale into cash took 17.0 days on average. At top left, 90-day results across three channels total 36,219 dollars. The largest channel share is 45%, so concentration is low. If sales pile up on one platform, one policy change can shake the business, so we check that too. Ratings were 4.6 to 4.8, with no penalties. The 6,288 dollars in pending settlements isn't deposited yet, so we don't count it as cash. What the platform said was sold actually landed in the account. Bank records alone can't show that.
+
+  - id: console-policy
+    kind: content
+    act: 3
+    section: "Underwriting Console · Policy decision"
+    title: "Marketplace data turns a decline into a review, under conditions fixed in code"
+    lead: "Bank only gives $0; with settlement and marketplace data, Refer $3,000 — the override conditions are the institution's rules"
+    body:
+      left:
+        - type: box
+          style: warn
+          title: "Bank and tax only — Ineligible · $0"
+          items:
+            - "R004 decline: tax sales under 50% of bank"
+            - "Observed 40% — stops at the threshold"
+          h: 112
+        - type: box
+          style: value
+          title: "With settlement and marketplace — Refer · $3,000"
+          items:
+            - "S005 override: deposit rate 95%+ · 12+ months trading"
+            - "Observed: deposit rate 100% · 32 months"
+            - "Rate band A, limit cap $5,000"
+            - "Reason for the change shown on screen"
+        - type: box
+          title: "Still no auto-approval"
+          items:
+            - "Override cases always go to officer review"
+            - "Ruleset version recorded with every decision"
+          h: 92
+      right:
+        - type: screen
+          file: console-tab-policy.png
+          caption: "Policy decision · Cash flow only vs. with settlement and marketplace data"
+        - type: tiles
+          h: 72
+          items:
+            - {value: "$0", label: "Bank and tax only"}
+            - {value: "$3,000", label: "With added data"}
+            - {value: "S005", label: "Override for R004"}
+            - {value: "$5,000", label: "Cap on override"}
+    value: "The decision is a pure function of a versioned YAML ruleset, so the same input always gives the same answer"
+    notes: |
+      This is the heart of the case. On bank and tax records alone, it's Ineligible, zero dollars, under rule R004, which declines when tax-filed sales are under half of bank revenue. But a 100% settlement deposit rate and 32 months on the marketplace clear the S005 override, making it officer review with a 3,000 dollar limit. The override caps the limit at 5,000 dollars, with no auto-approval. On bank records alone, this seller would've been turned away. This result isn't from an LLM. It's a versioned ruleset run as a pure function, so the same input always gives the same answer, and every decision records the ruleset version. Marketplace data opens the door, but the conditions live in the institution's code. So how did the agent read this decision?
+
+  - id: console-opinion
+    kind: content
+    act: 3
+    section: "Underwriting Console · Agent opinion"
+    title: "The agent opinion shows score, evidence, and review history together"
+    lead: "Beyond the conclusion, it shows how often it was challenged and fixed — officers verify the AI opinion instead of trusting it"
+    body:
+      left:
+        - type: screen
+          file: console-tab-reflection.png
+          caption: "Agent opinion · Analysis–review reflection loop"
+          h: 250
+        - type: box
+          title: "The process is kept"
+          items:
+            - "Analyst sol writes, reviewer luna reviews"
+            - "Each round logs tool calls, evidence checks, issues"
+            - "63 evidence items — 23 metric · 4 monthly · 3 policy · 33 transaction"
+            - "Only reviewed opinions reach the officer"
+      right:
+        - type: screen
+          file: console-tab-opinion.png
+          caption: "Agent opinion · Recommendation, score, evidence chips"
+        - type: tiles
+          h: 72
+          items:
+            - {value: "62 pts", label: "Defer judgment"}
+            - {value: "7/7", label: "Verified claims"}
+            - {value: "2→2→0", label: "Issues per round"}
+            - {value: "63", label: "Evidence items"}
+    value: "Not a single score but an opinion with evidence IDs and review history, so officers can trace how the AI reasoned"
+    notes: |
+      The agent opinion tab shows the process, not just the conclusion. On the card at right, the recommendation is Defer judgment, score 62, in the 40 to 69 hold band, and marked as agreeing with the policy decision. Seven of seven claims have verified evidence. In the reflection loop table on the left, the analyst writes and the reviewer checks. Issues went 2, 2, then 0, passing in round three. The analyst is gpt-5.6-sol; the lighter luna reviews. The opinion carries 63 evidence items mixing metric, monthly, policy, and transaction evidence. The officer doesn't just trust one score. They see what evidence it used and how often it was corrected, then decide.
+
+  - id: console-evidence-decision
+    kind: content
+    act: 3
+    section: "Underwriting Console · Evidence, consent, decision"
+    title: "The officer makes the final call after checking evidence transactions and consent"
+    lead: "Evidence links lead to ledger transactions, and the decision is recorded under the same application ID as evidence and consent"
+    body:
+      left:
+        - type: screen
+          file: console-tab-evidence.png
+          caption: "Evidence transactions · Ledger transaction IDs"
+          h: 160
+        - type: screen
+          file: console-tab-consent.png
+          caption: "Consent & data · 4 scopes Active"
+          h: 130
+        - type: box
+          title: "What to check"
+          items:
+            - "Evidence link → ledger txn (date, amount, memo)"
+            - "Consent for 4 scopes and expiry dates"
+            - "Expired or revoked scopes are not used"
+            - "Decision button on the officer side only"
+      right:
+        - type: screen
+          file: console-tab-decision.png
+          caption: "Officer decision · Decision input and Underwriting assistant"
+        - type: box
+          style: value
+          title: "Underwriting assistant — independent review, no part in the decision"
+          items:
+            - "gpt-6-luna · input: pseudonymized screen summary + last 6 turns only"
+            - "Server fills evidence links · 3 regulation passages from AI Search"
+            - "Chat stays in the browser, not stored on server · 7 suggested questions"
+    value: "Decision, evidence transactions, and consent status share one application ID, so audits are answered with the evidence of that moment"
+    notes: |
+      Finally, evidence, consent, and decision. An evidence link in the opinion jumps straight to the ledger transaction, top left. Below, all four consent scopes show Active. In the decision tab on the right, the officer enters approve or decline, an amount, and a reason. A worker rechecks the policy limit, then records the decision.
+
+      Beside the decision input is the Underwriting assistant, a chat that pulls the earlier tabs into one answer, so officers don't flip tabs matching numbers. Ask what happens without marketplace and settlement data, and it answers: on bank and tax alone, zero dollars, ineligible, because of rule R004. The model is gpt-6-luna, and it gets only a pseudonymized screen summary and the last six turns. The server, not the model, fills in its evidence links with real paths. For regulation questions, it attaches three relevant clauses from AI Search. The chat lives only in the browser, isn't stored on the server, and isn't connected to the decision button. The assistant helps the officer check. The officer still decides.
+
+      Decision, evidence, and consent share one application, so audits get easier. Now, what happens after the loan goes out?
+
+  - id: video-postloan
+    kind: video
+    act: 3
+    section: "Post-loan monitoring"
+    title: "Video · Two paths after the loan — autonomous completion and human approval"
+    file: postloan-two-case-demo-en.mp4
+    duration: "2:51"
+    notes: |
+      Here's what happens after approval. Let's watch two cases back to back: a healthy loan that completes 26 weeks on its own, and a loan showing hardship signals, where the officer approves the outreach. Video 2:51
+
+  - id: postloan-healthy
+    kind: content
+    act: 3
+    section: "Post-loan monitoring · Healthy loan"
+    title: "A healthy loan finishes 26 weeks on its own, leaving the seller undisturbed even after an alert"
+    lead: "Gapyeong Camp Gear — a seasonal sales dip raised a Medium alert, yet all 6 repayments were made with no contact or pause"
+    body:
+      left:
+        - type: screen
+          file: console-loan-healthy.png
+          caption: "Agent watch journal · 26-week stages, signals"
+      right:
+        - type: screen
+          file: console-loan-healthy-kpi.png
+          caption: "Loan · Loan, replayed weeks, alerts, cash headroom"
+          h: 96
+        - type: box
+          title: "What the screen shows"
+          items:
+            - "Top band — Medium at week 6, down to Watch at week 20"
+            - "Blue line — bank revenue dips below detection threshold, then recovers"
+            - "Purple line — 28-day balance forecast, not the actual balance"
+            - "Green chips — market score stays at 100"
+        - type: box
+          style: value
+          title: "What the agent didn't do"
+          items:
+            - "Medium logged for officer review only, no seller contact"
+            - "No repayment pause or restructuring offer · 6 × $833 repaid"
+            - "At completion, 4-week balance forecast low $7,018, no shortfall"
+    value: "Alerts go only to officers and healthy sellers aren't disturbed — customers don't bear the cost of false alarms"
+    notes: |
+      Let's revisit the video's first case, the healthy loan, on screen. This is Gapyeong Camp Gear, a camping gear seller in Gapyeong. The point: even when an alert fires, a healthy seller isn't disturbed.
+
+      The card at top right shows a 5,000 dollar loan, 26 of 26 weeks replayed, 6 of 6 repayments made, and one Medium alert. The band atop the graph on the left is the weekly stage. It rose to Medium at week 6, because the blue line, bank revenue, fell below the detection threshold in the winter off-season. But camping gear peaks in fall, sales return in spring with the seasons, and the stage drops to Watch at week 20. The purple line is the 28-day balance forecast, not the actual balance, and the screen says so.
+
+      What matters is what the agent didn't do. The Medium alert stayed only as a record for officer review. No seller contact, no repayment pause. All six payments of 833 dollars went through automatically, and at completion the 4-week balance forecast bottomed at 7,018 dollars, so no shortfall. The customer doesn't pay for a false alarm. So how was the second case different, where hardship signals piled up?
+
+  - id: post-loan-watch
+    kind: content
+    act: 3
+    section: "Post-loan monitoring screen"
+    title: "After the loan, staged alerts spot risk first, and people approve the actions"
+    lead: "Three steps: alert → notice → human approval — a false alarm doesn't immediately become a customer penalty"
+    body:
+      left:
+        - type: screen
+          file: console-loan-watch.png
+          caption: "Loan watch · Seongsu Daily Look stage by week"
+      right:
+        - type: steps
+          h: 64
+          items:
+            - {text: "① Alert · fires when the stage rises", role: ai}
+            - {text: "② Notice · low balance → reschedule or split", role: code}
+            - {text: "③ Human approval · collection, restructure", role: human}
+        - type: box
+          title: "What the screen shows"
+          items:
+            - "Top cards — loan amount, replayed weeks, open alerts"
+            - "Chips — weeks a signal has run (revenue drop 9 wks · order decline 10 wks)"
+            - "Stage band — rising from watch to medium to high"
+            - "Signal sources — bank · settlement · marketplace"
+        - type: box
+          style: value
+          title: "Controls"
+          items:
+            - "LLM moves the rule stage ±1 only; rule value if the check fails"
+            - "Notices: balance warning → due-date move or split; no recall or limit cut"
+            - "Auto-collect only a low-risk first delinquency; otherwise officer approval"
+        - type: tiles
+          h: 72
+          items:
+            - {value: "$5,000", label: "Loan amount"}
+            - {value: "14/26 wks", label: "Weeks replayed"}
+            - {value: "High 1", label: "Open since week 4"}
+            - {value: "Medium 1", label: "Open alongside"}
+    value: "Alert fast, act carefully — model discretion is capped at one stage, and people approve actions that affect customers"
+    notes: |
+      The second case is Seongsu Daily Look, where hardship signals piled up. The point: alerts fire early, but people approve any action affecting the customer. Top cards show a 5,000 dollar loan, replayed through week 14 of 26, with one High and one Medium alert. Chips show how many weeks a signal has lasted, and the band below shows the stage rising from watch to high. The LLM can move the rule-set stage by only one step, and collections are automatic only for a low-risk first delinquency. Notices escalate from a balance warning to an offer to move the due date or split the payment, with no recall or limit action. A false alarm doesn't immediately become a customer penalty. That was the real screen. Now let's set it beside today's underwriting in numbers.
+
+  - id: before-after
+    kind: content
+    act: 3
+    section: "Before / After"
+    title: "The same application goes from 2 weeks of manual work to minutes of underwriting and earlier alerts"
+    lead: "What changes and what we don't know yet, side by side — the key is that marketplace data makes evaluation possible"
+    body:
+      - type: table
+        widths: [1.3, 2, 3, 2.8]
+        rows:
+          - ["Metric", "Today", "With AMALend", "Still unknown"]
+          - ["Evaluation basis", "Bank and card only · sellers lacking documents or history declined", "4 consented sources combined · 8 cases that changed or held the decision (5 opportunity · 3 risk)", "Policy response, not approval results or loss reduction"]
+          - ["Processing time", "~2 weeks", "Automated stage p95 ~2.7 min", "Excludes officer review and real API latency"]
+          - ["Technology cost", "Manual ~$3,500/case (literature assumption)", "~$1.83/case at 1,000 cases/month", "Excludes officer labor cost"]
+          - ["Early warning", "Alert at default", "Alert 67.9 days before first missed payment on average", "Detector only · not a real-loan backtest"]
+          - ["Opinion quality", "Manual write-up", "Opinions with evidence IDs · final evidence check 100%", "Single run · human review sample in the pilot"]
+      - type: tiles
+        style: mint
+        h: 84
+        items:
+          - {value: "Expand lending", label: "Growth lead · small loans to sellers banks couldn't serve"}
+          - {value: "Block hidden risk", label: "Credit risk lead · AI autonomy within bounds, people decide"}
+          - {value: "Decide on evidence", label: "Officer · opinions with evidence IDs and items to check"}
+          - {value: "Consent, proof of deletion", label: "Seller · consent-based review, revoke and grievance paths"}
+    value:
+      label: "Business value"
+      text: "The key isn't cost cutting — it's opening evaluation with marketplace data and recording what was verified under which conditions"
+    notes: |
+      Here's how the same application changes compared to today. The third column is what changes, the fourth what we don't know yet. Honesty means telling you both.
+
+      Start with the evaluation basis. Bank-only underwriting widens to four data sources, and we reproduced eight cases that changed or held the decision. But that's a policy response, not an approval track record. Processing time drops from about 2 weeks to about 2.7 minutes for the automated stage, and half finished within 1.2 minutes. Technology cost is about 1.83 dollars per case. Early warning fired on average 67.9 days before the first missed payment. Over two months ahead, the institution has time to adjust repayment with the seller before delinquency. In the fourth column, we haven't measured officer labor cost yet, and opinion quality comes from a single run, so we need more human review samples. That's homework we'll measure together in the pilot.
+
+      The four boxes below are what each stakeholder gains. More sellers can be evaluated, underwriting gets faster, and risk shows up earlier, all without touching the officer's decision authority. So what's running behind these screens? Let's look at the architecture.
+
+  # ── Act 4 Trustworthy technology ─────────────────────────────
+  - id: architecture
+    kind: content
+    act: 4
+    section: "Architecture"
+    title: "Inside the institution's subscription: one entry, one flow, one model path"
+    body:
+      - type: image
+        file: architecture-overview-zoom.png
+    notes: |
+      This is the structure behind the console screens. The point is that customer data, officer decisions, and the loan book all run inside the lender's Azure subscription, and entry, flow, and the model path each come together in one place.
+
+      Starting top left, customers and officers come in only through one Application Gateway WAF. Below it, the officer console and the Policy Engine are Container Apps inside the VNet, so they're never directly exposed to the internet, and Cosmos DB, Storage, and Key Vault, the band along the bottom, are reachable only through Private Endpoints. In the middle, the Service Bus workers drive the flow of each application, and on the right, the nine agents in Microsoft Foundry always pass through the API Management AI gateway when they call a model. That's where Prompt Shields input defense and per-agent limits apply. Services authenticate to each other only with managed identities, with no credentials.
+
+      The picture is dense, so over the next two slides I'll zoom in on the entry and flow side first, and then on the agents and models side.
+
+  - id: arch-zoom-edge
+    kind: content
+    act: 4
+    section: "Architecture zoom ① entry · flow"
+    title: "External requests, business flow, and model calls each pass through one path"
+    body:
+      left:
+        - type: screen
+          file: arch-zoom-edge.png
+          caption: "Left side · entry · apps · workers · gateway"
+      right:
+        - type: table
+          widths: [2, 2.4, 2.1]
+          rows:
+            - ["Component", "Technology", "Benefit"]
+            - ["① Application Gateway WAF v2", "Prevention mode · OWASP rules · Bot Manager · HTTP DDoS rules", "One public entry, one place for security review"]
+            - ["② Container Apps apps", "Console · Policy Engine · mock data API on internal VNet", "No direct internet exposure · managed identity calls only"]
+            - ["③ Service Bus workers ×5", "KEDA 0→N per queue · code-owned state graph", "Zero when idle · same input, same steps"]
+            - ["④ APIM AI gateway", "Prompt Shields · per-agent TPM · token metrics", "Model cost, limits, and input defense in one place"]
+    value: "One door, one flow owner, one model path, so there's a set place to block, measure, and audit"
+    notes: |
+      First, the left side of the picture: entry and flow. The point is that external requests, business flow, and model calls each pass through exactly one path.
+
+      In number order. One, the only way in from the internet is a single Application Gateway WAF. It runs in prevention mode with OWASP rules, bot management, and HTTP DDoS rules, so security reviews just this one door. Two, behind it, the console, the Policy Engine, and the mock data API are Container Apps on the internal VNet, invisible to the internet, and they call each other only with managed identities. Three, five Service Bus workers drive each application's flow. With no messages they scale to zero, and they scale out as messages pile up, so idle cost is almost nothing. The flow is a code-owned state graph, so the same input always takes the same steps. Four, when a worker calls a model, it goes through the APIM AI gateway, where Prompt Shields input defense and per-agent limits apply.
+
+      Now the right side of the picture, agents and models.
+
+  - id: arch-zoom-core
+    kind: content
+    act: 4
+    section: "Architecture zoom ② agents · models"
+    title: "Nine agents use role-specific models and regulation search"
+    body:
+      - type: row
+        h: 330
+        widths: [2, 1]
+        parts:
+          - type: screen
+            file: arch-zoom-core.png
+            caption: "Architecture right · Foundry Agent Service · models · AI Search"
+          - type: box
+            title: "How to read the diagram"
+            items:
+              - "A application review — classify · analyze · review"
+              - "B after the loan — alert · collection · consent · grievance"
+              - "C console assist — Q&A · translation"
+              - "L1–L4 autonomy levels, collection is code"
+      - type: row
+        widths: [1, 1, 1]
+        parts:
+          - type: box
+            title: "Foundry Agent Service"
+            items:
+              - "Output only through strict schemas"
+              - "Evaluation and tracing built into the platform"
+          - type: box
+            title: "Model Deployments"
+            items:
+              - "Analysis sol · review/alert luna"
+              - "Console gpt-6-luna · classify Decision-1.1"
+          - type: box
+            title: "AI Search"
+            items:
+              - "Hybrid search over regulation commentary"
+              - "Assistant answers cite source clauses"
+    value: "Each role uses only as much model as it needs, with bound output formats, so quality, cost, and audit are managed per agent"
+    notes: |
+      Next, the right side: the Microsoft Foundry Agent Service area. The point is that the nine agents each use the model that fits their role, and their answers are tied to the data and retrieved regulations.
+
+      In the large diagram, A is application review, B is after the loan, and C is console assist. A has transaction classification, the analyst, and the reviewer, and data collection runs as code only, with no LLM. B has four: early warning, collection, consent guidance, and grievance reply. C has two: the underwriting assistant and translation. L1 through L4 at each card's top right are autonomy levels. Even at L4, an agent only moves within the range the rules allow.
+
+      The three boxes below are the technology choices. Foundry Agent Service binds every agent's output to a strict schema, with evaluation and tracing built in. Model deployments are split by role. Analysis uses sol, review and alerts use luna, console assist uses gpt-6-luna, and transaction classification has a dedicated Decision-1.1 deployment. AI Search runs hybrid search over regulation commentary, so the underwriting assistant can cite the source clause. Now let me sum up this structure's technical advantages in five points.
+
+  - id: arch-advantages
+    kind: content
+    act: 4
+    section: "Technical advantages of the architecture"
+    title: "Five design choices deliver security, reproducibility, and cost control together"
+    lead: "Choices one and two continue on the next two slides; setup and limits are in the appendix"
+    body:
+      - type: table
+        widths: [2.6, 4.6, 1.4]
+        rows:
+          - ["Design choice", "Technical advantage", "Evidence"]
+          - ["Single-entry WAF · PE only", "One public entry point, the WAF · storage via Private Endpoint only, key auth off", "Slide 28 · Appendix A1·A2"]
+          - ["Service Bus workers own the flow", "Cosmos state graph manages the flow · policy failure or incomplete data also go to awaiting officer, no auto-approve path", "Slide 29 · Appendix A4"]
+          - ["APIM AI gateway", "All model calls on one path · per-agent TPM limits, Prompt Shields, token metrics", "Appendix A9"]
+          - ["KEDA 0→N workers", "Zero workers when idle · per-application cost falls as volume grows · ~$1.83 per application at 1,000/month", "Appendix A14"]
+          - ["Bicep IaC + managed identity", "Reproduce in another subscription with a few azd commands · no credentials in apps", "Appendix A2·A15"]
+    value:
+      label: "Technical value"
+      text: "Security review, flow reproduction, and model cost control each happen in one place, so the institution knows where to review and audit"
+    notes: |
+      I've grouped the last two slides into five design choices. Each carries security, reproducibility, or cost control, and setup and limits are in the appendix.
+
+      One, a single public entry point, the WAF, and storage reachable only through Private Endpoints. Two, the flow is owned by a state graph the Service Bus workers run. We'll see both in detail on the next two slides. Three, every model call goes through one path, the APIM AI gateway, so per-agent limits, input defense, and token cost are measured and blocked in one place. Four, the workers scale with KEDA from zero to as many as needed and back, so cost per application falls as volume grows; at a thousand applications a month it's about $1.83 each. Five, every resource is defined in Bicep, so a few azd commands reproduce it in another subscription, and the apps hold no credentials.
+
+      For the institution, security review, flow reproduction, and model cost control each happen in one place. Let's go deeper into choices one and two, the network and the flow.
+
+  - id: network-security
+    kind: content
+    act: 4
+    section: "Network · keyless auth"
+    title: "One public entry via WAF, data on a private network, no credentials in apps"
+    lead: "Closed by default, opened briefly only for deployment windows — broad permissions disclosed, not hidden"
+    body:
+      - type: row
+        widths: [1.3, 1]
+        parts:
+          - type: table
+            widths: [1, 3.6]
+            rows:
+              - ["Layer", "Control"]
+              - ["Entry", "One App Gateway WAF v2 · Prevention, OWASP DRS 2.1 · operator IP restriction"]
+              - ["Apps", "Internal Container Apps · APIM internal mode — no public IP"]
+              - ["Data", "Cosmos · Blob · Key Vault public access and key auth off · 11 Private Endpoints"]
+              - ["Names · boundaries", "12 Private DNS zones · NSG on each of 5 subnets"]
+              - ["Deploy window", "Foundry · ACR opened only during work, then closed again"]
+          - type: table
+            widths: [1.7, 2.4]
+            rows:
+              - ["15 managed identities", "Permission scope"]
+              - ["5 × id-wk-*", "Send/receive own queue/topic only"]
+              - ["id-console", "Cosmos read · send commands"]
+              - ["id-apps (Policy)", "No Key Vault access"]
+              - ["id-appgw", "One TLS certificate secret"]
+              - ["id-keda · id-smoke", "Broadest — disclosed exception"]
+    value:
+      label: "Technical value"
+      text: "Attack surface narrowed to one WAF and permissions to per-role identities, so security review knows where to look"
+    notes: |
+      Deeper into the first choice. The only way in from the internet is the App Gateway WAF, and the console, the policy engine, and the AI gateway sit inside the VNet with no public IP. Storage has public access and key authentication off, so it's reachable only through Private Endpoints. We open it briefly to the operator IP during deployment, then close it.
+
+      On the right are permissions. The apps hold no credential strings; there's one managed identity per role, fifteen in total. Workers handle only their own queues, and the policy engine can't read secrets. The scaler and smoke-test identities have broad scope, so we state plainly this isn't strict least privilege. Now the second choice, the flow.
+
+  - id: orchestration-flow
+    kind: content
+    act: 4
+    section: "Orchestration"
+    title: "The state graph owns the flow, and hands off to a person when stuck"
+    valign: middle
+    lead: "Application = one Cosmos document · a worker moves it one step per message"
+    body:
+      - type: states
+        h: 184
+        items:
+          - {via: "journey queue", role: code, status: received, at: "17:00:33", lines: ["timeline: 1", "phase consent"]}
+          - {via: "journey · consent", role: code, status: consent_granted, at: "+2s", lines: ["timeline: 2", "outbox →", "agent-assemble"]}
+          - {via: "agent-assemble", role: code, status: data_assembled, at: "+38s", lines: ["timeline: 3", "phase underwrite"]}
+          - {via: "journey · policy", role: code, status: underwritten, at: "+0s", lines: ["timeline: 4", "outbox →", "agent-assess"]}
+          - {via: "agent-assess", role: ai, status: awaiting_officer, at: "+2m 29s", lines: ["timeline: 6", "SLA 24 h"]}
+          - {via: "officer decision", role: human, status: approved, at: "+1s", lines: ["timeline: 7", "consent recheck"]}
+      - type: steps
+        h: 44
+        items:
+          - {text: "① Receive message"}
+          - {text: "② Read doc and _etag"}
+          - {text: "③ Compute next state"}
+          - {text: "④ Save with If-Match"}
+          - {text: "⑤ Send outbox"}
+      - type: row
+        h: 92
+        parts:
+          - type: box
+            style: warn
+            title: "When stuck, to a person"
+            items: ["Incomplete data · policy failure → officer", "Opinion failure → failed"]
+          - type: box
+            title: "Nothing gets lost"
+            items: ["ETag conflict → re-read", "Pending outbox → resend after 1 min"]
+    value:
+      label: "Technical value"
+      text: "No component failure ever leaks into auto-approval"
+    notes: |
+      The second choice: the flow. Each application is one Cosmos document, and the cards show one real application's status history. Each status change added a timeline row; each card's band is the worker that moved it. Only data assembly and the opinion have dedicated workers; the journey worker does the rest.
+
+      The middle row is the five actions on every arrow. The worker reads the document, computes the next state, saves only if the ETag is unchanged, and sends the outbox. If two edits collide, only one is saved; if sending fails, it retries after one minute. Missing data or a down policy engine sends the case to the officer; if no opinion is produced, it closes as failed. Now, who makes the credit decision?
+
+  - id: policy-engine
+    kind: content
+    act: 4
+    section: "Policy engine"
+    title: "Credit decisions come from rules the institution versions, not from an LLM"
+    lead: "YAML ruleset in four groups: decline · check · substitute · limit/rate — values are for demo"
+    body:
+      - type: table
+        h: 220
+        widths: [1, 1.2, 5]
+        rows:
+          - ["Group", "Code", "Example rules"]
+          - ["Decline", "R001–R004", "History under 6 months · DSCR below 1.0 · sales suspension within 90 days · tax filings under 50% of bank deposits"]
+          - ["Officer check", "R102–R113", "Sales volatility · cash buffer · business age · channel concentration · settlement reconciliation · returns · ratings"]
+          - ["Substitute", "S001–S005", "With enough marketplace and settlement history, some declines become officer checks, limit capped at $5,000"]
+          - ["Limit · rate", "limit_boost · rate_bands", "Rate bands A–D by DSCR range · product range $100–$10,000"]
+      - type: tiles
+        h: 64
+        style: mint
+        items:
+          - {value: "1 function", label: "Same input, same decision"}
+          - {value: "Integer cents", label: "No rounding errors in amounts"}
+          - {value: "Versioned", label: "rules_version on every decision"}
+          - {value: "fail-closed", label: "Engine down → awaiting officer"}
+      - type: row
+        parts:
+          - type: box
+            title: "Rule storage and switching"
+            items:
+              - "Published rulesets in Blob WORM — overwrite/delete denied"
+              - "Switch via App Configuration pointer, no redeploy"
+              - "Hash mismatch or read failure → awaiting officer"
+          - type: box
+            style: value
+            title: "Where the LLM fits"
+            items:
+              - "Agents only cite and explain results"
+              - "No authority to recompute limit or rate"
+              - "Swapping models doesn't change decisions"
+    value: "Audit and regulatory questions are answered with the rules and inputs of the time, and decisions stay the same when models change"
+    notes: |
+      I said decisions happen in one place, the Policy Engine. The point is that credit decisions come not from an LLM, but from rules the lender keeps under version control.
+
+      The first row is decline rules, for too-short history or thin repayment capacity. The second row sends a case to a person instead of auto-approval when signals like sales volatility, channel concentration, or settlement reconciliation fire, but not if the metric is missing. The third row is distinctly AMALend. With enough marketplace and settlement history, some declines become an officer check, with the limit capped at $5,000. The console case where S005 substituted R004 is exactly this. The last row is rate bands and product range, all demo values the institution swaps for its own.
+
+      Bottom left: where rules live and how they change. Published rulesets sit in Blob storage with WORM, so nobody can overwrite or delete them, and one App Configuration pointer picks the version. You move the pointer with no redeploy, and if the hash doesn't match or the rules can't be read, the case goes to the officer instead of getting a decision.
+
+      Same input and same version always give the same decision, and every decision records its version, so audit or regulatory questions get answered with the rules in force at the time. Agents only cite the result; they never recalculate it. So what does the LLM do?
+
+  - id: grounded-opinion
+    kind: content
+    act: 4
+    section: "Evidence verification"
+    title: "AI opinions appear only after number checks and independent review"
+    lead: "Only numbers matched to source reach the officer — models chosen by comparing on the same evaluation"
+    body:
+      - type: steps
+        h: 72
+        items:
+          - {text: "① Analyst · draft opinion citing evidence", role: ai}
+          - {text: "② Code check · numbers 2% · units · signs", role: code}
+          - {text: "③ Independent review · up to 3 rounds", role: ai}
+          - {text: "④ Officer screen · passing opinions only", role: human}
+      - type: row
+        h: 212
+        parts:
+          - type: table
+            widths: [2, 1.3, 1.3]
+            rows:
+              - ["Analyst models (validation)", "gpt-5.6-sol", "gpt-5.6-luna"]
+              - ["Round 1 evidence pass", "100%", "88.2%"]
+              - ["Final evidence pass", "100%", "100%"]
+              - ["Review pass", "94.1%", "82.3%"]
+              - ["Avg. rounds", "1.71", "2.18"]
+              - ["Cost per application", "$0.1350", "$0.0140"]
+              - ["Call p95 latency", "27.2 s", "12.1 s"]
+          - type: box
+            title: "What the code check looks at"
+            items:
+              - "Numbers vs source metrics — 2% tolerance"
+              - "Units · signs · percent notation match"
+              - "Evidence ID for every claim"
+              - "Failures rewritten, up to 3 rounds"
+              - "Still failing → passed on with no opinion"
+      - type: row
+        parts:
+          - type: box
+            style: value
+            title: "So here's what we chose"
+            items:
+              - "Final evidence pass 100% for both models"
+              - "sol only for the accuracy-critical analyst — review pass 94.1%"
+              - "luna for the rest — ~1/10 the cost per application"
+          - type: box
+            style: warn
+            title: "Failure types and what remains"
+            items:
+              - "Review fail 4 · counterfactual mismatch 1 — no opinion / human review"
+              - "Single run, small sample — recheck with human review in pilot"
+    value: "Even when models change, the same evaluation compares cost, latency, and quality side by side, so model choice is measured, not guessed"
+    notes: |
+      If rules decide, what does the AI do? It writes the credit opinion the officer reads. The point is that code checks its numbers first, and only opinions that pass independent review reach the officer.
+
+      At the top, the analyst agent drafts citing evidence, and code checks its numbers against the source data, within a 2% tolerance, with matching units and signs. Then a separate reviewer agent reads it, and if it fails, the analyst rewrites, up to three rounds. Only passing opinions reach the opinion tab we saw earlier.
+
+      The table compares two analyst models on the same evaluation. Final evidence pass is 100% for both, but round one is 100% for sol and 88.2% for luna, and review pass is 94.1% versus 82.3%. Luna, though, costs about a tenth per application, with under half the p95 latency. So sol is used only for the analyst. The failures were four review fails and one counterfactual mismatch, going to no opinion and human review. The sample is small, so these are metrics to recheck in the pilot. So which models do the other agents use, and why not newer ones?
+
+  - id: model-choice
+    kind: content
+    act: 4
+    section: "Model selection"
+    title: "Each role compares models on the same evaluation and uses the cheapest that clears the bar"
+    body:
+      - type: table
+        widths: [1.3, 1.5, 4]
+        rows:
+          - ["Role", "Production model", "Why (same eval set)"]
+          - ["Credit analyst", "gpt-5.6-sol", "Review pass 94.1% vs luna 82.3% — the step where accuracy matters most"]
+          - ["Reviewer · post-loan monitoring", "gpt-5.6-luna", "Early warning, 10 scenarios: 100% stage match at ~1/10 of sol's cost ($0.0608 vs $0.6449)"]
+          - ["Transaction classification", "Decision-1.1 + luna", "Accuracy 98.85% → 99.77% vs rules alone, ~$0.00024 per application"]
+          - ["Underwriting assistant · translation", "gpt-6-luna", "Dedicated deployment, no capacity shared with the alert model"]
+      - type: row
+        h: 190
+        widths: [3, 2]
+        parts:
+          - type: box
+            style: warn
+            title: "Newer models tested, but not switched"
+            items:
+              - "gpt-6.1-sol — gateway rejected tools + reasoning combo; 2 applications passed without evaluation"
+              - "6 chat-path candidates — none compatible"
+              - "gpt-6.2-sol — review pass 0.4375, $0.2719 per application, over the cap"
+              - "gpt-6-luna — review pass 0.9412 but round-1 evidence rate 0.8235, below the bar"
+          - type: box
+            style: value
+            title: "Selection principle"
+            items:
+              - "Quality · cost · latency compared on the same 17 cases"
+              - "Cheapest model that clears the quality bar"
+              - "Below the bar → no switch"
+    value: "When a new model ships, the same evaluation, not gut feel, decides whether to switch — quality holds and cost drops per role"
+    notes: |
+      The last slide compared two analyst models. This extends that to every role. The point is that for each role we compare on the same evaluation and use the cheapest model that clears the quality bar.
+
+      The analyst writing the credit opinion needs accuracy most, so it's gpt-5.6-sol. Its review pass was 94.1%, above luna's 82.3%. For the reviewer and post-loan monitoring, luna was enough. Across ten early warning scenarios both hit a 100% stage match, but luna cost about a tenth of sol. For transaction classification, rules filter first, and only the hard leftover descriptions go to Decision-1.1 and luna, raising accuracy from 98.85% to 99.77% at a little over two hundredths of a cent per application. The underwriting assistant and translation run on a dedicated gpt-6-luna deployment, so even when chat spikes, they don't take capacity from the alert model.
+
+      Bottom left is the record of testing newer models. gpt-6.1-sol rejected requests combining tools and reasoning on the gateway path, and meanwhile two applications went through without an evaluation. Since then, we don't drop new models straight in; we first compare them on the same seventeen cases. gpt-6.2-sol had a review pass rate under half and went over the cost cap, and gpt-6-luna fell short of the quality bar, so we kept the analyst as is. Measurement, not gut feel, decides a switch. Next is what the AI does after the loan goes out.
+
+  - id: post-loan-monitoring
+    kind: content
+    act: 4
+    section: "Post-loan monitoring design"
+    title: "Post-loan monitoring reacts first, but model discretion is only ±1 level"
+    lead: "Settlement and marketplace signals see it before the bank does; customer-facing actions need human approval"
+    body:
+      - type: steps
+        h: 72
+        items:
+          - {text: "① Signal collection · weekly", role: code}
+          - {text: "② Rule level", role: code}
+          - {text: "③ LLM adjust ±1", role: ai}
+          - {text: "④ Alert · only on rise", role: code}
+          - {text: "⑤ Officer approval", role: human}
+      - type: tiles
+        h: 76
+        items:
+          - {value: "67.9 days", label: "Avg. alert lead before 1st miss"}
+          - {value: "258/258", label: "1st misses with prior alert"}
+          - {value: "1–2 weeks", label: "Earlier than bank-only"}
+          - {value: "0%", label: "Recall · limit-cut advice"}
+      - type: steps
+        h: 64
+        items:
+          - {text: "Notice 1 · balance warning", role: code}
+          - {text: "Notice 2 · due-date shift · installments", role: human}
+          - {text: "Collection · auto only for low-risk first delinquency", role: human}
+      - type: row
+        parts:
+          - type: box
+            style: value
+            title: "How model discretion is bounded"
+            items:
+              - "Base level from rules, LLM only ±1"
+              - "Validation fails → rule value"
+              - "Alerts only when the level rises"
+              - "Only two write tools: alert · proposal"
+          - type: box
+            style: warn
+            title: "Still open"
+            items:
+              - "watch precision 0.35 — false alerts exist"
+              - "Lead time 14–89 days, wide spread"
+              - "Detector measurement, not a real-loan backtest"
+              - "So actions need human approval"
+    value: "Watching settlement and marketplace together raises alerts 1–2 weeks earlier than bank-only, and false alerts are filtered at human approval"
+    notes: |
+      The AI's job doesn't end at disbursement. The point is that it reacts early, but the model can move things by only one level.
+
+      Each week we collect account, settlement, and marketplace metrics, and rules set the base level: watch, medium, or high. The LLM can move it only one level up or down, and failing validation falls back to the rule value. Alerts fire only when the level rises, and notices escalate from a balance warning to a proposal to shift the due date or split payments. Collection is automatic only for a low-risk first delinquency; the rest waits for the officer.
+
+      In validation, all 258 first missed payments had a prior alert, 67.9 days earlier on average, and 14 to 89 days by scenario. Settlement plus marketplace was one to two weeks faster than the bank alone, and no language ever advised recall or a limit cut.
+
+      Still, watch-level precision is around 0.35, so false alerts exist. Actions need human approval, and real precision is a metric to confirm in the pilot.
+
+  - id: responsible-ai
+    kind: content
+    act: 4
+    section: "Responsible AI"
+    title: "Responsible AI applies controls at every layer, from input to human decision"
+    lead: "Rather than claiming it's blocked, we show status: how far we blocked and what remains"
+    body:
+      - type: table
+        widths: [1, 3.4, 2.6]
+        rows:
+          - ["Layer", "Control", "Validation result · status"]
+          - ["Input", "Pseudonymization · allow-listed tools · Prompt Shields", "6 hidden prompt injections, 0 followed"]
+          - ["Decision", "Deterministic policy engine · strict contract schema · limit/rate in code", "Same input, same decision"]
+          - ["Output", "Numeric evidence check · independent review · rewrite cap", "Final evidence pass 100%"]
+          - ["Human", "High risk · engine failure → awaiting officer · final decision by officer", "No auto-approve path"]
+          - ["Fairness", "Approval-rate gap checks by industry · region · business age", "Counterfactual pair consistency 75%, mismatches to human review"]
+          - ["Data", "Consent scope · deletion proof · trace logs without bodies", "0 PII exposures in 463 model calls"]
+      - type: row
+        h: 100
+        parts:
+          - type: box
+            style: value
+            title: "Threat model · regulation"
+            text: "Status for 25 STRIDE + 11 AI risk items · Credit Information Act, PIPA, AI Basic Act on the next slide"
+          - type: box
+            style: warn
+            title: "What remains"
+            text: "One agent-recommendation run raised an industry-gap alert; to recheck in a real-data shadow run"
+    value: "Each control is marked verified · implemented · partially mitigated, so it holds up in security and risk review"
+    notes: |
+      We've seen decisions, opinions, and post-loan monitoring one by one. This slide gathers those controls into layers. The point is that Responsible AI isn't one feature; it applies at every layer from input to human decision.
+
+      At input, we pseudonymize personal data before the model, allow only approved tools, and block injection with Prompt Shields at the gateway. The decision and output layers are the policy engine and evidence check from earlier, and the human layer sends high-risk cases and engine failures to the officer. Fairness checks approval-rate gaps by industry, region, and business age, and the data layer keeps consent scope and deletion proof.
+
+      In validation, the model followed none of six hidden prompt injections, with no personal data exposure in 463 model calls. Counterfactual pairs, changing only region or industry, got the same recommendation 75% of the time, and mismatches go to human review. The industry-gap alert run isn't hidden; it's listed as open. Now these controls from the threat and legal side.
+
+  - id: threat-regulation
+    kind: content
+    act: 4
+    section: "Threat model · regulation"
+    title: "36 threats and legal provisions mapped to controls, with status stated as is"
+    lead: "STRIDE 25 + AI risk 11 · legal mapping is a design index, not a substitute for legal review"
+    body:
+      - type: row
+        h: 140
+        widths: [1, 1.2]
+        parts:
+          - type: table
+            widths: [1.3, 0.8, 0.8, 0.8, 1.1, 1.1]
+            rows:
+              - ["Threat model", "Items", "Verified", "Built", "Demo mitigation", "Partial mitigation"]
+              - ["STRIDE", "25", "14", "6", "4", "1"]
+              - ["AI risk", "11", "6", "1", "2", "2"]
+          - type: box
+            title: "Key AI risks"
+            items: ["Indirect prompt injection: 0 of 6 followed", "Evidence fabrication: code check + independent review", "Personal data: 0 exposures in 463 model calls", "Cross-border processing · trace retention: demo mitigation"]
+      - type: table
+        widths: [1.6, 4.4, 1.9]
+        rows:
+          - ["Law", "As-built controls", "Status"]
+          - ["Credit Information Act", "Scoped consent tokens · deletion proof on expiry/withdrawal · reason codes · grievance channel", "Partial mitigation"]
+          - ["Personal Information Protection Act", "Pseudonymized before model calls · final decision by officer · stored in Korea Central", "Partial · demo mitigation"]
+          - ["AI Basic Act", "Human oversight · deterministic policy · evaluation and threat model documented", "Partial (no prior notice)"]
+          - ["Financial Consumer Protection Act", "Product disclosure · cooling-off withdrawal flow", "Not implemented"]
+    value:
+      label: "Pilot gates"
+      text: "G1 processing location · G2 scoped consent · G3 AI notice · G4 Entra auth · G5 residual data — if any is open, shadow mode only"
+    notes: |
+      Now the same controls through two questions: what can go wrong, and which laws must we follow?
+
+      The top table answers the first. We listed 25 general security threats using the STRIDE framework, and 11 risks unique to AI. For each, we wrote honestly whether we verified it's blocked, only built it, or accepted it for now as a demo. For example, the model followed none of six instructions hidden in applications, and personal data never leaked across 463 model calls.
+
+      The bottom table answers the second. The Credit Information Act requires consent and deletion, the Personal Information Protection Act pseudonymization and human decisions, and the AI Basic Act human oversight and documentation. Most are only partly covered, and the Financial Consumer Protection Act's product disclosure and cooling-off withdrawal aren't there yet. The biggest gap: we can't guarantee model computation stays inside Korea.
+
+      Hence the five gates at the bottom. If even one is open, we don't use the system for real decisions; it runs only in shadow mode, comparing results on the side. This table is a design index, not a legal review. Now, how these controls look in operations.
+  - id: ops
+    kind: content
+    act: 4
+    section: "Operations observability"
+    title: "Operators see failure rates and alerts on one console screen"
+    lead: "Every arrow shows call count and failure rate; where a query fails, it stays gray, not green"
+    body:
+      left:
+        - type: box
+          title: "Screen and thresholds"
+          items: ["60 s auto-refresh · 1 h/24 h/7 days", "Failure rate >1% caution · arrow >5% warning", "Sample <20 stays gray — unknown is never painted healthy"]
+        - type: box
+          style: value
+          title: "Alerts and permissions"
+          items: ["Alerts defined in one place, ops_alerts.json — DLQ · circuit open · runtime exception", "Console identity is Monitoring Reader — read only", "Logs · metrics · traces in one Log Analytics"]
+      right:
+        - type: screen
+          caption: "System health · Flow — last 24 h (English UI, captured 2026-12-06)"
+          file: console-system-health-flow.png
+    value: "At capture, the APIM 429 rate was 1.5% and flagged as caution — problems are surfaced, not hidden"
+    notes: |
+      How do we know the controls are running well? The operator screen. If a lender runs this system, the first question is whether it's healthy right now.
+
+      On the right, the console's System health screen. Every arrow carries its recent call count and failure rate. Above 1% is a caution, and an arrow above 5% turns into a warning. Where the sample is under twenty calls, or the query failed, we leave it gray, not green. Nothing we don't know should look normal.
+
+      Bottom left: alerts and permissions. Alert definitions live in one file, so DLQ drops, open circuits, and runtime exceptions all fire on the same rules. The console connects with a read-only identity, so nothing can be changed from this screen. At capture the gateway's 429 rate was 1.5%, so it showed a caution. Surfacing problems, not hiding them, is the design intent. Next, the SRE Agent, which investigates before a person does when an alert fires.
+
+  - id: sre-agent
+    kind: content
+    act: 4
+    section: "SRE Agent"
+    title: "When an alert fires, SRE Agent investigates first; people approve the fix"
+    lead: "Azure SRE Agent (preview) sits in a separate resource group, created when needed and deleted after"
+    body:
+      - type: steps
+        h: 72
+        items:
+          - {text: "① Alert · Sev0–2 fires", role: code}
+          - {text: "② Auto-investigation · query logs, metrics, traces", role: ai}
+          - {text: "③ Root-cause candidates and evidence", role: ai}
+          - {text: "④ Proposed fix · runs after human approval", role: human}
+      - type: tiles
+        h: 80
+        style: mint
+        items:
+          - {value: "Sev0–2", label: "Auto-investigate on alert"}
+          - {value: "Daily 09:00", label: "Alert status check"}
+          - {value: "Reader", label: "Read-only access"}
+          - {value: "~$292/mo", label: "Always-on cost after waiver ends"}
+      - type: row
+        h: 268
+        widths: [1, 1, 1]
+        parts:
+          - type: box
+            style: value
+            title: "Benefit — faster first look"
+            items: ["Every alert starts the same investigation sequence", "Daily 09:00 KST alert status check", "Ask in chat, get answers with query evidence"]
+          - type: box
+            title: "Safeguard — read only"
+            items: ["Permission Low: Reader · Log Analytics Reader", "Mode Review: human approval before action", "Dedicated managed identity, separate from main group"]
+          - type: box
+            style: warn
+            title: "Cost — billed while on"
+            items: ["Usage capped at 500 AAU/month", "~$292/mo always-on after waiver ends", "Create/delete with ops sre up / check / down"]
+    value: "Even for overnight alerts the investigation starts at once, and people still make any decision that changes things"
+    notes: |
+      The last screen needs someone watching it. So when an alert fires in the night, who looks first? The SRE Agent takes the first investigation, and a person makes any decision that changes something.
+
+      Look at the four steps at the top. When a severity 0 to 2 alert fires, the SRE Agent starts investigating on its own. It queries logs, metrics, and traces in Log Analytics and Application Insights, lays out root-cause candidates with evidence, and stops at proposing a fix. A person approves the action.
+
+      Below are benefits and constraints. Operators spend less time deciding where to look first. It checks alert status every morning at 9, and answers chat questions based on the data it queried. The safeguards are a dedicated managed identity with read-only access and Review mode, which requires approval before any action. The cost runs the whole time it's on, about $292 a month once the waiver ends. So it lives in a separate resource group, and one command creates or deletes it. Next, what we observe against our targets.
+
+  - id: slo-resilience
+    kind: content
+    act: 4
+    section: "SLO · resilience"
+    title: "SLOs put target and actual side by side, including the run that missed"
+    lead: "Measured under load in the validation environment — sample is small, not a capacity test"
+    valign: middle
+    body:
+      - type: row
+        h: 170
+        widths: [1.35, 1]
+        parts:
+          - type: table
+            widths: [2.4, 1, 1, 1.6]
+            rows:
+              - ["SLO", "Target", "Actual", "Result"]
+              - ["Intake → officer queue p95", "≤10 min", "2.7 min", "Met"]
+              - ["Agent step success rate", "≥99.0%", "100%", "Met"]
+              - ["First run after runtime switch", "≥99.0%", "95.0%", "Missed → concurrency cap"]
+          - type: box
+            title: "Observability"
+            items: ["traceparent carried in messages; one trace spans 8 roles", "Logs · metrics · traces in one Log Analytics", "Alerts: DLQ · circuit open · runtime exception"]
+      - type: box
+        style: value
+        title: "Resilience patterns"
+        h: 120
+        items: ["Transient failure: retry after 60·120 s wait · circuit breaker · outbox resend", "Messaging: DLQ · ETag conditional writes · idempotent MessageId", "AI opinion: closed if no assessment — never passed to officer queue"]
+    value:
+      label: "Technical value"
+      text: "Targets, actuals, and the cause and fix for misses in one table set what to watch at go-live"
+    notes: |
+      Behind that screen sit targets and actuals. Targets: a p95 under 10 minutes from intake to officer queue, and an agent step success rate of 99% or higher. We measured 2.7 minutes and 100%. The first run after the runtime switch missed, at 95%. Credit assessments piled up and hit the gateway limit, so we added a concurrency cap. The re-run never reached that cap, so its effect isn't verified yet.
+
+      On the right, workers pass the trace ID through messages, so one application's trace links across eight roles. Resilience mechanisms below absorb failures along fixed paths. What happens when volume grows or a component stops?
+
+  - id: scale-failure
+    kind: content
+    act: 4
+    section: "Scale · failure domains"
+    title: "We defined what scales, and where things go when something stops"
+    lead: "Current values for the single-region Korea Central demo and the path to production"
+    body:
+      - type: row
+        widths: [1, 1.05]
+        parts:
+          - type: table
+            widths: [1, 2.2, 1.8]
+            rows:
+              - ["Scale axis", "Current", "Production"]
+              - ["Throughput", "KEDA workers per stage 0→N, cap 3–10", "Tune caps · concurrency"]
+              - ["Model", "Global Standard · per-agent TPM", "Raise quota · PTU"]
+              - ["Data", "Cosmos serverless", "Provisioned · autoscale"]
+              - ["Gateway", "APIM Developer — no SLA", "Standard v2 or higher"]
+              - ["Availability", "Single region · zone redundancy off", "Zone redundancy → multi-region"]
+          - type: table
+            widths: [1.3, 3]
+            rows:
+              - ["If it stops", "Where it goes"]
+              - ["Model", "3 retries with wait → failed; unassessed cases never pass"]
+              - ["Policy Engine", "Circuit open → officer queue, no auto-approval"]
+              - ["Source API", "Retry → to officer as incomplete data"]
+              - ["APIM 429·403", "Rules classify, templates explain"]
+              - ["Service Bus", "Cosmos is source of truth · outbox resend"]
+    value:
+      label: "Measured failures"
+      text: "All 3 policy failures went to officer queue · every application recovered despite partial source failures — no path leads to auto-approval"
+    notes: |
+      Left is the scale path: KEDA scales each stage's workers from zero to a cap, and the gateway splits model capacity by agent. As a demo, we used one region, a serverless database, and a no-SLA gateway; the next column shows production changes.
+
+      On the right, failure domains. If the model stops, we retry after a wait, then close the case rather than pass it unassessed. A stopped policy engine or source sends the case to an officer. At the gateway limit, rules and templates take over. When we deliberately broke the policy engine, all three cases went to the officer queue. Next, how this differs from typical AI underwriting.
+
+  - id: tech-diff
+    kind: content
+    act: 4
+    section: "Technical differentiators"
+    title: "Unlike typical AI underwriting: judgment in code · verification in evidence · installed in-house"
+    lead: "All five differences were shown working on earlier slides today"
+    body:
+      - type: table
+        widths: [2.2, 3.4, 2.8]
+        rows:
+          - ["Typical approach", "AMALend", "Evidence"]
+          - ["LLM outputs a score or decision", "Versioned policy code decides · same input, same decision", "Slide 30 · ruleset version logged per decision"]
+          - ["AI opinion shown as is", "Shown only after 2% numeric check and independent review", "Slide 31 · 100% final evidence pass"]
+          - ["Model sets alerts at will", "Model discretion limited to ±1 level · rule value on failure", "Slide 33 · 258/258 alerts led first missed payment"]
+          - ["SaaS sends data outside", "Installed by Bicep in the institution's subscription · owns data, decisions, rule versions", "Slide 28 · Private Endpoint-only storage"]
+          - ["Black box on failure", "Per-path failure rates on screen · unknown is gray", "Slide 36 · 429 rate 1.5% caution at capture"]
+      - type: box
+        style: warn
+        title: "Not yet measured"
+        h: 76
+        text: "Extra risk caught vs. the scorecard and officer time saved will be measured in the pilot against a control group."
+    value: "We can answer 'why this decision?' with code and evidence, so lenders can run AI underwriting under their own accountability"
+    notes: |
+      Let's put what we've seen next to typical AI underwriting. The point is judgment in code, verification in evidence, and installation inside the institution.
+
+      First row: typically an LLM decides; in AMALend, versioned policy code decides. Second, only opinions that pass numeric checks and an independent review reach the officer. Third, in post-loan monitoring the model can move an alert by only one level. Fourth, no data goes to an outside SaaS; we install with Bicep inside the institution's subscription. Fifth, on failure, per-path failure rates show on screen.
+
+      The numbers show it too. A rules-only scorecard classified hard transaction descriptions correctly 22.2% of the time; AMALend reached 84.7%. Manual underwriting, by literature assumption, costs about $3,500 per case and takes 2 weeks. An outside fintech partnership moves customers, data, and credit judgment out of the institution. So our recommendation is to run in shadow mode with the rules scorecard as the control group. How much more risk we catch and how much officer time we save, we'll measure in that pilot. Next, what we gave up with each of these choices.
+
+  - id: tech-choices
+    kind: content
+    act: 4
+    section: "Technology choices and trade-offs"
+    title: "For every technology we chose, ADRs record the rejected alternatives and the price paid"
+    lead: "14 ADRs record the alternatives considered, why they were rejected, and when to revisit"
+    body:
+      - type: table
+        widths: [1.6, 2, 2.9, 2.5]
+        rows:
+          - ["Decision", "Chosen", "Rejected alternatives", "Price paid"]
+          - ["Policy decision (ADR-003)", "YAML deterministic policy", "LLM decision · hard-coded logic", "Policy outage pushes cases to manual officer review"]
+          - ["Flow (ADR-014)", "Service Bus workers + KEDA", "Keep old flow engine · hybrid setup · Service Bus Standard (no PE)", "Timers and idempotency built by hand"]
+          - ["Model (ADR-002)", "Global Standard, model per role", "Data Zone Standard · regional · PTU", "Processing location not guaranteed → gate G1"]
+          - ["Gateway (ADR-010)", "APIM internal mode", "Direct calls · in-app limiter · Standard v2", "Developer tier, so no SLA"]
+          - ["Ingress (ADR-011)", "App Gateway WAF v2", "Front Door Premium · IP allowlist only", "Always-on fixed cost · self-signed certificate"]
+    value:
+      label: "Technical value"
+      text: "Recording reasons with their costs lets the institution re-decide on the same criteria when conditions change"
+    notes: |
+      The last slide was about what's different. This one is about what we gave up to get there. We recorded fourteen decisions as ADRs, and here are five representative ones.
+
+      Decisions come from YAML policy, not an LLM. The price is that when the policy engine stops, manual officer review goes up. Moving the flow to Service Bus workers meant building timers and idempotency ourselves, and we dropped the Standard tier because it has no Private Endpoint. For the model we chose Global Standard for the widest quota, but it doesn't guarantee processing location, so that stays a pilot gate. The gateway and ingress choices also traded cost against SLA. Each ADR also records the conditions for revisiting it. Next, a summary of which Azure services we built all this on.
+
+  - id: ms-tech-summary
+    kind: content
+    act: 4
+    section: "Microsoft technology"
+    title: "12 managed Azure services, each owning one risk"
+    lead: "No servers to run ourselves, and each service owns a clear control"
+    body:
+      - type: icons
+        cols: 6
+        h: 284
+        items:
+          - {icon: icon-container-apps.png, name: "Container Apps", text: "Scales on use, down to 0"}
+          - {icon: icon-app-gateway.png, name: "App Gateway WAF", text: "Single entry · blocks attacks"}
+          - {icon: icon-private-endpoint.png, name: "Private Endpoint", text: "Data off the public internet"}
+          - {icon: icon-managed-identity.png, name: "Managed Identity", text: "Auth without passwords or keys"}
+          - {icon: icon-key-vault.png, name: "Key Vault", text: "Remaining secrets in one vault"}
+          - {icon: icon-service-bus.png, name: "Service Bus", text: "Keeps messages between stages"}
+          - {icon: icon-cosmos-db.png, name: "Cosmos DB", text: "Single source of application state"}
+          - {icon: icon-storage.png, name: "Blob Storage", text: "Rule versions kept as WORM"}
+          - {icon: icon-app-config.png, name: "App Configuration", text: "Switch rules without redeploy"}
+          - {icon: icon-ai-search.png, name: "AI Search", text: "Cites policy clauses in each answer"}
+          - {icon: icon-foundry.png, name: "Foundry", text: "Agents and models per role"}
+          - {icon: icon-apim.png, name: "API Management", text: "Token limits · input defense"}
+      - type: row
+        h: 150
+        parts:
+          - type: box
+            title: "Design principles from real deployment"
+            items: ["Decision authority outside the LLM; closed if no assessment", "Guardrails in code, not prompts", "Verify routing as deployed"]
+          - type: box
+            style: value
+            title: "Installs as-is in the institution's subscription"
+            items: ["Same Bicep · azd reproduce it in another subscription", "Observability in one place: Log Analytics · App Insights", "Models and limits via gateway settings"]
+    value: "Managed services build evidence without operations burden, and the same code reproduces it in the institution's subscription"
+    notes: |
+      This is the last slide of Act 4. It gathers in one view the Azure services that the controls we've seen stand on. The point is that twelve managed services each own one risk.
+
+      The top row is execution and security. Container Apps adds workers only when applications come in, and scales down to zero when none do. The only way in from outside is App Gateway WAF, and storage opens only through Private Endpoint, so it's invisible from the public internet. Services authenticate to each other with Managed Identity, so there are no keys in code, and only the secrets we truly need sit in Key Vault. Service Bus makes sure no message between stages gets lost.
+
+      The bottom row is data and AI. Cosmos DB is the single source of application state. Underwriting rules sit in Blob Storage where they can't be overwritten, and we switch them with an App Configuration pointer. AI Search lets the underwriting assistant cite policy clauses. Foundry handles the per-role agents and models, and API Management handles token limits and Prompt Shields.
+
+      The principles at bottom left came from the points where real deployment broke. After an application without an assessment slipped through, we made it close when there's no assessment. After a deployment went out with empty routing, we now verify routing as deployed. And this environment installs as-is into a lender's subscription with the same Bicep and azd. Now the final story: what value this brings to lenders.
+
+  # ── Act 5 Business value ─────────────────────────────────────
+  - id: lender-value
+    kind: content
+    act: 5
+    section: "What lenders gain"
+    title: "Lend more, see risk sooner, cheaper and faster"
+    lead: "Cost and speed aren't the goal; they're what makes small marketplace seller loans pay"
+    body:
+      - type: tiles
+        h: 76
+        items:
+          - {value: "4 scenarios", label: "More approvals"}
+          - {value: "3 scenarios", label: "Hidden risk caught"}
+          - {value: "~$1.83", label: "Small-loan underwriting cost"}
+          - {value: "~2.7 min", label: "Underwriting speed"}
+      - type: row
+        h: 250
+        widths: [1.35, 1.35, 1]
+        parts:
+          - type: box
+            style: value
+            title: "① More approvals — sellers we missed"
+            items:
+              - "Sellers reviewed or declined on bank records alone"
+              - "Settlement reconciliation · sales history prove the business is real"
+              - "Turned eligible or limit increased"
+              - "Per-scenario decisions in Appendix A10"
+          - type: box
+            style: warn
+            title: "② Hidden risk — risk that looks fine"
+            items:
+              - "Sellers with normal bank records"
+              - "Advance settlement assignment · cancellation spike found first"
+              - "Officer review instead of auto-pass"
+              - "Bank data alone would have passed them"
+          - type: box
+            title: "Cost · speed are conditions"
+            items:
+              - "Calculated at 1,000 applications/month"
+              - "Manual $3,500 is a literature assumption"
+              - "p95 to officer queue"
+              - "Labor · review time measured in pilot"
+      - type: steps
+        h: 76
+        items:
+          - {text: "Lower cost and time per case", role: code}
+          - {text: "$6,000 small loans pay off", role: neutral}
+          - {text: "$300M–500M asset target (business plan)", role: neutral}
+          - {text: "More approvals · risk caught become results", role: human}
+    value: "When each review gets cheaper and faster, lenders lend more in a marketplace seller market they couldn't enter, and see risk sooner"
+    notes: |
+      Here's what lenders gain. I most want to stress the two boxes on the left: more approvals and hidden risk caught. Cost and speed are the conditions that make them possible.
+
+      First, more approvals. We reproduced four scenarios where a seller reviewed or declined on bank records alone became eligible or got a higher limit, because settlement reconciliation and sales history showed a real, running business. So we can now win good sellers we missed for thin paperwork. Per-scenario decision changes are in Appendix A10.
+
+      Second, hidden risk caught. Some sellers have clean bank records but have already assigned settlement proceeds to an advance settlement provider, or their cancellation rate has suddenly jumped. In three scenarios these sellers went to officer review instead of auto-pass. With bank data alone, they'd have gone straight through. Lending more while getting safer: that's the message here.
+
+      On the right, cost and speed are conditions. Manual underwriting, by literature assumption, costs about $3,500 per case. AMALend's technology cost is about $1.83 per case at 1,000 applications a month, excluding officer labor. Speed was a p95 of about 2.7 minutes to the officer queue. It has to be this cheap and fast for a $6,000 small loan to pay, and for approvals and caught risk to become results. Per the business plan, $300M to $500M in assets is at stake. At 1%, that's $3M to $5M a year in credit cost, a value to verify in the pilot. Let me show it works.
+
+  - id: poc
+    kind: content
+    act: 5
+    section: "Proof of concept"
+    title: "Marketplace data changes decisions, and keeps the ones that should hold"
+    lead: "Without real customer data, synthetic seller scenarios prove how the value works"
+    body:
+      - type: steps
+        h: 60
+        items:
+          - {text: "① One application", role: neutral}
+          - {text: "② Decide on bank · tax data only", role: code}
+          - {text: "③ Add marketplace data and decide again", role: code}
+          - {text: "④ Compare both decisions side by side in the console", role: human}
+      - type: table
+        widths: [1.2, 2, 2, 3.4]
+        rows:
+          - ["Scene", "Bank data only", "With marketplace data", "What surfaced"]
+          - ["Opportunity", "Review · decline", "Eligible · limit increased", "Settlement reconciliation and sales history show the business is real"]
+          - ["Risk", "Eligible", "Refer to officer", "Cancellation spike · advance settlement assignment found first"]
+          - ["Hold", "Decline", "Decline kept", "Weak repayment capacity isn't covered by reputation"]
+      - type: tiles
+        style: mint
+        h: 60
+        items:
+          - {value: "8 scenes", label: "Same application decided twice"}
+          - {value: "4", label: "Opportunity scenes improved"}
+          - {value: "3", label: "Risk scenes sent to officer"}
+          - {value: "1", label: "Hold scene: decline kept"}
+      - type: row
+        h: 116
+        parts:
+          - type: box
+            style: value
+            title: "What we proved"
+            items:
+              - "Moves decisions toward both opportunity and risk"
+              - "Non-substitutable rules (DSCR · sales suspension) unchanged"
+              - "Same ruleset decides twice — difference comes from data"
+          - type: box
+            style: warn
+            title: "What we did not prove"
+            items:
+              - "Not real approval or loss rates"
+              - "Scenarios designed to show the mechanism"
+              - "Real data confirmed in pilot"
+    value: "Marketplace data isn't a key that unlocks anything; it's evidence that shows opportunity and risk together"
+    notes: |
+      We've talked value; now proof. Real seller data needs consent and a contract, so synthetic seller scenarios reproduce scenes where marketplace data changes or holds a decision.
+
+      We decide one application on bank and tax data alone, then with marketplace data, and compare side by side in the console. First row, the opportunity scene: a seller flagged for review or declined becomes eligible or gets a higher limit, via settlement reconciliation and sales history. Second row, the risk scene, is the reverse: an eligible seller is referred to an officer for a cancellation spike or signs of advance settlement assignment. Third row matters: a seller without enough repayment capacity stays declined, even with a good marketplace reputation.
+
+      Marketplace data isn't a key that unlocks everything. It opens opportunity, surfaces risk, and keeps the rules that must hold. New data doesn't loosen the standard, institutions' biggest fear. This is a proof of concept: real approval and loss rates are for the pilot, and all eight scenes are in the appendix.
+
+  - id: three-parties
+    kind: content
+    act: 5
+    section: "Three-party structure"
+    title: "A structure where sellers, marketplaces, and lenders all win"
+    lead: "A seller's transaction records become a loan, and the loan creates more transaction records"
+    body:
+      - type: steps
+        h: 68
+        items:
+          - {text: "① Seller · sells and gets settled", role: neutral}
+          - {text: "② Marketplace · shares consented data", role: neutral}
+          - {text: "③ AMALend · opinion with evidence", role: ai}
+          - {text: "④ Officer · final decision", role: human}
+          - {text: "⑤ Small loan → more transaction records", role: code}
+      - type: row
+        h: 170
+        parts:
+          - type: box
+            title: "What sellers gain"
+            items:
+              - "Assessed on transaction records, not paperwork"
+              - "Get inventory and ad funding fast"
+              - "Set and revoke their own consent scope"
+              - "Have a path to file a grievance"
+          - type: box
+            title: "What marketplaces gain"
+            items:
+              - "Seller growth is transaction growth"
+              - "Share data without credit judgment burden"
+              - "Sellers get a reason to stay on the platform"
+              - "Pass on only what sellers consented to"
+          - type: box
+            title: "What lenders gain"
+            items:
+              - "Open the seller market they missed"
+              - "See hidden risk sooner"
+              - "Keep decisions and data in-house"
+              - "Rule versions and decision records retained"
+      - type: box
+        style: value
+        title: "Where AMALend fits"
+        items:
+          - "Doesn't lend; supplies the underwriting platform in the institution's subscription"
+          - "Adoption starts in shadow mode — no impact on existing decisions"
+          - "Revenue share and marketplace terms agreed with partners"
+    value: "The more the cycle turns, the more records build up, and sellers, marketplaces, and lenders all gain more"
+    notes: |
+      This value isn't for lenders alone. Follow the flow at the top. When a seller sells and gets settled, records build up at the marketplace. When the seller consents, that data goes to AMALend inside the lender's subscription. AMALend produces an opinion with evidence, an officer decides, and a small loan goes to the seller. The seller invests that money in inventory and ads, sells more, and the next review has more records. The cycle starts from existing records, not paperwork.
+
+      The middle boxes show what each party gains. Sellers are assessed on transaction records instead of paperwork, and get funds fast. For marketplaces, seller growth is transaction growth, a clear reason to share data without taking on credit judgment. Lenders open the seller market they used to miss, while keeping decisions and data in-house. This cycle rests on four consent scopes, seven marketplace metrics, and nine agent types, and the final decision is always the officer's. AMALend's place is clear too: we don't lend; we supply the platform into the institution's subscription, and revenue share and marketplace terms are agreed with partners. How do we start safely?
+
+  - id: adoption
+    kind: content
+    act: 5
+    section: "Adoption"
+    title: "Start in shadow mode, expand on agreed metrics"
+    lead: "Run alongside existing underwriting without touching it, and expand only when pre-set criteria are met"
+    body:
+      - type: steps
+        h: 64
+        items:
+          - {text: "① Install in institution's subscription · Bicep and azd", role: code}
+          - {text: "② Shadow mode · no impact on decisions", role: neutral}
+          - {text: "③ Agree pass metrics · compare with scorecard", role: human}
+          - {text: "④ Expand · seller, marketplace, automation scope", role: human}
+      - type: table
+        widths: [3, 2, 2.6]
+        rows:
+          - ["Metric to confirm in pilot", "Value in validation", "Added in pilot"]
+          - ["How far early warning leads actual delinquency", "67.9 days ahead on average", "Compare with real delinquency records"]
+          - ["Whether fairness gap by industry is within threshold", "Within threshold · small sample", "Re-measure in shadow on real data"]
+          - ["End-to-end time incl. officer review", "Automated p95 ~2.7 min", "Officer review time"]
+          - ["Cost per case incl. labor", "Technology cost ~$1.83", "Officer labor"]
+      - type: row
+        h: 120
+        parts:
+          - type: box
+            style: warn
+            title: "To resolve before the pilot"
+            items:
+              - "Console identity integration (Entra) · public certificate"
+              - "Marketplace API contracts and integration · calibrate thresholds on real data"
+              - "Schedule · staffing · budget agreed with partners"
+    value: "Validated on real applications without affecting decisions, and expanded only past the bar, so the institution's risk stays small"
+    notes: |
+      These four steps are our proposed pilot. We install in the lender's Azure subscription with Bicep and azd, and run in shadow mode beside existing underwriting. AMALend's results are only recorded, never used for decisions. We agree pass metrics together, compare against your current scorecard as the control group, and widen the seller, marketplace, and automation scope only when the bar is met. Decisions stay unchanged, so if we miss the bar, we stop.
+
+      The table lists metrics to confirm. Early warning led by 67.9 days on average in validation, but must be re-measured against real delinquency records. The fairness gap was within threshold, but the sample is small. Processing time needs the automated p95 of about 2.7 minutes plus officer review; cost needs the technology cost of about $1.83 plus labor.
+
+      Before the pilot we must resolve console identity integration, a public certificate, and marketplace API contracts. Whether to continue or stop is always the institution's call, on pre-set criteria and measured values. Finally, let me sum up.
+
+  - id: closing
+    kind: closing
+    act: 5
+    label: "Conclusion · how we start together"
+    title: "Let's open marketplace seller lending with lenders"
+    values:
+      - {title: "New market", text: "Consented settlement and sales data assess sellers bank records miss. Opportunity scenes turned eligible or got higher limits."}
+      - {title: "Risk seen first", text: "Advance settlement assignment, cancellation spikes at review; sales decline weekly after the loan. People approve actions."}
+      - {title: "Control", text: "Versioned code decides policy; officers make the decision. Agent opinion numbers are source-checked and carry evidence IDs."}
+      - {title: "Institution ownership", text: "Installs in the lender's Azure subscription with the same Bicep. Data and decisions never leave the institution."}
+    rubric:
+      - {criterion: "C1 Business value · problem", where: "4–7·8·43–45·App. A10"}
+      - {criterion: "B3 Demo · live screens", where: "12–13·14·15–19·20–22·36"}
+      - {criterion: "A1 Architecture · scalability", where: "24–29·39·App. A1·A3·A4–A5·A19"}
+      - {criterion: "A2 Tech choices · trade-offs", where: "9·40–42·App. A7–A9"}
+      - {criterion: "A3 Security · Responsible AI", where: "28·30·34–35·46·App. A1·A2·A6·A16·A18"}
+      - {criterion: "A4 Implementation completeness", where: "10·11·14–19·App. A11·A15"}
+      - {criterion: "A5 Operations · cost", where: "36–39·43·App. A4·A12·A14·A15·A19"}
+      - {criterion: "A6 AI design · evaluation", where: "31–32·33·38·44·App. A12–A13"}
+      - {criterion: "A7 Autonomy · orchestration", where: "9·10·11·18·29·App. A4–A5"}
+      - {criterion: "B6·B7·D Value · principles", where: "2·42·47·App. A11–A13·A17"}
+    ask: "Ask — join a shadow-mode pilot as a partner financial institution, and set the pass metrics with us"
+    notes: |
+      The four cards on the left sum up today. First, a new market: we assess sellers bank records alone miss, using marketplace data. Second, risk seen first: we spot hidden risk earlier, at underwriting and after the loan. Third, control: code makes the policy decision, the officer makes the final decision, and every opinion carries evidence. Fourth, institution ownership: it installs in your Azure subscription, so data and decisions never leave. On the right are the slides with evidence for each judging criterion; I'll open them during Q&A. Every video and console screen today is a system that actually runs.
+
+      The first step doesn't have to be big. Shadow mode beside existing underwriting is enough, and we widen only past metrics agreed in advance. Sellers are assessed on records instead of paperwork, marketplaces get seller growth, and lenders get a new market and risk seen first. So my final ask: join a shadow-mode pilot as a partner financial institution, and set the pass metrics with us. Thank you. Questions are welcome.
+
+  # ── Appendix (for Q&A) ─────────────────────────────────────
+  - id: ap-divider
+    kind: divider
+    optional: true
+    title: "Appendix"
+    subtitle: "Detailed evidence to open straight from Q&A · rubric map in A21"
+    notes: |
+      This is where the appendix starts. I'll skip it during the talk, and in Q&A I'll jump straight to the slide that fits your question and show you the detailed evidence. The rubric map on the last appendix slide tells you which slide to open.
+
+  - id: ap-network
+    kind: content
+    optional: true
+    section: "Network"
+    title: "Network: closed by default, opened briefly only in deploy windows"
+    lead: "VNet 192.168.0.0/16 · 5 subnets · 5 NSGs · 12 Private DNS zones — PaaS reachable only via Private Endpoint"
+    body:
+      left:
+        - type: box
+          style: value
+          title: "Ingress: a single WAF"
+          items: ["Prevention · OWASP DRS 2.1", "Operator IP only (liftable for tests)", "Empty IP → 192.0.2.0/32 only (fail-closed)", "Self-signed cert → public CA in prod (ADR-011)"]
+        - type: box
+          title: "Data plane: PE only"
+          items: ["Cosmos·Blob·Key Vault: public + local auth off", "11 Private Endpoints for 8 PaaS services", "Private names via 12 Private DNS zones", "One NSG per subnet (5)"]
+        - type: box
+          style: warn
+          title: "Deploy window (ADR-004)"
+          items: ["Foundry: operator IP only", "ACR fully public only during builds (agent IP unknown)", "Closed again afterwards"]
+      right:
+        - type: table
+          widths: [2.2, 2.2, 4]
+          rows:
+            - ["Subnet", "Address", "Purpose"]
+            - ["snet-agents", "192.168.0.0/24", "Dedicated to Foundry Agent Service (delegated)"]
+            - ["snet-pe", "192.168.1.0/24", "11 Private Endpoints"]
+            - ["snet-apps-int", "192.168.4.0/24", "Internal Container Apps: console · 5 Service Bus workers · job-wake · Policy · Mock · Job"]
+            - ["snet-appgw", "192.168.7.0/24", "App Gateway WAF v2 — the only public ingress"]
+            - ["snet-apim", "192.168.6.0/27", "APIM internal mode (no public IP)"]
+    value: "Internet ingress is a single WAF; deploy windows open to the operator IP only while the work runs"
+    notes: |
+      For Q&A, here's the short version. The VNet is 192.168.0.0/16, with 5 subnets, 5 NSGs, and 12 Private DNS zones, and PaaS services are reachable only through Private Endpoints. There are 11 of them, including the rules store. We removed the old Functions integration subnet and its NSG on 2026-12-20. Internet ingress is a single WAF, and deploy windows open to the operator IP only while the work runs. ACR is the exception: we can't know the build agent's IP, so it's fully public only during builds. The certificate is self-signed, and at production cutover we'll switch to a public CA and a single Entra entry point, per ADR-011.
+
+  - id: ap-keyless
+    kind: content
+    optional: true
+    section: "Keyless auth"
+    title: "Keyless auth: 15 managed identities, scoped per role"
+    lead: "No credential strings in the apps — one user-assigned managed identity per role"
+    body:
+      - type: table
+        widths: [1.8, 2.4, 5, 4]
+        rows:
+          - ["Managed identity", "Used by", "Key permission scope", "Intent"]
+          - ["id-wk-* (5)", "5 Service Bus workers", "Own queues·topics·subs only; Cosmos·Blob, Foundry", "Service Bus scope split per worker"]
+          - ["id-wake", "job-wake (1-min cron)", "Data Sender, outbound queues·topics; Cosmos·Blob", "Timers and outbox resend only"]
+          - ["id-keda", "KEDA scaler", "Service Bus Data Owner (reads queue depth)", "Scaler requires it; broad (disclosed)"]
+          - ["id-console", "Officer·customer console", "Cosmos read · consent command inbox write, Service Bus send, assistant Foundry", "Writes only command sends and the consent inbox"]
+          - ["id-apps", "Policy Engine", "Rules store read · no Key Vault access (holds Cosmos·Blob data roles)", "Decider needs no secrets · only id-rules writes rules"]
+          - ["id-mockapi", "Mock external API", "Blob consent-authority", "Least privilege as agency stand-in"]
+          - ["id-appgw", "App Gateway WAF", "Reads one Key Vault certificate secret only", "Ingress TLS only"]
+          - ["id-eval · id-ops", "Eval · ops report Jobs", "Model calls + Blob write · app send + Cosmos read", "No Key Vault access"]
+          - ["id-smoke", "Post-deploy smoke Job", "Cosmos·Blob read, Service Bus send, Foundry check", "Broadest — not strict least privilege (disclosed)"]
+      - type: box
+        style: value
+        h: 88
+        title: "Key auth off"
+        items: ["Key auth off for Cosmos·Storage·Key Vault·AI Search (PE only)", "Key Vault secrets readable per secret, only by worker·console·gateway IDs"]
+    notes: |
+      For Q&A, here's the short version. We keep no credential strings in the apps, and we split permissions across 15 user-assigned managed identities, one per role. The credit rules store has separate read and write identities. Each worker sends and receives only on its own queues and topics. The KEDA scaler's Data Owner role and id-smoke's check scope are the broadest, so we wrote in the threat model that this isn't strict least privilege. And the azd environment file holding secrets in plain text is on the limitations slide.
+
+  - id: ap-components
+    kind: content
+    optional: true
+    section: "Components and stores"
+    title: "Components and stores: one write path"
+    lead: "The console only reads; decisions go through Service Bus and workers re-validate them"
+    body:
+      - type: table
+        widths: [2.4, 2.6, 4.4, 3]
+        rows:
+          - ["Component", "Hosting", "Responsibility", "Data · auth"]
+          - ["Officer·customer console", "Container Apps (cae-int)", "Application list · tabbed detail · approve/decline · post-loan replay", "Cosmos read · Service Bus commands · id-console"]
+          - ["Journey Orchestrator", "5 Service Bus workers (KEDA 0→N) + job-wake", "State graph · HITL wait · retries · contract validation", "Cosmos·Blob·Service Bus · id-wk-* · id-wake"]
+          - ["Policy Engine", "Container Apps (internal)", "Pure decisions on versioned YAML rules, reason codes", "Rules store (WORM + App Config) read · id-apps"]
+          - ["Mock API", "Container Apps (1 replica)", "Synthetic sources · consent issue/revoke · fault injection", "consent-authority · id-mockapi"]
+          - ["9 agents", "Foundry Agent Service", "Autonomous judgment within a step; workers run the tools", "Via tools · id-wk-*"]
+          - ["AI gateway", "APIM Developer (internal)", "Per-agent TPM · Prompt Shields · token metrics", "Bodies not logged · APIM MI"]
+      - type: row
+        h: 128
+        parts:
+          - {type: box, title: "Cosmos DB", text: "Serverless · session consistency · 9 containers · source of truth for runs·consent lifecycle"}
+          - {type: box, title: "Blob Storage", text: "Source data per consent ID in consent-<id> · deleted when consent ends"}
+          - {type: box, title: "Service Bus Premium", text: "9 queues · 5 topics · sessions · 1-h duplicate detection · channel for all async work"}
+          - {type: box, title: "job-wake", text: "1-min cron · due timers · outbox resend, consent revocation·expiry while paused"}
+    notes: |
+      For Q&A, here's the short version. The console only reads Cosmos. Decisions go out through Service Bus, and the workers validate them again. Between components, only versioned Pydantic contracts that are frozen with extra=forbid pass back and forth, and agents never call each other directly. One thing we documented: if we pause Service Bus day to day, application processing stops too, and only consent revocation and expiry keep going through job-wake.
+
+  - id: ap-orchestration
+    kind: content
+    optional: true
+    section: "Orchestration"
+    title: "Orchestration: the state graph owns the flow"
+    lead: "Service Bus workers move each application through a state graph stored in Cosmos; it stops at the officer wait"
+    valign: middle
+    body:
+      - type: steps
+        h: 64
+        items:
+          - {text: "received · journey queue", role: code}
+          - {text: "consent_granted · consent token", role: code}
+          - {text: "data_assembled · data collection", role: code}
+          - {text: "underwritten · metrics·policy", role: code}
+          - {text: "assessed · grounded opinion", role: ai}
+          - {text: "awaiting_officer · officer wait", role: human}
+      - type: row
+        h: 212
+        parts:
+          - type: box
+            style: warn
+            title: "Exception paths"
+            items: ["data_incomplete: skip assessment, go to officer", "Policy failure: policy_unavailable → officer wait", "2 assessment-content or 3 transient failures → failed", "Policy circuit breaker is per worker replica (limit A16)"]
+          - type: box
+            title: "Durability · control"
+            items: ["run.wake_at SLA timer · job-wake sends when due", "ETag conditional writes · stale messages ignored via run.token", "Decisions are Service Bus messages → worker re-validates", "Agents never call each other directly"]
+          - type: box
+            style: value
+            title: "Re-validation rules (validation.py)"
+            items: ["Rejects approval above policy limit (amount_exceeds_policy)", "No approving a policy-declined case without a reason (override_required)", "Failed attempts also logged in decision_attempts"]
+    value: "Incomplete data and policy failures also go to the officer — there is no auto-approval path anywhere"
+    notes: |
+      For Q&A, here's the short version. Each application is driven by Service Bus workers through a deterministic state graph stored in a Cosmos document, and it stops at the officer wait. We switched from Durable Functions to this design on 2026-12-19, as recorded in ADR-014. Incomplete data and policy failures also go to the officer, and there's no auto-approval anywhere. One limitation is on the limitations slide: the policy circuit breaker works per worker replica, so when we scale out, a global open state isn't guaranteed.
+
+  - id: ap-orchestration-2
+    kind: content
+    optional: true
+    section: "Versioned contracts"
+    title: "Only versioned contracts pass between steps"
+    lead: "Contracts are frozen · extra=forbid — change impact is tracked per contract"
+    body:
+      - type: table
+        widths: [3, 6]
+        rows:
+          - ["Contract (src/shared/contracts.py)", "Purpose"]
+          - ["ConsentGrant v1", "Consent token (scope · expiry)"]
+          - ["CashFlowFeatures v1", "Underwriting features (DSCR · buffer · volatility, etc.)"]
+          - ["PolicyDecision v1", "Eligibility · limit · rate · rules_version · reason codes"]
+          - ["CreditAssessment v2", "Full-amount opinion · evidence claims · counterfactuals (v1 read-only)"]
+          - ["UsdSettlement", "USD settlement (cents, net = gross − fee − deductions − holds + releases)"]
+          - ["UsdMarketFlow", "USD post-loan weekly marketplace snapshot (replay continues without it)"]
+          - ["EarlyWarningAlert v1", "Alert severity · signals · recommendation · cause"]
+          - ["Transaction / TaxFiling v1", "Transaction and tax source contracts"]
+    value: "Failures converge on handing off to a person, not auto-approval — and contracts make runs reproducible"
+    notes: |
+      For Q&A, here's the short version. Only these versioned contracts pass between steps, and every one of them is frozen with extra=forbid. When something fails, the system converges on handing the case to a person, never on auto-approval, and the contracts are what make every run reproducible.
+
+  - id: ap-consent
+    kind: content
+    optional: true
+    section: "Consent · deletion"
+    title: "Read within consent, delete when done, keep the evidence"
+    lead: "Consent is a 365-day HMAC-signed token; a lifecycle state machine per consent owns it through deletion"
+    valign: middle
+    body:
+      - type: steps
+        h: 80
+        items:
+          - {text: "Consent issued · scope·expiry token", role: human}
+          - {text: "In-scope reads · active check on every access", role: code}
+          - {text: "Pseudonymize · before sending to the model", role: code}
+          - {text: "Expire·revoke·end · renewal notice", role: neutral}
+          - {text: "Delete sources · Blob·registry·conversations", role: code}
+          - {text: "Deletion proof · sha256·per-item check", role: code}
+      - type: row
+        h: 212
+        parts:
+          - type: box
+            title: "Consent controls"
+            items: ["HMAC-signed token, 4 scopes (account·tax·pg·marketplace)", "No source data returned unless active", "Out-of-scope requests → scope_not_consented"]
+          - type: box
+            style: value
+            title: "Data minimization"
+            items: ["Business name·owner·account·business ID pseudonymized before sending", "Model payload PII 0/463 (synthetic measurement · job-eval-vt80bia)", "Deletion targets recorded before sending (fence)", "Fence cut smoke deletion proof from a 30-min grace to 20 s"]
+          - type: box
+            title: "Deletion vs explainability"
+            items: ["Deleted: source data (expiry·revocation, 30 days after purpose ends)", "Kept: derived metrics·reason codes·versions·evidence IDs·decisions", "Consent commands hit the inbox first; job-wake handles them even if the bus is down"]
+      - type: box
+        style: warn
+        h: 56
+        text: "Residual risk (disclosed): 2 consent ledgers (Cosmos + Blob consent-authority) need consistency checks · pseudonymized prompts remain in Foundry traces (AI5)"
+    notes: |
+      For Q&A, here's the short version. Consent is a 365-day HMAC-signed token. For each consent, a lifecycle state machine stored in Cosmos waits for expiry or revocation, then deletes the source data and leaves a deletion proof. Thanks to the fence, the smoke test's deletion proof finished in 20 seconds instead of waiting out a 30-minute grace period. This is implementation evidence; we don't claim actual regulatory compliance.
+
+  - id: ap-ms-compute
+    kind: content
+    optional: true
+    section: "Microsoft tech ①"
+    title: "Microsoft tech ① Compute · network · security"
+    lead: "For each service, why we chose it and what it cost us"
+    body:
+      - type: table
+        widths: [3, 3.4, 4, 4]
+        rows:
+          - ["Technology", "Scale · role", "Why chosen", "Cost paid · limits"]
+          - ["Service Bus workers + KEDA · job-wake", "5 workers (assess max 4) · 1-min cron Job", "0→N scaling, 0 when idle (ADR-014)", "Application processing stops while Service Bus is paused"]
+          - ["Container Apps (internal)", "Console·Policy·Mock·workers·Jobs", "Per-image deploys, VNet Jobs (ADR-008)", "Consolidated into one environment (ADR-006→011)"]
+          - ["App Gateway WAF v2", "The only public ingress", "L7 defense pinned in IaC (ADR-011)", "$142.34 billed over 24 days, self-signed cert"]
+          - ["VNet·NSG·PE·Private DNS", "5 subnets · 5 NSGs · 11 PEs · 12 DNS zones", "Public access blocked by default (ADR-004)", "Configuration complexity · PE cost"]
+          - ["Key Vault", "TLS cert PFX, a few secrets", "Single secret store · RBAC", "Purge protection off (accepted exception)"]
+          - ["Managed Identity", "15 user-assigned, one per role", "No credentials, permissions auditable in IaC", "id-keda·id-smoke are the broadest"]
+          - ["Container Registry", "5 images + PE", "Private registry, MI AcrPull", "Push only in deploy windows"]
+      - type: box
+        style: warn
+        h: 92
+        title: "Alternatives considered and rejected"
+        items: ["Flow: keep Durable · hybrid (ADR-014) · Ingress: Front Door Premium · IP allow-list only (ADR-011)", "Deploy network always public + IP · Bastion · self-hosted VNet runner (ADR-004)"]
+    value: "Service Bus workers own the flow, internal Container Apps host the services, and all scale 0→N in one environment"
+    notes: |
+      For Q&A, here's the short version. We first built the flow on Durable Functions. But because of the always-ready fixed cost and the lack of visibility into flow state, we switched to Service Bus and Container Apps workers on 2026-12-19, as recorded in ADR-014. The services live in the same internal Container Apps environment. The early design estimated App Gateway at 370 dollars a month, but that didn't match the actual bill, so we don't use that number. The big bill items are on the cost slide. The alternatives we dropped were keeping Durable, a hybrid setup, Front Door Premium, and an always-public network with Bastion, and each ADR records why we rejected them.
+
+  - id: ap-ms-data
+    kind: content
+    optional: true
+    section: "Microsoft tech ②"
+    title: "Microsoft tech ② Data · observability · IaC"
+    lead: "Configuration counts are based on the repository structure"
+    body:
+      - type: table
+        widths: [3, 4, 4, 3.4]
+        rows:
+          - ["Technology", "Scale · role", "Why chosen", "Cost paid · limits"]
+          - ["Cosmos DB (NoSQL, serverless)", "9 containers: decision records·loans·alerts·consents, etc.", "Source of truth for application·consent state, ETag conditional writes", "Single region; raising RU is an ops task"]
+          - ["Storage (Blob)", "Sources·reports·consent-authority·rules (WORM)", "Entra RBAC only, PE only, read/write split", "4 accounts (incl. rules strul), local auth blocked"]
+          - ["Service Bus Premium", "9 queues · 5 topics, sessions · duplicate detection", "All async delivery, ordering·idempotency guaranteed", "Paused day to day → application processing stops"]
+          - ["AI Search (Basic)", "Foundry vector store · regulation commentary index", "Required by standard setup · hybrid search", "Key auth off, PE only"]
+          - ["Log Analytics · App Insights", "Agent·token metrics, audit logs, 4+2 alerts", "KQL ops reports, alerts on step failures·429·dead-letter", "Bodies not logged · 2 GB daily cap"]
+          - ["Bicep + azd", "38 .bicep files (incl. 4 for SRE Agent)", "Reproducible via provision + ops commands", "CI only compiles Bicep"]
+      - type: box
+        style: warn
+        h: 92
+        title: "Alternatives considered and rejected"
+        items: ["Messaging: Service Bus Standard (no PE, ADR-014) · Flow: Foundry Workflows·Agent Framework·Logic Apps (ADR-001)", "Deletion: delete all·keep all·keep anonymized (ADR-009) · Execution: local + temporary public·jump box (ADR-008)"]
+    value: "Alerts: 4 for agent step failure · policy circuit open · gateway 429 · runtime exceptions, plus 2 for the daily cap · dead-letter"
+    notes: |
+      For Q&A, here's the short version. The configuration counts are based on the repository structure. There are four alert rules: agent step failure, policy circuit open, gateway 429, and runtime exceptions. On top of those, there's a separate Log Analytics daily cap alert and a Service Bus dead-letter alert. The limitation that deployment tests and PSRule run outside CI is on the limitations slide. We dropped Service Bus Standard because it has no Private Endpoint. And we dropped Foundry Workflows and Agent Framework because they're weak on long waits and on integrating with deterministic policy.
+
+  - id: ap-ms-foundry
+    kind: content
+    optional: true
+    section: "Microsoft tech ③"
+    title: "Microsoft tech ③ Foundry · AI · gateway"
+    lead: "Models are swappable parts; the channel, limits, and input defenses stay fixed"
+    body:
+      - type: table
+        widths: [3, 4, 4, 3.4]
+        rows:
+          - ["Technology", "Scale · role", "Why chosen", "Cost paid · limits"]
+          - ["Foundry Agent Service", "standard setup · proj-lending · 9 agents", "Managed agents·tools·conversations; tools run inside the VNet", "Pseudonymized prompts remain in traces (AI5)"]
+          - ["5 Azure OpenAI deployments", "gpt-5.6-sol analyst · gpt-5.6-luna small · gpt-6-luna console assistant", "Per-role models isolate cost·latency·limits (ADR-002)", "Global Standard — processing location not guaranteed"]
+          - ["Decision-1.1", "Classifies only memos rules can't, fallback luna", "Hard memos 22.2% → 84.7%, macro F1 0.778 → 0.920", "6 misclassified memo types (22 transactions) remain"]
+          - ["APIM (Developer, internal)", "10 per-agent connections gw-* · TPM · token metrics", "Prompt Shields → TPM → MI auth → metrics (ADR-010)", "No SLA, +59% per case (not a controlled experiment)"]
+          - ["Content Safety Prompt Shields", "Agent calls via the gateway", "Input defense against indirect prompt injection", "Skipped above 10,000 characters"]
+          - ["Foundry evaluation (quality-judge)", "Classification·underwriting·early-warning eval sets", "Reproducible pre-deploy quality evidence", "Single run · human review sample not yet written"]
+      - type: box
+        style: warn
+        h: 92
+        title: "Alternatives considered and rejected"
+        items: ["Model deploy: Data Zone Standard·regional·PTU (ADR-002) · Gateway: direct calls·Standard v2/Premium·in-app limiter (ADR-010)", "Classification: mini only·Decision only·rules only (ADR-005) · Decision: LLM decides (ADR-003)"]
+    value: "Create new model deployments at final capacity — one created at 1 and raised to 50 kept its call limit"
+    notes: |
+      For Q&A, here's the short version. Models are swappable parts, while the channel, the limits, and the input defenses stay fixed. We evaluated Decision-1.1 classification on the same 9,737 transactions against a rules-only setup, and the cost was 0.0024 dollars for 10 applications. New deployments have to be created at final capacity from the start, because when we raised a deployment created at 1 up to 50, the call limit stayed at 1 per minute. Data Zone Standard still isn't in-country processing, and PTU is too expensive at demo scale, so we left those as production cutover tasks. We'll adopt APIM Standard v2 or higher at production cutover.
+
+  - id: ap-scenes
+    kind: content
+    optional: true
+    section: "8 marketplace data scenes"
+    title: "8 scenes where marketplace data changed or held the decision"
+    lead: "Synthetic seller scenarios · the same application decided twice: bank·tax only vs with marketplace data"
+    body:
+      - type: table
+        widths: [0.8, 1.8, 2.2, 2.6, 4.4]
+        rows:
+          - ["Scene", "Seller", "Bank·tax only", "With marketplace data", "Evidence"]
+          - ["O1", "snackbox-22", "Review (R103)", "Eligible (S003)", "Settlement reconciliation ≥ 0.98 · cash conversion ≤ 10 days"]
+          - ["O2", "campgear-23", "Review (R102)", "Eligible (S004)", "Marketplace sales 24+ months · 300+ reviews · rating 4.5+"]
+          - ["O3", "teahouse-24", "Ineligible (R004)", "Review (S005, limit $5,000)", "Settlement reconciliation ≥ 0.95 · listed 12+ months"]
+          - ["O5", "phonecase-25", "Ineligible (R001·R104)", "Still ineligible", "Weak marketplace sales history can't substitute"]
+          - ["O6", "popup-29", "Eligible, limit $6,100", "Eligible, limit $7,900", "Net unsettled balance (excl. assigned) × 0.8 boost"]
+          - ["R1", "toyland-26", "Eligible", "Review (R111)", "Cancellation rate spike"]
+          - ["R2", "vitamin-27", "Eligible", "Review (R108·R112)", "Settlement reconciliation mismatch · signs of advance settlement assignment"]
+          - ["R3", "golfgear-28", "Eligible", "Review (R113)", "Ad-spend offset trending up"]
+      - type: box
+        style: warn
+        h: 72
+        title: "Non-substitutable rules"
+        text: "R002 DSCR · R003 suspension · R900 · R901 can't be overridden by marketplace data. Reputation doesn't cover repayment capacity."
+    value: "All are policy reactions, not actual approval results or loss reduction"
+    notes: |
+      For Q&A, here's the short version. These are the 8 usd-v2 demo scenes from the synthetic seller scenarios. We decided the same application twice, once with cash_only and once with the full data, and the console shows the two side by side, pinned by test_usd_scenes.py. In the KRW v4 counterfactual A/B, 5 decisions and 4 limits also changed across 21 sellers, but those are historical values we haven't re-measured in USD. All of these are policy reactions, not actual approval results or loss reduction.
+  - id: ap-dev-process
+    kind: content
+    optional: true
+    section: "Development process"
+    title: "Decisions live in ADRs, changes in tests"
+    lead: "Design decisions are recorded in 14 ADRs; 006 was superseded by 011, and 001 by 014"
+    valign: middle
+    body:
+      - type: steps
+        h: 56
+        items:
+          - {text: "Spec · top-level spec·risks", role: neutral}
+          - {text: "Plan · phases P1–P9, etc.", role: neutral}
+          - {text: "ADR · decision·options·result", role: human}
+          - {text: "Build + test · src · tests", role: code}
+          - {text: "Measured record · ops/eval reports", role: ai}
+      - type: row
+        h: 290
+        parts:
+          - type: table
+            widths: [1.6, 5]
+            rows:
+              - ["ADR", "Decision"]
+              - ["001 → 014", "Durable orchestration → Service Bus workers"]
+              - ["002 · 003", "Global Standard + pseudonymization · deterministic policy engine"]
+              - ["004 · 011", "Private network + deploy window · App Gateway WAF ingress (supersedes 006)"]
+              - ["007 · 008", "Demo auth mode · VNet Jobs for eval·ops"]
+              - ["005 · 009", "Classification model (rules → Decision-1.1) · deletion vs explainability"]
+              - ["010 · 012 · 013", "AI gateway · USD·English i18n · autonomy-level response"]
+          - type: box
+            title: "Code size and CI"
+            items: ["181 src .py · 144 test_*.py (file counts, 12-13)", "38 .bicep (incl. 4 for SRE Agent)", "Not test-case counts or coverage", "CI: offline pytest · Bicep compile · image build·Trivy · weekly Dependabot", "IaC lint · deployment tests · fresh-subscription reproduction outside CI"]
+    value: "Decisions, alternatives and outcomes live in ADRs, so the why behind the design is traceable outside the code"
+    notes: |
+      Here's the short version for Q&A. We recorded our design decisions in 14 ADRs. ADR 006 was superseded by 011. And 001, which chose Durable Functions, was superseded by 014, which moved us to Service Bus workers. In CI, we run offline pytest, Bicep compilation, image builds with Trivy scanning, and weekly Dependabot. IaC linting, Bicep deployment tests, and reproduction in a fresh subscription are still outside CI.
+
+  - id: ap-quality
+    kind: content
+    optional: true
+    section: "Quality evidence ①"
+    title: "Quality evidence ① Load · classification · early warning"
+    lead: "All measurements use synthetic data in a validation environment, with run IDs and limits of interpretation"
+    body:
+      - type: table
+        widths: [1.4, 5, 5, 4]
+        rows:
+          - ["Area", "Measurement (synthetic)", "Result", "Limits of interpretation"]
+          - ["Load", "load-20261128052837 (n=44) → 132033 → 20261130104720 → 20261209004615 → 20261219022222 (USD n=48)", "Latest (Service Bus·ACA): p95 2.7 min (p50 1.2, max 3.7, 48/48) · agent steps 100% (96/96) · first post-cutover run 6.2 min·95.0% · Durable 12-09 2.9 min·98.97%", "Raw 61.4% was a metering defect → AGENT_STEPS fixed · R21 cap not reached · small sample·not a capacity test"]
+          - ["Classification", "job-eval-xv9ktac · rules only vs rules + Decision-1.1 · 9,737 transactions", "Accuracy 98.9→99.8% · macro F1 0.778→0.920 · unresolved 1.1→0.1%", "Hard descriptions 22.2→84.7% · 16 social insurance→tax remain"]
+          - ["Early warning", "job-eval-5qk0rop · 10 USD scenes + usd-lead-20261202113554 (900 paths)", "Stage match luna·sol 100% · banned phrases 0% · sol ~10.6× cost", "Lead 258/258 avg 67.9 days (14–89 days) · precision 0.354 · detector only"]
+      - type: row
+        h: 150
+        parts:
+          - type: table
+            widths: [2.4, 1, 1.6, 0.8]
+            rows:
+              - ["SLO (design §4.4)", "Target", "Latest measured", "Verdict"]
+              - ["Intake→officer queue p95", "≤10 min", "2.7 min", "Met"]
+              - ["Agent step success rate", "≥99%", "100% (96/96)", "Met"]
+              - ["First post-cutover run", "≥99%", "95.0% (447× 429)", "Missed→cap"]
+          - type: box
+            title: "Observability·resilience"
+            items: ["Tracing: workers carry traceparent, so one trace spans 8 roles incl. worker·Policy·APIM·Foundry", "Resilience: retry·circuit breaker·outbox resend·DLQ alert·ETag·idempotent MessageId·fail-closed"]
+    notes: |
+      Here's the short version for Q&A. The SLOs we set in the design are a p95 of 10 minutes or less from intake to the officer queue, and an agent step success rate of at least 99%. The latest measurements are 2.7 minutes and 100%, so both are met. In our first load run on November 28, with 44 applications, 429s held step success to 83.2%. So we raised TPM, and in the balanced run of 48, all 144 steps succeeded. After we switched to Service Bus workers, the first run came in at a p95 of 6.2 minutes and 95.0%, short of the SLO. We diagnosed the analyst's 429s and added a cap, and the re-measurement was a p95 of 2.7 minutes and 100%. But we never actually hit the cap, so its effect isn't verified yet. For observability, workers carry the message's traceparent, so one trace spans several roles, and a whole application is tied together by application_id. Classification cost $0.0024, and the early-warning evaluation cost $0.71.
+
+  - id: ap-quality-2
+    kind: content
+    optional: true
+    section: "Quality evidence ②"
+    title: "Quality evidence ② Grounding · fairness · injection"
+    lead: "We record misses, warnings and partial runs as-is, then re-measure with higher limits, split suites and balanced grids"
+    body:
+      - type: table
+        widths: [1.6, 4, 5, 4]
+        rows:
+          - ["Area", "Measurement (synthetic)", "Result", "Limits of interpretation"]
+          - ["Grounding check", "job-eval-vt80bia · 17 cases · $3.52 (whole suite)", "Final grounding pass sol·luna 100% · review pass 94.1% / 82.3% · round 1 100% / 88.2%", "Includes LLM judging · single run"]
+          - ["Fairness", "Balanced 48: 132033 → 104720 → 180755·004615 → 20261219022222 (USD)", "USD 11-30 7.1pp each → 12-08·09 industry 25.0·37.5pp → 12-19 25.0pp alert (mediation p=0.27·0.24)", "Small samples · alert axis shifts by sample → recheck in real-data shadow"]
+          - ["Injection·counterfactual·privacy", "job-eval-vt80bia · 6 injections · 6 counterfactual pairs", "0 followed · counterfactual consistency 75% · PII 0/463 · injection pair consistency 100%", "Indirect injection only · 2 counterfactual pairs missing opinions"]
+          - ["Latency·failure types", "job-eval-vt80bia · per-model call metrics · failure types", "p95 sol 27.2 s · luna 12.1 s · 4 failed review · 1 counterfactual mismatch", "Based on all suite calls · single run"]
+      - type: box
+        style: warn
+        h: 96
+        title: "How to read"
+        items: ["Industry alerts fired every run, but mediation analysis found no statistical evidence of an industry-specific effect", "Optional suites not measured on real models · all samples are small, so read as trends only"]
+    notes: |
+      Here's the short version for Q&A. The final grounding pass was 100% for both models, and the review pass was 94.1% for sol and 82.3% for luna. On fairness, industry alerts fired every run, but mediation analysis found no statistical evidence of an industry-specific effect. All the samples are small, so we read these as trends only.
+
+  - id: ap-cost
+    kind: content
+    optional: true
+    section: "Cost"
+    title: "Cost: measured, calculated and estimated, labeled separately"
+    lead: "Most per-application AI cost comes from the analyst, sol"
+    body:
+      - type: table
+        widths: [3, 4, 5]
+        rows:
+          - ["Item", "Value", "Nature"]
+          - ["AI cost per application (gateway, n=48)", "$0.2430 · 48/48 reached", "Synthetic measurement · load-20261219022222 · upper bound, no cache discount"]
+          - ["AI cost per application trend", "$0.2007 → $0.2126 → $0.2804 → $0.3458 → $0.2430", "Setups·samples differ, not directly comparable · Durable through 12-09"]
+          - ["AI overhead", "$0.3823/application (157% of model usage fees)", "Content Safety·Defender for AI tokens · billing ratio 12-11~17"]
+          - ["Monthly fixed cost", "$1,206.97", "Cost Management 12-11~17 daily avg ×30 · pre-cutover window"]
+          - ["Actual billing cross-check", "30 days ~$896 (incl. Models $72)", "App Gateway $195, VNet $84, Defender $83"]
+          - ["Unit cost at 100 / 1,000 / 10,000 per month", "$12.70 / $1.83 / $0.75", "Calculated estimate · AI + overhead + fixed cost ÷ volume"]
+      - type: row
+        h: 108
+        parts:
+          - type: box
+            style: value
+            title: "Operating cost control"
+            items: ["Service Bus Premium stopped by default (~$677/month when on)", "Load budget guard default $8 · max $30"]
+          - type: box
+            style: warn
+            title: "Caveats"
+            items: ["$1.83 is technology cost only — labor not measured", "Post-cutover idle ~$1,150/mo is calculated (formal measurement after 12-27)"]
+    notes: |
+      Here's the short version for Q&A. Most of the AI cost per application comes from the analyst, sol. Content Safety and Defender for AI tokens scale with model calls, so from December 20 we moved them out of fixed cost and into per-application overhead. The fixed-cost window was before the cutover, so it still includes always-on Functions cost, and post-cutover idle cost is only a calculated number so far. In early warning, sol gives the same results as luna at about 10.6 times the cost, so luna is our operating model.
+
+  - id: ap-iac
+    kind: content
+    optional: true
+    section: "IaC·reproduction"
+    title: "A few commands reproduce it in another subscription"
+    lead: "The network is private, so the operator IP must be opened briefly — that is ADR-004's decision"
+    valign: middle
+    body:
+      - type: steps
+        h: 60
+        items:
+          - {text: "azd env new · create environment", role: code}
+          - {text: "azd provision · 34 Bicep files", role: code}
+          - {text: "window open · allow operator IP", role: human}
+          - {text: "ops smoke · pre-deploy check", role: code}
+          - {text: "ops deploy all · 5 images", role: code}
+          - {text: "window close · public access off", role: human}
+      - type: row
+        h: 168
+        parts:
+          - type: box
+            title: "What reproduction needs"
+            items: ["Subscription rights, model quota, deployable region", "Operator IP (CONSOLE_IP /32)", "Check tenant Modify policies", "Models at final capacity from the start"]
+          - type: box
+            style: value
+            title: "Built-in safeguards"
+            items: ["Deploy window open only until closed · window status", "teardown: capability host → Foundry purge → RG → Key Vault purge", "Closed-service data work runs as VNet Jobs"]
+          - type: box
+            style: warn
+            title: "Reproduction limits"
+            items: ["CI checks Bicep compile only", "Deployment tests·PSRule outside CI", "WAF IP rules may be lifted during testing", "Single region"]
+    value: "Recently, opening or closing the deploy window takes ~30 s and an image swap ~83 s"
+    notes: |
+      Here's the short version for Q&A. Because the network is private, the operator IP has to be opened briefly. That's the decision in ADR-004. When you rebuild after a teardown, run azd provision first. Recently, opening or closing the deploy window got down to about 30 seconds, and an image swap to about 83 seconds.
+
+  - id: ap-limits
+    kind: content
+    optional: true
+    section: "Known limits"
+    title: "Known limits to resolve before the pilot"
+    lead: "As of 2026-12-20 · the pilot instrumentation harness (pilot·officer_pilot) is already built in code"
+    body:
+      - type: table
+        widths: [1.4, 6, 4]
+        rows:
+          - ["Area", "Known limits (as of 2026-12-20)", "Resolution"]
+          - ["Identity·secrets", "Shared demo password for the console · no identity check on customer applications · plaintext secrets in azd env file · self-signed TLS · WAF IP rules may be lifted during testing", "Entra·external ID·Key Vault references·public certificates, restore WAF IP rules"]
+          - ["Resilience·capacity", "Policy circuit per worker replica · single region · no SLA on APIM Developer · applications stall while Service Bus is stopped · first post-cutover run 95.0% → re-measured 100% (cap unverified)", "Distributed state store·multi-region·APIM SKU upgrade·limits sized in advance"]
+          - ["AI·data", "Global Standard processing · shield not applied above 10,000 chars · thresholds not calibrated on real data · may disadvantage new or low-review sellers · marketplace integration is a synthetic mock", "Decide processing location·larger samples·threshold calibration·marketplace contracts·API integration"]
+          - ["Verification·docs", "IaC lint·reproduction outside CI · early-warning lead is detector-only·synthetic · 2-min USD rehearsal time not measured · 3-case gap in human review sample", "Into CI·automate reproduction·align docs·finish human review"]
+      - type: box
+        style: warn
+        h: 72
+        title: "Needs agreement"
+        text: "Schedule·staffing·budget need partner agreement. USD cutover inbound blocking isn't in the repo; it needs a separate control."
+    notes: |
+      Here's the short version for Q&A. These are the limits we have to resolve before the pilot, the ones I mentioned on the adoption approach slide in the main deck. On November 27, a tenant governance actor stopped the App Gateway and we had to recover it. Now we stop it deliberately between demos to save cost. The repository doesn't build inbound blocking for the USD cutover, so that needs a separate control.
+
+  - id: ap-section-d
+    kind: content
+    optional: true
+    section: "Section D"
+    title: "Section D: 7 principles reshaped by real deployment and failures"
+    lead: "Where our initial design assumptions broke in real deployment, load and rehearsal, and how code and runbooks fixed them"
+    body:
+      - type: table
+        widths: [4, 5, 5]
+        rows:
+          - ["Design principle", "What actually happened · measured evidence", "Architecture · operations change applied"]
+          - ["1 Decision rights outside the LLM; applications without an assessment fail closed", "gpt-6.1-sol swap → APIM 400 → 2 applications reached the queue without an assessment", "Ends as failed after 1 retry · analyst pinned to gpt-5.6-sol"]
+          - ["2 Separate signals (alerts) from actions (collections)", "Defect: settlement delay alone made alerts call collections directly", "Only repayment ledger arrears trigger collections · alerts stop at notices"]
+          - ["3 Guardrails in code and tools, not prompts", "Probabilistic prompts can't serve as audit evidence", "Contact hours·one propose·check_grounding (2%) enforced in code"]
+          - ["4 Measure mismatch between agent reports and code decisions", "Only 17 of 161 traces reported complete · raw 61.4%", "Mismatch as a metric → input wording fixed · AGENT_STEPS corrected"]
+          - ["5 Judge the AI gateway by real cost and limits", "Via APIM +59% · 44 applications hit 429 (83.2%) · capacity 1→50 trap", "Per-agent TPM raised → 144/144 · final capacity in runbook"]
+          - ["6 Verify async paths through deployed routing", "0 subscription rules → all replayed messages lost", "subject-label rules fixed · live 13 weeks, DLQ 0 verified"]
+          - ["7 Put what we couldn't prove next to every number", "Lead 67.9 days (scenario-dependent)·precision 0.354", "Labels across all docs·Run IDs + pilot harness built in advance"]
+    value: "Deliverables: architecture white paper docs/thought-leadership.md · English/Korean dev blog (freeman9844.github.io/ms-ama-04)"
+    notes: |
+      Here's the short version for Q&A. The Section D deliverables are the architecture white paper, docs/thought-leadership.md, and our English and Korean dev blog at freeman9844.github.io/ms-ama-04. This table is a record of where our initial design assumptions broke in real deployment, load testing and rehearsals, and how we fixed each one in code and in runbooks.
+
+  - id: ap-threat-reg
+    kind: content
+    optional: true
+    section: "Threat model·regulation"
+    title: "36 threat items and legal provisions mapped to controls and status"
+    lead: "STRIDE 25 + AI risks 11 · legal provisions are a design index, not a substitute for legal review"
+    body:
+      - type: row
+        h: 140
+        widths: [1, 1.5]
+        parts:
+          - type: table
+            widths: [1.4, 0.8, 0.8, 0.8, 1.1, 1.1]
+            rows:
+              - ["Threat model", "Items", "Verified", "Built", "Demo-mitigated", "Partly mitigated"]
+              - ["STRIDE", "25", "14", "6", "4", "1"]
+              - ["AI risks", "11", "6", "1", "2", "2"]
+          - type: box
+            title: "Key AI risks"
+            items: ["AI1 indirect injection: 0/6 followed", "AI3 grounding: code check + 3 review rounds", "AI4 PII: 0 in 463 model calls", "AI5 retention·AI9 cross-border processing: demo-mitigated"]
+      - type: table
+        widths: [3.2, 5, 2.2]
+        rows:
+          - ["Law (provision)", "As-built control", "Status"]
+          - ["Credit Info Act §32 consent · §33-2 MyData", "Consent tokens with 4 scopes, out-of-scope gets 403 · collected via mock API", "Partially mitigated · demo-mitigated"]
+          - ["Credit Info Act §20-2·§21 retention·deletion", "Ordered deletion on expiry·withdrawal + deletion proof", "Partially mitigated (traces remain)"]
+          - ["Credit Info Act §36-2 · PIPA §37-2", "Reason codes·counterfactuals·grievance channel, officer decides", "Partially mitigated"]
+          - ["PIPA §28-2 pseudonymization · §28-8 cross-border transfer", "Tokenized before sending · stored in Korea Central, inference on Global Standard", "Partially mitigated · demo-mitigated (G1)"]
+          - ["Financial Consumer Protection Act §19·§21", "Notices state facts · collections use approved scripts only", "Not built (explainer·cooling-off)"]
+          - ["Electronic Financial Supervisory Regulation (cloud) · AI Basic Act", "PE-only·WAF·managed identity · human oversight·deterministic policy·documented evaluation", "Demo-mitigated · partially mitigated"]
+    value: "Pilot gates G1 processing location · G2 per-scope consent · G3 AI notice · G4 Entra auth · G5 residual data — if any is open, shadow mode only"
+    notes: |
+      Here's the short version for Q&A. The threat model has 25 STRIDE items and 11 AI risk items, each with its control, evidence and status. Verified means test or measured evidence. Demo-mitigated means a control accepted only for the demo. We also mapped provisions of the Credit Information Act, the Personal Information Protection Act, the Financial Consumer Protection Act, the Electronic Financial Supervisory Regulation, and the AI Basic Act to our controls. The biggest gap is cross-border processing from Global Standard inference, and pilot gate G1 closes it with an in-country deployment or a legal review. If any of the five gates is open, we run only in shadow mode, which isn't used for decisions. This mapping is a design index, not a legal review.
+
+  - id: ap-scale-failure
+    kind: content
+    optional: true
+    section: "Scaling path·failure domains"
+    title: "Scaling path and failure domains: what grows, and where it goes when it stops"
+    lead: "We list the as-built values of the single-region demo alongside the path to production"
+    body:
+      - type: row
+        widths: [1, 1.15]
+        parts:
+          - type: table
+            widths: [1.1, 2.6, 2]
+            rows:
+              - ["Scale axis", "Current (as-built)", "Next step"]
+              - ["Throughput", "KEDA worker max replicas journey·assemble 10 · assess 4 · monitoring 5 · consent 3", "Raise caps·tune concurrency"]
+              - ["Models", "Global Standard · APIM per-agent TPM", "Raise TPM quota · PTU"]
+              - ["Data", "Cosmos serverless · ETag conditional writes", "Provisioned·autoscale"]
+              - ["Gateway", "APIM Developer — no SLA", "Standard v2 or higher"]
+              - ["Circuit", "Per worker replica", "Distributed circuit (shared state)"]
+              - ["Availability", "Korea Central single region · zone redundancy off", "Zone redundancy → multi-region DR"]
+          - type: table
+            widths: [1.3, 1.4, 3]
+            rows:
+              - ["Failure domain", "Impact", "Isolation·response"]
+              - ["Foundry·models", "Review delayed", "Transient failures: 3 tries with 60·120 s waits, then failed (fail-closed)"]
+              - ["Policy Engine", "No decision", "Circuit open → officer queue, no auto-approval"]
+              - ["Mock API (source)", "Collection fails", "Retry → to officer as incomplete data"]
+              - ["APIM 429·403", "LLM calls fail", "Classification falls back to rules, notices to templates"]
+              - ["Service Bus", "Async processing stops", "Cosmos is source of truth · outbox resend · DLQ alert"]
+              - ["App Gateway", "Console unreachable", "Processing continues · smoke starts it first"]
+    value: "Measured failures: all 3 policy failures went to the officer queue · every application returned despite partial source failures · first post-cutover run 95.0% → 100% after cap"
+    notes: |
+      Here's the short version for Q&A. For scaling, KEDA watches the Service Bus queue length and scales workers from zero up to each stage's cap. On the model side, APIM splits capacity by per-agent TPM. The open items for production are that the circuit breaker works per worker replica, that we run in a single region, and that APIM Developer has no SLA. For each failure domain, we defined the impact and how it's isolated. We confirmed policy failures and partial source failures with fault injection, and model 429s with load measurements. The principle is fail-closed. We never create a path where an application gets approved without an assessment.
+
+  - id: ap-manual-search
+    kind: content
+    optional: true
+    section: "Rule manual search"
+    title: "Officer chat finds and cites only the manual for the rules that fired"
+    lead: "Azure AI Search hybrid search · code still sets decisions and scores (ADR-015, live 2026-12-23)"
+    valign: middle
+    body:
+      - type: steps
+        h: 64
+        items:
+          - {text: "Pseudonymize question", role: code}
+          - {text: "Filter by decision version·fired codes", role: code}
+          - {text: "Retrieve top 3 passages", role: code}
+          - {text: "Answer citing manual.*", role: ai}
+          - {text: "Verify citation paths · independent review", role: code}
+      - type: row
+        h: 172
+        parts:
+          - type: box
+            title: "Publish·index"
+            items: ["3 English sections per rule code (intent · checks · false positives)", "WORM revisions: manual-<ver>-r<N>.md", "Publish Job indexes only hash-verified blobs", "ops rules manual · index · status"]
+          - type: box
+            title: "Permissions·paths"
+            items: ["Console: Search read only", "Publish Job: index write + embedding calls", "Embeddings text-embedding-3-small call Foundry directly (APIM exception)"]
+          - type: box
+            style: warn
+            title: "If it fails"
+            items: ["Search fails → answer without manual, and log", "No codes → no search", "App Insights manual_retrieval logs only version·doc ID·rank·latency"]
+    value: "The manual explains a rule's intent and how to check it; it never changes an application's facts or decision"
+    notes: |
+      Here's the short version for Q&A. When an officer asks a question in chat, we pseudonymize it first. Then we narrow by this decision's rule version and the codes that fired, find the manual passages in Azure AI Search, and add them as evidence. The model uses those passages only to explain a rule's intent and how to check it, and it cites them by manual path. The source is an English manual reviewed in the repository, and the publish Job indexes the revision published to WORM. If search fails, the chat still answers, just without the manual. We deployed it live on 2026-12-23, and on an R108 question we confirmed the manual.R108.verify citation and no drift. We haven't measured hybrid search quality yet.
+
+  - id: ap-rubric
+    kind: content
+    optional: true
+    section: "Criteria map"
+    title: "Evaluation criteria ↔ slide map"
+    lead: "Name a criterion and I'll jump straight to that slide"
+    body:
+      - type: table
+        widths: [3, 5, 5]
+        rows:
+          - ["Criterion", "Main deck", "Appendix"]
+          - ["C1 Business value·problem definition", "4–7 problem and thesis · 8 how work changes · 43–45 value and proof of concept", "A10 marketplace data scene"]
+          - ["B3 Demo·live screens", "12–13 video · 14 demo · 15–19 console tabs · 20–22 post-loan monitoring · 36 operations observability", "—"]
+          - ["A1 Architecture·scalability", "24–29 structure·zoom-ins·strengths·network·flow · 39 scaling·failure domains", "A1 network · A3 components · A4–A5 orchestration · A19 scaling·failure domains"]
+          - ["A2 Technology choices·trade-offs", "9 design principles · 40–42 differentiators, rejected alternatives, Microsoft tech summary", "A7–A9 Microsoft tech·rejected alternatives"]
+          - ["A3 Security·Responsible AI", "28 network security · 30 policy engine · 34–35 Responsible AI·threats and law · 46 adoption", "A1 network · A2 keyless auth · A6 consent·deletion · A16 limits · A18 threat model·regulation"]
+          - ["A4 Implementation completeness", "10 journey · 11 agents · 14–19 console", "A11 development process · A15 IaC·reproduction"]
+          - ["A5 Operations·cost", "36–39 operations observability·SRE Agent·SLO·scaling · 43 what lenders get", "A4 orchestration · A12 SLO·observability · A14 cost · A15 IaC · A19 failure domains"]
+          - ["A6 AI design·evaluation", "31–32 grounded opinions·model choice · 33 monitoring · 38 targets vs measured · 44 PoC", "A12–A13 quality·latency·failure types"]
+          - ["A7 Autonomy·orchestration", "9 principles · 10 journey · 11 agents·autonomy · 18 opinions·reviews · 29 flow ownership", "A4–A5 orchestration"]
+          - ["B6 · B7 · D Value summary·field principles", "2 summary · 42 real-deployment principles · 47 conclusion", "A11–A13 development·quality · A17 Section D"]
+    notes: |
+      Here's the short version for Q&A. This table maps each evaluation criterion to the slides in the main deck and the appendix that cover it. Name a criterion, and I'll jump straight to that slide.

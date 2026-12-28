@@ -23,9 +23,9 @@ CONTENT = {
 }
 
 
-def spec(tmp_path: Path, slides: list):
+def spec(tmp_path: Path, slides: list, **deck_extra):
     deck = {"title": "t", "footer": "AMALend · AMA Capstone", "output": "out.pptx",
-            "duration_min": 45, "chars_per_min": 337, "assets": str(ASSETS)}
+            "duration_min": 45, "chars_per_min": 337, "assets": str(ASSETS), **deck_extra}
     path = tmp_path / "s.yaml"
     path.write_text(yaml.safe_dump({"deck": deck, "slides": slides}, allow_unicode=True), encoding="utf-8")
     result = build(path)
@@ -212,6 +212,33 @@ def test_timing_and_script(tmp_path):
     talk = (len("".join(CONTENT["notes"].splitlines()[0].split())) + len("영상을보시죠.")) / cpm * 60
     assert f"본편 예상 {fmt(talk + 60)}" in md and "영상 1분 00초" in md
     assert md.count("\n## ") == 2
+
+
+EN = {"lang": "en", "words_per_min": 150}
+EN_CONTENT = {**CONTENT, "section": "Solution", "title": "AMALend underwrites with four data sources",
+              "lead": "Agents classify; code decides", "value": "Lenders decide on evidence",
+              "body": [{"type": "box", "title": "Data", "items": ["Bank", "Tax"]}],
+              "notes": "Let us look at the solution.\nQ&A note: evidence is in the appendix."}
+
+
+def test_english_deck_uses_english_frame_labels(tmp_path):
+    div = {"id": "ap", "kind": "divider", "title": "Appendix", "optional": True, "notes": "Appendix"}
+    ap = {**EN_CONTENT, "id": "ap-1", "act": None, "optional": True, "section": "Topic"}
+    closing = {**CLOSING, "rubric": [{"criterion": "Design", "where": "Slide 12"}]}
+    slides = spec(tmp_path, [EN_CONTENT, div, ap, closing], **EN).slides
+    texts = [[sh.text_frame.text for sh in s.shapes if sh.has_text_frame] for s in slides]
+    assert "Technical value" in texts[0] and "기술 가치" not in texts[0]
+    assert "A1 · Appendix · Topic" in texts[2] and "Key point" in texts[2]
+    assert {"Criterion", "Evidence"} <= set(texts[3])
+
+
+def test_english_timing_counts_words(tmp_path):
+    spec(tmp_path, [EN_CONTENT, {**VIDEO, "notes": "Watch the video."}], **EN)
+    md = (tmp_path / "out.script.md").read_text(encoding="utf-8")
+    talk = (6 + 3) / 150 * 60  # "Q&A note:" 줄은 말하지 않는다
+    s = round(talk + 60)
+    assert f"main est. {s // 60}:{s % 60:02d}" in md and "video 1:00" in md
+    assert "Presenter script" in md and "_0:02 · 6 words_" in md
 
 
 COVER = {"id": "c", "kind": "cover", "act": 1, "label": "AMA Capstone", "title": "AMALend", "subtitle": "부제",

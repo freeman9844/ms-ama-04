@@ -26,3 +26,13 @@ BODY_PT = 12.0
 
 ACT_VALUE_LABEL = {1: "비즈니스 가치", 2: "기술 가치", 3: "기술 가치", 4: "기술 가치", 5: "비즈니스 가치"}
 APPENDIX_VALUE_LABEL = "요점"
+
+# deck.lang별 틀 문구. ko가 기본이다.
+LABELS = {
+    "ko": {"appendix": "A{n} · 부록 · {section}", "act_value": ACT_VALUE_LABEL, "value": "기술 가치",
+           "appendix_value": APPENDIX_VALUE_LABEL, "criterion": "평가 기준", "evidence": "근거 장"},
+    "en": {"appendix": "A{n} · Appendix · {section}",
+           "act_value": {1: "Business value", 2: "Technical value", 3: "Technical value", 4: "Technical value",
+                         5: "Business value"},
+           "value": "Technical value", "appendix_value": "Key point", "criterion": "Criterion", "evidence": "Evidence"},
+}

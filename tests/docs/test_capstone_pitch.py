@@ -412,3 +412,35 @@ def test_readme_pitch_row_matches_build():
     assert f"본편 {len(main)}장" in row
     assert f"부록 {len(slides) - len(main)}장" in row
     assert mmss(timing(spec)["main"]) in row
+    assert "capstone-pitch.en.pptx" in row and "capstone-pitch.en.script.md" in row
+    en = yaml.safe_load((DECK / "capstone-pitch.en.yaml").read_text(encoding="utf-8"))
+    assert f"영문 본편 예상 {mmss(timing(en)['main'], 'en')}" in row
+
+
+EN_SPEC = DECK / "capstone-pitch.en.yaml"
+# 영문본에서도 같아야 하는 값. h는 영문 글 길이에 맞춰 장 안에서 조정할 수 있다.
+STRUCTURE = {"id", "kind", "act", "optional", "type", "style", "role", "widths", "cols", "valign", "file",
+             "duration", "icon", "url", "status"}
+
+
+def skeleton(obj):
+    if isinstance(obj, dict):
+        return {k: v if k in STRUCTURE else skeleton(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [skeleton(v) for v in obj]
+    return type(obj).__name__
+
+
+def test_english_deck_mirrors_korean_structure():
+    ko, en = load(), yaml.safe_load(EN_SPEC.read_text(encoding="utf-8"))
+    assert {k: en["deck"][k] for k in ("lang", "output", "footer", "duration_min", "assets")} == {
+        "lang": "en", "output": "capstone-pitch.en.pptx", "footer": ko["deck"]["footer"], "duration_min": 60,
+        "assets": ko["deck"]["assets"]}
+    diff = [k["id"] for k, e in zip(ko["slides"], en["slides"]) if skeleton(k) != skeleton(e)]
+    assert [s["id"] for s in en["slides"]] == [s["id"] for s in ko["slides"]] and diff == []
+    assert re.findall(r"[가-힣]+", EN_SPEC.read_text(encoding="utf-8")) == []
+
+
+def test_english_deck_main_time_matches_korean():
+    en = yaml.safe_load(EN_SPEC.read_text(encoding="utf-8"))
+    assert 57 * 60 <= timing(en)["main"] <= 60 * 60
