@@ -3,7 +3,8 @@
 - Service Bus가 켜져 있으면 1분 넘게 남은 신청 outbox를 다시 보내고, 만기된 신청 타이머(`run.wake_at`)와
   30분 넘은 실행 중 표시(`run.running`)를 메시지로 깨운다. 브로커는 받았지만 30분 안에 워커가 잡지 않은 원격 단계
   (`run.dispatch`)는 3회까지 다시 보내고 그 뒤 실패 처리한다. 또 2~10분 전에 바뀐 번역 대상 문서의 번역 요청을
-  같은 MessageId로 다시 보낸다. 꺼져 있으면(pause) 신청 여정은 멈춰 있으므로 건너뛴다. pause 펜스
+  같은 MessageId로 다시 보낸다. 다음 주차 메시지가 유실돼 15분 넘게 replaying에 멈춘 사후 재생은 같은 주차를
+  다시 발행한다(같은 주차 3회까지, 넘으면 failed). 꺼져 있으면(pause) 신청 여정은 멈춰 있으므로 건너뛴다. pause 펜스
   (SERVICEBUS_FENCED, 판정 R22) 동안에도 버스 없이 돌아 철회·동의 타이머의 철회 봉투를 신청 outbox에만 남긴다.
   resume 뒤 첫 회차가 그 outbox를 보낸다.
 - 동의 명령 inbox와 동의 타이머는 버스와 관계없이 `ConsentDriver`로 직접 처리한다. 버스가 켜져 있으면
@@ -28,6 +29,7 @@ from journey.driver import CONTAINER, SAVE_ATTEMPTS, STALE_RUNNING, JourneyDrive
 from journey.graph import (
     DISPATCH_UNCLAIMED_ERROR, INLINE_STEPS, REMOTE_STEPS, _assemble_payload, _assess_payload, generation_of,
 )
+from journey.monitoring import REPLAY_STALL, REPLAY_STALL_MAX_AGE, recover_stalled_replay
 from journey.publishing import pretranslate_envelope
 from runtime.bus import BusSender, Envelope
 from shared.consent_inbox import INBOX_CONTAINER
@@ -51,7 +53,7 @@ def run_wake(deps: Deps, bus: BusSender | None, clock: Callable[[], datetime]) -
     now = clock()
     store = deps.store
     counts = dict.fromkeys(("journey_timers", "stale", "redispatch", "outbox", "pretranslate", "consent_timers",
-                            "inbox", "repairs"), 0)
+                            "inbox", "repairs", "replay"), 0)
     if bus is not None:
         journeys = JourneyDriver(deps, bus, clock)
         counts["outbox"] = _each("outbox", lambda: store.pending_outboxes((now - OUTBOX_GRACE).isoformat()),
@@ -63,6 +65,11 @@ def run_wake(deps: Deps, bus: BusSender | None, clock: Callable[[], datetime]) -
         counts["redispatch"] = _each("redispatch", lambda: store.unclaimed_dispatches(now.isoformat()),
                                      lambda app: _redispatch(deps, bus, app, now))
         counts["pretranslate"] = _resend_pretranslate(deps, bus, now)
+        if deps.events is not None:
+            counts["replay"] = _each(
+                "replay", lambda: store.stalled_replays((now - REPLAY_STALL).isoformat(),
+                                                        (now - REPLAY_STALL_MAX_AGE).isoformat()),
+                lambda loan_id: recover_stalled_replay(deps, loan_id, now))
     consents = ConsentDriver(deps, bus, clock)
     before = None if bus is None else (now - INBOX_GRACE).isoformat()
     # 명령을 타이머보다 먼저 적용한다. 철회·목적 종료가 같은 회차의 만료 타이머보다 앞서야 사유가 맞다.

@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from agents.data_assembly import SourceError
+from agents.monitoring import WEEKS
 from agents.pretranslate import owner_of
 from journey.activities import Deps, assemble_data, request_consent
 from journey.consent import PROOFS_CONTAINER
@@ -83,6 +84,12 @@ class WakeStore(MemoryStore):
 
     def pending_raw_repairs(self):
         return []
+
+    def stalled_replays(self, before_iso, after_iso):
+        """CosmosStore.stalled_replays와 같다: replaying이고 26주 전이며 updated_at이 (after, before]인 대출."""
+        before, after = datetime.fromisoformat(before_iso), datetime.fromisoformat(after_iso)
+        return [d["id"] for d in self._docs("loans") if (m := d.get("monitoring") or {}).get("status") == "replaying"
+                and m.get("processed_week", 0) < WEEKS and after < datetime.fromisoformat(d["updated_at"]) <= before]
 
     def recent_changes(self, container, since_ts, until_ts):
         """CosmosStore.recent_changes와 같다: _ts가 [since_ts, until_ts]인 문서의 {id, pk, _etag}."""
@@ -533,3 +540,37 @@ def test_wake_isolates_item_failure(monkeypatch, caplog):
     assert store.read(INBOX_CONTAINER, inbox_id, "c-1")["processed_at"] is not None
     assert "RuntimeError" in caplog.text and "TimeoutError" in caplog.text
     assert "secret-token" not in caplog.text and "c-1" not in caplog.text
+
+
+# ---- 사후 재생 복구 ----
+
+
+class Outbox:
+    def __init__(self):
+        self.sent = []
+
+    def publish(self, topic, message, message_id, session_id=None):
+        self.sent.append((topic, message, message_id, session_id))
+
+
+def stalled_loan(store, updated_at):
+    store.upsert("loans", {**USD, "id": "loan-1", "loan_id": "loan-1", "updated_at": updated_at.isoformat(),
+                           "monitoring": {"replay_id": "rp-1", "status": "replaying", "processed_week": 0}})
+
+
+def test_wake_recovers_stalled_replay_when_bus_on():
+    deps, store, clock = env()
+    outbox = Outbox()
+    deps = replace(deps, events=outbox)
+    stalled_loan(store, NOW - timedelta(minutes=16))
+    assert run_wake(deps, FakeBus(), clock)["replay"] == 1
+    ((topic, message, message_id, session),) = outbox.sent
+    assert (topic, message["week"], message_id, session) == ("flow.updated", 1, "flow.updated:loan-1:rp-1:1", "loan-1")
+
+
+def test_wake_skips_replay_recovery_when_bus_off(monkeypatch):
+    deps, store, clock = env()
+    deps = replace(deps, events=Outbox())
+    stalled_loan(store, NOW - timedelta(minutes=16))
+    monkeypatch.setattr(store, "stalled_replays", lambda *a: pytest.fail("bus off: 재생 복구를 하지 않는다"), raising=False)
+    assert run_wake(deps, None, clock)["replay"] == 0

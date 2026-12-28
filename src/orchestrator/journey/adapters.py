@@ -14,6 +14,7 @@ import httpx
 
 from agents.data_assembly import SourceError
 from agents.gateway import GatewayRunner, decision_base, gateway_enabled
+from agents.monitoring import WEEKS
 from agents.pretranslate import _OWNER_KEY
 from agents.runtime import FoundryAgents
 from agents.sandbox import SANDBOX_SCOPE, sandbox_from_env
@@ -241,6 +242,24 @@ class CosmosStore:
             "SELECT c.id, c.lifecycle.wake_at AS at FROM c WHERE c.lifecycle.state IN ('waiting', 'deleting') "
             "AND IS_STRING(c.lifecycle.wake_at) AND c.lifecycle.wake_at <= @bound", now_iso)
         return _ids_at_or_before(rows, now_iso, invalid=False)
+
+    def stalled_replays(self, before_iso: str, after_iso: str) -> list[str]:
+        """사후 재생이 replaying인 채 26주 전에 멈췄고 마지막 갱신이 (after_iso, before_iso]인 대출."""
+        rows = self._query(
+            "loans",
+            "SELECT c.id, c.updated_at AS at FROM c WHERE c.monitoring.status = 'replaying' "
+            f"AND c.monitoring.processed_week < {WEEKS} AND IS_STRING(c.updated_at) AND c.updated_at <= @bound",
+            before_iso)
+        before, after = _parse_at(before_iso), _parse_at(after_iso)
+        stalled = []
+        for row in rows:
+            try:
+                at = _parse_at(row.get("at"))
+            except (TypeError, ValueError):
+                continue
+            if after < at <= before:
+                stalled.append(row["id"])
+        return stalled
 
     def pending_inbox(self, before_iso: str | None) -> list[dict[str, Any]]:
         """처리되지 않은 동의 명령 inbox 문서. before_iso가 있으면 그 전에 받은 것만."""
