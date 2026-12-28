@@ -33,7 +33,7 @@ MAIN_ORDER = [
     *[(i, 4) for i in ("architecture", "arch-zoom-edge", "arch-zoom-core", "arch-advantages", "network-security",
                        "orchestration-flow", "policy-engine", "grounded-opinion", "model-choice",
                        "post-loan-monitoring", "responsible-ai", "threat-regulation", "ops", "sre-agent",
-                       "slo-resilience", "scale-failure", "tech-diff", "tech-choices", "ms-tech-summary")],
+                       "scale-failure", "tech-diff", "tech-choices", "ms-tech-summary")],
     *[(i, 5) for i in ("lender-value", "poc", "three-parties", "adoption", "closing")],
 ]
 VIDEOS = {
@@ -322,7 +322,7 @@ RUBRIC = {
                     ["ap-network", "ap-keyless", "ap-consent", "ap-limits", "ap-threat-reg"]),
     "A4 구현 완성도": (["journey", "agents", ("demo", "console-evidence-decision")], ["ap-dev-process", "ap-iac"]),
     "A5 운영·비용": ([("ops", "scale-failure"), "lender-value"], ["ap-orchestration", "ap-quality", "ap-cost", "ap-iac", "ap-scale-failure"]),
-    "A6 AI 설계·평가": ([("grounded-opinion", "model-choice"), "post-loan-monitoring", "slo-resilience", "poc"], [("ap-quality", "ap-quality-2")]),
+    "A6 AI 설계·평가": ([("grounded-opinion", "model-choice"), "post-loan-monitoring", "poc"], [("ap-quality", "ap-quality-2")]),
     "A7 자율·오케스트레이션": (["principles", "journey", "agents", "console-opinion", "orchestration-flow"], [("ap-orchestration", "ap-orchestration-2")]),
     "B6 · B7 · D 가치 요약·실전 원칙": (["summary", "ms-tech-summary", "closing"],
                                   [("ap-dev-process", "ap-quality-2"), "ap-section-d"]),
@@ -368,12 +368,10 @@ def test_table_page_refs():
     assert found == {k: expect(v, pg) for k, v in TABLE_REFS.items()}
 
 
-def test_closing_rubric_refs():
+def test_closing_points_to_rubric_appendix():
     slides = load()["slides"]
-    pg = pages(slides)
     closing = {s["id"]: s for s in slides}["closing"]
-    want = {c.replace("B6 · B7 · D", "B6·B7·D"): expect(m + a, pg) for c, (m, a) in RUBRIC.items()}
-    assert {r["criterion"]: refs(r["where"]) for r in closing["rubric"]} == want
+    assert closing["ref"].endswith(f"부록 {pages(slides)['ap-rubric']}")
 
 
 def test_appendix_inline_refs():
@@ -386,7 +384,7 @@ def test_appendix_inline_refs():
 
 def test_deck_builds_at_12pt(tmp_path):
     from pitchdeck import build
-    assert build(SPEC, out_dir=tmp_path).slides == 69
+    assert build(SPEC, out_dir=tmp_path).slides == 68
 
 
 def test_cover_first_card_is_data():
@@ -420,7 +418,7 @@ def test_readme_pitch_row_matches_build():
 EN_SPEC = DECK / "capstone-pitch.en.yaml"
 # 영문본에서도 같아야 하는 값. h는 영문 글 길이에 맞춰 장 안에서 조정할 수 있다.
 STRUCTURE = {"id", "kind", "act", "optional", "type", "style", "role", "widths", "cols", "valign", "file",
-             "duration", "icon", "url", "status"}
+             "duration", "icon", "url", "status", "timeline"}
 
 
 def skeleton(obj):

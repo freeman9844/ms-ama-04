@@ -224,12 +224,10 @@ EN_CONTENT = {**CONTENT, "section": "Solution", "title": "AMALend underwrites wi
 def test_english_deck_uses_english_frame_labels(tmp_path):
     div = {"id": "ap", "kind": "divider", "title": "Appendix", "optional": True, "notes": "Appendix"}
     ap = {**EN_CONTENT, "id": "ap-1", "act": None, "optional": True, "section": "Topic"}
-    closing = {**CLOSING, "rubric": [{"criterion": "Design", "where": "Slide 12"}]}
-    slides = spec(tmp_path, [EN_CONTENT, div, ap, closing], **EN).slides
+    slides = spec(tmp_path, [EN_CONTENT, div, ap], **EN).slides
     texts = [[sh.text_frame.text for sh in s.shapes if sh.has_text_frame] for s in slides]
     assert "Technical value" in texts[0] and "기술 가치" not in texts[0]
     assert "A1 · Appendix · Topic" in texts[2] and "Key point" in texts[2]
-    assert {"Criterion", "Evidence"} <= set(texts[3])
 
 
 def test_english_timing_counts_words(tmp_path):
@@ -245,8 +243,11 @@ COVER = {"id": "c", "kind": "cover", "act": 1, "label": "AMA Capstone", "title":
          "desc": "설명", "cards": [{"value": "약 2.9분", "label": "속도", "desc": "p95"}] * 4, "bottom": "발표자",
          "notes": "안녕하세요"}
 CLOSING = {"id": "z", "kind": "closing", "act": 5, "label": "결론", "title": "함께 열겠습니다",
-           "values": [{"title": "가치", "text": "설명"}] * 4, "rubric": [{"criterion": "기준", "where": "12장"}],
-           "ask": "섀도 모드 파일럿에 참여해 주십시오", "notes": "감사합니다"}
+           "subtitle": "검증 환경에서 이미 돌아가는 숫자입니다",
+           "proofs": [{"value": f"{n}%", "label": "어려운 적요 정확도", "note": "규칙만 쓰면 22.2%"} for n in (81, 82, 83, 84)],
+           "pillars": [{"title": f"가치{i}", "text": "설명"} for i in range(3)],
+           "path": {"title": "시작은 작게", "steps": ["① 설치", "② 섀도 운영", "③ 확대"]},
+           "ask": "섀도 모드 파일럿에 참여해 주십시오", "ref": "평가 기준별 근거 장 → 부록 A21", "notes": "감사합니다"}
 
 
 def _run(slide, text):
@@ -260,7 +261,21 @@ def test_cover_and_closing(tmp_path):
         assert not any(sh.has_text_frame and sh.text_frame.text in ("비즈니스 가치", "기술 가치") for sh in s.shapes)
     num = _run(cover, "약 2.9분")
     assert (num.font.size.pt, str(num.font.color.rgb)) == (26, "FFD58A")
-    assert _run(closing, CLOSING["ask"]).font.size.pt == 16
+
+
+def test_closing_sells_with_big_proofs_and_bright_ask(tmp_path):
+    s = spec(tmp_path, [CLOSING]).slides[0]
+    texts = {sh.text_frame.text: sh for sh in s.shapes if sh.has_text_frame}
+    proofs = [texts[p["value"]] for p in CLOSING["proofs"]]
+    assert len({p.top for p in proofs}) == 1 and [p.left for p in proofs] == sorted(p.left for p in proofs)
+    num = _run(s, "84%")
+    assert num.font.size.pt >= 28 and str(num.font.color.rgb) == "FFD58A"
+    ask = texts[CLOSING["ask"]]
+    assert str(ask.fill.fore_color.rgb) == "FFD58A" and ask.top > proofs[0].top
+    assert _run(s, CLOSING["ask"]).font.bold and str(_run(s, CLOSING["ask"]).font.color.rgb) == "0B3C49"
+    assert all(t in texts for t in [*CLOSING["path"]["steps"], CLOSING["path"]["title"], CLOSING["ref"],
+                                    CLOSING["subtitle"], *(p["title"] for p in CLOSING["pillars"])])
+    assert small_runs(s.part.package.presentation_part.presentation, 12) == []
 
 
 def test_body_starts_higher_without_lead(tmp_path):
@@ -298,6 +313,30 @@ def test_states_draw_cards_left_to_right_with_arrows(tmp_path):
         assert via.top < card.top and via.left == card.left
         assert item["at"] in texts and item["lines"][0] in texts
     assert sum(1 for sh in s.shapes if sh.has_text_frame and sh.text_frame.text == "→") == len(STATES) - 1
+    assert small_runs(s.part.package.presentation_part.presentation, 12) == []
+
+
+def test_states_timeline_stacks_old_rows_and_colors_new_rows_like_band(tmp_path):
+    items = [{**STATES[0], "lines": [], "timeline": ["received"]},
+             {**STATES[1], "lines": [], "timeline": ["assessed", "awaiting_officer"]},
+             {**STATES[2], "lines": [], "timeline": ["approved"]}]
+    part = {"type": "states", "items": items, "h": 280, "ledger": "timeline {n}건",
+            "legend": {"old": "이전 줄", "new": "이번 전이에 쌓인 줄 · 색 = 띠의 워커"}}
+    s = spec(tmp_path, [{**CONTENT, "body": [part]}]).slides[0]
+    texts = {sh.text_frame.text: sh for sh in s.shapes if sh.has_text_frame}
+    for item in items:
+        band = texts[item["via"]]
+        for st in item["timeline"]:
+            row = texts[f"+ {st}"]
+            assert str(row.fill.fore_color.rgb) == str(band.fill.fore_color.rgb)
+            assert band.left <= row.left < band.left + band.width
+    assert texts["+ awaiting_officer"].top > texts["+ assessed"].top
+    assert {"timeline 1건", "timeline 3건", "timeline 4건"} <= set(texts)
+    stripes = [sh for sh in s.shapes if not (sh.has_text_frame and sh.text_frame.text)
+               and sh.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE and sh.fill.type == 1
+               and str(sh.fill.fore_color.rgb) == "C9D6D9" and sh.height < 10 * 9525]
+    assert len(stripes) == 0 + 1 + 3 + 1  # 카드별 이전 줄 + 범례 견본 1
+    assert "이전 줄" in texts and "이번 전이에 쌓인 줄 · 색 = 띠의 워커" in texts
     assert small_runs(s.part.package.presentation_part.presentation, 12) == []
 
 
