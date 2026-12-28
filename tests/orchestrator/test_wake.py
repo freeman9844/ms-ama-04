@@ -1,5 +1,6 @@
 """job-wake 한 회차(run_wake) 테스트. 저장소는 메모리(Cosmos 질의와 같은 규칙), 버스는 FakeBus."""
 
+import copy
 import logging
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -558,14 +559,35 @@ def stalled_loan(store, updated_at):
                            "monitoring": {"replay_id": "rp-1", "status": "replaying", "processed_week": 0}})
 
 
-def test_wake_recovers_stalled_replay_when_bus_on():
+def test_wake_requests_recovery_from_monitoring_worker():
+    # job-wake는 loans를 읽기만 한다(권한 매트릭스). 복구 기록과 재발행은 monitoring 워커가 recover 명령으로 한다.
     deps, store, clock = env()
-    outbox = Outbox()
-    deps = replace(deps, events=outbox)
+    deps = replace(deps, events=Outbox())
     stalled_loan(store, NOW - timedelta(minutes=16))
-    assert run_wake(deps, FakeBus(), clock)["replay"] == 1
-    ((topic, message, message_id, session),) = outbox.sent
-    assert (topic, message["week"], message_id, session) == ("flow.updated", 1, "flow.updated:loan-1:rp-1:1", "loan-1")
+    before = copy.deepcopy(store.read("loans", "loan-1", "loan-1"))
+    bus = FakeBus()
+    assert run_wake(deps, bus, clock)["replay"] == 1
+    (command,) = [e for e in bus.sent if e.queue == "monitoring-replay"]
+    assert command.body == {**USD, "loan_id": "loan-1", "action": "recover", "replay_id": "rp-1"}
+    assert (command.message_id, command.session_id) == ("recover:loan-1:rp-1:1:1", None)
+    assert deps.events.sent == [] and store.read("loans", "loan-1", "loan-1") == before
+    # 워커가 아직 처리하지 않은 다음 분 회차는 같은 MessageId라 중복 감지가 거른다.
+    clock.now += timedelta(minutes=1)
+    run_wake(deps, bus, clock)
+    assert len([e for e in bus.sent if e.queue == "monitoring-replay"]) == 1
+
+
+def test_wake_waits_after_recovery_then_sends_next_attempt():
+    deps, store, clock = env()
+    stalled_loan(store, NOW - timedelta(minutes=40))
+    doc = store.read("loans", "loan-1", "loan-1")
+    doc["monitoring"]["recovery"] = {"week": 1, "count": 1, "at": (NOW - timedelta(minutes=5)).isoformat()}
+    store.upsert("loans", doc)
+    bus = FakeBus()
+    assert run_wake(deps, bus, clock)["replay"] == 0
+    clock.now += timedelta(minutes=11)
+    assert run_wake(deps, bus, clock)["replay"] == 1
+    assert [e.message_id for e in bus.sent if e.queue == "monitoring-replay"] == ["recover:loan-1:rp-1:1:2"]
 
 
 def test_wake_skips_replay_recovery_when_bus_off(monkeypatch):

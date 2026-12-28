@@ -340,6 +340,13 @@ def handle_replay(deps: Deps, body: str, *, command_id: str | None = None) -> di
         return None
     if req.action == "stop":
         return stop_replay(deps, req.loan_id, req.replay_id)  # type: ignore[arg-type]
+    if req.action == "recover":
+        mon = (deps.store.read(LOANS, req.loan_id, req.loan_id) or {}).get("monitoring") or {}
+        if mon.get("replay_id") != req.replay_id:
+            log.warning("다른 재생의 복구 명령이라 무시 ref=%s", _log_ref(req.loan_id))
+            return None
+        recovered = recover_stalled_replay(deps, req.loan_id, deps.clock())
+        return {"loan_id": req.loan_id, "replay_id": req.replay_id, "recovered": recovered}
     if req.action == "resume":
         resumed = resume_replay(deps, req.loan_id, req.replay_id, command_id or uuid4().hex, req.paused_week)  # type: ignore[arg-type]
         if resumed is not None and resumed["from_week"] <= WEEKS:
@@ -563,23 +570,35 @@ def _continue(deps: Deps, loan_id: str, replay_id: str, week: int, case_id: str 
         _publish_week(deps, loan_id, replay_id, week + 1)
 
 
+def stalled_replay_due(loan: dict[str, Any] | None, now: datetime) -> tuple[str, int, int] | None:
+    """멈춘 재생을 지금 이어야 하면 (재생 ID, 다시 낼 주차, 이번 시도 회차)를 돌려준다. 읽기만 한다(job-wake도 쓴다)."""
+    mon = (loan or {}).get("monitoring") or {}
+    if mon.get("status") != "replaying" or mon.get("processed_week", WEEKS) >= WEEKS:
+        return None
+    updated = datetime.fromisoformat(loan["updated_at"])  # type: ignore[index]
+    if not now - REPLAY_STALL_MAX_AGE < updated <= now - REPLAY_STALL:
+        return None
+    week = mon["processed_week"] + 1
+    recovery = mon.get("recovery") or {}
+    if recovery.get("week") != week:
+        return mon["replay_id"], week, 1
+    if datetime.fromisoformat(recovery["at"]) > now - REPLAY_STALL:
+        return None  # 직전 재발행이 아직 처리 중일 수 있고, 지금 내면 중복 감지 창에 버려진다
+    return mon["replay_id"], week, recovery["count"] + 1
+
+
 def recover_stalled_replay(deps: Deps, loan_id: str, now: datetime) -> bool:
-    """다음 주차 메시지가 유실돼 replaying에 멈춘 재생을 잇는다(job-wake). 재발행하거나 실패를 기록하면 True.
+    """다음 주차 메시지가 유실돼 replaying에 멈춘 재생을 잇는다(job-wake의 recover 명령). 재발행하거나 실패를 기록하면 True.
 
     다음 주차를 낼지는 주차 핸들러와 같은 판단(_after_week)으로 정한다. 그 주차의 추심 건이 열려 있으면 기다린다.
     재발행은 원래 메시지 ID를 쓰므로 원래 메시지가 늦게 와도 process_week가 같은 주차를 두 번 처리하지 않는다.
     """
-    loan = deps.store.read(LOANS, loan_id, loan_id)
-    mon = (loan or {}).get("monitoring") or {}
-    if deps.events is None or mon.get("status") != "replaying" or mon.get("processed_week", WEEKS) >= WEEKS:
+    if deps.events is None:
         return False
-    updated = datetime.fromisoformat(loan["updated_at"])  # type: ignore[index]
-    if not now - REPLAY_STALL_MAX_AGE < updated <= now - REPLAY_STALL:
+    due = stalled_replay_due(deps.store.read(LOANS, loan_id, loan_id), now)
+    if due is None:
         return False
-    replay_id, week = mon["replay_id"], mon["processed_week"] + 1
-    recovery = mon.get("recovery") or {}
-    if recovery.get("week") == week and datetime.fromisoformat(recovery["at"]) > now - REPLAY_STALL:
-        return False  # 직전 재발행이 아직 처리 중일 수 있고, 지금 내면 중복 감지 창에 버려진다
+    replay_id, week, _ = due
     if week > 1 and _after_week(deps, loan_id, replay_id, week - 1, None) != "next":
         return False
     lost = False

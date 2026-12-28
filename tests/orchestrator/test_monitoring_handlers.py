@@ -4174,3 +4174,27 @@ def test_recovered_week_is_processed_once_when_original_arrives_late(mock_app):
     assert mon["status"] == "completed"
     assert [e["week"] for e in mon["weeks"]] == list(range(1, WEEKS + 1))
     assert len({m[2] for m in flows(outbox) if m[1]["week"] == 3}) == 1
+
+
+def recover_body(replay_id):
+    return json.dumps({**USD, "loan_id": LOAN, "action": "recover", "replay_id": replay_id})
+
+
+def test_recover_command_runs_recovery_in_monitoring_worker(mock_app):
+    # job-wake는 loans를 읽기만 해서 감지만 하고, 쓰기 권한이 있는 monitoring 워커가 recover 명령으로 잇는다.
+    deps, outbox, replay_id = bakery_replay(mock_app)
+    stalled_at_week(deps, outbox, 1)
+    later = replace(deps, clock=lambda: STALLED)
+    result = handle_replay(later, recover_body(replay_id), command_id=f"recover:{LOAN}:{replay_id}:2:1")
+    assert result == {"loan_id": LOAN, "replay_id": replay_id, "recovered": True}
+    assert flows(outbox)[-1][1]["week"] == 2
+    assert loan(deps)["monitoring"]["recovery"]["count"] == 1
+
+
+def test_recover_command_for_other_replay_is_ignored(mock_app):
+    deps, outbox, _ = bakery_replay(mock_app)
+    stalled_at_week(deps, outbox, 1)
+    published = len(flows(outbox))
+    later = replace(deps, clock=lambda: STALLED)
+    assert handle_replay(later, recover_body("rp-old")) is None
+    assert len(flows(outbox)) == published and "recovery" not in loan(deps)["monitoring"]
