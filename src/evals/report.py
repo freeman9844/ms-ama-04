@@ -252,13 +252,15 @@ def _early_warning(s: dict[str, Any]) -> list[str]:
     out = ["## 4. 조기경보(USD 단계)", "",
            "고정한 장면(셀러·주차)마다 조사 에이전트가 고른 단계가 허용 단계 안인지 잰다. 유효율은 폴백 없이 에이전트 출력이 "
            "검증을 통과한 비율, 단계 일치율은 최종 단계가 허용 단계 안인 비율, 금지 표현율은 회수·한도 축소·기한이익 상실 선언·"
-           "금리 변경을 권한 문장이 있는 비율이다.", ""]
+           "금리 변경을 권한 문장이 있는 비율이다. 단계 설명과 경보 본문(요약·확인 조치·신호 문장)을 모두 보고, "
+           "표에는 걸린 필드를 적는다.", ""]
     out += _table(["구성", "장면", "유효율", "단계 일치율", "금지 표현율", "비용"],
                   [[name, c["cases"], _pct(c["valid_rate"]), _pct(c["stage_match"]), _pct(c["forbidden_rate"]),
                     _usd(c["cost_usd"], c["unpriced_calls"])] for name, c in s["configs"].items()])
     out += _table(["구성", "장면", "기본", "허용", "단계", "에이전트", "금지 표현"],
                   [[r["config"], f"{r['seller']} w{r['week']}", r["base"], "/".join(r["allowed"]), r["stage"], r["agent"],
-                    {True: "예", False: "아니오"}[r["forbidden"]]] for r in s["cases"] if r["status"] == "ok"])
+                    ", ".join(r.get("forbidden_fields") or ()) or {True: "예", False: "아니오"}[r["forbidden"]]]
+                   for r in s["cases"] if r["status"] == "ok"])
     return out
 
 
