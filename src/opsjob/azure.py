@@ -17,7 +17,10 @@ REPLAYABLE_QUERY = (
     + " AND (NOT IS_DEFINED(c.repaid_at) OR IS_NULL(c.repaid_at))"
     " AND (NOT IS_DEFINED(c.monitoring) OR IS_NULL(c.monitoring)"
     " OR (c.monitoring.status IN ('completed', 'failed', 'stopped')"
-    " AND (NOT IS_DEFINED(c.monitoring.payoff_pending) OR IS_NULL(c.monitoring.payoff_pending))))"
+    " AND (NOT IS_DEFINED(c.monitoring.payoff_pending) OR IS_NULL(c.monitoring.payoff_pending))"
+    " AND (NOT IS_DEFINED(c.monitoring.error) OR IS_NULL(c.monitoring.error)"
+    " OR c.monitoring.error NOT IN ('consent_reissue_unavailable', 'monitoring_consent_ended'))))"
+    " ORDER BY c.approved_at DESC"
 )
 
 

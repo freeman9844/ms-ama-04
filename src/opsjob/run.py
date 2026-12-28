@@ -54,12 +54,15 @@ class ReplayQueue(Protocol):
 MAX_REPLAYS = 20
 # 새 재생을 받는 모니터링 상태(콘솔 재생 버튼과 같은 조건). 없음(처음)도 받는다.
 REPLAYABLE_STATUSES = frozenset({"completed", "failed", "stopped"})
+# 재생 시작 단계에서 영구히 막힌 오류(동의 원장 없음, 동의 종료). 다시 보내도 같은 이유로 끝난다.
+DEAD_REPLAY_ERRORS = frozenset({"consent_reissue_unavailable", "monitoring_consent_ended"})
 
 
 def replayable(loan: Mapping[str, Any]) -> bool:
     mon = loan.get("monitoring") or {}
     return (in_portfolio(dict(loan)) and not loan.get("repaid_at") and not mon.get("payoff_pending")
-            and (not mon or mon.get("status") in REPLAYABLE_STATUSES))
+            and (not mon or mon.get("status") in REPLAYABLE_STATUSES)
+            and mon.get("error") not in DEAD_REPLAY_ERRORS)
 
 
 @dataclass(frozen=True)

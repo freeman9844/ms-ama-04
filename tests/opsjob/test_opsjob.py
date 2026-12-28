@@ -339,6 +339,10 @@ def test_small_load_sends_replays_after_all_applications(tmp_path):
     (loan(2, "completed"), True),
     (loan(3, "stopped"), True),
     (loan(4, "failed"), True),
+    # 동의 원장이 없거나 동의가 끝난 대출은 다시 보내도 시작 단계에서 같은 이유로 끝난다.
+    (loan(10, "failed", error="consent_reissue_unavailable"), False),
+    (loan(11, "stopped", error="monitoring_consent_ended"), False),
+    (loan(12, "failed", error="RuntimeError"), True),
     (loan(5, "replaying"), False),
     (loan(6, "awaiting_resume"), False),
     (loan(7, "completed", payoff_pending="consents"), False),
@@ -347,6 +351,14 @@ def test_small_load_sends_replays_after_all_applications(tmp_path):
 ])
 def test_replayable_rule(doc, ok):
     assert replayable(doc) is ok
+
+
+def test_replayable_query_prefers_recent_loans_and_skips_dead_consents():
+    from opsjob.azure import REPLAYABLE_QUERY
+
+    # 오래된 대출일수록 동의 원장이 없을 가능성이 커서 최근 승인 대출부터 고르고, 영구 실패는 TOP 안에서 미리 뺀다.
+    assert REPLAYABLE_QUERY.endswith(" ORDER BY c.approved_at DESC")
+    assert "'consent_reissue_unavailable'" in REPLAYABLE_QUERY and "'monitoring_consent_ended'" in REPLAYABLE_QUERY
 
 
 @pytest.mark.parametrize(("env", "ok"), [
