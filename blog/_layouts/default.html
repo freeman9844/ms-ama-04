@@ -19,5 +19,19 @@
   </div></header>
   <main class="frame" id="content">{{ content }}</main>
   <footer class="frame foot">{{ site.title | escape }} · <a href="{{ '/feed.xml' | relative_url }}">RSS</a></footer>
+  {% if page.mermaid %}
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@13.0.0/dist/mermaid.esm.min.mjs";
+    for (const code of document.querySelectorAll("div.language-mermaid code, pre > code.language-mermaid")) {
+      const box = code.closest("div.language-mermaid") ?? code.parentElement;
+      const pre = document.createElement("pre");
+      pre.className = "mermaid";
+      pre.textContent = code.textContent;
+      box.replaceWith(pre);
+    }
+    mermaid.initialize({ startOnLoad: false, theme: "dark" });
+    await mermaid.run({ querySelector: "pre.mermaid" });
+  </script>
+  {% endif %}
 </body>
 </html>

@@ -67,6 +67,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 4. [위협 모델](docs/security/threat-model.md): STRIDE 위협별 완화와 남은 위험을 본다.
 5. [비용 모델](docs/cost-model.md): 건당 AI 비용, 고정비, 계산식을 본다.
 6. [ADR 색인](docs/adr/README.md): 결정마다 고른 대안과 재검토 조건을 본다.
+7. D 제출본(사고 리더십): 공개 백서 [한](https://freeman9844.github.io/ms-ama-04/ko/white-paper/)·[영](https://freeman9844.github.io/ms-ama-04/en/white-paper/)과 기술 기고문 3편([자동 확장](docs/token-aware-autoscaling.md)·[API 추적](docs/ai-gateway-api-trace.md)·[Foundry 삭제](docs/foundry-deletion.md), 각 영문판 포함)을 본다.
 
 ## 문서 지도
 

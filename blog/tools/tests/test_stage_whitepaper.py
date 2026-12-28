@@ -43,6 +43,18 @@ def test_stage_writes_both_pages_with_front_matter_and_raw_body(tmp_path):
     assert body.index("{% raw %}") < body.index("{{ not liquid }}") < body.index("{% endraw %}")
 
 
+def test_stage_marks_pages_with_mermaid_blocks(tmp_path):
+    docs, blog = tmp_path / "docs", tmp_path / "blog"
+    docs.mkdir()
+    (docs / "thought-leadership.md").write_text(KO + "\n```mermaid\nflowchart LR\n  A --> B\n```\n", encoding="utf-8")
+    (docs / "thought-leadership.en.md").write_text(EN, encoding="utf-8")
+    stage(docs, blog)
+    front = {lang: yaml.safe_load((blog / lang / "white-paper.md").read_text(encoding="utf-8").split("---\n")[1])
+             for lang in ("ko", "en")}
+    assert front["ko"]["mermaid"] is True
+    assert "mermaid" not in front["en"]
+
+
 def test_staged_pages_do_not_disturb_site_checks(tmp_path):
     docs, blog = tmp_path / "docs", tmp_path / "blog"
     docs.mkdir()
