@@ -52,6 +52,7 @@ class CallRecord:
     cost_usd: float | None
     pii: list[str] = field(default_factory=list)  # 남은 PII 종류(값은 남기지 않는다)
     error: str | None = None
+    agent: str = ""  # 호출한 에이전트 이름(평가 runner 스코프). 옛 calls.jsonl에는 없다.
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -111,7 +112,7 @@ class Meter:
         self.budget_usd = budget_usd
         self.records: list[CallRecord] = []
         self._lock = threading.Lock()
-        self._scope: dict[str, Any] = {"suite": "", "config": "", "case": "", "model": "", "entities": {}}
+        self._scope: dict[str, Any] = {"suite": "", "config": "", "case": "", "model": "", "agent": "", "entities": {}}
 
     @contextmanager
     def scope(self, **values: Any) -> Iterator[None]:
@@ -169,6 +170,7 @@ class Meter:
                 cost_usd=self.cost(model, inp, out) if kind in MODEL_KINDS else None,
                 pii=pii,
                 error=error,
+                agent=self._scope.get("agent") or "",
             )
 
     def _append(self, **fields: Any) -> CallRecord:

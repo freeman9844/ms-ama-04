@@ -17,7 +17,7 @@ from evals.datasets import AMOUNT_CENTS, AS_OF, TENOR_MONTHS, UwCase, entities
 from evals.judge import CRITERIA as JUDGE_CRITERIA
 from evals.judge import Judge
 from evals.metering import Meter
-from evals.metrics import rate
+from evals.metrics import distribution, rate
 from evals.runner import EvalRunner
 from evals.suites import budget_left, cost_of, failure
 from policy.engine import decision_payload, evaluate
@@ -244,6 +244,8 @@ def config_metrics(rows: list[dict[str, Any]], model: str, meter: Meter, suite: 
     ok = [r for r in rows if r["status"] == "ok"]
     drafted = [r for r in rows if r.get("first_round_grounded") is not None]
     cost = cost_of(meter.model_calls(start=start, suite=suite, config=model))
+    analyst = [r.latency_ms for r in meter.model_calls(start=start, suite=suite, config=model, model=model,
+                                                       agent=ANALYST_AGENT)]
     can_average = bool(rows) and not (suite == EXTENDED_SUITE and cost["unpriced_calls"])
     counts = {
         "first_round_grounding_rate": _counts(drafted, "first_round_grounded"),
@@ -259,6 +261,9 @@ def config_metrics(rows: list[dict[str, Any]], model: str, meter: Meter, suite: 
         "cases": len(rows),
         "assessed": len(ok),
         **{key: rate(c["numerator"], c["denominator"]) for key, c in counts.items()},
+        # 모델 비교용: 초안을 못 낸 케이스도 미통과로 센다.
+        "review_pass_rate_all": rate(sum(bool(r.get("review_passed")) for r in rows), len(rows)),
+        "analyst_p95_ms": distribution(analyst)["p95"],
         **({"metric_counts": counts} if include_counts else {}),
         "mean_rounds": round(sum(r["rounds"] for r in drafted) / len(drafted), 2) if drafted else None,
         "judge_mean": _judge_mean(ok),

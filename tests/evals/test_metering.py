@@ -126,3 +126,23 @@ def test_connect_error_is_retried_once_by_agents_not_transport():
     assert len(calls) == 2
     assert [r.error for r in meter.records] == ["ConnectError", None]
     assert [r.retries for r in meter.records] == [0, 0]
+
+
+def _observe(meter: Meter, latency_ms: int) -> None:
+    request = httpx.Request("POST", "https://x/openai/v1/responses", json={})
+    meter.observe(request, httpx.Response(200, json=USAGE), latency_ms, 0)
+
+
+def test_records_agent_scope_and_analyst_p95_uses_only_analyst_calls():
+    from agents.underwriting_specs import ANALYST_AGENT, REVIEWER_AGENT
+    from evals.suites.underwriting import config_metrics
+
+    meter = Meter(PRICES, 10)
+    with meter.scope(suite="underwriting", config="m", case="k", model="m", agent=ANALYST_AGENT):
+        for _ in range(19):
+            _observe(meter, 100)
+    with meter.scope(suite="underwriting", config="m", case="k", model="m", agent=REVIEWER_AGENT):
+        for _ in range(5):
+            _observe(meter, 9000)
+    assert meter.records[0].agent == ANALYST_AGENT and meter.records[0].to_dict()["agent"] == ANALYST_AGENT
+    assert config_metrics([], "m", meter)["analyst_p95_ms"] == 100

@@ -747,3 +747,22 @@ def test_eval_report_records_sandbox_runtime(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match="--fake"):
         main(["--fake", "--suite", "classify", "--out", str(tmp_path / "x")], env={"ANALYST_CODE_RUNTIME": "sandbox"},
              log=lambda _: None)
+
+
+def test_review_pass_rate_all_counts_missing_drafts_as_failures():
+    rows = [{"status": "ok", "rounds": 1, "first_round_grounded": True, "final_grounded": True, "review_passed": True},
+            {"status": "unavailable", "rounds": 0}]
+    m = underwriting.config_metrics(rows, "m", Meter(load_prices(), 5.0))
+    assert (m["review_pass_rate"], m["review_pass_rate_all"]) == (1.0, 0.5)
+    assert underwriting.config_metrics([], "m", Meter(load_prices(), 5.0))["review_pass_rate_all"] is None
+
+
+def test_report_shows_all_case_pass_rate_and_analyst_p95_and_dash_for_old_summary(tmp_path):
+    summary, _ = _run(tmp_path, "--suite", "underwriting")
+    config = next(iter(summary["suites"]["underwriting"]["configs"].values()))
+    config.update(review_pass_rate_all=0.75, analyst_p95_ms=4321)
+    section = report.render_markdown(summary).split("## 3.")[1].split("## 4.")[0]
+    assert "| 검토 통과 | 검토 통과(전체) | 분석가 p95(ms) | 평균 라운드 |" in section
+    assert "| 0.750 | 4321 |" in section
+    del config["review_pass_rate_all"], config["analyst_p95_ms"]
+    assert "| - | - |" in report.render_markdown(summary).split("## 3.")[1].split("## 4.")[0]

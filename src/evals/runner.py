@@ -68,7 +68,7 @@ class EvalRunner:
                                  "case": self._meter.get("case"), "agent": spec.name, "model": spec.model}
         self.runs.append(entry)
         handlers = _recording_txn_ids(handlers, entry)
-        with self._meter.scope(model=spec.model):
+        with self._meter.scope(model=spec.model, agent=spec.name):
             try:
                 if self._routed(spec):
                     run = self._agents.run(named, input_text, handlers, max_rounds=GATEWAY_MAX_ROUNDS)

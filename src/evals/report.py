@@ -188,13 +188,14 @@ def _underwriting(s: dict[str, Any], *, extended: bool = False) -> list[str]:
             coverage.append("미지정" if scored is None else
                             f"{_fraction(scored, c['assessed'])} · 누락 {c['judge_missing']}건")
         rows.append([name, assessed, _credit_rate(c, "first_round_grounding_rate"), _credit_rate(c, "final_grounding_rate"),
-                     _credit_rate(c, "review_pass_rate"), _fmt(c["mean_rounds"]), _credit_rate(c, "policy_agreement_rate"),
+                     _credit_rate(c, "review_pass_rate"), _fmt(c.get("review_pass_rate_all")),
+                     _fmt(c.get("analyst_p95_ms")), _fmt(c["mean_rounds"]), _credit_rate(c, "policy_agreement_rate"),
                      *(_credit_rate(c, k, "—") for k in (
                          "tax_mismatch_detection_rate", "settlement_gap_detection_rate", "settlement_check_rate",
                          "seller_evidence_rate")),
                      "/".join(_fmt(j.get(k)) for k in ("groundedness", "relevance", "coherence")) if j else "-",
                      *coverage, _usd(c["cost_usd"], c["unpriced_calls"]), _usd(c["cost_per_case_usd"])])
-    out += _table(["분석가 모델", "평가서", "1라운드 근거 통과", "최종 근거 통과", "검토 통과", "평균 라운드", "정책 일치",
+    out += _table(["분석가 모델", "평가서", "1라운드 근거 통과", "최종 근거 통과", "검토 통과", "검토 통과(전체)", "분석가 p95(ms)", "평균 라운드", "정책 일치",
                    "세무 불일치 탐지(S005·R004)", "정산 차이 탐지(R108·R112)", "정산 확인 사항", "셀러 근거 인용(S003·S004·R111·R113)",
                    "판정자 G/R/C(1~5)", *(["채점/정상 의견"] if extended else []), "비용", "건당 비용"], rows)
     return out
