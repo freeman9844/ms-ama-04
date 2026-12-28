@@ -356,9 +356,38 @@ def test_replayable_rule(doc, ok):
 def test_replayable_query_prefers_recent_loans_and_skips_dead_consents():
     from opsjob.azure import REPLAYABLE_QUERY
 
-    # 오래된 대출일수록 동의 원장이 없을 가능성이 커서 최근 승인 대출부터 고르고, 영구 실패는 TOP 안에서 미리 뺀다.
+    # 오래된 대출일수록 동의 원장이 없을 가능성이 커서 최근 승인 대출부터 고르고, 영구 실패는 쿼리에서 미리 뺀다.
     assert REPLAYABLE_QUERY.endswith(" ORDER BY c.approved_at DESC")
     assert "'consent_reissue_unavailable'" in REPLAYABLE_QUERY and "'monitoring_consent_ended'" in REPLAYABLE_QUERY
+
+
+def test_cosmos_replayable_loans_require_granted_underwriting_consent():
+    from opsjob.azure import CosmosRuns
+
+    class NotFound(Exception):
+        status_code = 404
+
+    class Loans:
+        def query_items(self, query, **kw):
+            yield from docs
+
+    class Consents:
+        def __init__(self):
+            self.reads = []
+
+        def read_item(self, item, partition_key):
+            self.reads.append(item)
+            if item not in status:
+                raise NotFound()
+            return {"id": item, "status": status[item]}
+
+    # smoke는 끝에 동의를 만료시키고, 시작 단계의 동의 종료는 대출 문서에 흔적을 남기지 않는다.
+    docs = [{**loan(i), "underwriting_consent_id": f"c-{i}"} for i in (1, 2, 3, 4, 5)]
+    status = {"c-1": "expired", "c-3": "granted", "c-4": "granted", "c-5": "granted"}
+    job = CosmosRuns.__new__(CosmosRuns)
+    job._loans, job._consents = Loans(), Consents()
+    assert [d["id"] for d in job.replayable_loans(2)] == ["ln-mix-3", "ln-mix-4"]
+    assert job._consents.reads == ["c-1", "c-2", "c-3", "c-4"]
 
 
 @pytest.mark.parametrize(("env", "ok"), [
