@@ -2184,3 +2184,15 @@ python -m ops smoke
     | load-20261219022222 | 48 | 0 | 0 | 0 | 2.74 | 2.74 | 충족 | 충족 |
 
   판정이 바뀐 실행은 `load-20261208173750`(도달 25/48, 실패 23건) 하나입니다. 이 실행은 이미 모든 인용처(`docs/evidence.md`, `docs/limitations.md`, `docs/architecture.md`, `docs/cost-model.md`, 백서 한·영, `docs/demo/qa-bank.md`)에서 "배포 실수로 무효"로 적혀 있고 SLO1 충족 근거로 쓰인 곳이 없어 문서는 고치지 않았습니다. `load-20261130104720`은 실패 2/48(4.2%)이라 전체 p95가 4.43분으로 유한하고 충족입니다.
+
+## 2026-12-28 사후 재생 자동 복구 배포
+
+E 묶음 Task 2(job-wake 재생 자동 복구)·Task 4(혼합 부하 `--replays`)를 배포하고, `flow.updated` 메시지 하나를 실제로 잃게 해 복구를 확인했습니다. 실험 중 권한 결함을 찾아 고친 뒤 다시 확인했습니다.
+
+- **배포:** `eval:20261228125356`·`runtime:20261228125711`(smoke `job-smoke-nwd0gdj` 성공) → 혼합 재생 대상 선정 수정 2회 `eval:20261228131810`·`eval:20261228133128` → 권한 수정 `runtime:20261228141352`(`ops deploy runtime --provision`, provision 5분 15초, smoke `job-smoke-655f6gu` 성공). `ops rbac workers status`는 missing 0·extra 0입니다.
+- **오탐 없음:** 13:02\~13:51 UTC job-wake 50여 회차는 모두 `'replay': 0`이었습니다(유실 전).
+- **유실 실험 1·2차(재생 시작 안 됨):** `load-20261228130833`은 동의 원장이 없는 대출을 골라 `consent_reissue_unavailable`로 끝났고, `load-20261228132220`은 smoke가 끝에 동의를 만료시킨 대출을 골라 재생이 시작되지 않았습니다. job-ops는 이제 승인이 최근인 대출부터, 재생 오류(`consent_reissue_unavailable`·`monitoring_consent_ended`)가 없고 심사 동의가 `granted`인 대출만 고릅니다.
+- **유실 실험 3차:** 구독 `flow.updated/early-warning`을 `ReceiveDisabled`·TTL `PT20S`로 바꾸고 `ops load --count 1 --interval 0 --replays 1`(`load-20261228133459`)을 돌렸습니다. 13:36:21 UTC에 시작한 재생의 1주차 메시지가 만료돼 DLQ로 갔고, 13:39 UTC에 구독을 `Active`·TTL `P10675199DT2H48M5S`로 되돌렸습니다. DLQ에는 그 1건이 남아 있습니다(감사용으로 지우지 않음).
+- **결함:** 13:51 UTC부터 job-wake가 멈춘 재생을 찾았지만 대출 문서 쓰기가 매분 403으로 실패했습니다(29회, `CosmosHttpResponseError`). job-wake의 `loans` 권한은 읽기(`infra/worker-data-grants.json`)이고 `flow.updated` 발행 권한도 없습니다. 단위 테스트는 권한을 보지 않아 잡지 못했습니다.
+- **수정(최소 권한 유지):** job-wake는 판정만 하고 `monitoring-replay` 큐에 `recover` 명령(MessageId `recover:<대출>:<재생>:<주차>:<회차>`)을 보냅니다. 쓰기·재발행은 이미 권한이 있는 monitoring 워커가 합니다. job-wake에는 `monitoring-replay` Sender만 더했습니다(`infra/resources.bicep` `workerBusGrants`).
+- **확인:** 배포 직후 14:20 UTC 한 회차는 역할 전파 전이라 `ServiceBusAuthorizationError`였고, 14:21:24 UTC 회차가 `'replay': 1`로 명령을 보냈습니다. monitoring 워커가 14:21:25 UTC에 "멈춘 재생 주차를 다시 발행 … 주차 1 (1회)"를 남기고 1주차를 처리했습니다(추심 건 생성, Collections 에이전트 제안). 그 주차는 심사역 승인으로 가서 재생이 설계대로 승인 대기로 멈췄고, 이후 job-wake는 다시 `'replay': 0`입니다. 26주 완주는 심사역 승인이 필요해 이번에 확인하지 않았습니다.
