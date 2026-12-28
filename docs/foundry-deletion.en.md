@@ -104,7 +104,7 @@ We still checked responses for unexpected container IDs. And we didn't automatic
 
 We now create a container even when the agent never chooses Python. That adds a remote operation up front and a resource to clean up. For a tool that's rarely used, I'd weigh that overhead against the need to account for every possible destination.
 
-In one post-deployment test, the application confirmed cleanup in 20 seconds. Our earlier recovery process had a configured 30-minute wait before investigating a failed attempt. Those aren't comparable latency measurements. And application-level confirmation says nothing about physical erasure across a provider's infrastructure or regulatory compliance.
+In one post-deployment test, the application confirmed cleanup in 20 seconds. Our earlier recovery process had a configured 30-minute wait before investigating a failed attempt. Those aren't comparable latency measurements. And application-level confirmation says nothing about physical erasure across a provider's infrastructure or regulatory compliance. The deployments and live reconciliation that led to this design are recorded in the 2026-12-10\~11 consent-fence sections (PR #105\~#109) of the [operations log](runbook/deploy-history.md#2026-12-10-동의-펜스-대조pr-105-106), written in Korean.
 
 What changed was the question we could answer without a successful model call. If the worker disappeared immediately after sending the request, another worker could still name the conversation and container to check.
 
