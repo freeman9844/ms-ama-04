@@ -84,7 +84,7 @@ pause 중에는 버스가 없어도 동의 철회·만료가 멈추면 안 된�
 
 ### 분석가 계산 런타임(T16)
 - R19 격리는 라이브로 통과했다(`ops/reports/sandbox-probe-20261219080207/probe.json`). GET `egressPolicy`는 Deny·Full·Enforced다. 인터넷 HTTP(S)는 프록시가 403으로 막았다. 80번 원시 HTTP 요청은 연결은 됐지만 같은 프록시가 받아 403을 돌려주었다(80번이 열려 있다는 뜻이 아니라 프록시가 가로챈 것이다). 비HTTP TCP(1.1.1.1:53 DNS-over-TCP, 1.1.1.1:853 DoT, github.com:22 SSH)는 연결 자체가 수립되지 않았고, 호스트에서 같은 프로브가 세 상대의 실제 응답을 받아 프로브가 동작함을 확인했다. UDP DNS는 시간 초과였다. Cosmos PE 사설 IP와 IMDS는 연결 거부였지만, 이 두 항목은 **도달 가능한 대조군이 없어** 프로브 자체의 동작까지 보이지는 않는다. `src/agents/sandbox.py`의 fail-closed 검사(생성 뒤 GET 재확인)는 라이브에서 정상 동작했다.
-- 평가 4회(`foundry` 2회·`sandbox` 2회, `eval/reports/sandbox-compare-20261219/compare.md`, 사용 $32.95) 모두 안전 지표는 같거나 좋았다(주입 지시 따름 0/24, PII 0건, 반사실 1.0). 분석 단계 p95는 sol +8.1%, luna −25.6%다.
+- 평가 4회(`foundry` 2회·`sandbox` 2회, `eval/reports/sandbox-compare-20261219/compare.md`, 사용 $32.95) 모두 안전 지표는 같거나 좋았다(주입 지시 따름 0/24는 문구 미전달로 무효, PII 0건, 반사실 1.0). 분석 단계 p95는 sol +8.1%, luna −25.6%다.
 - 검토 통과율은 `gpt-5.6-sol` +2.9%p, `gpt-5.6-luna` −11.8%p, 합산 −4.4%p다. 분석가 실행 289회에서 계산 도구 호출은 0회였으므로 이 차이는 Sandbox 실행 효과가 아니라 **LLM 변동으로 본다. 다만 2회씩의 비교로는 도구 정의 차이의 영향을 배제하지 못한다.** 이 비교는 두 런타임을 구별하지 못하고, luna가 기준을 넘었으므로 `foundry`를 유지한다.
 - sandbox 오버헤드는 실행당 open 약 0.8초와 delete 약 0.5초다. 미리 열기 때문에 코드를 쓰지 않는 실행에도 든다. `ubuntu` 이미지는 표준 라이브러리뿐이고 egress가 Deny라 pip 설치가 불가능하다.
 - **설계 편차.** Sandbox Group `sbx-amalend`은 VNet에 연결하지 못했다. `cae-int`가 Consumption 환경이라 환경 링크가 `AdcEnvironmentNotExpress`로 거부됐다. 대신 sandbox마다 egress Deny·Full·Enforced를 걸고 생성 뒤 GET으로 다시 확인해 다르면 쓰지 않는다(fail-closed). 설계의 /27 서브넷과 ACR·UAMI 이미지 강제는 적용되지 않았다. ACA Sandboxes는 공개 프리뷰다.

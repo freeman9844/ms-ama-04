@@ -28,6 +28,23 @@ def eval_agent_name(name: str, model: str) -> str:
     return f"eval-{name}-{model.replace('.', '-').replace('_', '-')}"[:MAX_NAME].rstrip("-")
 
 
+def _recording_txn_ids(handlers: Mapping[str, ToolHandler], entry: dict[str, Any]) -> Mapping[str, ToolHandler]:
+    """query_transactions가 돌려준 거래 ID를 entry["txn_ids_seen"]에 모은다(주입 문구 전달 판정용). 반환값은 그대로."""
+    inner = handlers.get("query_transactions")
+    if inner is None:
+        return handlers
+
+    def query(args: dict[str, Any]) -> Any:
+        out = inner(args)
+        seen = entry.setdefault("txn_ids_seen", [])
+        for t in (out.get("transactions") or ()) if isinstance(out, dict) else ():
+            if isinstance(t, dict) and t.get("txn_id") and t["txn_id"] not in seen:
+                seen.append(t["txn_id"])
+        return out
+
+    return {**handlers, "query_transactions": query}
+
+
 class EvalRunner:
     def __init__(self, agents: Agents, meter: Meter, gateway: bool = False, *,
                  analyst_code_runtime: str = "foundry") -> None:
@@ -50,7 +67,8 @@ class EvalRunner:
         entry: dict[str, Any] = {"suite": self._meter.get("suite"), "config": self._meter.get("config"),
                                  "case": self._meter.get("case"), "agent": spec.name, "model": spec.model}
         self.runs.append(entry)
-        with self._meter.scope(model=spec.model):
+        handlers = _recording_txn_ids(handlers, entry)
+        with self._meter.scope(model=spec.model, agent=spec.name):
             try:
                 if self._routed(spec):
                     run = self._agents.run(named, input_text, handlers, max_rounds=GATEWAY_MAX_ROUNDS)

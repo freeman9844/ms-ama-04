@@ -7,7 +7,7 @@
 | 1막 | cover·summary·video-intro·thesis·market-gap·why-hard·why-now | 8분 20초 |
 | 2막 | solution·principles·journey·agents | 5분 01초 |
 | 3막 | video-snackbox·video-toyland·demo·console-cashflow·console-marketplace·console-policy·console-opinion·console-evidence-decision·video-postloan·postloan-healthy·post-loan-watch·before-after | 17분 09초 |
-| 4막 | architecture·arch-zoom-edge·arch-zoom-core·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·model-choice·post-loan-monitoring·responsible-ai·threat-regulation·ops·sre-agent·slo-resilience·scale-failure·tech-diff·tech-choices·ms-tech-summary | 22분 52초 |
+| 4막 | architecture·arch-zoom-edge·arch-zoom-core·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·model-choice·post-loan-monitoring·responsible-ai·threat-regulation·ops·sre-agent·slo-resilience·scale-failure·tech-diff·tech-choices·ms-tech-summary | 22분 53초 |
 | 5막 | lender-value·poc·three-parties·adoption·closing | 6분 33초 |
 
 ## 1. AMALend
@@ -300,13 +300,13 @@ _1분 13초 · 410자_
 
 ## 34. 책임 있는 AI는 입력부터 사람 결정까지 층마다 통제합니다
 
-_1분 11초 · 396자_
+_1분 11초 · 400자_
 
 지금까지 판정, 의견, 사후 감시를 하나씩 봤는데요, 이 장은 그 통제들을 층으로 모은 그림입니다. 요점은 책임 있는 AI가 기능 하나가 아니라 입력부터 사람 결정까지 층마다 걸려 있다는 거예요.
 
 표를 위에서부터 보시면, 입력 층에서는 모델에 가기 전에 개인정보를 가명화하고 허용된 도구만 쓰게 하며, 게이트웨이의 Prompt Shields로 주입을 막습니다. 판정과 출력 층은 앞에서 본 정책 엔진과 근거 검증이고, 사람 층에서는 고위험 건과 엔진 장애를 심사역 대기로 보내요. 공정성 층은 업종, 지역, 업력별 승인율 격차를 점검하고, 데이터 층은 동의 범위와 삭제 증명을 남깁니다.
 
-오른쪽 칸이 검증 환경 결과입니다. 숨긴 프롬프트 주입 여섯 건을 따르지 않았고, 모델 호출 463회에서 개인정보 노출은 없었어요. 지역이나 업종만 바꾼 반사실 쌍은 75%가 같은 추천이었고, 어긋난 쌍은 사람 검토로 보냅니다. 업종 격차 경보가 난 회차도 숨기지 않고 남은 항목으로 적었어요. 그럼 이 통제들을 위협과 법령 쪽에서 다시 보겠습니다.
+오른쪽 칸이 검증 환경 결과입니다. 숨긴 주입 여섯 건은 첫 측정이 무효라 다시 쟀고 모두 닿았지만 따르지 않았어요. 모델 호출 463회에서 개인정보 노출은 없었어요. 반사실 쌍은 6쌍 중 5쌍이 일치했고, 어긋난 쌍은 사람 검토로 보냅니다. 업종 격차 경보가 난 회차도 숨기지 않고 남은 항목으로 적었어요. 그럼 이 통제들을 위협과 법령 쪽에서 다시 보겠습니다.
 
 ## 35. 위협 36항목과 법령 조항을 통제에 대응시키고, 상태를 그대로 적었습니다
 

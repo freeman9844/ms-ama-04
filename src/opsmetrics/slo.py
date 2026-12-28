@@ -35,9 +35,18 @@ def _date_only(value: str) -> bool:
 def latency(docs: list[dict[str, Any]], target_min: float = 10.0, min_samples: int = 20) -> dict[str, Any]:
     total = len(docs)
     minutes, reached, received_only = [], 0, 0
+    failed_unreached = withdrawn_unreached = in_progress = 0
     for p in docs:
         end = _reached_at(p)
         if end is None:
+            # 미도달: 실패는 영영 도달하지 않으므로 무한대 지연, 철회는 고객 선택, 나머지는 처리 중이다.
+            status = p.get("status")
+            if status == "failed":
+                failed_unreached += 1
+            elif status == "withdrawn":
+                withdrawn_unreached += 1
+            else:
+                in_progress += 1
             continue
         reached += 1
         from_receipt = p.get("submitted_at") in (None, "")
@@ -53,6 +62,7 @@ def latency(docs: list[dict[str, Any]], target_min: float = 10.0, min_samples: i
             received_only += from_receipt
     within_target = sum(m <= target_min for m in minutes)
     p95 = nearest_rank(minutes, 95)
+    p95_all = nearest_rank(minutes + [math.inf] * failed_unreached, 95)
     return {
         "total": total,
         "reached": reached,
@@ -63,11 +73,16 @@ def latency(docs: list[dict[str, Any]], target_min: float = 10.0, min_samples: i
         "n": len(minutes),
         "p50_min": nearest_rank(minutes, 50),
         "p95_min": p95,
+        # 종결 신청 전체 기준(미도달 실패=무한대). SLO1 판정은 이 값으로 한다.
+        "p95_all_min": p95_all,
         "max_min": max(minutes) if minutes else None,
         "target_min": target_min,
-        "met": p95 is not None and p95 <= target_min,
+        "met": p95_all is not None and p95_all <= target_min,
         "insufficient": len(minutes) < min_samples,
         "unreached": total - reached,
+        "failed_unreached": failed_unreached,
+        "withdrawn_unreached": withdrawn_unreached,
+        "in_progress": in_progress,
         "received_only": received_only,
     }
 

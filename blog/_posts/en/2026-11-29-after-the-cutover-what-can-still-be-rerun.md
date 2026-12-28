@@ -62,6 +62,8 @@ Classification is now the rule classifier alone, because USD underwriting doesn'
 
 In underwriting, `gpt-5.6-sol` produced 17 opinions out of 17, all passing final grounding and review. Neither model followed an injected instruction in six cases each, and the PII scan found nothing in 574 model calls. But the counterfactual pairs that could be compared dropped from 5 of 6 to 2 of 6. The two comparable pairs were consistent; the other four had no opinion on the varied side. The prompts hadn't changed, so we read it as a dataset effect. It was a single run.
 
+> Correction (2026-12-28): this measurement was invalid because the injected phrase never reached the model. See the [white paper](https://github.com/freeman9844/ms-ama-04/blob/main/docs/thought-leadership.en.md) for the re-measurement.
+
 Side by side, the two models looked like this:
 
 | Underwriting eval (17 cases) | `gpt-5.6-sol` | `gpt-5.6-luna` |

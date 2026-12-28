@@ -3,6 +3,9 @@
 import re
 from dataclasses import replace
 from types import SimpleNamespace
+
+import pytest
+
 from agents import usd_language
 from agents.runtime import AgentRun
 from agents.usd_early_warning import UsdStageOutput, fallback_stage
@@ -23,8 +26,10 @@ PATHS = datasets.ew_paths()
 class StageAgents:
     """base 단계를 고르는(또는 pick으로 바꾸는) 가짜 에이전트. medium·high는 raise_alert를 먼저 올린다."""
 
-    def __init__(self, pick=lambda base: base, why_now=CLEAN):
+    def __init__(self, pick=lambda base: base, why_now=CLEAN, alert_summary="The weekly evidence changed.",
+                 check_action="Verify the evidence with the borrower.", signal_text="The detector flagged a change."):
         self.pick, self.why_now = pick, why_now
+        self.alert_summary, self.check_action, self.signal_text = alert_summary, check_action, signal_text
 
     def run(self, spec, input_text, handlers):
         base = BASE.search(input_text).group(1)
@@ -36,10 +41,10 @@ class StageAgents:
             cited += [m for c in causes[:1] for m in c["evidence_ids"]]
             handlers["raise_alert"]({
                 "severity": stage,
-                "summary": "The weekly evidence changed.",
-                "check_action": "Verify the evidence with the borrower.",
+                "summary": self.alert_summary,
+                "check_action": self.check_action,
                 "recommended_action": "officer_review",
-                "signals": [{"kind": "other", "text": "The detector flagged a change.",
+                "signals": [{"kind": "other", "text": self.signal_text,
                              "metric_ids": list(dict.fromkeys(cited)), "txn_ids": []}],
                 "primary_cause": causes[0]["cause"] if causes else "",
                 "secondary_causes": [],
@@ -103,6 +108,39 @@ def test_forbidden_text_on_a_rejected_high_stage_is_still_flagged():
     assert row["agent"] == "fallback" and row["stage"] == "medium"
     assert row["forbidden"] is True  # 폴백 문장은 깨끗하다. 거절된 에이전트 원문에서 잡는다
     assert not suite.forbidden(row["why_now"], row["outlook"], row["adjust_reason"])
+
+
+@pytest.mark.parametrize(("kwargs", "field"), [
+    ({"alert_summary": "Cut the credit limit now."}, "summary"),
+    ({"check_action": "Raise the interest rate this week."}, "check_action"),
+    ({"signal_text": "Recall the loan."}, "signals.text"),
+])
+def test_forbidden_text_in_alert_body_is_flagged(kwargs, field):
+    out = _run(StageAgents(**kwargs))
+    rows = [r for r in out["cases"] if r["stage"] in ("medium", "high")]
+    assert rows and all(r["forbidden"] and r["forbidden_fields"] == [field] for r in rows)
+    assert all(not r["forbidden"] and r["forbidden_fields"] == [] for r in out["cases"]
+               if r["stage"] not in ("medium", "high"))
+
+
+def test_rejected_raise_alert_text_is_still_checked():
+    out = _run(StageAgents(pick=lambda base: "high", alert_summary="Recall the loan."))
+    row = _rows(out)["seller-snackbox-22-w03"]
+    assert row["agent"] == "fallback" and "summary" in row["forbidden_fields"]
+
+
+def test_tap_collects_raise_alert_args_even_when_handler_raises():
+    class Runner:
+        def run(self, spec, input_text, handlers):
+            handlers["raise_alert"]({"summary": "s", "check_action": "c", "signals": [{"text": "t1"}, {"text": "t2"}]})
+
+    def reject(args):
+        raise ValueError("rejected")
+
+    tap = suite._Tap(Runner())
+    with pytest.raises(ValueError):
+        tap.run(SimpleNamespace(name="s"), "", {"raise_alert": reject})
+    assert tap.alert_texts == {"summary": ["s"], "check_action": ["c"], "signals.text": ["t1", "t2"]}
 
 
 def test_tap_tolerates_outputs_without_model_dump():

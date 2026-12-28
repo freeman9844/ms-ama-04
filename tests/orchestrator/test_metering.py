@@ -254,3 +254,18 @@ def test_run_metered_keeps_gateway_tag_when_activity_recovers():
     assert result[METER_KEY]["usage"] == [
         {"model": "gpt-5.4-mini", "input_tokens": 0, "output_tokens": 0, "calls": 1, "gateway": "content_blocked"}
     ]
+
+
+@pytest.mark.parametrize(("metrics", "outcome", "detail"), [
+    ({"decision_calls": 3, "decision_errors": 1, "fallback_errors": 0}, "degraded", "decision_errors=1,fallback_errors=0"),
+    ({"decision_calls": 3, "decision_errors": 0, "fallback_errors": 1}, "degraded", "decision_errors=0,fallback_errors=1"),
+    ({"decision_calls": 3, "decision_errors": 0, "fallback_errors": 0, "unresolved": 4}, "ok", None),
+])
+def test_classify_substep_errors_are_degraded(metrics, outcome, detail):
+    sub = metering._classify_substep({"classification": {"metrics": metrics}}, [], "s", "e")[0]
+    assert sub["outcome"] == outcome and sub.get("detail") == detail
+
+
+def test_classify_substep_error_key_stays_failed():
+    sub = metering._classify_substep({"classification": {"error": "boom", "metrics": {"decision_errors": 2}}}, [], "s", "e")[0]
+    assert sub["outcome"] == "failed"

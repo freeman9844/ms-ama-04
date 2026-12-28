@@ -3,6 +3,7 @@
 저장된 값만 쓴다. 홈 KPI는 모든 신청(테스트 포함)의 상태·권고로 계산하고, 홈 목록은 따로 최신 건만 읽는다.
 """
 
+import math
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -733,7 +734,11 @@ def ops_insights(s: Mapping[str, Any], step_labels: Mapping[str, str]) -> dict[s
 def ops_summary(s: Mapping[str, Any], step_labels: Mapping[str, str]) -> dict[str, Any]:
     lat = s.get("latency") or {}
     target = lat.get("target_min")
-    latency = charts.gauge(lat.get("p95_min"), target * 2 if charts.is_num(target) else None)
+    # SLO1은 종결 신청 전체 기준 p95(미도달 실패=∞)로 본다. 옛 요약에는 없어 도달 건 p95로 대신한다.
+    p95_all = lat.get("p95_all_min", lat.get("p95_min"))
+    infinite = isinstance(p95_all, float) and math.isinf(p95_all)
+    vmax = target * 2 if charts.is_num(target) else None
+    latency = charts.gauge(vmax if infinite else p95_all, vmax)
     success_src = s.get("agent_success") or {}
     success = charts.gauge(success_src.get("rate"), 1.0)
     steps = charts.stacked([
@@ -765,6 +770,8 @@ def ops_summary(s: Mapping[str, Any], step_labels: Mapping[str, str]) -> dict[st
                           if groups else None)
     return {
         "latency": latency,
+        "latency_p95": p95_all,
+        "latency_infinite": infinite,
         "latency_tone": "neutral" if latency["frac"] is None else ("green" if lat.get("met") else "red"),
         "success": success,
         "success_tone": "neutral" if success["frac"] is None else ("green" if success_src.get("met") else "red"),

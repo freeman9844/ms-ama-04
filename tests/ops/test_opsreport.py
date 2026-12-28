@@ -138,3 +138,27 @@ def test_report_overload_section():
 def test_report_without_overload_has_no_note():
     report = render(_data())
     assert "과부하" not in report
+
+def test_slo_judges_all_closed_applications_with_failed_as_infinite():
+    reached = [{"submitted_at": "2026-12-01T00:00:00Z", "timeline": [{"status": "awaiting_officer", "at": "2026-12-01T00:02:00Z"}]}
+               for _ in range(20)]
+    docs = reached + [{"status": "failed", "timeline": []}] * 2 + [{"status": "withdrawn"}, {"status": "assessed"}]
+    data = _data()
+    data["summary"] = summarize(docs, {})
+    slo = render(data).split("### 신용 평가 진단")[0]
+    row = next(line for line in slo.splitlines() if line.startswith("| 접수 → 심사역 대기열"))
+    assert row.startswith("| 접수 → 심사역 대기열 p95(종결 신청 전체, 미도달 실패=∞) | ≤ 10분 | ∞(미도달 실패 2건) ")
+    assert "도달 건 p95 2.0" in row and "처리 중 1" in row and row.endswith("| 미달 |")
+    assert "전체 종결 기준 p95" in slo and "철회 1건" in slo
+
+
+def test_slo_old_summary_without_all_case_p95_shows_dash():
+    data = _data()
+    del data["summary"]["latency"]["p95_all_min"]
+    row = next(line for line in render(data).splitlines() if line.startswith("| 접수 → 심사역 대기열"))
+    assert "| ≤ 10분 | — " in row
+
+
+def test_cost_line_calls_uncached_value_a_measurement_not_upper_bound():
+    section = render(_data()).split("## 2. 비용")[1]
+    assert "캐시 할인 미반영 측정값" in section and "상한" not in section

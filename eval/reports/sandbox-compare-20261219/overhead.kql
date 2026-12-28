@@ -1,0 +1,27 @@
+// Sandbox 비교(2026-12-19) 열기·삭제 오버헤드를 분석가 실행 단위로 합친다.
+// 평가 컨테이너의 의존성 스팬은 스팬마다 operation_Id가 달라(모두 루트 스팬) operation_Id로 묶을 수 없다.
+// 대신 한 평가 컨테이너(cloud_RoleInstance) 안에서 생성(POST) → [GET ×2] → 삭제(DELETE)가 겹치지 않고
+// 순서대로 일어나므로, 인스턴스별 생성 순번(opened)으로 한 분석가 실행의 스팬을 묶는다.
+// well_formed = 생성 1·삭제 1로 닫힌 묶음 수(겹침이 있으면 n보다 작아진다).
+// p50·p95는 nearest-rank(정렬 뒤 ceil(q·n)번째)다. 시간 창은 compare.md 실행 표의 1회차 시작~4회차 끝(UTC).
+let groups = dependencies
+| where timestamp between (datetime(2026-12-19T03:23:00Z) .. datetime(2026-12-19T07:47:00Z))
+| where cloud_RoleName == 'eval'
+| where target == 'management.koreacentral.azuredevcompute.io' or name has '/openai/v1/containers'
+| extend method = tostring(split(name, ' ')[0]), runtime = iff(target has 'azuredevcompute', 'sandbox', 'foundry')
+| order by cloud_RoleInstance asc, timestamp asc
+| extend opened = row_cumsum(iff(method == 'POST', 1, 0), cloud_RoleInstance != prev(cloud_RoleInstance))
+| summarize total_ms = sum(duration), creates = countif(method == 'POST'), gets = countif(method == 'GET'),
+            deletes = countif(method == 'DELETE'), failed = countif(tostring(success) !~ 'true')
+            by runtime, cloud_RoleInstance, opened;
+groups
+| join kind=inner (groups | summarize n = count() by runtime) on runtime
+| order by runtime asc, total_ms asc
+| extend rank = row_number(1, runtime != prev(runtime))
+| summarize n = any(n), runs = dcount(cloud_RoleInstance),
+            p50_ms = maxif(total_ms, rank == toint(ceiling(0.5 * n))),
+            p95_ms = maxif(total_ms, rank == toint(ceiling(0.95 * n))), max_ms = max(total_ms),
+            creates = sum(creates), gets = sum(gets), deletes = sum(deletes), failed = sum(failed),
+            well_formed = countif(creates == 1 and deletes == 1)
+            by runtime
+| order by runtime asc
