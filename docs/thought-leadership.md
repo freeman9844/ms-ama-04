@@ -84,7 +84,7 @@ flowchart TB
   K -->|미납| L["추심 에이전트(L3): 단계 자율"]
   L -->|저위험 첫 연체| N["사전 승인 문구 자동 발송"]
   L -->|그 밖| M["심사역 승인·수정·반려"]
-  classDef agent fill:#e8f0fe,stroke:#4a6fa5
+  classDef agent fill:#e8f0fe,stroke:#4a6fa5,color:#1a1a1a
   class F,I,L agent
 ```
 

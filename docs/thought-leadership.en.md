@@ -84,7 +84,7 @@ flowchart TB
   K -->|Missed| L["Collections agent (L3): tiered autonomy"]
   L -->|Low-risk first miss| N["Auto-send pre-approved script"]
   L -->|Otherwise| M["Loan officer approves, edits, or rejects"]
-  classDef agent fill:#e8f0fe,stroke:#4a6fa5
+  classDef agent fill:#e8f0fe,stroke:#4a6fa5,color:#1a1a1a
   class F,I,L agent
 ```
 
