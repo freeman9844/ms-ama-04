@@ -571,9 +571,13 @@ def _continue(deps: Deps, loan_id: str, replay_id: str, week: int, case_id: str 
 
 
 def stalled_replay_due(loan: dict[str, Any] | None, now: datetime) -> tuple[str, int, int] | None:
-    """멈춘 재생을 지금 이어야 하면 (재생 ID, 다시 낼 주차, 이번 시도 회차)를 돌려준다. 읽기만 한다(job-wake도 쓴다)."""
+    """멈춘 재생을 지금 이어야 하면 (재생 ID, 다시 낼 주차, 이번 시도 회차)를 돌려준다. 읽기만 한다(job-wake도 쓴다).
+
+    26주를 처리하고도 replaying이면 그 주차의 추심 메시지가 유실된 것이다. 이때 주차는 WEEKS + 1로, 시도 횟수를
+    세는 키일 뿐 발행되지 않는다(recover_stalled_replay는 추심 메시지만 다시 낸다).
+    """
     mon = (loan or {}).get("monitoring") or {}
-    if mon.get("status") != "replaying" or mon.get("processed_week", WEEKS) >= WEEKS:
+    if mon.get("status") != "replaying" or mon.get("processed_week", WEEKS + 1) > WEEKS:
         return None
     updated = datetime.fromisoformat(loan["updated_at"])  # type: ignore[index]
     if not now - REPLAY_STALL_MAX_AGE < updated <= now - REPLAY_STALL:
@@ -588,10 +592,11 @@ def stalled_replay_due(loan: dict[str, Any] | None, now: datetime) -> tuple[str,
 
 
 def recover_stalled_replay(deps: Deps, loan_id: str, now: datetime) -> bool:
-    """다음 주차 메시지가 유실돼 replaying에 멈춘 재생을 잇는다(job-wake의 recover 명령). 재발행하거나 실패를 기록하면 True.
+    """메시지가 유실돼 replaying에 멈춘 재생을 잇는다(job-wake의 recover 명령). 재발행하거나 실패를 기록하면 True.
 
-    다음 주차를 낼지는 주차 핸들러와 같은 판단(_after_week)으로 정한다. 그 주차의 추심 건이 열려 있으면 기다린다.
-    재발행은 원래 메시지 ID를 쓰므로 원래 메시지가 늦게 와도 process_week가 같은 주차를 두 번 처리하지 않는다.
+    무엇을 다시 낼지는 주차 핸들러와 같은 판단(_after_week)으로 정한다. 다음 주차로 갈 차례면 다음 주차를,
+    그 주차의 추심 건이 열린 채(repayment.updated 유실) 기다리는 중이면 그 추심 메시지를 다시 낸다.
+    재발행은 원래 메시지 ID를 쓰므로 원래 메시지가 늦게 와도 같은 주차·추심 건을 두 번 처리하지 않는다.
     """
     if deps.events is None:
         return False
@@ -599,7 +604,8 @@ def recover_stalled_replay(deps: Deps, loan_id: str, now: datetime) -> bool:
     if due is None:
         return False
     replay_id, week, _ = due
-    if week > 1 and _after_week(deps, loan_id, replay_id, week - 1, None) != "next":
+    state = "next" if week == 1 else _after_week(deps, loan_id, replay_id, week - 1, None)
+    if state not in ("next", "waiting") or (state == "next" and week > WEEKS):
         return False
     lost = False
 
@@ -628,6 +634,14 @@ def recover_stalled_replay(deps: Deps, loan_id: str, now: datetime) -> bool:
         return True
     if (current.get("recovery") or {}).get("at") != now.isoformat():
         return False
+    if state == "waiting":
+        log.warning("멈춘 재생의 추심 메시지를 다시 발행 ref=%s 주차 %s (%s회)",
+                    _log_ref(loan_id), week - 1, current["recovery"]["count"])
+        for case_id in _week_cases(current["weeks"][-1]):
+            case = deps.store.read(ALERTS, case_id, loan_id)
+            if case and case.get("status") == "open":
+                _send_case_event(deps, loan_id, case_id, case)
+        return True
     log.warning("멈춘 재생 주차를 다시 발행 ref=%s 주차 %s (%s회)", _log_ref(loan_id), week, current["recovery"]["count"])
     _publish_week(deps, loan_id, replay_id, week)
     return True
@@ -907,10 +921,8 @@ def _publish_case(deps: Deps, loan_id: str, case_id: str) -> bool:
         return False
     if case.get("collections") is not None or case.get("event_published"):
         return True
-    fields = dict(type=TOPIC_REPAYMENT, loan_id=loan_id, case_id=case_id)
-    message = UsdRepaymentUpdated(**_meta(case), **fields, balance_cents=case["balance_cents"]).model_dump(mode="json")
     try:
-        deps.events.publish(TOPIC_REPAYMENT, message, f"{TOPIC_REPAYMENT}:{case_id}", session_id=loan_id)  # type: ignore[union-attr]
+        _send_case_event(deps, loan_id, case_id, case)
     except Exception as e:  # noqa: BLE001 - 추심 건은 남고 발행 실패를 기록한다. 주차 핸들러가 직접 잇는다
         case["event_error"] = safe_error(e)
     else:
@@ -919,6 +931,12 @@ def _publish_case(deps: Deps, loan_id: str, case_id: str) -> bool:
     if not deps.store.replace(ALERTS, case, case.get("_etag")):
         raise RuntimeError(f"추심 이벤트 발행 결과 기록 충돌: {case_id}")
     return bool(case.get("event_published"))
+
+
+def _send_case_event(deps: Deps, loan_id: str, case_id: str, case: dict[str, Any]) -> None:
+    fields = dict(type=TOPIC_REPAYMENT, loan_id=loan_id, case_id=case_id)
+    message = UsdRepaymentUpdated(**_meta(case), **fields, balance_cents=case["balance_cents"]).model_dump(mode="json")
+    deps.events.publish(TOPIC_REPAYMENT, message, f"{TOPIC_REPAYMENT}:{case_id}", session_id=loan_id)  # type: ignore[union-attr]
 
 
 def _mark_publish_failed(deps: Deps, loan_id: str, doc_id: str, e: Exception) -> None:

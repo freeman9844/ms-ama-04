@@ -87,10 +87,10 @@ class WakeStore(MemoryStore):
         return []
 
     def stalled_replays(self, before_iso, after_iso):
-        """CosmosStore.stalled_replays와 같다: replaying이고 26주 전이며 updated_at이 (after, before]인 대출."""
+        """CosmosStore.stalled_replays와 같다: replaying이고 26주 이하이며 updated_at이 (after, before]인 대출."""
         before, after = datetime.fromisoformat(before_iso), datetime.fromisoformat(after_iso)
         return [d["id"] for d in self._docs("loans") if (m := d.get("monitoring") or {}).get("status") == "replaying"
-                and m.get("processed_week", 0) < WEEKS and after < datetime.fromisoformat(d["updated_at"]) <= before]
+                and m.get("processed_week", 0) <= WEEKS and after < datetime.fromisoformat(d["updated_at"]) <= before]
 
     def recent_changes(self, container, since_ts, until_ts):
         """CosmosStore.recent_changes와 같다: _ts가 [since_ts, until_ts]인 문서의 {id, pk, _etag}."""

@@ -1,20 +1,20 @@
 # AMALend — Agentic underwriting that opens lending to marketplace sellers — Presenter script
 
-69 slides (main 47 · appendix 22) · main est. 57:55 (speech 49:50 + video 8:05) · target 60 min
+69 slides (main 47 · appendix 22) · main est. 58:03 (speech 49:58 + video 8:05) · target 60 min
 
 | Act | Slides | Est. |
 |---|---|---|
 | Act 1 | cover·summary·video-intro·thesis·market-gap·why-hard·why-now | 8:01 |
-| Act 2 | solution·principles·journey·agents | 4:49 |
-| Act 3 | video-snackbox·video-toyland·demo·console-cashflow·console-marketplace·console-policy·console-opinion·console-evidence-decision·video-postloan·postloan-healthy·post-loan-watch·before-after | 16:47 |
-| Act 4 | architecture·arch-zoom-edge·arch-zoom-core·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·model-choice·post-loan-monitoring·responsible-ai·threat-regulation·ops·sre-agent·slo-resilience·scale-failure·tech-diff·tech-choices·ms-tech-summary | 22:00 |
-| Act 5 | lender-value·poc·three-parties·adoption·closing | 6:18 |
+| Act 2 | solution·principles·journey·agents | 4:50 |
+| Act 3 | video-snackbox·video-toyland·demo·console-cashflow·console-marketplace·console-policy·console-opinion·console-evidence-decision·video-postloan·postloan-healthy·post-loan-watch·before-after | 16:34 |
+| Act 4 | architecture·arch-zoom-edge·arch-zoom-core·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·model-choice·post-loan-monitoring·responsible-ai·threat-regulation·ops·sre-agent·slo-resilience·scale-failure·tech-diff·tech-choices·ms-tech-summary | 22:08 |
+| Act 5 | lender-value·poc·three-parties·adoption·closing | 6:30 |
 
 ## 1. AMALend
 
-_0:42 · 105 words_
+_0:42 · 106 words_
 
-Hello, I'm here to introduce AMALend. There are sellers on online marketplaces who sell every day and get settled every week. Most have no financial statements and thin bank histories, so they struggle to get a loan. AMALend is an agentic underwriting platform that helps lenders lend to exactly these sellers with confidence. It installs inside the lender's Azure subscription, so data and decisions never leave the institution. Today's numbers come from synthetic seller scenarios in our validation environment. I'll walk through the problem and the solution, the screens that actually run, and then the technical and business value. I'll take questions at the end.
+Hello, I'm here to introduce AMALend. There are sellers on online marketplaces who sell every day and get settled every week. Most have no financial statements and thin bank histories, so they struggle to get a loan. AMALend is an agentic underwriting platform that helps lenders lend to exactly these sellers with confidence. It installs inside the lender's Azure subscription, so data storage and decisions stay inside the institution. Today's numbers come from synthetic seller scenarios in our validation environment. I'll walk through the problem and the solution, the screens that actually run, and then the technical and business value. I'll take questions at the end.
 
 ## 2. Marketplace data opens seller lending, and the decision stays with the lender
 
@@ -74,11 +74,11 @@ One alone wouldn't have solved it. Now all three are here, so it's time to open 
 
 ## 8. How underwriting changes — agents and code do the repetition, people decide
 
-_1:10 · 175 words_
+_1:11 · 178 words_
 
 First, how underwriting changes with AMALend. In one sentence, agents and code take the repetitive work, and people keep the decisions and exception checks.
 
-Down the table: today the seller submits documents and the officer gathers the data, but in AMALend code collects the four consented scopes. Reconciling the settlement ledger with account deposits and classifying transaction memos are automatic too, so people only review flagged mismatches and unclassified transactions. The policy ruleset the lender versions makes the policy decision, the analyst agent writes a credit memo with evidence IDs, and an independent reviewer verifies it. The officer reviews three or fewer check items and approves or declines. There's no auto-approval. After disbursement, the system raises alerts and collections proposals, and people approve collections and repayment adjustments.
+Down the table: today the seller submits documents and the officer gathers the data, but in AMALend code collects the four consented scopes. Reconciling the settlement ledger with account deposits and classifying transaction memos are automatic too, so people only review flagged mismatches and unclassified transactions. The policy ruleset the lender versions makes the policy decision, the analyst agent writes a credit memo with evidence IDs, and an independent reviewer verifies it. The officer reviews three or fewer check items and approves or declines. There's no auto-approval. After disbursement, the system sends alerts and notices, and people approve collections and repayment changes outside a preset scope.
 
 So even as underwriting that took about two weeks drops to about 2.7 minutes at p95 in the automated stretch, decision authority and accountability stay with the lender. And sellers get underwritten with consent instead of paperwork. Now let's see the principles we used to hard-code this boundary.
 
@@ -182,11 +182,11 @@ The card at top right shows a 5,000 dollar loan, 26 of 26 weeks replayed, 6 of 6
 
 What matters is what the agent didn't do. The Medium alert stayed only as a record for officer review. No seller contact, no repayment pause. All six payments of 833 dollars went through automatically, and at completion the 4-week balance forecast bottomed at 7,018 dollars, so no shortfall. The customer doesn't pay for a false alarm. So how was the second case different, where hardship signals piled up?
 
-## 22. After the loan, staged alerts spot risk first, and people approve the actions
+## 22. After the loan, staged alerts spot risk first, and automatic actions have a fixed scope
 
-_0:54 · 134 words_
+_0:41 · 102 words_
 
-The second case is Seongsu Daily Look, where hardship signals piled up. The point: alerts fire early, but people approve any action affecting the customer. Top cards show a 5,000 dollar loan, replayed through week 14 of 26, with one High and one Medium alert. Chips show how many weeks a signal has lasted, and the band below shows the stage rising from watch to high. The LLM can move the rule-set stage by only one step, and collections are automatic only for a low-risk first delinquency. Notices escalate from a balance warning to an offer to move the due date or split the payment, with no recall or limit action. A false alarm doesn't immediately become a customer penalty. That was the real screen. Now let's set it beside today's underwriting in numbers.
+The second case is Seongsu Daily Look, where hardship signals piled up. The point: alerts fire early, but only a preset scope of actions reaches the customer without human approval. Top cards show a 5,000 dollar loan, replayed through week 14 of 26, with one High and one Medium alert. Collections are automatic only for a low-risk first delinquency. Notices escalate from a balance warning to moving the due date or splitting the payment; the schedule changes automatically only for pre-consented loans, with no recall or limit action. That was the real screen. Now let's set it beside today's underwriting in numbers.
 
 ## 23. The same application goes from 2 weeks of manual work to minutes of underwriting and earlier alerts
 
@@ -256,13 +256,13 @@ The middle row is the five actions on every arrow. The worker reads the document
 
 ## 30. Credit decisions come from rules the institution versions, not from an LLM
 
-_1:33 · 233 words_
+_1:39 · 247 words_
 
 I said decisions happen in one place, the Policy Engine. The point is that credit decisions come not from an LLM, but from rules the lender keeps under version control.
 
 The first row is decline rules, for too-short history or thin repayment capacity. The second row sends a case to a person instead of auto-approval when signals like sales volatility, channel concentration, or settlement reconciliation fire, but not if the metric is missing. The third row is distinctly AMALend. With enough marketplace and settlement history, some declines become an officer check, with the limit capped at $5,000. The console case where S005 substituted R004 is exactly this. The last row is rate bands and product range, all demo values the institution swaps for its own.
 
-Bottom left: where rules live and how they change. Published rulesets sit in Blob storage with WORM, so nobody can overwrite or delete them, and one App Configuration pointer picks the version. You move the pointer with no redeploy, and if the hash doesn't match or the rules can't be read, the case goes to the officer instead of getting a decision.
+Bottom left: where rules live and how they change. Published rulesets sit in Blob storage under a WORM retention policy, so overwrites and deletes are denied, and one App Configuration pointer picks the version. You move the pointer with no redeploy, and if the hash doesn't match, at once, or if an outage blocks reading, after up to 15 minutes on the last good copy, the case goes to the officer instead of getting a decision.
 
 Same input and same version always give the same decision, and every decision records its version, so audit or regulatory questions get answered with the rules in force at the time. Agents only cite the result; they never recalculate it. So what does the LLM do?
 
@@ -288,15 +288,15 @@ Bottom left is the record of testing newer models. gpt-6.1-sol rejected requests
 
 ## 33. Post-loan monitoring reacts first, but model discretion is only ±1 level
 
-_1:10 · 174 words_
+_1:12 · 179 words_
 
 The AI's job doesn't end at disbursement. The point is that it reacts early, but the model can move things by only one level.
 
 Each week we collect account, settlement, and marketplace metrics, and rules set the base level: watch, medium, or high. The LLM can move it only one level up or down, and failing validation falls back to the rule value. Alerts fire only when the level rises, and notices escalate from a balance warning to a proposal to shift the due date or split payments. Collection is automatic only for a low-risk first delinquency; the rest waits for the officer.
 
-In validation, all 258 first missed payments had a prior alert, 67.9 days earlier on average, and 14 to 89 days by scenario. Settlement plus marketplace was one to two weeks faster than the bank alone, and no language ever advised recall or a limit cut.
+In validation, all 258 first missed payments had a prior alert, 67.9 days earlier on average, and 14 to 89 days by scenario. High alerts alone led by 30 days on average with precision 0.891, and no language ever advised recall or a limit cut.
 
-Still, watch-level precision is around 0.35, so false alerts exist. Actions need human approval, and real precision is a metric to confirm in the pilot.
+Still, watch-level precision is around 0.35, so false alerts exist. So automatic actions stop at notices and pre-consented schedule changes, and real precision is a metric to confirm in the pilot.
 
 ## 34. Responsible AI applies controls at every layer, from input to human decision
 
@@ -388,23 +388,23 @@ The principles at bottom left came from the points where real deployment broke. 
 
 ## 43. Lend more, see risk sooner, cheaper and faster
 
-_1:39 · 248 words_
+_1:41 · 253 words_
 
 Here's what lenders gain. I most want to stress the two boxes on the left: more approvals and hidden risk caught. Cost and speed are the conditions that make them possible.
 
-First, more approvals. We reproduced four scenarios where a seller reviewed or declined on bank records alone became eligible or got a higher limit, because settlement reconciliation and sales history showed a real, running business. So we can now win good sellers we missed for thin paperwork. Per-scenario decision changes are in Appendix A10.
+First, more approvals. We reproduced four scenarios where a seller reviewed or declined on bank records alone moved up to eligible or review, or got a higher limit, because settlement reconciliation and sales history showed a real, running business. So we can now win good sellers we missed for thin paperwork. Per-scenario decision changes are in Appendix A10.
 
 Second, hidden risk caught. Some sellers have clean bank records but have already assigned settlement proceeds to an advance settlement provider, or their cancellation rate has suddenly jumped. In three scenarios these sellers went to officer review instead of auto-pass. With bank data alone, they'd have gone straight through. Lending more while getting safer: that's the message here.
 
-On the right, cost and speed are conditions. Manual underwriting, by literature assumption, costs about $3,500 per case. AMALend's technology cost is about $1.70 per case at 1,000 applications a month, excluding officer labor. Speed was a p95 of about 2.7 minutes to the officer queue. It has to be this cheap and fast for a $6,000 small loan to pay, and for approvals and caught risk to become results. Per the business plan, $300M to $500M in assets is at stake. At 1%, that's $3M to $5M a year in credit cost, a value to verify in the pilot. Let me show it works.
+On the right, cost and speed are conditions. Manual underwriting, by literature assumption, costs about $3,500 per case. AMALend's technology cost is about $1.70 per case at 1,000 applications a month, excluding officer labor. Speed was a p95 of about 2.7 minutes to the officer queue. It has to be this cheap and fast for a $6,000 small loan to pay, and for approvals and caught risk to become results. As a business-plan scenario value, $300M to $500M in assets is at stake. At 1%, that's $3M to $5M a year in credit cost, a value to verify in the pilot. Let me show it works.
 
 ## 44. Marketplace data changes decisions, and keeps the ones that should hold
 
-_1:08 · 169 words_
+_1:09 · 173 words_
 
 We've talked value; now proof. Real seller data needs consent and a contract, so synthetic seller scenarios reproduce scenes where marketplace data changes or holds a decision.
 
-We decide one application on bank and tax data alone, then with marketplace data, and compare side by side in the console. First row, the opportunity scene: a seller flagged for review or declined becomes eligible or gets a higher limit, via settlement reconciliation and sales history. Second row, the risk scene, is the reverse: an eligible seller is referred to an officer for a cancellation spike or signs of advance settlement assignment. Third row matters: a seller without enough repayment capacity stays declined, even with a good marketplace reputation.
+We decide one application on bank and tax data alone, then with marketplace data, and compare side by side in the console. First row, the opportunity scene: a seller flagged for review or declined moves up to eligible or review, or gets a higher limit, via settlement reconciliation and sales history. Second row, the risk scene, is the reverse: an eligible seller is referred to an officer for a cancellation spike or signs of advance settlement assignment. Third row matters: a seller without enough repayment capacity stays declined, even with a good marketplace reputation.
 
 Marketplace data isn't a key that unlocks everything. It opens opportunity, surfaces risk, and keeps the rules that must hold. New data doesn't loosen the standard, institutions' biggest fear. This is a proof of concept: real approval and loss rates are for the pilot, and all eight scenes are in the appendix.
 
@@ -418,19 +418,19 @@ The middle boxes show what each party gains. Sellers are assessed on transaction
 
 ## 46. Start in shadow mode, expand on agreed metrics
 
-_1:08 · 169 words_
+_1:12 · 179 words_
 
 These four steps are our proposed pilot. We install in the lender's Azure subscription with Bicep and azd, and run in shadow mode beside existing underwriting. AMALend's results are only recorded, never used for decisions. We agree pass metrics together, compare against your current scorecard as the control group, and widen the seller, marketplace, and automation scope only when the bar is met. Decisions stay unchanged, so if we miss the bar, we stop.
 
-The table lists metrics to confirm. Early warning led by 67.9 days on average in validation, but must be re-measured against real delinquency records. The fairness gap was within threshold, but the sample is small. Processing time needs the automated p95 of about 2.7 minutes plus officer review; cost needs the technology cost of about $1.70 plus labor.
+The table lists metrics to confirm. Early warning led by 67.9 days on average in validation, but must be re-measured against real delinquency records. Fairness raised an industry gap alert, but mediation analysis found no evidence of an industry-specific effect, and the sample is small. Processing time needs the automated p95 of about 2.7 minutes plus officer review; cost needs the technology cost of about $1.70 plus labor.
 
 Before the pilot we must resolve console identity integration, a public certificate, and marketplace API contracts. Whether to continue or stop is always the institution's call, on pre-set criteria and measured values. Finally, let me sum up.
 
 ## 47. Let's open marketplace seller lending with lenders
 
-_1:08 · 171 words_
+_1:13 · 183 words_
 
-The four cards on the left sum up today. First, a new market: we assess sellers bank records alone miss, using marketplace data. Second, risk seen first: we spot hidden risk earlier, at underwriting and after the loan. Third, control: code makes the policy decision, the officer makes the final decision, and every opinion carries evidence. Fourth, institution ownership: it installs in your Azure subscription, so data and decisions never leave. On the right are the slides with evidence for each judging criterion; I'll open them during Q&A. Every video and console screen today is a system that actually runs.
+The four cards on the left sum up today. First, a new market: we assess sellers bank records alone miss, using marketplace data. Second, risk seen first: we spot hidden risk earlier, at underwriting and after the loan. Third, control: code makes the policy decision, the officer makes the final decision, and every opinion carries evidence. Fourth, institution ownership: it installs in your Azure subscription, so data storage and decisions stay inside, and where models process data is settled at a pilot gate. On the right are the slides with evidence for each judging criterion; I'll open them during Q&A. Every video and console screen today is a system that actually runs.
 
 The first step doesn't have to be big. Shadow mode beside existing underwriting is enough, and we widen only past metrics agreed in advance. Sellers are assessed on records instead of paperwork, marketplaces get seller growth, and lenders get a new market and risk seen first. So my final ask: join a shadow-mode pilot as a partner financial institution, and set the pass metrics with us. Thank you. Questions are welcome.
 
