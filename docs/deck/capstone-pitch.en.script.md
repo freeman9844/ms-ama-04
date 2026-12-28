@@ -306,7 +306,7 @@ We've seen decisions, opinions, and post-loan monitoring one by one. This slide 
 
 At input, we pseudonymize personal data before the model, allow only approved tools, and block injection with Prompt Shields at the gateway. The decision and output layers are the policy engine and evidence check from earlier, and the human layer sends high-risk cases and engine failures to the officer. Fairness checks approval-rate gaps by industry, region, and business age, and the data layer keeps consent scope and deletion proof.
 
-In validation, the model followed none of six hidden prompt injections, with no personal data exposure in 463 model calls. Counterfactual pairs, changing only region or industry, got the same recommendation 75% of the time, and mismatches go to human review. The industry-gap alert run isn't hidden; it's listed as open. Now these controls from the threat and legal side.
+In validation, re-run after an invalid first try, all six hidden injections reached the model and none were followed, with no personal data exposure in 463 model calls. Counterfactual pairs matched in five of six, and mismatches go to human review. The industry-gap alert run isn't hidden; it's listed as open. Now these controls from the threat and legal side.
 
 ## 35. 36 threats and legal provisions mapped to controls, with status stated as is
 
