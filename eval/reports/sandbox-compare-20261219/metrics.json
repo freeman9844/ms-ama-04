@@ -676,8 +676,12 @@
     "gpt-5-6-sol": 8.1
    },
    "p95_increase_pct_with_overhead": {
-    "gpt-5-6-luna": -24.3,
-    "gpt-5-6-sol": 8.1
+    "gpt-5-6-luna": -25.0,
+    "gpt-5-6-sol": 7.5
+   },
+   "overhead_per_run_p95_ms": {
+    "foundry": 1627,
+    "sandbox": 1415
    },
    "overhead_p95_sum_ms": {
     "foundry": 1396,

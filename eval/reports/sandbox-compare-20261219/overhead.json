@@ -1,0 +1,57 @@
+{
+  "source": "appi-amalend dependencies, cloud_RoleName == 'eval', 2026-12-19T03:23Z~07:47Z",
+  "query": "overhead.kql",
+  "grouping": "cloud_RoleInstance + 생성 순번(operation_Id는 스팬마다 달라 묶을 수 없음)",
+  "percentile": "nearest-rank",
+  "overhead_per_analyst_run": {
+    "foundry": {
+      "runtime": "foundry",
+      "n": 137,
+      "runs": 2,
+      "p50_ms": 1085,
+      "p95_ms": 1627,
+      "max_ms": 3118,
+      "creates": 137,
+      "gets": 0,
+      "deletes": 137,
+      "failed": 0,
+      "well_formed": 137
+    },
+    "sandbox": {
+      "runtime": "sandbox",
+      "n": 152,
+      "runs": 2,
+      "p50_ms": 1235,
+      "p95_ms": 1415,
+      "max_ms": 3002,
+      "creates": 152,
+      "gets": 304,
+      "deletes": 152,
+      "failed": 0,
+      "well_formed": 152
+    }
+  },
+  "analysis_stage_p95_ms": {
+    "gpt-5.6-sol": {
+      "foundry_ms": 53804,
+      "sandbox_ms": 58176
+    },
+    "gpt-5.6-luna": {
+      "foundry_ms": 35216,
+      "sandbox_ms": 26202
+    }
+  },
+  "analysis_stage_plus_overhead_p95": {
+    "gpt-5.6-sol": {
+      "foundry_ms": 55431,
+      "sandbox_ms": 59591,
+      "change": 0.075
+    },
+    "gpt-5.6-luna": {
+      "foundry_ms": 36843,
+      "sandbox_ms": 27617,
+      "change": -0.2504
+    }
+  },
+  "note": "단계 p95와 오버헤드 p95를 더한 값이다(같은 대화의 합의 p95가 아님). 프롬프트 내용은 저장하지 않는다."
+}
