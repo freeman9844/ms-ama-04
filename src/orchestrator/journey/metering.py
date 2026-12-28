@@ -97,11 +97,16 @@ def _classify_substep(result: Any, usage: list[dict[str, Any]], started: str, en
     classification = result.get("classification") if isinstance(result, dict) else None
     if not isinstance(classification, dict):
         return []
+    metrics = classification.get("metrics") or {}
+    decision_errors = int(metrics.get("decision_errors") or 0)
+    fallback_errors = int(metrics.get("fallback_errors") or 0)
     if "error" in classification:
         outcome, detail = "failed", safe_detail(str(classification["error"]))
+    elif decision_errors + fallback_errors > 0:
+        outcome, detail = "degraded", f"decision_errors={decision_errors},fallback_errors={fallback_errors}"
     else:
         outcome, detail = "ok", None
-    calls = int(((classification.get("metrics") or {}).get("decision_calls")) or 0)
+    calls = int(metrics.get("decision_calls") or 0)
     sub_usage = list(usage)
     if calls:
         sub_usage.append({"model": DECISION_MODEL, "input_tokens": 0, "output_tokens": 0, "calls": calls})
