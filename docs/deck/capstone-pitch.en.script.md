@@ -1,14 +1,14 @@
 # AMALend — Agentic underwriting that opens lending to marketplace sellers — Presenter script
 
-69 slides (main 47 · appendix 22) · main est. 58:03 (speech 49:58 + video 8:05) · target 60 min
+68 slides (main 46 · appendix 22) · main est. 57:43 (speech 49:38 + video 8:05) · target 60 min
 
 | Act | Slides | Est. |
 |---|---|---|
 | Act 1 | cover·summary·video-intro·thesis·market-gap·why-hard·why-now | 8:01 |
-| Act 2 | solution·principles·journey·agents | 4:50 |
+| Act 2 | solution·principles·journey·agents | 4:51 |
 | Act 3 | video-snackbox·video-toyland·demo·console-cashflow·console-marketplace·console-policy·console-opinion·console-evidence-decision·video-postloan·postloan-healthy·post-loan-watch·before-after | 16:34 |
-| Act 4 | architecture·arch-zoom-edge·arch-zoom-core·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·model-choice·post-loan-monitoring·responsible-ai·threat-regulation·ops·sre-agent·slo-resilience·scale-failure·tech-diff·tech-choices·ms-tech-summary | 22:08 |
-| Act 5 | lender-value·poc·three-parties·adoption·closing | 6:30 |
+| Act 4 | architecture·arch-zoom-edge·arch-zoom-core·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·model-choice·post-loan-monitoring·responsible-ai·threat-regulation·ops·sre-agent·scale-failure·tech-diff·tech-choices·ms-tech-summary | 22:10 |
+| Act 5 | lender-value·poc·three-parties·adoption·closing | 6:07 |
 
 ## 1. AMALend
 
@@ -104,13 +104,13 @@ The last column is what lenders will find most reassuring. Even if the policy en
 
 ## 11. Each of the 9 agents has its own permissions, model and failure behavior
 
-_1:25 · 213 words_
+_1:26 · 215 words_
 
-Here are the journey's AI steps, by agent. The point is that each agent has its own permissions, model and failure behavior.
+Here are the journey's AI steps, by agent. Each agent has its own permissions, model and failure behavior. Transaction classification uses Decision-1.1, the credit analyst uses gpt-5.6-sol, and the reviewer and post-loan agents use luna. The only write permissions are alerts, collection proposals and a gated send, and no agent judges approval, limits or rates. If the reviewer doesn't pass the evidence, the case goes to the officer with no opinion.
 
-Going down the table, data collection and grievance replies run without a model, on code and templates. Transaction classification uses Decision-1.1, the credit analyst uses gpt-5.6-sol, and the independent reviewer and the post-loan agents use luna. The level column is the L1 to L4 autonomy scale from the brief. Only alerts and consent notices act on their own at L4, and the credit opinion stays at L2, advisory. The only write permissions are raise_alert, which raises an alert, and propose, which proposes collections. No agent judges approval, limits or rates. The failure column matters too. If the analyst fails, it retries once, and if the reviewer doesn't pass the evidence, the case goes to the officer with no opinion. Our view is that no opinion beats a wrong opinion.
+Bottom left: why is data collection code? Consent scope, retry counts and missing sources are all decisions rules can make. Early on we used an LLM collection agent, and it reported completion on only 17 of 161 traced runs; a deterministic safety net filled the skipped sources every time. So we use models only where judgment is needed. We define an agent by its job and autonomy, not by whether it calls a model.
 
-The three boxes below are the design principles. Least privilege, model separation, and fixed failure behavior. We use the expensive sol only for the analyst, and per-agent TPM limits split cost and failure impact. For a lender, this means code guarantees how far AI goes and where it stops. Now let's watch on video how these agents move on a real application.
+In the middle, we revisited the autonomy levels, and they now match the brief's five levels exactly. Transaction classification is the judgment part of collection, so it moved up to L3: it applies within a conservative range without a human recommendation. Collections auto-sends only for a first, low-risk delinquency with pre-approved text; everything else needs officer approval. Now let's watch on video how these agents move on a real application.
 
 ## 12. Video · A seller that stalled on bank records alone reaches approval
 
@@ -220,13 +220,13 @@ Now the right side of the picture, agents and models.
 
 ## 26. Nine agents use role-specific models and regulation search
 
-_1:18 · 196 words_
+_1:17 · 192 words_
 
-Next, the right side: the Microsoft Foundry Agent Service area. The point is that the nine agents each use the model that fits their role, and their answers are tied to the data and retrieved regulations.
+Next, the right side: the Microsoft Foundry Agent Service area. A is application review, B is after the loan, and C is console assist. Data collection runs as code with no LLM, and L1 through L4 on the cards are autonomy levels. Even at L4, an agent only moves within the range the rules allow.
 
-In the large diagram, A is application review, B is after the loan, and C is console assist. A has transaction classification, the analyst, and the reviewer, and data collection runs as code only, with no LLM. B has four: early warning, collection, consent guidance, and grievance reply. C has two: the underwriting assistant and translation. L1 through L4 at each card's top right are autonomy levels. Even at L4, an agent only moves within the range the rules allow.
+The four boxes below are the technology choices. Foundry Agent Service binds output to strict schemas, with evaluation and tracing built in. Model deployments are split by role: sol for analysis, luna for review and alerts, gpt-6-luna for the console. AI Search finds regulation commentary so the assistant can cite the source clause.
 
-The three boxes below are the technology choices. Foundry Agent Service binds every agent's output to a strict schema, with evaluation and tracing built in. Model deployments are split by role. Analysis uses sol, review and alerts use luna, console assist uses gpt-6-luna, and transaction classification has a dedicated Decision-1.1 deployment. AI Search runs hybrid search over regulation commentary, so the underwriting assistant can cite the source clause. Now let me sum up this structure's technical advantages in five points.
+The third box is why classification uses Decision-1.1. It writes no prose; it returns only a fixed choice and a confidence, and abstains when unsure. Only abstentions or confidence under 0.7 go to luna, so there's little room to invent a label. On hard bank memos, rules alone got 22.2% right; this lifted it to 84.7%, for about $0.00024 per application. It also saves general model TPM quota for underwriting and explanations. Now let me sum up this structure's technical advantages in five points.
 
 ## 27. Five design choices deliver security, reproducibility, and cost control together
 
@@ -248,21 +248,21 @@ On the right are permissions. The apps hold no credential strings; there's one m
 
 ## 29. The state graph owns the flow, and hands off to a person when stuck
 
-_0:50 · 125 words_
+_1:06 · 165 words_
 
-The second choice: the flow. Each application is one Cosmos document, and the cards show one real application's status history. Each status change added a timeline row; each card's band is the worker that moved it. Only data assembly and the opinion have dedicated workers; the journey worker does the rest.
+The second choice: the flow. Each application is one Cosmos document, and the cards show one real application's status history. The band on top is the worker that moved it, and the bars inside are the document's timeline array. Gray rows were already there; the colored row is the one this transition added, in the same color as the band, so you can see who wrote it. At the opinion step, assessed and awaiting_officer land together. Only data assembly and the opinion have dedicated workers; the journey worker does the rest.
 
 The middle row is the five actions on every arrow. The worker reads the document, computes the next state, saves only if the ETag is unchanged, and sends the outbox. If two edits collide, only one is saved; if sending fails, it retries after one minute. Missing data or a down policy engine sends the case to the officer; if no opinion is produced, it closes as failed. Now, who makes the credit decision?
 
 ## 30. Credit decisions come from rules the institution versions, not from an LLM
 
-_1:39 · 247 words_
+_1:44 · 259 words_
 
 I said decisions happen in one place, the Policy Engine. The point is that credit decisions come not from an LLM, but from rules the lender keeps under version control.
 
 The first row is decline rules, for too-short history or thin repayment capacity. The second row sends a case to a person instead of auto-approval when signals like sales volatility, channel concentration, or settlement reconciliation fire, but not if the metric is missing. The third row is distinctly AMALend. With enough marketplace and settlement history, some declines become an officer check, with the limit capped at $5,000. The console case where S005 substituted R004 is exactly this. The last row is rate bands and product range, all demo values the institution swaps for its own.
 
-Bottom left: where rules live and how they change. Published rulesets sit in Blob storage under a WORM retention policy, so overwrites and deletes are denied, and one App Configuration pointer picks the version. You move the pointer with no redeploy, and if the hash doesn't match, at once, or if an outage blocks reading, after up to 15 minutes on the last good copy, the case goes to the officer instead of getting a decision.
+Bottom left: rule storage. Published rulesets sit in WORM Blob storage, write once and read many, so for five years overwrites and deletes are denied, and a hash checks the original. Today the policy is unlocked, so an admin with enough rights could remove it; locking can't be undone, so we lock it once at production cutover, and after that even admins can't delete. An App Configuration pointer picks the version, so switching needs no redeploy, and if rules can't be read, the case goes to the officer.
 
 Same input and same version always give the same decision, and every decision records its version, so audit or regulatory questions get answered with the rules in force at the time. Agents only cite the result; they never recalculate it. So what does the LLM do?
 
@@ -330,25 +330,17 @@ On the right, the console's System health screen. Every arrow carries its recent
 
 Bottom left: alerts and permissions. Alert definitions live in one file, so DLQ drops, open circuits, and runtime exceptions all fire on the same rules. The console connects with a read-only identity, so nothing can be changed from this screen. At capture the gateway's 429 rate was 1.5%, so it showed a caution. Surfacing problems, not hiding them, is the design intent. Next, the SRE Agent, which investigates before a person does when an alert fires.
 
-## 37. When an alert fires, SRE Agent investigates first; people approve the fix
+## 37. When an alert fires, SRE Agent finds the cause first; people approve the fix
 
-_1:10 · 176 words_
+_1:28 · 221 words_
 
-The last screen needs someone watching it. So when an alert fires in the night, who looks first? The SRE Agent takes the first investigation, and a person makes any decision that changes something.
+When an alert fires in the night, who looks first? The SRE Agent takes the first investigation, and a person makes any decision that changes something. When an alert fires, it queries logs, metrics, and traces, lays out root-cause candidates with evidence, and stops at proposing a fix.
 
-Look at the four steps at the top. When a severity 0 to 2 alert fires, the SRE Agent starts investigating on its own. It queries logs, metrics, and traces in Log Analytics and Application Insights, lays out root-cause candidates with evidence, and stops at proposing a fix. A person approves the action.
+The numbers in the middle are real results. On December 28 it got the cause right for three of four real alerts, and the daily check at the same time found the fourth. For the step-failure alert it started within a minute and reported with evidence in about eight minutes, and over 103 read-only queries it changed no resources.
 
-Below are benefits and constraints. Operators spend less time deciding where to look first. On December 28 it investigated four real alerts on its own and got the cause right in three. The safeguards are a dedicated managed identity with read-only access and Review mode, which requires approval before any action. The cost runs the whole time it's on, about $292 a month once the waiver ends. So it lives in a separate resource group, and one command creates or deletes it. Next, what we observe against our targets.
+So when the operator wakes up, cause candidates are already laid out, and unknowns stay marked unconfirmed, with no guessing. Every morning at nine it also checks alert status, and you can ask in chat and get answers with query evidence. That said, the other three alerts were investigated only after the agent paused on its usage cap and came back, so in production the cap must match the volume. Access is read-only, in Review mode, which needs approval before any action. It costs about $292 a month while on, so it lives in a separate resource group, and one command creates or deletes it. What happens when volume grows or a component stops?
 
-## 38. SLOs put target and actual side by side, including the run that missed
-
-_0:42 · 106 words_
-
-Behind that screen sit targets and actuals. Targets: a p95 under 10 minutes from intake to officer queue, and an agent step success rate of 99% or higher. We measured 2.7 minutes and 100%. The first run after the runtime switch missed, at 95%. Credit assessments piled up and hit the gateway limit, so we added a concurrency cap. The re-run never reached that cap, so its effect isn't verified yet.
-
-On the right, workers pass the trace ID through messages, so one application's trace links across eight roles. Resilience mechanisms below absorb failures along fixed paths. What happens when volume grows or a component stops?
-
-## 39. We defined what scales, and where things go when something stops
+## 38. We defined what scales, and where things go when something stops
 
 _0:44 · 110 words_
 
@@ -356,7 +348,7 @@ Left is the scale path: KEDA scales each stage's workers from zero to a cap, and
 
 On the right, failure domains. If the model stops, we retry after a wait, then close the case rather than pass it unassessed. A stopped policy engine or source sends the case to an officer. At the gateway limit, rules and templates take over. When we deliberately broke the policy engine, all three cases went to the officer queue. Next, how this differs from typical AI underwriting.
 
-## 40. Unlike typical AI underwriting: judgment in code · verification in evidence · installed in-house
+## 39. Unlike typical AI underwriting: judgment in code · verification in evidence · installed in-house
 
 _1:13 · 182 words_
 
@@ -366,15 +358,15 @@ First row: typically an LLM decides; in AMALend, versioned policy code decides. 
 
 The numbers show it too. A rules-only scorecard classified hard transaction descriptions correctly 22.2% of the time; AMALend reached 84.7%. Manual underwriting, by literature assumption, costs about $3,500 per case and takes 2 weeks. An outside fintech partnership moves customers, data, and credit judgment out of the institution. So our recommendation is to run in shadow mode with the rules scorecard as the control group. How much more risk we catch and how much officer time we save, we'll measure in that pilot. Next, what we gave up with each of these choices.
 
-## 41. For every technology we chose, ADRs record the rejected alternatives and the price paid
+## 40. For every technology we chose, ADRs record the rejected alternatives and the price paid
 
-_0:52 · 131 words_
+_0:59 · 148 words_
 
 The last slide was about what's different. This one is about what we gave up to get there. We recorded fourteen decisions as ADRs, and here are five representative ones.
 
-Decisions come from YAML policy, not an LLM. The price is that when the policy engine stops, manual officer review goes up. Moving the flow to Service Bus workers meant building timers and idempotency ourselves, and we dropped the Standard tier because it has no Private Endpoint. For the model we chose Global Standard for the widest quota, but it doesn't guarantee processing location, so that stays a pilot gate. The gateway and ingress choices also traded cost against SLA. Each ADR also records the conditions for revisiting it. Next, a summary of which Azure services we built all this on.
+Decisions come from YAML policy, not an LLM. The price is that when the policy engine stops, manual officer review goes up. Moving the flow to Service Bus workers meant building timers and idempotency ourselves, and we dropped the Standard tier because it has no Private Endpoint. The model choice is conditional. As an MVP, for cost and quota, we chose pay-as-you-go Global Standard; it doesn't guarantee processing location, so that stays a pilot gate. In real production we'd move to PTU for predictable throughput and latency. The gateway and ingress choices also traded cost against SLA, and each ADR records the conditions for revisiting it. Next, a summary of which Azure services we built all this on.
 
-## 42. 12 managed Azure services, each owning one risk
+## 41. 12 managed Azure services, each owning one risk
 
 _1:39 · 247 words_
 
@@ -386,7 +378,7 @@ The bottom row is data and AI. Cosmos DB is the single source of application sta
 
 The principles at bottom left came from the points where real deployment broke. After an application without an assessment slipped through, we made it close when there's no assessment. After a deployment went out with empty routing, we now verify routing as deployed. And this environment installs as-is into a lender's subscription with the same Bicep and azd. Now the final story: what value this brings to lenders.
 
-## 43. Lend more, see risk sooner, cheaper and faster
+## 42. Lend more, see risk sooner, cheaper and faster
 
 _1:41 · 253 words_
 
@@ -398,7 +390,7 @@ Second, hidden risk caught. Some sellers have clean bank records but have alread
 
 On the right, cost and speed are conditions. Manual underwriting, by literature assumption, costs about $3,500 per case. AMALend's technology cost is about $1.70 per case at 1,000 applications a month, excluding officer labor. Speed was a p95 of about 2.7 minutes to the officer queue. It has to be this cheap and fast for a $6,000 small loan to pay, and for approvals and caught risk to become results. As a business-plan scenario value, $300M to $500M in assets is at stake. At 1%, that's $3M to $5M a year in credit cost, a value to verify in the pilot. Let me show it works.
 
-## 44. Marketplace data changes decisions, and keeps the ones that should hold
+## 43. Marketplace data changes decisions, and keeps the ones that should hold
 
 _1:09 · 173 words_
 
@@ -408,7 +400,7 @@ We decide one application on bank and tax data alone, then with marketplace data
 
 Marketplace data isn't a key that unlocks everything. It opens opportunity, surfaces risk, and keeps the rules that must hold. New data doesn't loosen the standard, institutions' biggest fear. This is a proof of concept: real approval and loss rates are for the pilot, and all eight scenes are in the appendix.
 
-## 45. A structure where sellers, marketplaces, and lenders all win
+## 44. A structure where sellers, marketplaces, and lenders all win
 
 _1:15 · 188 words_
 
@@ -416,7 +408,7 @@ This value isn't for lenders alone. Follow the flow at the top. When a seller se
 
 The middle boxes show what each party gains. Sellers are assessed on transaction records instead of paperwork, and get funds fast. For marketplaces, seller growth is transaction growth, a clear reason to share data without taking on credit judgment. Lenders open the seller market they used to miss, while keeping decisions and data in-house. This cycle rests on four consent scopes, seven marketplace metrics, and nine agent types, and the final decision is always the officer's. AMALend's place is clear too: we don't lend; we supply the platform into the institution's subscription, and revenue share and marketplace terms are agreed with partners. How do we start safely?
 
-## 46. Start in shadow mode, expand on agreed metrics
+## 45. Start in shadow mode, expand on agreed metrics
 
 _1:12 · 179 words_
 
@@ -426,141 +418,141 @@ The table lists metrics to confirm. Early warning led by 67.9 days on average in
 
 Before the pilot we must resolve console identity integration, a public certificate, and marketplace API contracts. Whether to continue or stop is always the institution's call, on pre-set criteria and measured values. Finally, let me sum up.
 
-## 47. Let's open marketplace seller lending with lenders
+## 46. Let's open marketplace seller lending with lenders
 
-_1:13 · 183 words_
+_0:50 · 125 words_
 
-The four cards on the left sum up today. First, a new market: we assess sellers bank records alone miss, using marketplace data. Second, risk seen first: we spot hidden risk earlier, at underwriting and after the loan. Third, control: code makes the policy decision, the officer makes the final decision, and every opinion carries evidence. Fourth, institution ownership: it installs in your Azure subscription, so data storage and decisions stay inside, and where models process data is settled at a pilot gate. On the right are the slides with evidence for each judging criterion; I'll open them during Q&A. Every video and console screen today is a system that actually runs.
+Let me sum up. The four numbers on top are the proof. On hard memos where rules alone got 22.2%, we reached 84.7%, and in the validation scenario all 258 first missed payments were flagged, 67.9 days early on average. Intake to a grounded opinion takes about 2.7 minutes at p95, and tech cost is about $1.70 per application.
 
-The first step doesn't have to be big. Shadow mode beside existing underwriting is enough, and we widen only past metrics agreed in advance. Sellers are assessed on records instead of paperwork, marketplaces get seller growth, and lenders get a new market and risk seen first. So my final ask: join a shadow-mode pilot as a partner financial institution, and set the pass metrics with us. Thank you. Questions are welcome.
+So a lender opens the seller market it used to miss, sees risk first, and keeps decisions and data inside. Start small in shadow mode, and widen only past agreed metrics. Evidence for each judging criterion is collected in Appendix A21. So my final ask: join a shadow-mode pilot as a partner financial institution, and set the pass metrics with us. Thank you. Questions are welcome.
 
-## 48. Appendix (appendix)
+## 47. Appendix (appendix)
 
 _0:18 · 45 words_
 
 This is where the appendix starts. I'll skip it during the talk, and in Q&A I'll jump straight to the slide that fits your question and show you the detailed evidence. The rubric map on the last appendix slide tells you which slide to open.
 
-## 49. Network: closed by default, opened briefly only in deploy windows (appendix)
+## 48. Network: closed by default, opened briefly only in deploy windows (appendix)
 
 _0:44 · 109 words_
 
 For Q&A, here's the short version. The VNet is 192.168.0.0/16, with 5 subnets, 5 NSGs, and 12 Private DNS zones, and PaaS services are reachable only through Private Endpoints. There are 11 of them, including the rules store. We removed the old Functions integration subnet and its NSG on 2026-12-20. Internet ingress is a single WAF, and deploy windows open to the operator IP only while the work runs. ACR is the exception: we can't know the build agent's IP, so it's fully public only during builds. The certificate is self-signed, and at production cutover we'll switch to a public CA and a single Entra entry point, per ADR-011.
 
-## 50. Keyless auth: 15 managed identities, scoped per role (appendix)
+## 49. Keyless auth: 15 managed identities, scoped per role (appendix)
 
 _0:36 · 89 words_
 
 For Q&A, here's the short version. We keep no credential strings in the apps, and we split permissions across 15 user-assigned managed identities, one per role. The credit rules store has separate read and write identities. Each worker sends and receives only on its own queues and topics. The KEDA scaler's Data Owner role and id-smoke's check scope are the broadest, so we wrote in the threat model that this isn't strict least privilege. And the azd environment file holding secrets in plain text is on the limitations slide.
 
-## 51. Components and stores: one write path (appendix)
+## 50. Components and stores: one write path (appendix)
 
 _0:28 · 71 words_
 
 For Q&A, here's the short version. The console only reads Cosmos. Decisions go out through Service Bus, and the workers validate them again. Between components, only versioned Pydantic contracts that are frozen with extra=forbid pass back and forth, and agents never call each other directly. One thing we documented: if we pause Service Bus day to day, application processing stops too, and only consent revocation and expiry keep going through job-wake.
 
-## 52. Orchestration: the state graph owns the flow (appendix)
+## 51. Orchestration: the state graph owns the flow (appendix)
 
 _0:34 · 86 words_
 
 For Q&A, here's the short version. Each application is driven by Service Bus workers through a deterministic state graph stored in a Cosmos document, and it stops at the officer wait. We switched from Durable Functions to this design on 2026-12-19, as recorded in ADR-014. Incomplete data and policy failures also go to the officer, and there's no auto-approval anywhere. One limitation is on the limitations slide: the policy circuit breaker works per worker replica, so when we scale out, a global open state isn't guaranteed.
 
-## 53. Only versioned contracts pass between steps (appendix)
+## 52. Only versioned contracts pass between steps (appendix)
 
 _0:19 · 47 words_
 
 For Q&A, here's the short version. Only these versioned contracts pass between steps, and every one of them is frozen with extra=forbid. When something fails, the system converges on handing the case to a person, never on auto-approval, and the contracts are what make every run reproducible.
 
-## 54. Read within consent, delete when done, keep the evidence (appendix)
+## 53. Read within consent, delete when done, keep the evidence (appendix)
 
 _0:27 · 68 words_
 
 For Q&A, here's the short version. Consent is a 365-day HMAC-signed token. For each consent, a lifecycle state machine stored in Cosmos waits for expiry or revocation, then deletes the source data and leaves a deletion proof. Thanks to the fence, the smoke test's deletion proof finished in 20 seconds instead of waiting out a 30-minute grace period. This is implementation evidence; we don't claim actual regulatory compliance.
 
-## 55. Microsoft tech ① Compute · network · security (appendix)
+## 54. Microsoft tech ① Compute · network · security (appendix)
 
 _0:46 · 114 words_
 
 For Q&A, here's the short version. We first built the flow on Durable Functions. But because of the always-ready fixed cost and the lack of visibility into flow state, we switched to Service Bus and Container Apps workers on 2026-12-19, as recorded in ADR-014. The services live in the same internal Container Apps environment. The early design estimated App Gateway at 370 dollars a month, but that didn't match the actual bill, so we don't use that number. The big bill items are on the cost slide. The alternatives we dropped were keeping Durable, a hybrid setup, Front Door Premium, and an always-public network with Bastion, and each ADR records why we rejected them.
 
-## 56. Microsoft tech ② Data · observability · IaC (appendix)
+## 55. Microsoft tech ② Data · observability · IaC (appendix)
 
 _0:38 · 95 words_
 
 For Q&A, here's the short version. The configuration counts are based on the repository structure. There are four alert rules: agent step failure, policy circuit open, gateway 429, and runtime exceptions. On top of those, there's a separate Log Analytics daily cap alert and a Service Bus dead-letter alert. The limitation that deployment tests and PSRule run outside CI is on the limitations slide. We dropped Service Bus Standard because it has no Private Endpoint. And we dropped Foundry Workflows and Agent Framework because they're weak on long waits and on integrating with deterministic policy.
 
-## 57. Microsoft tech ③ Foundry · AI · gateway (appendix)
+## 56. Microsoft tech ③ Foundry · AI · gateway (appendix)
 
 _0:43 · 108 words_
 
 For Q&A, here's the short version. Models are swappable parts, while the channel, the limits, and the input defenses stay fixed. We evaluated Decision-1.1 classification on the same 9,737 transactions against a rules-only setup, and the cost was 0.0024 dollars for 10 applications. New deployments have to be created at final capacity from the start, because when we raised a deployment created at 1 up to 50, the call limit stayed at 1 per minute. Data Zone Standard still isn't in-country processing, and PTU is too expensive at demo scale, so we left those as production cutover tasks. We'll adopt APIM Standard v2 or higher at production cutover.
 
-## 58. 8 scenes where marketplace data changed or held the decision (appendix)
+## 57. 8 scenes where marketplace data changed or held the decision (appendix)
 
 _0:34 · 84 words_
 
 For Q&A, here's the short version. These are the 8 usd-v2 demo scenes from the synthetic seller scenarios. We decided the same application twice, once with cash_only and once with the full data, and the console shows the two side by side, pinned by test_usd_scenes.py. In the KRW v4 counterfactual A/B, 5 decisions and 4 limits also changed across 21 sellers, but those are historical values we haven't re-measured in USD. All of these are policy reactions, not actual approval results or loss reduction.
 
-## 59. Decisions live in ADRs, changes in tests (appendix)
+## 58. Decisions live in ADRs, changes in tests (appendix)
 
 _0:27 · 68 words_
 
 Here's the short version for Q&A. We recorded our design decisions in 14 ADRs. ADR 006 was superseded by 011. And 001, which chose Durable Functions, was superseded by 014, which moved us to Service Bus workers. In CI, we run offline pytest, Bicep compilation, image builds with Trivy scanning, and weekly Dependabot. IaC linting, Bicep deployment tests, and reproduction in a fresh subscription are still outside CI.
 
-## 60. Quality evidence ① Load · classification · early warning (appendix)
+## 59. Quality evidence ① Load · classification · early warning (appendix)
 
 _1:08 · 169 words_
 
 Here's the short version for Q&A. The SLOs we set in the design are a p95 of 10 minutes or less from intake to the officer queue, and an agent step success rate of at least 99%. The latest measurements are 2.7 minutes and 100%, so both are met. In our first load run on November 28, with 44 applications, 429s held step success to 83.2%. So we raised TPM, and in the balanced run of 48, all 144 steps succeeded. After we switched to Service Bus workers, the first run came in at a p95 of 6.2 minutes and 95.0%, short of the SLO. We diagnosed the analyst's 429s and added a cap, and the re-measurement was a p95 of 2.7 minutes and 100%. But we never actually hit the cap, so its effect isn't verified yet. For observability, workers carry the message's traceparent, so one trace spans several roles, and a whole application is tied together by application_id. Classification cost $0.0024, and the early-warning evaluation cost $0.71.
 
-## 61. Quality evidence ② Grounding · fairness · injection (appendix)
+## 60. Quality evidence ② Grounding · fairness · injection (appendix)
 
 _0:23 · 57 words_
 
 Here's the short version for Q&A. The final grounding pass was 100% for both models, and the review pass was 94.1% for sol and 82.3% for luna. On fairness, industry alerts fired every run, but mediation analysis found no statistical evidence of an industry-specific effect. All the samples are small, so we read these as trends only.
 
-## 62. Cost: measured, calculated and estimated, labeled separately (appendix)
+## 61. Cost: measured, calculated and estimated, labeled separately (appendix)
 
 _0:37 · 93 words_
 
 Here's the short version for Q&A. Most of the AI cost per application comes from the analyst, sol. Content Safety and Defender for AI tokens scale with model calls, so from December 20 we moved them out of fixed cost and into per-application overhead. The fixed cost comes from the first full 7-day window after the cutover, excluding Application Gateway; keeping the console entry point on all month makes it $1,138.94. In early warning, sol gives the same results as luna at about 10.6 times the cost, so luna is our operating model.
 
-## 63. A few commands reproduce it in another subscription (appendix)
+## 62. A few commands reproduce it in another subscription (appendix)
 
 _0:22 · 55 words_
 
 Here's the short version for Q&A. Because the network is private, the operator IP has to be opened briefly. That's the decision in ADR-004. When you rebuild after a teardown, run azd provision first. Recently, opening or closing the deploy window got down to about 30 seconds, and an image swap to about 83 seconds.
 
-## 64. Known limits to resolve before the pilot (appendix)
+## 63. Known limits to resolve before the pilot (appendix)
 
 _0:29 · 73 words_
 
 Here's the short version for Q&A. These are the limits we have to resolve before the pilot, the ones I mentioned on the adoption approach slide in the main deck. On November 27, a tenant governance actor stopped the App Gateway and we had to recover it. Now we stop it deliberately between demos to save cost. The repository doesn't build inbound blocking for the USD cutover, so that needs a separate control.
 
-## 65. Section D: 7 principles reshaped by real deployment and failures (appendix)
+## 64. Section D: 7 principles reshaped by real deployment and failures (appendix)
 
 _0:22 · 55 words_
 
 Here's the short version for Q&A. The Section D deliverables are the architecture white paper, docs/thought-leadership.md, and our English and Korean dev blog at freeman9844.github.io/ms-ama-04. This table is a record of where our initial design assumptions broke in real deployment, load testing and rehearsals, and how we fixed each one in code and in runbooks.
 
-## 66. 36 threat items and legal provisions mapped to controls and status (appendix)
+## 65. 36 threat items and legal provisions mapped to controls and status (appendix)
 
 _0:54 · 136 words_
 
 Here's the short version for Q&A. The threat model has 25 STRIDE items and 11 AI risk items, each with its control, evidence and status. Verified means test or measured evidence. Demo-mitigated means a control accepted only for the demo. We also mapped provisions of the Credit Information Act, the Personal Information Protection Act, the Financial Consumer Protection Act, the Electronic Financial Supervisory Regulation, and the AI Basic Act to our controls. The biggest gap is cross-border processing from Global Standard inference, and pilot gate G1 closes it with an in-country deployment or a legal review. While any of G1, G2, G4, or G5 is open we run on synthetic data only; with only G3 left, we run in shadow mode, which isn't used for decisions. This mapping is a design index, not a legal review.
 
-## 67. Scaling path and failure domains: what grows, and where it goes when it stops (appendix)
+## 66. Scaling path and failure domains: what grows, and where it goes when it stops (appendix)
 
 _0:44 · 109 words_
 
 Here's the short version for Q&A. For scaling, KEDA watches the Service Bus queue length and scales workers from zero up to each stage's cap. On the model side, APIM splits capacity by per-agent TPM. The open items for production are that the circuit breaker works per worker replica, that we run in a single region, and that APIM Developer has no SLA. For each failure domain, we defined the impact and how it's isolated. We confirmed policy failures and partial source failures with fault injection, and model 429s with load measurements. The principle is fail-closed. We never create a path where an application gets approved without an assessment.
 
-## 68. Officer chat finds and cites only the manual for the rules that fired (appendix)
+## 67. Officer chat finds and cites only the manual for the rules that fired (appendix)
 
 _0:50 · 124 words_
 
 Here's the short version for Q&A. When an officer asks a question in chat, we pseudonymize it first. Then we narrow by this decision's rule version and the codes that fired, find the manual passages in Azure AI Search, and add them as evidence. The model uses those passages only to explain a rule's intent and how to check it, and it cites them by manual path. The source is an English manual reviewed in the repository, and the publish Job indexes the revision published to WORM. If search fails, the chat still answers, just without the manual. We deployed it live on 2026-12-23, and on an R108 question we confirmed the manual.R108.verify citation and no drift. We haven't measured hybrid search quality yet.
 
-## 69. Evaluation criteria ↔ slide map (appendix)
+## 68. Evaluation criteria ↔ slide map (appendix)
 
 _0:14 · 35 words_
 

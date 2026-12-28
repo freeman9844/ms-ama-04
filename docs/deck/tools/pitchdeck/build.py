@@ -9,7 +9,7 @@ from pptx.dml.color import RGBColor
 
 from . import style as S
 from .check import small_runs
-from .components import DeckBuildError, add_box, add_text, fitted_text, layout_body, need_height, px, render_part
+from .components import DeckBuildError, add_box, add_text, fitted_text, layout_body, px, render_part
 
 C = S.C
 
@@ -154,31 +154,45 @@ def render_cover(sl, slide: dict, ctx: dict) -> None:
 
 
 def render_closing(sl, slide: dict, ctx: dict) -> None:
+    """맺음 장: 검증된 숫자 4장 → 약속 3가지와 시작 경로 → 금색 요청 띠."""
     where = ctx["where"]
     _dark(sl)
-    add_text(sl, 48, 40, 900, 24, [slide["label"]], 12, color=C["d_label"], bold=True, pad=0)
+    add_text(sl, 48, 34, 900, 24, [slide["label"]], 12, color=C["d_label"], bold=True, pad=0)
     add_text(sl, 1136, 24, 96, 20, [ctx["page"]], 10, color=C["d_page"], align="r", pad=0)
-    fitted_text(sl, 48, 70, 1184, 100, [slide["title"]], 32, where=f"{where} 제목", color=C["white"], bold=True,
+    fitted_text(sl, 48, 60, 1184, 56, [slide["title"]], 32, where=f"{where} 제목", color=C["white"], bold=True,
                 pad=2)
-    for i, v in enumerate(slide["values"]):
-        y = 190 + i * 104
-        add_box(sl, 48, y, 610, 94, fill=C["card"])
-        fitted_text(sl, 64, y + 6, 578, 30, [v["title"]], 13, where=f"{where} 가치{i + 1}", color=C["gold"],
-                    bold=True, pad=4)
-        fitted_text(sl, 64, y + 34, 578, 58, [v["text"]], S.BODY_PT, where=f"{where} 가치{i + 1}", color=C["d_body"],
-                    pad=4)
-    labels = S.LABELS[ctx["lang"]]
-    rows = [{"criterion": labels["criterion"], "where": labels["evidence"]}, *slide["rubric"]]
-    y = 190
-    for i, r in enumerate(rows):
-        h = max(need_height([r["criterion"]], 287, S.BODY_PT, 4), need_height([r["where"]], 229, S.BODY_PT, 4))
-        if y + h > 600:
-            raise DeckBuildError(f"{where} 평가 기준: 글이 넘칩니다")
-        color, bold = (C["d_label"], True) if i == 0 else (C["d_body"], False)
-        add_text(sl, 706, y, 287, h, [r["criterion"]], S.BODY_PT, color=color, bold=bold, pad=4)
-        add_text(sl, 1003, y, 229, h, [r["where"]], S.BODY_PT, color=color, bold=bold, pad=4)
-        y += h
-    fitted_text(sl, 48, 620, 1184, 40, [slide["ask"]], 16, where=f"{where} 요청", color=C["white"], bold=True, pad=4)
+    if slide.get("subtitle"):
+        fitted_text(sl, 48, 118, 1184, 30, [slide["subtitle"]], 14, where=f"{where} 부제", color=C["d_body"], pad=2)
+    proofs = slide["proofs"]
+    pw = (1184 - 16 * (len(proofs) - 1)) / len(proofs)
+    for i, p in enumerate(proofs):
+        x, y, pw_where = 48 + i * (pw + 16), 160, f"{where} 증거{i + 1}"
+        add_box(sl, x, y, pw, 150, fill=C["card"])
+        fitted_text(sl, x, y + 10, pw, 52, [p["value"]], 32, where=pw_where, color=C["gold"], bold=True, pad=2,
+                    align="c", anchor="m")
+        fitted_text(sl, x, y + 64, pw, 28, [p["label"]], 13, where=pw_where, color=C["white"], bold=True, pad=2,
+                    align="c")
+        fitted_text(sl, x + 8, y + 94, pw - 16, 52, [p["note"]], S.BODY_PT, where=pw_where, color=C["d_card"],
+                    align="c", pad=2)
+    y0, rows = 326, slide["pillars"]
+    rh = (250 - 8 * (len(rows) - 1)) / len(rows)
+    for i, v in enumerate(rows):
+        y, pwh = y0 + i * (rh + 8), f"{where} 약속{i + 1}"
+        add_box(sl, 48, y, 6, rh, fill=C["gold"])
+        fitted_text(sl, 64, y, 650, 28, [v["title"]], 14, where=pwh, color=C["gold"], bold=True, pad=2)
+        fitted_text(sl, 64, y + 28, 650, rh - 28, [v["text"]], S.BODY_PT, where=pwh, color=C["d_body"], pad=2)
+    path = slide["path"]
+    add_box(sl, 740, y0, 492, 250, fill=C["card"])
+    fitted_text(sl, 756, y0 + 8, 460, 30, [path["title"]], 14, where=f"{where} 경로", color=C["d_label"], bold=True,
+                pad=2)
+    sh = (250 - 48 - 6 * (len(path["steps"]) - 1)) / len(path["steps"])
+    for i, step in enumerate(path["steps"]):
+        fitted_text(sl, 756, y0 + 44 + i * (sh + 6), 460, sh, [step], S.BODY_PT + 1, where=f"{where} 경로{i + 1}",
+                    color=C["white"], anchor="m", line=C["d_page"], pad=8)
+    fitted_text(sl, 48, 592, 1184, 56, [slide["ask"]], 20, where=f"{where} 요청", color=C["dark"], bold=True,
+                fill=C["gold"], align="c", anchor="m", pad=6)
+    if slide.get("ref"):
+        add_text(sl, 48, 656, 840, 22, [slide["ref"]], S.BODY_PT, color=C["d_page"], pad=0)
 
 
 def render_video(sl, slide: dict, ctx: dict) -> None:

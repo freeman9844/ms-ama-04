@@ -345,15 +345,56 @@ def _icons(slide, part, rect, where, assets):
 
 STATE_VIA_H = 46
 STATE_ARROW = 22
+STATE_ACCENT = {"ai": "teal", "code": "dark", "human": "amber", "neutral": "line"}
+STRIPE_H, STRIPE_STEP, ROW_H, ROW_STEP, LEGEND_H = 5, 7, 24, 26, 26
+
+
+def _ledger(slide, item, cx, cw, y, done: int, template: str | None, where: str) -> float:
+    """카드 안 문서 timeline: 앞 전이까지 쌓인 줄은 회색 줄무늬, 이번 전이에 쌓인 줄은 띠와 같은 색 칸."""
+    new = item.get("timeline") or []
+    if not new:
+        return y
+    if template:
+        fitted_text(slide, cx, y, cw, ROW_H, [template.format(n=done + len(new))], S.BODY_PT, where=f"{where} 줄 수",
+                    color=_c("gray"), bold=True, pad=2, align="c")
+        y += ROW_H
+    for _ in range(done):
+        add_box(slide, cx + 8, y, cw - 16, STRIPE_H, fill=_c("line"))
+        y += STRIPE_STEP
+    role = item.get("role", "neutral")
+    fill, color = (_c(k) for k in STEP_ROLE[role])
+    for st in new:
+        fitted_text(slide, cx + 6, y, cw - 12, ROW_H, [f"+ {st}"], S.BODY_PT, where=f"{where} 새 줄", color=color,
+                    bold=True, align="c", anchor="m", fill=fill, line=_c(STATE_ACCENT[role]), pad=2)
+        y += ROW_STEP
+    return y + 2
+
+
+def _legend(slide, legend: dict, x, y) -> None:
+    size = em_px(S.BODY_PT)
+    add_box(slide, x, y + 10, 28, STRIPE_H, fill=_c("line"))
+    w = text_em(legend["old"]) * size + 12
+    add_text(slide, x + 32, y, w, LEGEND_H, [legend["old"]], S.BODY_PT, color=_c("gray"), anchor="m", pad=2)
+    x += 32 + w + 16
+    for role in ("code", "ai", "human"):
+        add_box(slide, x, y + 6, 14, 14, fill=_c(STEP_ROLE[role][0]), line=_c(STATE_ACCENT[role]))
+        x += 18
+    add_text(slide, x + 2, y, text_em(legend["new"]) * size + 12, LEGEND_H, [legend["new"]], S.BODY_PT,
+             color=_c("gray"), anchor="m", pad=2)
 
 
 def _states(slide, part, rect, where, assets):
-    """상태 전이 카드 한 줄: 카드마다 옮긴 주체(위 띠) · 상태 · 시각 · 문서 필드, 카드 사이 화살표."""
+    """상태 전이 카드 한 줄: 카드마다 옮긴 주체(위 띠) · 상태 · 시각 · 문서 timeline · 문서 필드, 카드 사이 화살표."""
     x, y, w, h = rect
     items = part["items"]
+    legend = part.get("legend")
+    if legend:
+        h -= LEGEND_H + 4
+        _legend(slide, legend, x, y + h + 4)
     cw = (w - STATE_ARROW * (len(items) - 1)) / len(items)
     top = y + STATE_VIA_H + 6
     body_h = y + h - top
+    done = 0
     for i, item in enumerate(items):
         cx, cwh = x + i * (cw + STATE_ARROW), f"{where} {i + 1}카드"
         fill, color = (_c(k) for k in STEP_ROLE[item.get("role", "neutral")])
@@ -364,8 +405,13 @@ def _states(slide, part, rect, where, assets):
                     bold=True, align="c", pad=2)
         fitted_text(slide, cx, top + 28, cw, 24, [item["at"]], S.BODY_PT, where=f"{cwh} 시각", color=_c("gray"),
                     align="c", pad=2)
-        fitted_text(slide, cx, top + 52, cw, body_h - 54, item["lines"], S.BODY_PT, where=f"{cwh} 필드",
-                    color=_c("ink"), pad=6)
+        ly = _ledger(slide, item, cx, cw, top + 52, done, part.get("ledger"), cwh)
+        done += len(item.get("timeline") or [])
+        if ly > top + body_h:
+            raise DeckBuildError(f"{cwh} timeline: 카드 높이가 모자랍니다")
+        if item.get("lines"):
+            fitted_text(slide, cx, ly, cw, top + body_h - ly - 2, item["lines"], S.BODY_PT, where=f"{cwh} 필드",
+                        color=_c("ink"), pad=6)
         if i:
             add_text(slide, cx - STATE_ARROW, top, STATE_ARROW, body_h, ["→"], 14, color=_c("gray"), bold=True,
                      align="c", anchor="m", pad=0)
