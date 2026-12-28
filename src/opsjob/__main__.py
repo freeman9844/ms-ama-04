@@ -24,7 +24,7 @@ def main() -> int:
 
     from azure.identity import ManagedIdentityCredential
 
-    from opsjob.azure import CosmosRuns, QueueSender
+    from opsjob.azure import CosmosRuns, QueueSender, ReplaySender
     from runtime.bus import ServiceBusSender
 
     # Cosmos·Service Bus 호출을 App Insights 의존성으로 남긴다. 남은 텔레메트리는 종료(atexit) 때 내보낸다.
@@ -38,6 +38,7 @@ def main() -> int:
             queue=QueueSender(bus),
             store=CosmosRuns(os.environ["COSMOS_ENDPOINT"], os.environ["COSMOS_DATABASE"], credential),
             prices=load_prices(),
+            replay_queue=ReplaySender(bus, cfg.run_id),
         )
     finally:
         bus.close()

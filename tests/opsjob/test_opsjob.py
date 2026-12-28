@@ -4,7 +4,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from journey.models import UsdStartRequest
-from opsjob.run import BUDGET_GUARD_USD, DEFAULT_AMOUNT_CENTS, Config, config_from_env, done, message, run
+from opsjob.run import (
+    BUDGET_GUARD_USD, DEFAULT_AMOUNT_CENTS, Config, config_from_env, done, message, replayable, run,
+)
 from shared.contracts import USD_V1
 from shared.portfolio import in_portfolio
 from shared.segments import LOAD_GRID
@@ -257,3 +259,131 @@ def test_opsjob_sends_start_to_journey():
     assert (env.queue, env.message_id, env.session_id, env.body) == ("journey", "start:load-1-03", "load-1-03", m)
     application_id, event = event_from_message(env.body, env.session_id)
     assert (application_id, event.kind) == ("load-1-03", "start")
+
+
+def loan(i, status=None, **mon):
+    doc = {**USD_V1.model_dump(), "id": f"ln-mix-{i}", "amount_cents": 500_000}
+    if status:
+        doc["monitoring"] = {"status": status, "processed_week": 26, **mon}
+    return doc
+
+
+class ReplayStore(FakeStore):
+    def __init__(self, queue, loans=(), **kw):
+        super().__init__(queue, **kw)
+        self.all_loans = {d["id"]: d for d in loans}
+        self.replayable_calls = []
+
+    def replayable_loans(self, limit):
+        self.replayable_calls.append(limit)
+        return list(self.all_loans.values())[:limit]
+
+    def loans(self, ids):
+        return [self.all_loans[i] for i in ids if i in self.all_loans]
+
+
+class FakeReplays:
+    """재생을 보낼 때 신청이 몇 건 나가 있었는지 함께 남긴다."""
+
+    def __init__(self, queue):
+        self.queue, self.sent = queue, []
+
+    def send(self, doc):
+        self.sent.append((len(self.queue.sent), doc["id"]))
+
+
+def run_mixed(tmp_path, loans, store_kw=None, **kw):
+    q = FakeQueue()
+    store, replays = ReplayStore(q, loans, **(store_kw or {})), FakeReplays(q)
+    summary = run(cfg(tmp_path, **kw), queue=q, store=store, replay_queue=replays, clock=Clock(), sleep=lambda s: None,
+                  prices={"gpt-5.4": {"input_per_1m": 1.0, "output_per_1m": 1.0}})
+    return summary, q, store, replays
+
+
+def test_load_sends_replays_after_guard_sample(tmp_path):
+    loans = [loan(1), loan(2, "completed"), loan(3, "failed")]
+    summary, q, _, replays = run_mixed(tmp_path, loans, count=8, replays=3)
+    assert replays.sent == [(3, "ln-mix-1"), (3, "ln-mix-2"), (3, "ln-mix-3")]
+    assert len(q.sent) == 8
+    mixed = summary["replays"]
+    assert mixed["requested"] == 3 and mixed["sent"] == ["ln-mix-1", "ln-mix-2", "ln-mix-3"]
+    assert mixed["status"]["ln-mix-2"] == {"status": "completed", "processed_week": 26}
+    assert mixed["status"]["ln-mix-1"] == {"status": None, "processed_week": None}
+
+
+def test_load_sends_only_available_replays_and_records_shortfall(tmp_path):
+    summary, _, store, replays = run_mixed(tmp_path, [loan(1)], count=8, replays=3)
+    assert store.replayable_calls == [3] and [i for _, i in replays.sent] == ["ln-mix-1"]
+    assert summary["replays"]["requested"] == 3 and summary["replays"]["sent"] == ["ln-mix-1"]
+
+
+def test_load_without_replays_sends_none(tmp_path):
+    summary, _, store, replays = run_mixed(tmp_path, [loan(1)], count=8)
+    assert store.replayable_calls == [] and replays.sent == [] and "replays" not in summary
+
+
+def test_aborted_load_sends_no_replays(tmp_path):
+    summary, _, _, replays = run_mixed(tmp_path, [loan(1)], store_kw={"tokens": 1_000_000}, count=24, replays=1)
+    assert summary["aborted"] is True and replays.sent == []
+    assert summary["replays"] == {"requested": 1, "sent": [], "status": {}}
+
+
+def test_small_load_sends_replays_after_all_applications(tmp_path):
+    # 표본 가드가 돌지 않는 작은 부하(3건 이하)는 신청을 다 보낸 뒤에 재생을 섞는다.
+    _, _, _, replays = run_mixed(tmp_path, [loan(1)], count=2, replays=1)
+    assert replays.sent == [(2, "ln-mix-1")]
+
+
+@pytest.mark.parametrize(("doc", "ok"), [
+    (loan(1), True),
+    (loan(2, "completed"), True),
+    (loan(3, "stopped"), True),
+    (loan(4, "failed"), True),
+    (loan(5, "replaying"), False),
+    (loan(6, "awaiting_resume"), False),
+    (loan(7, "completed", payoff_pending="consents"), False),
+    ({**loan(8), "repaid_at": "2026-12-01T00:00:00+00:00"}, False),
+    ({**loan(9), "currency": "KRW"}, False),
+])
+def test_replayable_rule(doc, ok):
+    assert replayable(doc) is ok
+
+
+@pytest.mark.parametrize(("env", "ok"), [
+    ({}, 0), ({"OPS_REPLAYS": "20"}, 20), ({"OPS_REPLAYS": "21"}, None), ({"OPS_REPLAYS": "-1"}, None),
+    ({"OPS_MODE": "submit", "OPS_APPLICANTS": "a", "OPS_REPLAYS": "1"}, None),
+])
+def test_config_rejects_replays_out_of_range(tmp_path, env, ok):
+    base = {"OPS_MODE": "load", "OPS_RUN_ID": "load-1"}
+    if ok is None:
+        with pytest.raises(ValueError, match="OPS_REPLAYS"):
+            config_from_env({**base, **env}, tmp_path)
+    else:
+        assert config_from_env({**base, **env}, tmp_path).replays == ok
+
+
+def test_run_requires_replay_queue_when_replays_requested(tmp_path):
+    q = FakeQueue()
+    with pytest.raises(ValueError, match="replay_queue"):
+        run(cfg(tmp_path, replays=1), queue=q, store=ReplayStore(q), prices={})
+
+
+def test_replay_sender_matches_console_replay_command():
+    from journey.models import ReplayRequest
+    from opsjob.azure import ReplaySender
+    from shared.contracts import UsdProduct
+
+    class Bus:
+        def __init__(self):
+            self.sent = []
+
+        def send(self, envelope):
+            self.sent.append(envelope)
+
+    bus = Bus()
+    ReplaySender(bus, "load-1").send(loan(1, "completed"))
+    [env] = bus.sent
+    assert (env.queue, env.message_id, env.session_id) == ("monitoring-replay", "replay:load-1:ln-mix-1", None)
+    assert env.body == {"loan_id": "ln-mix-1", **USD_V1.model_dump()}
+    command = {k: v for k, v in env.body.items() if k not in UsdProduct.model_fields}
+    assert ReplayRequest.model_validate(command).action == "start"

@@ -139,6 +139,15 @@ def test_report_without_overload_has_no_note():
     report = render(_data())
     assert "과부하" not in report
 
+
+def test_report_mixed_replay_line():
+    replays = {"requested": 3, "sent": ["a", "b", "c"], "status": {
+        "a": {"status": "replaying", "processed_week": 4}, "b": {"status": "completed", "processed_week": 26},
+        "c": {"status": "replaying", "processed_week": 2}}}
+    report = render(_data() | {"load": {"replays": replays}})
+    assert "혼합 재생 요청 3 · 발송 3 · 상태 completed 1, replaying 2" in report
+    assert "혼합 재생" not in render(_data() | {"load": {}})
+
 def test_slo_judges_all_closed_applications_with_failed_as_infinite():
     reached = [{"submitted_at": "2026-12-01T00:00:00Z", "timeline": [{"status": "awaiting_officer", "at": "2026-12-01T00:02:00Z"}]}
                for _ in range(20)]

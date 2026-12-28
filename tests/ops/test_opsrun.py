@@ -90,6 +90,17 @@ def test_load_passes_raised_budget_and_rejects_out_of_range(fake_runner, tmp_pat
         load(fake_runner(ENV), budget_usd=31, out_root=tmp_path)
 
 
+def test_load_passes_replays_override(fake_runner, tmp_path):
+    run_id = "load-20261102010000"
+    summary = {"run_id": run_id, "submitted": 48, "reached": 48, "unreached": [], "aborted": False}
+    runner = _job_runner(fake_runner, run_id, {"docs.json": b'{"runs": {}}', "summary.json": json.dumps(summary).encode()})
+    bodies = []
+    load(_spy(runner, bodies), count=48, replays=5, now=T0, out_root=tmp_path, sleep=lambda s: None)
+    assert {e["name"]: e["value"] for e in bodies[0]["containers"][0]["env"]}["OPS_REPLAYS"] == "5"
+    with pytest.raises(OpsError, match="--replays"):
+        load(fake_runner(ENV), replays=21, out_root=tmp_path)
+
+
 def test_metrics_without_cost_access_still_reports(fake_runner, tmp_path):
     _save(tmp_path, "load-1", [doc("load-1", i) for i in range(1, 6)])
 

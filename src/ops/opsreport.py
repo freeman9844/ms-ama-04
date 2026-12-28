@@ -221,6 +221,13 @@ def render(data: dict[str, Any]) -> str:
             lines += ["예산 가드로 제출 중단: 표본 신청이 끝나지 않아 비용을 추정할 수 없음", ""]
         else:
             lines += [f"예산 가드로 제출 중단: 예상 {_usd(guard.get('projected_usd'))}", ""]
+    if replays := load.get("replays"):
+        counts: dict[str, int] = {}
+        for st in (replays.get("status") or {}).values():
+            counts[str(st.get("status"))] = counts.get(str(st.get("status")), 0) + 1
+        states = ", ".join(f"{k} {n}" for k, n in sorted(counts.items())) or "—"
+        lines += [f"혼합 재생 요청 {replays['requested']} · 발송 {len(replays['sent'])} · 상태 {states}"
+                  "(신청 대기 종료 시점)", ""]
     overload = data.get("overload")
     lines += (_slo(s, overload=bool(overload)) + _assess(s) + _cost(s) + _fairness(s)
               + _faults(data.get("faults") or []) + _overload(overload))

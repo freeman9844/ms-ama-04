@@ -94,6 +94,8 @@ def build_parser() -> argparse.ArgumentParser:
     loader.add_argument("--count", type=int, default=opsrun.MAX_COUNT, help=f"제출 건수(1~{opsrun.MAX_COUNT})")
     loader.add_argument("--interval", type=float, default=15.0, help="제출 간격 초")
     loader.add_argument("--budget", type=float, help=f"비용 가드 한도(USD, 기본 8, 최대 {opsrun.MAX_BUDGET_USD:g})")
+    loader.add_argument("--replays", type=int, default=0,
+                        help=f"사후 재생을 섞을 대출 수(0~{opsrun.MAX_REPLAYS}, job-ops가 재생 가능 대출을 고름)")
     meter = commands.add_parser("metrics", help="SLO·비용·공정성 보고서(ops/reports/<run>/report.md)")
     meter.add_argument("--run", required=True, help="ops load가 출력한 run ID")
     meter.add_argument("--fault-runs", nargs="*", default=[], help="ops fault run이 출력한 run ID")
@@ -228,10 +230,12 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
                 return 2
         elif args.command == "load":
             result = opsrun.load(runner, count=args.count, interval_s=args.interval, budget_usd=args.budget,
-                                 progress=lambda m: print(m, file=out))
+                                 replays=args.replays, progress=lambda m: print(m, file=out))
             s = result.summary
             print(f"제출 {s['submitted']}건, 도달 {s['reached']}건, 미도달 {len(s['unreached'])}건 "
                   f"(run {result.run_id})", file=out)
+            if s.get("replays"):
+                print(f"사후 재생 요청 {s['replays']['requested']}건, 발송 {len(s['replays']['sent'])}건", file=out)
             if s.get("aborted"):
                 projected = s["guard"].get("projected_usd")
                 if projected is None:

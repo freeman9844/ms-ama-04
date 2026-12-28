@@ -110,6 +110,7 @@ $env:PYTHONPATH='src'; python -m evals.usd_lead_time --out eval\reports\usd-lead
 ```powershell
 python -m ops load                                              # 측정 배치(기본 48건=균형 격자 전체) → ops/reports/load-<시각>/
 python -m ops load --budget 20                                  # 비용 가드 한도 상향(기본 $8, 최대 $30)
+python -m ops load --count 48 --interval 2 --replays 10 --budget 30   # 혼합 부하: 신청 + 사후 재생 10건
 python -m ops fault run source-flaky                            # 장애 ① → ops/reports/fault-<시각>/
 python -m ops fault run policy-down                             # 장애 ②
 python -m ops fault status                                      # 장애 토글 상태
@@ -117,6 +118,7 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 ```
 
 - `ops load`의 `--count`는 1\~48(기본값은 균형 격자 크기 `len(LOAD_GRID)`), `--interval`은 제출 간격(초, 기본 15)입니다. 결과는 `ops/reports/load-<시각>/`에 저장되며, 최신 측정 실행은 `ops/reports/load-20261219022222/report.md`(Service Bus·ACA 런타임, R21 재측정, USD 균형 48건, `--budget 20`)이고, 같은 런타임 첫 회차 `load-20261219003724`, Durable 마지막 회차 `load-20261209004615`, `load-20261130104720`(USD 첫 균형 48건)·`load-20261128132033`(USD 전환 전)·`load-20261102110233`(24건)은 이력입니다. 처음 3건(표본)으로 비용 가드가 예상 비용을 계산하고, 한도를 넘거나 대기 시간 안에 끝난 표본이 없어 추정할 수 없으면 나머지 제출을 멈춥니다. 한도는 기본 $8(`BUDGET_GUARD_USD`)이고 `--budget`(Job 환경 변수 `OPS_BUDGET_USD`)으로 $30까지 올립니다. USD 48건은 약 $13.5(2026-12-09 $13.46)가 들어 기본 한도로는 중간에 멈춥니다.
+- `--replays N`(0\~20, Job 환경 변수 `OPS_REPLAYS`)은 표본 가드를 통과한 직후 재생 가능한 대출 N건에 26주 사후 재생 시작 명령을 콘솔 재생 버튼과 같은 모양으로 `monitoring-replay` 큐에 보냅니다. 상환 완료·상환 확인 대기·재생 중·결정 대기 대출은 고르지 않습니다. 가능 대출이 모자라면 있는 만큼만 보내고 요약(`summary.json`의 `replays`)과 보고서 "혼합 재생" 줄에 요청·발송 수와 신청 대기 종료 시점 재생 상태를 남깁니다. 가드가 제출을 멈추면 재생도 보내지 않습니다.
 - 단계 성공률(SLO2)은 에이전트 단계(`classify`, `assess`)만 셉니다. 데이터 수집은 결정적 코드라 2026-11-30부터 에이전트 단계에서 뺐습니다(`src/orchestrator/journey/metering.py`). 그 전에 저장된 신청은 수집 단계가 degraded로 남아 있어 `ops metrics`가 그대로 셉니다. 분류 단계는 결정 모델·보조 분류 호출이 하나라도 실패하면(`decision_errors + fallback_errors > 0`) `degraded`로 기록되어 성공에서 빠집니다(2026-12-28부터, 그 전에는 `ok`).
 - `ops fault run <시나리오>`는 장애를 켜고 신청을 제출한 뒤 `finally`에서 원복합니다. 시나리오는 `source-flaky`, `policy-down`, `analyst-overload`입니다. `analyst-overload`는 APIM `gw-analyst` 제품 정책의 TPM을 25,000으로 낮추고 24건(5초 간격)을 넣은 뒤 원래 값으로 되돌립니다(`src/ops/overload.py`).
 - `python -m ops fault tpm [<값>]`은 `gw-analyst` TPM을 보여 주거나 바꿉니다(바꾼 뒤 다시 읽어 확인). 손으로 바꿨다면 `infra/resources.bicep`의 `gateways` 값으로 되돌리거나 다음 프로비저닝으로 복원합니다.
