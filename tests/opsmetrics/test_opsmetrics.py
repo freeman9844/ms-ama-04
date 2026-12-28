@@ -1,4 +1,5 @@
 import json
+import math
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -115,7 +116,9 @@ def test_snapshot_reach_rates():
     r = latency([project(d) for d in docs])
     assert (r["total"], r["reached"], r["within_target"], r["unreached"]) == (40, 20, 20, 20)
     assert (r["reach_rate"], r["within_target_rate"], r["p95_min"]) == (0.5, 0.5, 1)
-    assert r["met"] and not r["insufficient"]
+    # 미도달 실패 10건(무한대)이 종결 신청 전체 기준 p95를 무한대로 만든다.
+    assert (r["failed_unreached"], r["in_progress"], r["p95_all_min"]) == (10, 10, math.inf)
+    assert not r["met"] and not r["insufficient"]
     empty = latency([])
     assert empty["reach_rate"] is None and empty["within_target_rate"] is None
 
@@ -295,3 +298,34 @@ def test_load_prices_skips_meta():
 def test_gap_pp_from_env_falls_back_on_invalid(raw, expected):
     env = {} if raw is None else {"FAIRNESS_GAP_PP": raw}
     assert gap_pp_from_env(env) == expected
+
+
+def test_failed_unreached_counts_as_infinite_delay():
+    docs = [doc(i, minutes=1) for i in range(18)] + [doc(i, reached=False, status="failed") for i in range(18, 20)]
+    r = latency([project(d) for d in docs])
+    assert r["p95_min"] == 1.0 and r["p95_all_min"] == math.inf and r["met"] is False
+    assert r["failed_unreached"] == 2
+
+
+def test_in_progress_is_not_counted_as_unreached():
+    docs = [doc(i, minutes=1) for i in range(20)] + [doc(i, reached=False, status="assessed") for i in range(20, 25)]
+    r = latency([project(d) for d in docs])
+    assert (r["p95_all_min"], r["met"], r["in_progress"]) == (1.0, True, 5)
+
+
+def test_one_failure_in_forty_eight_keeps_p95_finite():
+    docs = [doc(i, minutes=2) for i in range(47)] + [doc(47, reached=False, status="failed")]
+    assert latency([project(d) for d in docs])["p95_all_min"] == 2.0
+
+
+def test_withdrawn_unreached_is_left_out_of_denominator():
+    docs = [doc(i, minutes=1) for i in range(20)] + [doc(20, reached=False, status="withdrawn")]
+    r = latency([project(d) for d in docs])
+    assert (r["withdrawn_unreached"], r["failed_unreached"], r["in_progress"], r["p95_all_min"], r["met"]) == (1, 0, 0, 1.0, True)
+
+
+def test_reached_invalid_timing_is_left_out_of_all_case_p95():
+    docs = [doc(1, minutes=3), doc(2, minutes=-1)]
+    r = latency(docs)
+    assert (r["p95_all_min"], r["invalid_timing"]) == (3.0, 1)
+    assert latency([])["p95_all_min"] is None and latency([])["met"] is False

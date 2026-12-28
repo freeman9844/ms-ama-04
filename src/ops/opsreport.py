@@ -1,6 +1,7 @@
 """metrics.json → 한국어 보고서(markdown). 모든 숫자는 합성 데이터 기준이다."""
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from opsmetrics.assess import FIX_SHARE
@@ -41,13 +42,21 @@ def _verdict(met: bool, insufficient: bool) -> str:
     return "표본 부족" if insufficient else ("충족" if met else "미달")
 
 
+def _all_p95(lat: dict[str, Any]) -> str:
+    value = lat.get("p95_all_min")
+    if value is None:
+        return "—"
+    return f"∞(미도달 실패 {lat['failed_unreached']}건)" if math.isinf(value) else f"{value:.1f}분"
+
+
 def _slo(s: dict[str, Any], overload: bool = False) -> list[str]:
     lat, ag = s["latency"], s["agent_success"]
     lines = [
         "## 1. SLO (과부하 조건, 합격 기준 아님)" if overload else "## 1. SLO", "",
         "| 지표 | 목표 | 측정 | 판정 |", "|---|---|---|---|",
-        f"| 접수 → 심사역 대기열 도달 건 p95 | ≤ {lat['target_min']:g}분 | {_num(lat['p95_min'])}분 "
-        f"(p50 {_num(lat['p50_min'])}, 최대 {_num(lat['max_min'])}, n={lat['n']}) | "
+        f"| 접수 → 심사역 대기열 p95(종결 신청 전체, 미도달 실패=∞) | ≤ {lat['target_min']:g}분 | {_all_p95(lat)} "
+        f"(도달 건 p95 {_num(lat['p95_min'])}, p50 {_num(lat['p50_min'])}, 최대 {_num(lat['max_min'])}, n={lat['n']}, "
+        f"미도달 실패 {lat.get('failed_unreached', '—')}, 처리 중 {lat.get('in_progress', '—')}) | "
         f"{_verdict(lat['met'], lat['insufficient'])} |",
         f"| 에이전트 단계 성공률 | ≥ {_pct(ag['target'])} | {_pct_vs(ag['rate'], ag['target'])} (ok {ag['ok']}/{ag['total']}, "
         f"degraded {ag['degraded']}, failed {ag['failed']}) | {_verdict(ag['met'], ag['total'] == 0)} |",
@@ -58,6 +67,12 @@ def _slo(s: dict[str, Any], overload: bool = False) -> list[str]:
             f"전체 접수 기준(진행 중 포함): 심사역 도달 {lat['reached']}/{lat['total']} ({_pct(lat['reach_rate'])}) · "
             f"{lat['target_min']:g}분 내 도달 {lat['within_target']}/{lat['total']} ({_pct(lat['within_target_rate'])}) · "
             f"도달 시간 측정 불가 {lat['invalid_timing']}건.",
+            "",
+        ]
+    if "p95_all_min" in lat:
+        lines += [
+            f"SLO1 판정은 전체 종결 기준 p95입니다. 심사역에 닿지 못한 실패는 무한대 지연으로 넣고, "
+            f"철회 {lat['withdrawn_unreached']}건과 처리 중 {lat['in_progress']}건은 분모에서 뺍니다.",
             "",
         ]
     lines += [

@@ -110,14 +110,25 @@ def test_ops_distinguishes_missing_comparisons_from_measured_zero():
     assert "0.0%p" not in region  # All applications are from the same region.
 
 
-@pytest.mark.parametrize("minutes,status", [(None, "Not measured yet"), (0, "met"), (11, "not met")])
+@pytest.mark.parametrize("minutes,status", [(None, "Not measured yet"), (0, "met"), (11, "not met"),
+                                            ("failed", "not met")])
 def test_latency_target_status_uses_measured_samples(minutes, status):
     doc = projected(0, "Food", "approve")
-    doc["timeline"] = [] if minutes is None else [
+    doc["timeline"] = [] if minutes in (None, "failed") else [
         {"status": "awaiting_officer", "at": (T0 + timedelta(minutes=minutes)).isoformat()}]
+    if minutes == "failed":
+        doc["status"] = "failed"
     html = client(FakeOps({"demo": [doc]})).get("/ops?lang=en", headers=AUDITOR_H).text
     assert f"Target ≤ 10 min · {status}</div>" in html
     assert f"target p95 ≤ 10 min, {status})</td>" in html
+    assert "Time to officer queue p95 (closed applications, failed = ∞)" in html
+    if minutes == "failed":
+        assert ">∞<" in html
+
+
+def test_latency_gauge_label_is_localized():
+    html = client(FakeOps({"demo": [projected(0, "Food", "approve")]})).get("/ops", headers=AUDITOR_H).text
+    assert "심사역 대기열 p95(종결 신청 전체, 실패=∞)" in html
 
 
 def test_ops_page_shows_reach_rates_including_in_progress():

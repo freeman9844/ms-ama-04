@@ -37,11 +37,13 @@
 <p class="ops-alert">{{ _("Fairness alert: %(axis)s full-approval recommendation rate gap %(gap)s &gt; threshold %(threshold)s. Archetype-controlled max gap: %(controlled)s.", axis=AXIS_LABELS.get(axis, axis), gap=gap(s.fairness.axes[axis].gap_pp), threshold=gap(s.fairness.threshold_pp), controlled=gap(s.fairness.axes[axis].controlled.max_pp)) }}</p>
 {% endfor %}
 
-{% set latency_status = _("Not measured yet") if s.latency.p95_min is none else _("met") if s.latency.met else _("not met") %}
+{% set p95_all = ui.latency_p95 %}
+{% set p95_all_text = "∞" if ui.latency_infinite else (_("%(n)s min", n=p95_all|num) if p95_all is not none else p95_all|num) %}
+{% set latency_status = _("Not measured yet") if p95_all is none else _("met") if s.latency.met else _("not met") %}
 {% set per_app = cost_value(s.ai_cost.per_application_usd) %}
 {% set scope_note = cost_scope(s.ai_cost.per_application_usd, s.ai_cost.unpriced_calls) %}
 <div class="grid-4">
-  {{ ch.gauge(ui.latency, _("Time to officer queue p95 (reached only)"), _("%(n)s min", n=s.latency.p95_min|num) if s.latency.p95_min is not none else s.latency.p95_min|num, _("Target ≤ %(n)s min", n=s.latency.target_min|num(0)) ~ " · " ~ latency_status, ui.latency_tone) }}
+  {{ ch.gauge(ui.latency, _("Time to officer queue p95 (closed applications, failed = ∞)"), p95_all_text, _("Target ≤ %(n)s min", n=s.latency.target_min|num(0)) ~ " · " ~ latency_status, ui.latency_tone) }}
   {{ ch.gauge(ui.success, _("Agent step success rate"), s.agent_success.rate|pct, _("target %(v)s", v=s.agent_success.target|pct), ui.success_tone) }}
   {{ ch.kpi(_("Sample size"), _("%(n)s", n=s.latency.n), _("Too few samples (under 20)") if s.latency.insufficient else _("p50 %(p50)s min · max %(max)s min", p50=s.latency.p50_min|num, max=s.latency.max_min|num), "neutral" if s.latency.insufficient else "blue") }}
   {{ ch.kpi(_("AI cost (per application)"), per_app, (scope_note ~ " · " if scope_note else "") ~ _("Excludes cache discounts"), "purple") }}
@@ -154,7 +156,7 @@
 <h2>SLO</h2>
 <details><summary>{{ _("SLO details") }}</summary>
 <table class="kv">
-  <tr><th>{{ _("Received → awaiting officer p50 / p95 / max (min)") }}</th><td>{{ s.latency.p50_min|num }} / {{ s.latency.p95_min|num }} / {{ s.latency.max_min|num }} ({{ _("target p95 ≤ %(n)s min", n=s.latency.target_min|num(0)) }}, {{ latency_status }})</td></tr>
+  <tr><th>{{ _("Received → awaiting officer p50 / p95 / max (min, reached only) · p95 (closed applications)") }}</th><td>{{ s.latency.p50_min|num }} / {{ s.latency.p95_min|num }} / {{ s.latency.max_min|num }} · {{ p95_all_text }} ({{ _("target p95 ≤ %(n)s min", n=s.latency.target_min|num(0)) }}, {{ latency_status }})</td></tr>
   <tr><th>{{ _("Sample size") }}</th><td>{{ _("%(n)s", n=s.latency.n) }}{% if s.latency.insufficient %} · {{ _("Too few samples (under 20)") }}{% endif %}{% if s.latency.unreached %} · {{ _("%(n)s not reached", n=s.latency.unreached) }}{% endif %}{% if s.latency.received_only %} · {{ _("%(n)s timed from receipt", n=s.latency.received_only) }}{% endif %}</td></tr>
   <tr><th>{{ _("Agent step success rate") }}</th><td>{{ s.agent_success.rate|pct }} ({{ _("target %(v)s", v=s.agent_success.target|pct) }}, ok {{ s.agent_success.ok }} · degraded {{ s.agent_success.degraded }} · failed {{ s.agent_success.failed }})</td></tr>
   <tr><th>{{ _("AI cost (per application, excluding cache discounts)") }}</th><td>{{ per_app }}{% if scope_note %} · {{ scope_note }}{% endif %}</td></tr>
