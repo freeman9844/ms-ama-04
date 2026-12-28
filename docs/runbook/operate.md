@@ -218,6 +218,8 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 
 기본값은 권한 `Low`(읽기 전용)·모드 `Review`(조치 전 승인)·월 사용량 상한 500 AAU입니다(`main.bicep` 파라미터).
 
+> **라이브 상한은 1000 AAU입니다(2026-12-28).** 상한을 넘어 멈춘 에이전트를 발표 때까지 쓰려고 ARM PATCH로 `monthlyAgentUnitLimit`를 1000으로 올리고 다시 시작했습니다. Bicep 기본값 500은 새 환경용 안전값이라 그대로 두었으므로, `ops sre up`을 다시 실행하면 500으로 돌아갑니다(`ops sre up`에는 상한 인자가 없습니다). 1000을 유지하려면 같은 날 한 것처럼 `az deployment sub create -f infra/sre-agent/main.bicep`에 `monthlyAgentUnitLimit=1000`을 더해 배포하고 `ops sre check`로 확인합니다(`ops sre up`은 다시 실행하지 않습니다). 상한은 정확히 끊기지 않아 1000을 조금 넘을 수 있습니다. 같은 날 경보 4건 자동 조사와 일일 점검 기록은 [`ops/reports/sre-investigation-20261228/README.md`](../../ops/reports/sre-investigation-20261228/README.md)에 있습니다(대화 원문은 `threads.json`, 이메일·구독 ID는 가림).
+
 ```powershell
 $env:PYTHONPATH='src'
 python -m ops sre up                              # Bicep 배포(약 4~8분) → 자동화 적용. 다시 실행해도 됩니다
@@ -247,7 +249,7 @@ python -m ops sre down --confirm rg-amalend-sre   # 본 그룹의 역할 할당 
 | 모델, Container Apps(Service Bus 워커 5개 최소 0·`job-wake`), Cosmos serverless | 사용량 기반 | 유휴 시 거의 0. Functions 앱은 2026-12-19 정지 뒤 제거(T17) |
 | Application Gateway WAF v2 | 약 $370 | 콘솔 진입점([ADR-011](../adr/ADR-011-appgw-waf-entry.md)). 테넌트 자동화가 매일 밤 멈추고, 2026-12-20부터 데모 사이에는 정지(`ops smoke`가 다시 시작) |
 
-월 고정비의 실측 추정은 [비용 모델](../cost-model.md#월-고정비)의 2026-12-20 재계산(Cost Management 2026-12-11\~12-17 일평균 × 30, 월 $1,206.97, Foundry Models와 사용량 비례 미터 제외, 전환 전 창이라 Service Bus 워커 비용은 들어 있지 않음)을 봅니다. 같은 창의 옛 정의 값은 최신 `ops/reports/load-20261219022222/report.md`의 월 $1,253.15입니다. 그 전 값은 `ops/reports/load-20261209004615/report.md`(12-01\~12-07, 월 $1,195.40, 2026-12-03 재개 뒤 켜 둔 Service Bus Premium 포함), 직전 값은 `ops/reports/load-20261130104720/report.md`(11-22\~11-28, 월 $822.74)입니다. 위 표와 집계 방식이 달라 직접 비교하지 않습니다. `ops metrics` 보고서 2장은 Content Safety·Defender for AI 토큰을 고정비가 아니라 "부대비용/건"으로 따로 보여 줍니다(2026-12-20 재계산: 신청당 $0.3823, 월 1,000건이면 $1.83/건). 전환 뒤(워커·`job-wake`) 정식 7일 측정은 2026-12-27 이후에 합니다.
+월 고정비의 실측 추정은 [비용 모델](../cost-model.md#월-고정비)의 2026-12-28 측정(Cost Management 2026-12-20\~12-26 일평균 × 30, App Gateway 제외 월 $1,072.48·포함 $1,138.94, Foundry Models와 사용량 비례 미터 제외, `ops/reports/load-20261228143553/report.md` 2장)을 봅니다. 전환 전 창(12-11\~12-17)은 월 $1,206.97이고, 그 창의 옛 정의 값은 최신 `ops/reports/load-20261219022222/report.md`의 월 $1,253.15입니다. 그 전 값은 `ops/reports/load-20261209004615/report.md`(12-01\~12-07, 월 $1,195.40, 2026-12-03 재개 뒤 켜 둔 Service Bus Premium 포함), 직전 값은 `ops/reports/load-20261130104720/report.md`(11-22\~11-28, 월 $822.74)입니다. 위 표와 집계 방식이 달라 직접 비교하지 않습니다. `ops metrics` 보고서 2장은 Content Safety·Defender for AI 토큰을 고정비가 아니라 "부대비용/건"으로 따로 보여 줍니다(부대비용 비율은 부하가 있던 2026-12-20 재계산 신청당 $0.3823을 쓰고, 월 1,000건이면 $1.70/건). 유휴일이 많은 창은 부대비용 비율이 크게 나오므로(12-20\~12-26 창 283%) 그 값을 대표값으로 쓰지 않습니다.
 
 ### 심사 뒤 절감 순서
 
