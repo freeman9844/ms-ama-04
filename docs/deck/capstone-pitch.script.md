@@ -1,13 +1,13 @@
 # AMALend — 마켓 셀러 대출을 여는 에이전틱 심사 플랫폼 — 발표 대본
 
-69장(본편 47장 · 부록 22장) · 본편 예상 59분 53초(말 51분 48초 + 영상 8분 05초) · 목표 60분
+69장(본편 47장 · 부록 22장) · 본편 예상 59분 57초(말 51분 52초 + 영상 8분 05초) · 목표 60분
 
 | 막 | 장 | 예상 |
 |---|---|---|
 | 1막 | cover·summary·video-intro·thesis·market-gap·why-hard·why-now | 8분 20초 |
 | 2막 | solution·principles·journey·agents | 5분 01초 |
 | 3막 | video-snackbox·video-toyland·demo·console-cashflow·console-marketplace·console-policy·console-opinion·console-evidence-decision·video-postloan·postloan-healthy·post-loan-watch·before-after | 17분 09초 |
-| 4막 | architecture·arch-zoom-edge·arch-zoom-core·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·model-choice·post-loan-monitoring·responsible-ai·threat-regulation·ops·sre-agent·slo-resilience·scale-failure·tech-diff·tech-choices·ms-tech-summary | 22분 49초 |
+| 4막 | architecture·arch-zoom-edge·arch-zoom-core·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·model-choice·post-loan-monitoring·responsible-ai·threat-regulation·ops·sre-agent·slo-resilience·scale-failure·tech-diff·tech-choices·ms-tech-summary | 22분 52초 |
 | 5막 | lender-value·poc·three-parties·adoption·closing | 6분 33초 |
 
 ## 1. AMALend
@@ -248,11 +248,11 @@ _0분 50초 · 280자_
 
 ## 29. 흐름은 상태 그래프가 소유하고, 막히면 사람에게 넘깁니다
 
-_0분 48초 · 272자_
+_0분 52초 · 291자_
 
-둘째 선택인 흐름입니다. 신청 한 건의 상태는 Cosmos 문서에 저장되고, Service Bus 메시지를 받은 워커가 그 상태 그래프를 한 단계씩 옮깁니다. 위 여섯 단계 중 의견만 AI이고 나머지는 코드이며, 마지막은 늘 심사역 대기예요.
+둘째 선택인 흐름입니다. 신청 한 건은 Cosmos 문서 하나이고, 위 카드는 실제 신청 한 건이 남긴 상태 이력이에요. status가 바뀔 때마다 timeline에 한 줄씩 쌓였고, 카드 위 띠가 그 칸을 옮긴 워커입니다. 자료 수집과 의견만 전용 큐 워커가 맡고 나머지는 journey 워커가 바로 처리하죠.
 
-아래 왼쪽이 핵심입니다. 자료가 빠지거나 정책 엔진이 멈추면 심사역에게 넘기고, 의견을 만들지 못하면 평가 없는 건을 넘기지 않고 실패로 닫습니다. 가운데는 메시지를 잃지 않는 장치예요. 세션 큐와 중복 감지, 조건부 저장, 그리고 1분마다 도는 재전송 잡이 있습니다. 워커는 단계마다 따로 0에서 필요한 만큼 늘어납니다. 그럼 이 흐름에서 가장 민감한 부분, 신용 판정을 누가 내리는지 보겠습니다.
+가운데 줄은 모든 화살표에서 똑같이 도는 다섯 동작입니다. 메시지를 받으면 문서를 읽고, 다음 상태를 계산해 ETag가 그대로일 때만 저장한 뒤 outbox를 보냅니다. 동시에 고쳐도 하나만 저장되고, 보내다 실패해도 1분 뒤 다시 갑니다. 자료가 빠지거나 정책 엔진이 멈추면 심사역에게 넘기고, 의견을 못 만들면 실패로 닫아요. 그럼 신용 판정을 누가 내리는지 보겠습니다.
 
 ## 30. 신용 판정은 LLM이 아니라, 기관이 버전 관리하는 규칙이 내립니다
 

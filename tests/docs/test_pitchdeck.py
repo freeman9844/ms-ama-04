@@ -254,6 +254,32 @@ def test_icons_grid_draws_icon_name_and_text(tmp_path):
     assert len(names) == 6 and small_runs(s.part.package.presentation_part.presentation, 12) == []
 
 
+STATES = [
+    {"via": "journey 큐 · 신청", "role": "code", "status": "received", "at": "17:00:33", "lines": ["timeline 1건"]},
+    {"via": "agent-assess 워커", "role": "ai", "status": "assessed", "at": "+2m 29s", "lines": ["timeline 2건"]},
+    {"via": "심사역 결정", "role": "human", "status": "approved", "at": "+1s", "lines": ["timeline 3건"]},
+]
+
+
+def test_states_draw_cards_left_to_right_with_arrows(tmp_path):
+    s = spec(tmp_path, [{**CONTENT, "body": [{"type": "states", "items": STATES, "h": 200}]}]).slides[0]
+    texts = {sh.text_frame.text: sh for sh in s.shapes if sh.has_text_frame}
+    status = [texts[i["status"]] for i in STATES]
+    assert [b.left for b in status] == sorted(b.left for b in status) and len({b.top for b in status}) == 1
+    for item in STATES:
+        via, card = texts[item["via"]], texts[item["status"]]
+        assert via.top < card.top and via.left == card.left
+        assert item["at"] in texts and item["lines"][0] in texts
+    assert sum(1 for sh in s.shapes if sh.has_text_frame and sh.text_frame.text == "→") == len(STATES) - 1
+    assert small_runs(s.part.package.presentation_part.presentation, 12) == []
+
+
+def test_states_overflow_names_card(tmp_path):
+    items = [*STATES[:2], {**STATES[2], "lines": ["사후 감시 등록 · 동의 재확인 " * 6]}]
+    with pytest.raises(DeckBuildError, match="3카드"):
+        spec(tmp_path, [{**CONTENT, "body": [{"type": "states", "items": items, "h": 160}]}])
+
+
 def test_cite_line_sits_in_footer_row_with_link(tmp_path):
     cite = {"text": "출처: Mills & McCarthy (2014), HBS Working Paper 15-004", "url": "https://www.hbs.edu/x.pdf"}
     s = spec(tmp_path, [{**CONTENT, "cite": cite}]).slides[0]

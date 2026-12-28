@@ -980,39 +980,43 @@ slides:
     act: 4
     section: "오케스트레이션"
     title: "흐름은 상태 그래프가 소유하고, 막히면 사람에게 넘깁니다"
-    lead: "신청 한 건은 Cosmos에 저장된 상태를 Service Bus 워커가 한 단계씩 옮기고, 심사역 대기에서 멈춥니다"
     valign: middle
+    lead: "신청 = Cosmos 문서 하나 · 메시지마다 워커가 한 칸씩 옮깁니다"
     body:
-      - type: steps
-        h: 64
+      - type: states
+        h: 184
         items:
-          - {text: "접수 · journey 큐", role: code}
-          - {text: "동의 토큰 확인", role: code}
-          - {text: "자료 수집 · 4종 원천", role: code}
-          - {text: "지표 계산 · 정책 판정", role: code}
-          - {text: "근거 검증 의견", role: ai}
-          - {text: "심사역 대기", role: human}
+          - {via: "journey 큐", role: code, status: received, at: "17:00:33", lines: ["timeline 1건", "phase consent"]}
+          - {via: "journey · 동의", role: code, status: consent_granted, at: "+2s", lines: ["timeline 2건", "outbox →", "agent-assemble"]}
+          - {via: "agent-assemble", role: code, status: data_assembled, at: "+38s", lines: ["timeline 3건", "phase underwrite"]}
+          - {via: "journey · 정책", role: code, status: underwritten, at: "+0s", lines: ["timeline 4건", "outbox →", "agent-assess"]}
+          - {via: "agent-assess", role: ai, status: awaiting_officer, at: "+2m 29s", lines: ["timeline 6건", "SLA 24시간"]}
+          - {via: "심사역 결정", role: human, status: approved, at: "+1s", lines: ["timeline 7건", "동의 재확인"]}
+      - type: steps
+        h: 44
+        items:
+          - {text: "① 메시지 수신"}
+          - {text: "② 문서와 _etag 읽기"}
+          - {text: "③ 다음 상태 계산"}
+          - {text: "④ If-Match 저장"}
+          - {text: "⑤ outbox 전송"}
       - type: row
-        h: 172
+        h: 92
         parts:
           - type: box
             style: warn
             title: "막히면 사람에게"
-            items: ["자료 불완전 → 심사역에게", "정책 장애 → 서킷 open, 심사역 대기", "의견 실패 → failed, 평가 없는 건은 넘기지 않음"]
+            items: ["자료 불완전 · 정책 장애 → 심사역", "의견 실패 → failed"]
           - type: box
             title: "잃어버리지 않게"
-            items: ["세션 큐 · 중복 감지 1시간 · DLQ 경보", "ETag 조건부 저장 · 낡은 메시지 무시", "outbox를 job-wake가 1분마다 재전송"]
-          - type: box
-            style: value
-            title: "단계별로 늘고 줄게"
-            items: ["워커 5종을 KEDA가 0→N", "단계 사이엔 버전드 계약만", "에이전트끼리 직접 호출 없음", "심사역 결정도 메시지 → 워커가 재검증"]
+            items: ["ETag 충돌 → 다시 읽기", "남은 outbox → 1분 뒤 재전송"]
     value:
       label: "기술 가치"
-      text: "어느 구성요소가 멈춰도 자동 승인으로 새지 않고, 같은 신청은 같은 단계를 다시 밟습니다"
+      text: "어느 구성요소가 멈춰도 자동 승인으로 새지 않습니다"
     notes: |
-      둘째 선택인 흐름입니다. 신청 한 건의 상태는 Cosmos 문서에 저장되고, Service Bus 메시지를 받은 워커가 그 상태 그래프를 한 단계씩 옮깁니다. 위 여섯 단계 중 의견만 AI이고 나머지는 코드이며, 마지막은 늘 심사역 대기예요.
+      둘째 선택인 흐름입니다. 신청 한 건은 Cosmos 문서 하나이고, 위 카드는 실제 신청 한 건이 남긴 상태 이력이에요. status가 바뀔 때마다 timeline에 한 줄씩 쌓였고, 카드 위 띠가 그 칸을 옮긴 워커입니다. 자료 수집과 의견만 전용 큐 워커가 맡고 나머지는 journey 워커가 바로 처리하죠.
 
-      아래 왼쪽이 핵심입니다. 자료가 빠지거나 정책 엔진이 멈추면 심사역에게 넘기고, 의견을 만들지 못하면 평가 없는 건을 넘기지 않고 실패로 닫습니다. 가운데는 메시지를 잃지 않는 장치예요. 세션 큐와 중복 감지, 조건부 저장, 그리고 1분마다 도는 재전송 잡이 있습니다. 워커는 단계마다 따로 0에서 필요한 만큼 늘어납니다. 그럼 이 흐름에서 가장 민감한 부분, 신용 판정을 누가 내리는지 보겠습니다.
+      가운데 줄은 모든 화살표에서 똑같이 도는 다섯 동작입니다. 메시지를 받으면 문서를 읽고, 다음 상태를 계산해 ETag가 그대로일 때만 저장한 뒤 outbox를 보냅니다. 동시에 고쳐도 하나만 저장되고, 보내다 실패해도 1분 뒤 다시 갑니다. 자료가 빠지거나 정책 엔진이 멈추면 심사역에게 넘기고, 의견을 못 만들면 실패로 닫아요. 그럼 신용 판정을 누가 내리는지 보겠습니다.
 
   - id: policy-engine
     kind: content
