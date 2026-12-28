@@ -1,13 +1,13 @@
 # AMALend — Agentic underwriting that opens lending to marketplace sellers — Presenter script
 
-69 slides (main 47 · appendix 22) · main est. 57:44 (speech 49:39 + video 8:05) · target 60 min
+69 slides (main 47 · appendix 22) · main est. 57:55 (speech 49:50 + video 8:05) · target 60 min
 
 | Act | Slides | Est. |
 |---|---|---|
 | Act 1 | cover·summary·video-intro·thesis·market-gap·why-hard·why-now | 8:01 |
 | Act 2 | solution·principles·journey·agents | 4:49 |
 | Act 3 | video-snackbox·video-toyland·demo·console-cashflow·console-marketplace·console-policy·console-opinion·console-evidence-decision·video-postloan·postloan-healthy·post-loan-watch·before-after | 16:47 |
-| Act 4 | architecture·arch-zoom-edge·arch-zoom-core·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·model-choice·post-loan-monitoring·responsible-ai·threat-regulation·ops·sre-agent·slo-resilience·scale-failure·tech-diff·tech-choices·ms-tech-summary | 21:50 |
+| Act 4 | architecture·arch-zoom-edge·arch-zoom-core·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·model-choice·post-loan-monitoring·responsible-ai·threat-regulation·ops·sre-agent·slo-resilience·scale-failure·tech-diff·tech-choices·ms-tech-summary | 22:00 |
 | Act 5 | lender-value·poc·three-parties·adoption·closing | 6:18 |
 
 ## 1. AMALend
@@ -50,7 +50,7 @@ These sellers are exactly today's customers. One message here: for marketplace s
 
 Top left is what lenders look at today. Bank transactions and tax filings don't show revenue quality, returns, settlement lag or advance-settlement assignments, so sellers with short histories drop out unassessed. Below are the records already on the marketplace. The settlement ledger and sales performance show directly whether the business is actually running. The consent scope covers four sources, bank, tax, PG and marketplace, and there are seven marketplace sales performance metrics. A customer segment the lender had kept closed becomes a new market.
 
-The right table shows what this market needs to work. Put a $3,500 manual review on a $6,000 loan and you lose money on handling alone. That figure is a literature assumption: the midpoint of the 3,000 to 4,000 dollar cost to process one small business loan, from Mills and McCarthy's 2014 Harvard Business School report, The State of Small Business Lending, cited below. Detailed underwriting only works if we bring the tech cost down to about $1.83 per loan. So why hasn't anyone opened this market until now? Let's look at four reasons.
+The right table shows what this market needs to work. Put a $3,500 manual review on a $6,000 loan and you lose money on handling alone. That figure is a literature assumption: the midpoint of the 3,000 to 4,000 dollar cost to process one small business loan, from Mills and McCarthy's 2014 Harvard Business School report, The State of Small Business Lending, cited below. Detailed underwriting only works if we bring the tech cost down to about $1.70 per loan. So why hasn't anyone opened this market until now? Let's look at four reasons.
 
 ## 6. The current approach blocks data, control, speed and cost all at once
 
@@ -194,7 +194,7 @@ _1:16 · 191 words_
 
 Here's how the same application changes compared to today. The third column is what changes, the fourth what we don't know yet. Honesty means telling you both.
 
-Start with the evaluation basis. Bank-only underwriting widens to four data sources, and we reproduced eight cases that changed or held the decision. But that's a policy response, not an approval track record. Processing time drops from about 2 weeks to about 2.7 minutes for the automated stage, and half finished within 1.2 minutes. Technology cost is about 1.83 dollars per case. Early warning fired on average 67.9 days before the first missed payment. Over two months ahead, the institution has time to adjust repayment with the seller before delinquency. In the fourth column, we haven't measured officer labor cost yet, and opinion quality comes from a single run, so we need more human review samples. That's homework we'll measure together in the pilot.
+Start with the evaluation basis. Bank-only underwriting widens to four data sources, and we reproduced eight cases that changed or held the decision. But that's a policy response, not an approval track record. Processing time drops from about 2 weeks to about 2.7 minutes for the automated stage, and half finished within 1.2 minutes. Technology cost is about 1.70 dollars per case. Early warning fired on average 67.9 days before the first missed payment. Over two months ahead, the institution has time to adjust repayment with the seller before delinquency. In the fourth column, we haven't measured officer labor cost yet, and opinion quality comes from a single run, so we need more human review samples. That's homework we'll measure together in the pilot.
 
 The four boxes below are what each stakeholder gains. More sellers can be evaluated, underwriting gets faster, and risk shows up earlier, all without touching the officer's decision authority. So what's running behind these screens? Let's look at the architecture.
 
@@ -234,7 +234,7 @@ _1:10 · 176 words_
 
 I've grouped the last two slides into five design choices. Each carries security, reproducibility, or cost control, and setup and limits are in the appendix.
 
-One, a single public entry point, the WAF, and storage reachable only through Private Endpoints. Two, the flow is owned by a state graph the Service Bus workers run. We'll see both in detail on the next two slides. Three, every model call goes through one path, the APIM AI gateway, so per-agent limits, input defense, and token cost are measured and blocked in one place. Four, the workers scale with KEDA from zero to as many as needed and back, so cost per application falls as volume grows; at a thousand applications a month it's about $1.83 each. Five, every resource is defined in Bicep, so a few azd commands reproduce it in another subscription, and the apps hold no credentials.
+One, a single public entry point, the WAF, and storage reachable only through Private Endpoints. Two, the flow is owned by a state graph the Service Bus workers run. We'll see both in detail on the next two slides. Three, every model call goes through one path, the APIM AI gateway, so per-agent limits, input defense, and token cost are measured and blocked in one place. Four, the workers scale with KEDA from zero to as many as needed and back, so cost per application falls as volume grows; at a thousand applications a month it's about $1.70 each. Five, every resource is defined in Bicep, so a few azd commands reproduce it in another subscription, and the apps hold no credentials.
 
 For the institution, security review, flow reproduction, and model cost control each happen in one place. Let's go deeper into choices one and two, the network and the flow.
 
@@ -310,7 +310,7 @@ In validation, re-run after an invalid first try, all six hidden injections reac
 
 ## 35. 36 threats and legal provisions mapped to controls, with status stated as is
 
-_1:16 · 191 words_
+_1:27 · 218 words_
 
 Now the same controls through two questions: what can go wrong, and which laws must we follow?
 
@@ -318,7 +318,7 @@ The top table answers the first. We listed 25 general security threats using the
 
 The bottom table answers the second. The Credit Information Act requires consent and deletion, the Personal Information Protection Act pseudonymization and human decisions, and the AI Basic Act human oversight and documentation. Most are only partly covered, and the Financial Consumer Protection Act's product disclosure and cooling-off withdrawal aren't there yet. The biggest gap: we can't guarantee model computation stays inside Korea.
 
-Hence the five gates at the bottom. If even one is open, we don't use the system for real decisions; it runs only in shadow mode, comparing results on the side. This table is a design index, not a legal review. Now, how these controls look in operations.
+Hence the five gates at the bottom. While any of the location, consent, authentication, or residual-data gates is open, we run on synthetic data only, with no real customer data. Once those four close and only the AI notice remains, we go as far as shadow mode, comparing results on the side without using them for real decisions. This table is a design index, not a legal review. Now, how these controls look in operations.
 
 ## 36. Operators see failure rates and alerts on one console screen
 
@@ -338,7 +338,7 @@ The last screen needs someone watching it. So when an alert fires in the night, 
 
 Look at the four steps at the top. When a severity 0 to 2 alert fires, the SRE Agent starts investigating on its own. It queries logs, metrics, and traces in Log Analytics and Application Insights, lays out root-cause candidates with evidence, and stops at proposing a fix. A person approves the action.
 
-Below are benefits and constraints. Operators spend less time deciding where to look first. It checks alert status every morning at 9, and answers chat questions based on the data it queried. The safeguards are a dedicated managed identity with read-only access and Review mode, which requires approval before any action. The cost runs the whole time it's on, about $292 a month once the waiver ends. So it lives in a separate resource group, and one command creates or deletes it. Next, what we observe against our targets.
+Below are benefits and constraints. Operators spend less time deciding where to look first. On December 28 it investigated four real alerts on its own and got the cause right in three. The safeguards are a dedicated managed identity with read-only access and Review mode, which requires approval before any action. The cost runs the whole time it's on, about $292 a month once the waiver ends. So it lives in a separate resource group, and one command creates or deletes it. Next, what we observe against our targets.
 
 ## 38. SLOs put target and actual side by side, including the run that missed
 
@@ -396,7 +396,7 @@ First, more approvals. We reproduced four scenarios where a seller reviewed or d
 
 Second, hidden risk caught. Some sellers have clean bank records but have already assigned settlement proceeds to an advance settlement provider, or their cancellation rate has suddenly jumped. In three scenarios these sellers went to officer review instead of auto-pass. With bank data alone, they'd have gone straight through. Lending more while getting safer: that's the message here.
 
-On the right, cost and speed are conditions. Manual underwriting, by literature assumption, costs about $3,500 per case. AMALend's technology cost is about $1.83 per case at 1,000 applications a month, excluding officer labor. Speed was a p95 of about 2.7 minutes to the officer queue. It has to be this cheap and fast for a $6,000 small loan to pay, and for approvals and caught risk to become results. Per the business plan, $300M to $500M in assets is at stake. At 1%, that's $3M to $5M a year in credit cost, a value to verify in the pilot. Let me show it works.
+On the right, cost and speed are conditions. Manual underwriting, by literature assumption, costs about $3,500 per case. AMALend's technology cost is about $1.70 per case at 1,000 applications a month, excluding officer labor. Speed was a p95 of about 2.7 minutes to the officer queue. It has to be this cheap and fast for a $6,000 small loan to pay, and for approvals and caught risk to become results. Per the business plan, $300M to $500M in assets is at stake. At 1%, that's $3M to $5M a year in credit cost, a value to verify in the pilot. Let me show it works.
 
 ## 44. Marketplace data changes decisions, and keeps the ones that should hold
 
@@ -422,7 +422,7 @@ _1:08 · 169 words_
 
 These four steps are our proposed pilot. We install in the lender's Azure subscription with Bicep and azd, and run in shadow mode beside existing underwriting. AMALend's results are only recorded, never used for decisions. We agree pass metrics together, compare against your current scorecard as the control group, and widen the seller, marketplace, and automation scope only when the bar is met. Decisions stay unchanged, so if we miss the bar, we stop.
 
-The table lists metrics to confirm. Early warning led by 67.9 days on average in validation, but must be re-measured against real delinquency records. The fairness gap was within threshold, but the sample is small. Processing time needs the automated p95 of about 2.7 minutes plus officer review; cost needs the technology cost of about $1.83 plus labor.
+The table lists metrics to confirm. Early warning led by 67.9 days on average in validation, but must be re-measured against real delinquency records. The fairness gap was within threshold, but the sample is small. Processing time needs the automated p95 of about 2.7 minutes plus officer review; cost needs the technology cost of about $1.70 plus labor.
 
 Before the pilot we must resolve console identity integration, a public certificate, and marketplace API contracts. Whether to continue or stop is always the institution's call, on pre-set criteria and measured values. Finally, let me sum up.
 
@@ -520,9 +520,9 @@ Here's the short version for Q&A. The final grounding pass was 100% for both mod
 
 ## 62. Cost: measured, calculated and estimated, labeled separately (appendix)
 
-_0:36 · 91 words_
+_0:37 · 93 words_
 
-Here's the short version for Q&A. Most of the AI cost per application comes from the analyst, sol. Content Safety and Defender for AI tokens scale with model calls, so from December 20 we moved them out of fixed cost and into per-application overhead. The fixed-cost window was before the cutover, so it still includes always-on Functions cost, and post-cutover idle cost is only a calculated number so far. In early warning, sol gives the same results as luna at about 10.6 times the cost, so luna is our operating model.
+Here's the short version for Q&A. Most of the AI cost per application comes from the analyst, sol. Content Safety and Defender for AI tokens scale with model calls, so from December 20 we moved them out of fixed cost and into per-application overhead. The fixed cost comes from the first full 7-day window after the cutover, excluding Application Gateway; keeping the console entry point on all month makes it $1,138.94. In early warning, sol gives the same results as luna at about 10.6 times the cost, so luna is our operating model.
 
 ## 63. A few commands reproduce it in another subscription (appendix)
 
@@ -544,9 +544,9 @@ Here's the short version for Q&A. The Section D deliverables are the architectur
 
 ## 66. 36 threat items and legal provisions mapped to controls and status (appendix)
 
-_0:50 · 125 words_
+_0:54 · 136 words_
 
-Here's the short version for Q&A. The threat model has 25 STRIDE items and 11 AI risk items, each with its control, evidence and status. Verified means test or measured evidence. Demo-mitigated means a control accepted only for the demo. We also mapped provisions of the Credit Information Act, the Personal Information Protection Act, the Financial Consumer Protection Act, the Electronic Financial Supervisory Regulation, and the AI Basic Act to our controls. The biggest gap is cross-border processing from Global Standard inference, and pilot gate G1 closes it with an in-country deployment or a legal review. If any of the five gates is open, we run only in shadow mode, which isn't used for decisions. This mapping is a design index, not a legal review.
+Here's the short version for Q&A. The threat model has 25 STRIDE items and 11 AI risk items, each with its control, evidence and status. Verified means test or measured evidence. Demo-mitigated means a control accepted only for the demo. We also mapped provisions of the Credit Information Act, the Personal Information Protection Act, the Financial Consumer Protection Act, the Electronic Financial Supervisory Regulation, and the AI Basic Act to our controls. The biggest gap is cross-border processing from Global Standard inference, and pilot gate G1 closes it with an in-country deployment or a legal review. While any of G1, G2, G4, or G5 is open we run on synthetic data only; with only G3 left, we run in shadow mode, which isn't used for decisions. This mapping is a design index, not a legal review.
 
 ## 67. Scaling path and failure domains: what grows, and where it goes when it stops (appendix)
 
