@@ -26,10 +26,10 @@ def load_spec(path: Path) -> dict:
     return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
 
 
-def section_label(no: int, slide: dict, appendix_no: int | None) -> str:
+def section_label(no: int, slide: dict, appendix_no: int | None, lang: str = "ko") -> str:
     section = slide.get("section", "")
     if appendix_no is not None:
-        return f"A{appendix_no} · 부록 · {section}"
+        return S.LABELS[lang]["appendix"].format(n=appendix_no, section=section)
     return f"{no:02d} · {section}"
 
 
@@ -67,7 +67,9 @@ def render_content(sl, slide: dict, ctx: dict) -> None:
         if cite.get("url"):
             box.text_frame.paragraphs[0].runs[0].hyperlink.address = cite["url"]
     if slide.get("value"):
-        default = S.APPENDIX_VALUE_LABEL if ctx["appendix"] else S.ACT_VALUE_LABEL.get(slide.get("act"), "기술 가치")
+        labels = S.LABELS[ctx["lang"]]
+        default = labels["appendix_value"] if ctx["appendix"] else labels["act_value"].get(slide.get("act"),
+                                                                                         labels["value"])
         _value_band(sl, slide["value"], default, where)
 
 
@@ -87,7 +89,7 @@ def build(spec_path: Path, out_dir: Path | None = None) -> BuildResult:
     prs = Presentation()
     prs.slide_width, prs.slide_height = px(S.SLIDE_W), px(S.SLIDE_H)
     blank = prs.slide_layouts[6]
-    total, appendix_no = len(slides), None
+    total, appendix_no, lang = len(slides), None, deck.get("lang", "ko")
     for no, slide in enumerate(slides, 1):
         where = f"{no}장 {slide.get('id')}"
         kind = slide.get("kind")
@@ -98,7 +100,8 @@ def build(spec_path: Path, out_dir: Path | None = None) -> BuildResult:
         sl = prs.slides.add_slide(blank)
         ctx = {
             "no": no, "where": where, "page": f"{no} / {total}", "footer": deck["footer"], "assets": assets,
-            "label": section_label(no, slide, appendix_no), "appendix": appendix_no is not None, "deck": deck,
+            "label": section_label(no, slide, appendix_no, lang), "appendix": appendix_no is not None, "deck": deck,
+            "lang": lang,
         }
         RENDERERS[kind](sl, slide, ctx)
         sl.notes_slide.notes_text_frame.text = (slide.get("notes") or "").strip()
@@ -164,7 +167,8 @@ def render_closing(sl, slide: dict, ctx: dict) -> None:
                     bold=True, pad=4)
         fitted_text(sl, 64, y + 34, 578, 58, [v["text"]], S.BODY_PT, where=f"{where} 가치{i + 1}", color=C["d_body"],
                     pad=4)
-    rows = [{"criterion": "평가 기준", "where": "근거 장"}, *slide["rubric"]]
+    labels = S.LABELS[ctx["lang"]]
+    rows = [{"criterion": labels["criterion"], "where": labels["evidence"]}, *slide["rubric"]]
     y = 190
     for i, r in enumerate(rows):
         h = max(need_height([r["criterion"]], 287, S.BODY_PT, 4), need_height([r["where"]], 229, S.BODY_PT, 4))
@@ -204,32 +208,44 @@ RENDERERS.update(cover=render_cover, closing=render_closing, video=render_video,
 
 # ── 발표 시간과 대본 ──────────────────────────────────────
 QA_PREFIX = "질의응답 참고:"
+QA_PREFIXES = (QA_PREFIX, "Q&A note:")
 
 
 def notes_body(notes: str) -> str:
-    return "\n".join(ln for ln in (notes or "").splitlines() if not ln.strip().startswith(QA_PREFIX))
+    return "\n".join(ln for ln in (notes or "").splitlines() if not ln.strip().startswith(QA_PREFIXES))
 
 
 def speech_chars(notes: str) -> int:
     return len("".join(notes_body(notes).split()))
 
 
-def speech_seconds(notes: str, cpm: float) -> float:
-    return speech_chars(notes) / cpm * 60
+def speech_words(notes: str) -> int:
+    return len(notes_body(notes).split())
 
 
-def slide_seconds(slide: dict, cpm: float) -> float:
+def _rate(deck: dict) -> tuple[float, callable]:
+    """한국어는 공백 뺀 글자 수/분, 영어(words_per_min)는 단어 수/분으로 말 시간을 잰다."""
+    if deck.get("words_per_min"):
+        return deck["words_per_min"], speech_words
+    return deck["chars_per_min"], speech_chars
+
+
+def speech_seconds(notes: str, cpm: float, count=speech_chars) -> float:
+    return count(notes) / cpm * 60
+
+
+def slide_seconds(slide: dict, cpm: float, count=speech_chars) -> float:
     video = parse_duration(slide["duration"]) if slide.get("kind") == "video" else 0
-    return speech_seconds(slide.get("notes"), cpm) + video
+    return speech_seconds(slide.get("notes"), cpm, count) + video
 
 
 def timing(spec: dict) -> dict[str, float]:
-    cpm = spec["deck"]["chars_per_min"]
+    rate, count = _rate(spec["deck"])
     sec = {str(a): 0.0 for a in range(1, 6)} | {"main": 0.0, "speech": 0.0, "video": 0.0}
     for s in spec["slides"]:
         if s.get("optional"):
             continue
-        talk, total = speech_seconds(s.get("notes"), cpm), slide_seconds(s, cpm)
+        talk, total = speech_seconds(s.get("notes"), rate, count), slide_seconds(s, rate, count)
         if s.get("act") in range(1, 6):
             sec[str(s["act"])] += total
         sec["main"] += total
@@ -238,8 +254,10 @@ def timing(spec: dict) -> dict[str, float]:
     return sec
 
 
-def mmss(sec: float) -> str:
+def mmss(sec: float, lang: str = "ko") -> str:
     s = round(sec)
+    if lang == "en":
+        return f"{s // 60}:{s % 60:02d}"
     return f"{s // 60}분 {s % 60:02d}초"
 
 
@@ -251,25 +269,37 @@ def _cell(text: str) -> str:
     return _md(text).replace("|", r"\|")
 
 
+SCRIPT = {
+    "ko": {"title": "발표 대본", "appendix": " (부록)", "unit": "자", "act": "{a}막",
+           "head": "{n}장(본편 {m}장 · 부록 {k}장) · 본편 예상 {main}(말 {speech} + 영상 {video}) · 목표 {target}분",
+           "table": ["| 막 | 장 | 예상 |", "|---|---|---|"]},
+    "en": {"title": "Presenter script", "appendix": " (appendix)", "unit": " words", "act": "Act {a}",
+           "head": "{n} slides (main {m} · appendix {k}) · main est. {main} (speech {speech} + video {video})"
+                   " · target {target} min",
+           "table": ["| Act | Slides | Est. |", "|---|---|---|"]},
+}
+
+
 def render_script(spec: dict, seconds: dict) -> str:
     deck, slides = spec["deck"], spec["slides"]
+    lang = deck.get("lang", "ko")
+    t, rate, count = SCRIPT[lang], *_rate(deck)
     main = [s for s in slides if not s.get("optional")]
     out = [
-        f"# {_md(deck['title'])} — 발표 대본",
+        f"# {_md(deck['title'])} — {t['title']}",
         "",
-        f"{len(slides)}장(본편 {len(main)}장 · 부록 {len(slides) - len(main)}장) · 본편 예상 {mmss(seconds['main'])}"
-        f"(말 {mmss(seconds['speech'])} + 영상 {mmss(seconds['video'])}) · 목표 {deck['duration_min']}분",
+        t["head"].format(n=len(slides), m=len(main), k=len(slides) - len(main), main=mmss(seconds["main"], lang),
+                         speech=mmss(seconds["speech"], lang), video=mmss(seconds["video"], lang),
+                         target=deck["duration_min"]),
         "",
-        "| 막 | 장 | 예상 |",
-        "|---|---|---|",
+        *t["table"],
     ]
     for a in range(1, 6):
         ids = "·".join(s["id"] for s in main if s.get("act") == a)
-        out.append(f"| {a}막 | {_cell(ids)} | {mmss(seconds[str(a)])} |")
-    cpm = deck["chars_per_min"]
+        out.append(f"| {t['act'].format(a=a)} | {_cell(ids)} | {mmss(seconds[str(a)], lang)} |")
     for n, s in enumerate(slides, 1):
-        title = s.get("title", s["id"]) + (" (부록)" if s.get("optional") else "")
+        title = s.get("title", s["id"]) + (t["appendix"] if s.get("optional") else "")
         out += ["", f"## {n}. {_md(title)}", "",
-                f"_{mmss(slide_seconds(s, cpm))} · {speech_chars(s.get('notes'))}자_", "",
+                f"_{mmss(slide_seconds(s, rate, count), lang)} · {count(s.get('notes'))}{t['unit']}_", "",
                 _md((s.get("notes") or "").strip())]
     return "\n".join(out) + "\n"
