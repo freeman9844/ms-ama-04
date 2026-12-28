@@ -78,6 +78,36 @@ def test_non_429_error_is_not_retried(fake_runner):
         monthly_fixed_usd(runner, ENV, date(2026, 11, 2), sleep=lambda s: pytest.fail("재시도 금지"))
 
 
+def week_rows(gateway_days):
+    days = range(20261220, 20261227)
+    return ([(30.0, d, "Azure Cosmos DB") for d in days]
+            + [(8.46, d, "Application Gateway") for d in list(days)[:gateway_days]])
+
+
+def test_cost_reports_app_gateway_share(fake_runner):
+    # 콘솔을 쓸 때만 켜는 App Gateway는 대표 월 고정비에서 빼서 따로 적는다(값 자체는 기존 계산 그대로).
+    runner = fake_runner(ENV).on("az", "rest", results=[result(week_rows(3))])
+    usd, source, _ = monthly_fixed_usd(runner, ENV, date(2026, 12, 28), sleep=lambda s: None)
+    assert usd == round((30.0 * 7 + 8.46 * 3) / 7 * 30, 2)
+    assert "Application Gateway 제외 시 월 $900.00" in source
+    assert "과금 3일" in source and "하루 $8.46" in source
+
+
+def test_cost_without_app_gateway_rows_reports_zero_share(fake_runner):
+    runner = fake_runner(ENV).on("az", "rest", results=[result(week_rows(0))])
+    usd, source, _ = monthly_fixed_usd(runner, ENV, date(2026, 12, 28), sleep=lambda s: None)
+    assert usd == 900.0
+    assert "Application Gateway 제외 시 월 $900.00" in source and "과금 0일" in source
+
+
+def test_cost_app_gateway_share_uses_fx(fake_runner):
+    rows = [(14000.0, 20261025, "Azure Cosmos DB"), (7000.0, 20261025, "Application Gateway")]
+    runner = fake_runner(ENV).on("az", "rest", results=[result(rows, "KRW")])
+    usd, source, _ = monthly_fixed_usd(runner, ENV, date(2026, 11, 2), fx_krw_per_usd=1400.0, sleep=lambda s: None)
+    assert usd == 450.0
+    assert "Application Gateway 제외 시 월 $300.00" in source and "하루 $5.00" in source
+
+
 def test_dependency_counts_single_line_query(fake_runner):
     rows = json.dumps([{"app": "fault-1-01", "Target": "ca-policy", "AppRoleName": "orchestrator",
                         "total": "3", "failed": "3"}])

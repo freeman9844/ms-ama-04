@@ -14,6 +14,8 @@ API = "2023-11-01"
 MODELS = "Foundry Models"
 USAGE_CATEGORIES = frozenset({"Foundry Tools"})  # Content Safety 텍스트 레코드
 USAGE_METERS = frozenset({("Microsoft Defender for Cloud", "Standard Tokens")})  # Defender for AI 토큰
+# 콘솔을 쓸 때만 켜는 미터. 대표 월 고정비는 이 몫을 뺀 값이고 켜는 비용은 하루당 값으로 따로 적는다.
+APP_GATEWAY = "Application Gateway"
 # Azure 청구 통화(운영 비용). 대출 상품 통화가 아니다.
 BILLING_CURRENCY = "KRW"
 FX_FLAG = f"--fx-{BILLING_CURRENCY.lower()}-per-usd"
@@ -85,8 +87,13 @@ def monthly_fixed_usd(az: Runner, env: dict[str, str], today: date, *, fx_krw_pe
         rows, cost = _rows(_query(az, url, _body(start, end), sleep))
         days = {r["UsageDate"] for r in rows}
         sums = {"model": 0.0, "usage": 0.0, "fixed": 0.0}
+        gateway, gateway_days = 0.0, set()
         for r in rows:
-            sums[_kind(r)] += float(r[cost])
+            kind = _kind(r)
+            sums[kind] += float(r[cost])
+            if kind == "fixed" and r.get("MeterCategory") == APP_GATEWAY and float(r[cost]) > 0:
+                gateway += float(r[cost])
+                gateway_days.add(r["UsageDate"])
     except (KeyError, ValueError, TypeError, IndexError) as err:
         raise OpsError(f"비용 응답 해석 실패({type(err).__name__}: {err})") from err
     if not days:
@@ -97,8 +104,13 @@ def monthly_fixed_usd(az: Runner, env: dict[str, str], today: date, *, fx_krw_pe
         if currencies != {BILLING_CURRENCY} or not fx_krw_per_usd:
             raise OpsError(f"비용 통화 {sorted(currencies)}: {FX_FLAG}로 원/달러 환율을 주세요")
         total /= fx_krw_per_usd
+        gateway /= fx_krw_per_usd
         note = f", 환율 {fx_krw_per_usd:g}원/USD"
     ratio = sums["usage"] / sums["model"] if sums["model"] > 0 else None
     monthly = round(total / len(days) * 30, 2)
+    without_gateway = (total - gateway) / len(days) * 30
+    per_day = gateway / len(gateway_days) if gateway_days else 0.0
     return monthly, (f"Cost Management 실측 {start}~{end} 일평균({len(days)}일) × 30, Foundry Models와 "
-                     f"사용량 비례 미터(Content Safety·Defender for AI 토큰) 제외{note}"), ratio
+                     f"사용량 비례 미터(Content Safety·Defender for AI 토큰) 제외{note}; "
+                     f"{APP_GATEWAY} 제외 시 월 ${without_gateway:.2f}"
+                     f"(창 안 과금 {len(gateway_days)}일, 과금일 평균 하루 ${per_day:.2f})"), ratio
