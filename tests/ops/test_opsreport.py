@@ -157,3 +157,8 @@ def test_slo_old_summary_without_all_case_p95_shows_dash():
     del data["summary"]["latency"]["p95_all_min"]
     row = next(line for line in render(data).splitlines() if line.startswith("| 접수 → 심사역 대기열"))
     assert "| ≤ 10분 | — " in row
+
+
+def test_cost_line_calls_uncached_value_a_measurement_not_upper_bound():
+    section = render(_data()).split("## 2. 비용")[1]
+    assert "캐시 할인 미반영 측정값" in section and "상한" not in section

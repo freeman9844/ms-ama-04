@@ -124,7 +124,7 @@ def _cost(s: dict[str, Any]) -> list[str]:
     lines += [
         "",
         f"AI 비용 합계 {_usd(cost['total_usd'])}, 신청당 {_usd(cost['per_application_usd'])} "
-        f"(캐시 할인 미반영 상한, 단가 미확인 호출 {cost['unpriced_calls']}건).",
+        f"(캐시 할인 미반영 측정값, 단가 미확인 호출 {cost['unpriced_calls']}건).",
         addon_line,
         f"고정비(월): {_usd(fixed['monthly_usd'])} — {fixed['source']}.",
         "", "| 월 물량 | AI/건 | 부대비용/건 | 고정비/건 | 합계/건 | 수작업 대비 | 대출 1건(USD 6,000) 대비 |",
