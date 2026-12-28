@@ -496,13 +496,13 @@ For Q&A, here's the short version. These are the 8 usd-v2 demo scenes from the s
 
 _0:27 · 68 words_
 
-Here's the short version for Q&A. We recorded our design decisions in 14 ADRs. ADR 006 was superseded by 011. And 001, which chose Durable Functions, was superseded by 014, which moved us to Service Bus workers. In CI, we run offline pytest, Bicep compilation, image builds with Trivy scanning, and weekly Dependabot. IaC linting, Bicep deployment tests, and reproduction in a fresh subscription are still outside CI.
+Here's the short version for Q&A. We recorded our design decisions in 15 ADRs. ADR 006 was superseded by 011. And 001, which chose Durable Functions, was superseded by 014, which moved us to Service Bus workers. In CI, we run offline pytest, Bicep compilation, image builds with Trivy scanning, and weekly Dependabot. IaC linting, Bicep deployment tests, and reproduction in a fresh subscription are still outside CI.
 
 ## 59. Quality evidence ① Load · classification · early warning (appendix)
 
-_1:08 · 169 words_
+_1:12 · 179 words_
 
-Here's the short version for Q&A. The SLOs we set in the design are a p95 of 10 minutes or less from intake to the officer queue, and an agent step success rate of at least 99%. The latest measurements are 2.7 minutes and 100%, so both are met. In our first load run on November 28, with 44 applications, 429s held step success to 83.2%. So we raised TPM, and in the balanced run of 48, all 144 steps succeeded. After we switched to Service Bus workers, the first run came in at a p95 of 6.2 minutes and 95.0%, short of the SLO. We diagnosed the analyst's 429s and added a cap, and the re-measurement was a p95 of 2.7 minutes and 100%. But we never actually hit the cap, so its effect isn't verified yet. For observability, workers carry the message's traceparent, so one trace spans several roles, and a whole application is tied together by application_id. Classification cost $0.0024, and the early-warning evaluation cost $0.71.
+Here's the short version for Q&A. The SLOs we set in the design are a p95 of 10 minutes or less from intake to the officer queue, and an agent step success rate of at least 99%. The latest measurements are 2.7 minutes and 100%, so both are met. In our first load run on November 28, with 44 applications, 429s held step success to 83.2%. So we raised TPM, and in the balanced run of 48, all 144 steps succeeded. After we switched to Service Bus workers, the first run came in at a p95 of 6.2 minutes and 95.0%, short of the SLO. We diagnosed the analyst's 429s and added a cap, and the re-measurement was a p95 of 2.7 minutes and 100%. But we never actually hit the cap, so its effect isn't verified yet. For observability, workers carry the message's traceparent, so one trace spans several roles, and a whole application is tied together by application_id. The classification evaluation cost $0.0024 for all 10 applications, about $0.00024 per application, and the early-warning evaluation cost $0.71.
 
 ## 60. Quality evidence ② Grounding · fairness · injection (appendix)
 

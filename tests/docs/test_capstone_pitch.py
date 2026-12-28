@@ -442,3 +442,16 @@ def test_english_deck_mirrors_korean_structure():
 def test_english_deck_main_time_matches_korean():
     en = yaml.safe_load(EN_SPEC.read_text(encoding="utf-8"))
     assert 57 * 60 <= timing(en)["main"] <= 60 * 60
+
+def test_adr_count_and_table_match_repo():
+    adrs = sorted(int(m.group(1)) for p in (ROOT / "docs" / "adr").glob("ADR-*.md")
+                  if (m := re.match(r"ADR-(\d{3})", p.name)))
+    ko, en = load(), yaml.safe_load(EN_SPEC.read_text(encoding="utf-8"))
+    for spec, pattern in ((ko, r"ADR (\d+)건"), (en, r"(\d+) ADRs")):
+        by_id = {s["id"]: s for s in spec["slides"]}
+        for sid in ("tech-choices", "ap-dev-process"):
+            text = " ".join([*surface(by_id[sid]), notes_body(by_id[sid])])
+            assert set(re.findall(pattern, text)) == {str(len(adrs))}, sid
+        table = next(p for p in by_id["ap-dev-process"]["body"] if p["type"] == "row")["parts"][0]["rows"][1:]
+        listed = {int(n) for row in table for n in re.findall(r"\d{3}", " ".join(row))}
+        assert listed == set(adrs)
