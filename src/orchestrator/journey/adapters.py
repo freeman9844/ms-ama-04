@@ -244,11 +244,11 @@ class CosmosStore:
         return _ids_at_or_before(rows, now_iso, invalid=False)
 
     def stalled_replays(self, before_iso: str, after_iso: str) -> list[str]:
-        """사후 재생이 replaying인 채 26주 전에 멈췄고 마지막 갱신이 (after_iso, before_iso]인 대출."""
+        """사후 재생이 replaying인 채 멈췄고(26주 처리 뒤 추심 대기 포함) 마지막 갱신이 (after_iso, before_iso]인 대출."""
         rows = self._query(
             "loans",
             "SELECT c.id, c.updated_at AS at FROM c WHERE c.monitoring.status = 'replaying' "
-            f"AND c.monitoring.processed_week < {WEEKS} AND IS_STRING(c.updated_at) AND c.updated_at <= @bound",
+            f"AND c.monitoring.processed_week <= {WEEKS} AND IS_STRING(c.updated_at) AND c.updated_at <= @bound",
             before_iso)
         before, after = _parse_at(before_iso), _parse_at(after_iso)
         stalled = []

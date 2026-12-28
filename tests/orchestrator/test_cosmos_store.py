@@ -134,4 +134,4 @@ def test_stalled_replays_filter_window_across_offsets(cosmos):
     ])
     assert store.stalled_replays("2026-12-19T00:45:00+00:00", "2026-12-18T01:00:00+00:00") == ["stalled-kst"]
     sql, = container.query_items.call_args.args
-    assert "c.monitoring.status = 'replaying'" in sql and "c.monitoring.processed_week < 26" in sql
+    assert "c.monitoring.status = 'replaying'" in sql and "c.monitoring.processed_week <= 26" in sql

@@ -4122,6 +4122,26 @@ def test_recover_republishes_lost_collections_message(mock_app):
     assert loan(deps)["monitoring"]["status"] == "paused"  # 추심 제안이 심사역 승인으로 간다
 
 
+def test_recover_republishes_lost_collections_message_in_last_week(mock_app):
+    outbox = Outbox()
+    last_due = due_dates(AS_OF, WEEKS * 7)[-1]
+    deps = make_deps(mock_app, events=outbox, agents=ScriptedAgents())
+    deps = replace(deps, mock=DropDebits(deps.mock, [last_due]))
+    approved_loan(deps, applicant_id=BAKERY)
+    replay(deps)
+    pump(deps, outbox, topics=(TOPIC_FLOW,))  # 26주차 추심 메시지가 유실됐다
+    mon = loan(deps)["monitoring"]
+    assert (mon["status"], mon["processed_week"]) == ("replaying", WEEKS)
+    [case] = [c for c in cases(deps) if c["status"] == "open"]
+    published = len(flows(outbox))
+    assert recover_stalled_replay(deps, LOAN, STALLED) is True
+    topic, message, message_id, _ = outbox.sent[-1]
+    assert (topic, message["case_id"], message_id) == (TOPIC_REPAYMENT, case["id"], f"{TOPIC_REPAYMENT}:{case['id']}")
+    assert len(flows(outbox)) == published  # 26주 뒤 주차는 없다
+    pump(deps, outbox)
+    assert all(c["status"] != "open" for c in cases(deps))
+
+
 def test_recover_lost_collections_message_counts_toward_limit(mock_app):
     outbox = Outbox()
     deps = missing_first_due(make_deps(mock_app, events=outbox, agents=ScriptedAgents()))

@@ -571,9 +571,13 @@ def _continue(deps: Deps, loan_id: str, replay_id: str, week: int, case_id: str 
 
 
 def stalled_replay_due(loan: dict[str, Any] | None, now: datetime) -> tuple[str, int, int] | None:
-    """멈춘 재생을 지금 이어야 하면 (재생 ID, 다시 낼 주차, 이번 시도 회차)를 돌려준다. 읽기만 한다(job-wake도 쓴다)."""
+    """멈춘 재생을 지금 이어야 하면 (재생 ID, 다시 낼 주차, 이번 시도 회차)를 돌려준다. 읽기만 한다(job-wake도 쓴다).
+
+    26주를 처리하고도 replaying이면 그 주차의 추심 메시지가 유실된 것이다. 이때 주차는 WEEKS + 1로, 시도 횟수를
+    세는 키일 뿐 발행되지 않는다(recover_stalled_replay는 추심 메시지만 다시 낸다).
+    """
     mon = (loan or {}).get("monitoring") or {}
-    if mon.get("status") != "replaying" or mon.get("processed_week", WEEKS) >= WEEKS:
+    if mon.get("status") != "replaying" or mon.get("processed_week", WEEKS + 1) > WEEKS:
         return None
     updated = datetime.fromisoformat(loan["updated_at"])  # type: ignore[index]
     if not now - REPLAY_STALL_MAX_AGE < updated <= now - REPLAY_STALL:
@@ -601,7 +605,7 @@ def recover_stalled_replay(deps: Deps, loan_id: str, now: datetime) -> bool:
         return False
     replay_id, week, _ = due
     state = "next" if week == 1 else _after_week(deps, loan_id, replay_id, week - 1, None)
-    if state not in ("next", "waiting"):
+    if state not in ("next", "waiting") or (state == "next" and week > WEEKS):
         return False
     lost = False
 
