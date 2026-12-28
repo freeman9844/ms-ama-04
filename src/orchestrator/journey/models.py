@@ -152,19 +152,20 @@ class OfficerMessage(BaseModel):
 
 class ReplayRequest(BaseModel):
     """monitoring-replay 큐 메시지. start는 26주 재생을 새로 시작하고, resume·stop은 재조정 결정으로
-    멈춘(awaiting_resume) 재생을 이어 가거나 끝낸다. resume·stop은 멈춘 재생의 replay_id가 있어야 한다."""
+    멈춘(awaiting_resume) 재생을 이어 가거나 끝낸다. recover는 job-wake가 멈춘 재생의 다음 주차를 다시 내게 한다.
+    start 밖의 명령은 대상 재생의 replay_id가 있어야 한다."""
 
     model_config = ConfigDict(extra="forbid")
 
     loan_id: str = Field(pattern=LOAN_ID_PATTERN)
-    action: Literal["start", "resume", "stop"] = "start"
+    action: Literal["start", "resume", "stop", "recover"] = "start"
     replay_id: str | None = Field(default=None, min_length=1, max_length=64)
     paused_week: int | None = Field(default=None, ge=1, le=53)
 
     @model_validator(mode="after")
     def _replay_id_for_paused(self) -> "ReplayRequest":
         if self.action != "start" and self.replay_id is None:
-            raise ValueError("resume·stop에는 replay_id가 필요하다")
+            raise ValueError("resume·stop·recover에는 replay_id가 필요하다")
         return self
 
 

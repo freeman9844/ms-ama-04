@@ -363,8 +363,11 @@ def test_worker_bus_send_grants_follow_code_paths():
     assert sends["monitoring"] == {"consent", "pretranslate", "grievance", "alert.raised", "flow.updated",
                                    "repayment.updated"}
     # 신청 outbox를 비우는 역할(여정·철회·job-wake)은 outbox의 모든 대상 큐에 보냅니다.
-    assert sends["journey"] == sends["consent"] == sends["wake"] == {"journey", "agent-assemble", "agent-assess", "consent",
-                                                 "pretranslate", "consent.events"}
+    outbox = {"journey", "agent-assemble", "agent-assess", "consent", "pretranslate", "consent.events"}
+    assert sends["journey"] == sends["consent"] == outbox
+    # job-wake는 멈춘 사후 재생을 감지만 하고 monitoring 워커에 recover 명령을 보냅니다. loans는 읽기만 합니다.
+    assert sends["wake"] == outbox | {"monitoring-replay"}
+    assert GRANTS["wake"]["cosmos"]["loans"] == "read"
 
 
 def test_worker_identities_have_no_namespace_bus_role():

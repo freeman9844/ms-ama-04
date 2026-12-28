@@ -1,5 +1,6 @@
 """job-wake 한 회차(run_wake) 테스트. 저장소는 메모리(Cosmos 질의와 같은 규칙), 버스는 FakeBus."""
 
+import copy
 import logging
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -7,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from agents.data_assembly import SourceError
+from agents.monitoring import WEEKS
 from agents.pretranslate import owner_of
 from journey.activities import Deps, assemble_data, request_consent
 from journey.consent import PROOFS_CONTAINER
@@ -83,6 +85,12 @@ class WakeStore(MemoryStore):
 
     def pending_raw_repairs(self):
         return []
+
+    def stalled_replays(self, before_iso, after_iso):
+        """CosmosStore.stalled_replays와 같다: replaying이고 26주 전이며 updated_at이 (after, before]인 대출."""
+        before, after = datetime.fromisoformat(before_iso), datetime.fromisoformat(after_iso)
+        return [d["id"] for d in self._docs("loans") if (m := d.get("monitoring") or {}).get("status") == "replaying"
+                and m.get("processed_week", 0) < WEEKS and after < datetime.fromisoformat(d["updated_at"]) <= before]
 
     def recent_changes(self, container, since_ts, until_ts):
         """CosmosStore.recent_changes와 같다: _ts가 [since_ts, until_ts]인 문서의 {id, pk, _etag}."""
@@ -533,3 +541,58 @@ def test_wake_isolates_item_failure(monkeypatch, caplog):
     assert store.read(INBOX_CONTAINER, inbox_id, "c-1")["processed_at"] is not None
     assert "RuntimeError" in caplog.text and "TimeoutError" in caplog.text
     assert "secret-token" not in caplog.text and "c-1" not in caplog.text
+
+
+# ---- 사후 재생 복구 ----
+
+
+class Outbox:
+    def __init__(self):
+        self.sent = []
+
+    def publish(self, topic, message, message_id, session_id=None):
+        self.sent.append((topic, message, message_id, session_id))
+
+
+def stalled_loan(store, updated_at):
+    store.upsert("loans", {**USD, "id": "loan-1", "loan_id": "loan-1", "updated_at": updated_at.isoformat(),
+                           "monitoring": {"replay_id": "rp-1", "status": "replaying", "processed_week": 0}})
+
+
+def test_wake_requests_recovery_from_monitoring_worker():
+    # job-wake는 loans를 읽기만 한다(권한 매트릭스). 복구 기록과 재발행은 monitoring 워커가 recover 명령으로 한다.
+    deps, store, clock = env()
+    deps = replace(deps, events=Outbox())
+    stalled_loan(store, NOW - timedelta(minutes=16))
+    before = copy.deepcopy(store.read("loans", "loan-1", "loan-1"))
+    bus = FakeBus()
+    assert run_wake(deps, bus, clock)["replay"] == 1
+    (command,) = [e for e in bus.sent if e.queue == "monitoring-replay"]
+    assert command.body == {**USD, "loan_id": "loan-1", "action": "recover", "replay_id": "rp-1"}
+    assert (command.message_id, command.session_id) == ("recover:loan-1:rp-1:1:1", None)
+    assert deps.events.sent == [] and store.read("loans", "loan-1", "loan-1") == before
+    # 워커가 아직 처리하지 않은 다음 분 회차는 같은 MessageId라 중복 감지가 거른다.
+    clock.now += timedelta(minutes=1)
+    run_wake(deps, bus, clock)
+    assert len([e for e in bus.sent if e.queue == "monitoring-replay"]) == 1
+
+
+def test_wake_waits_after_recovery_then_sends_next_attempt():
+    deps, store, clock = env()
+    stalled_loan(store, NOW - timedelta(minutes=40))
+    doc = store.read("loans", "loan-1", "loan-1")
+    doc["monitoring"]["recovery"] = {"week": 1, "count": 1, "at": (NOW - timedelta(minutes=5)).isoformat()}
+    store.upsert("loans", doc)
+    bus = FakeBus()
+    assert run_wake(deps, bus, clock)["replay"] == 0
+    clock.now += timedelta(minutes=11)
+    assert run_wake(deps, bus, clock)["replay"] == 1
+    assert [e.message_id for e in bus.sent if e.queue == "monitoring-replay"] == ["recover:loan-1:rp-1:1:2"]
+
+
+def test_wake_skips_replay_recovery_when_bus_off(monkeypatch):
+    deps, store, clock = env()
+    deps = replace(deps, events=Outbox())
+    stalled_loan(store, NOW - timedelta(minutes=16))
+    monkeypatch.setattr(store, "stalled_replays", lambda *a: pytest.fail("bus off: 재생 복구를 하지 않는다"), raising=False)
+    assert run_wake(deps, None, clock)["replay"] == 0

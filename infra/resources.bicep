@@ -601,6 +601,8 @@ var workerBusGrants = [
   { role: 'wake', right: 'send', queue: 'consent' }
   { role: 'wake', right: 'send', queue: 'pretranslate' }
   { role: 'wake', right: 'send', topic: 'consent.events' }
+  // 멈춘 사후 재생은 감지만 하고 monitoring 워커에 recover 명령을 보냅니다(job-wake의 loans 권한은 읽기).
+  { role: 'wake', right: 'send', queue: 'monitoring-replay' }
 ]
 
 module serviceBus 'modules/servicebus.bicep' = if (serviceBusEnabled) {

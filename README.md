@@ -13,7 +13,7 @@ Case Study 18 캡스톤 데모다. **은행·카드 기록만으로는 대출이
 | 1. 평가 데이터(핵심) | 은행·카드·재무제표 중심이라 서류 없고 이력 짧은 셀러는 대출 자체가 어렵고, 매출의 질·정산 시차·선정산 양도는 보이지 않는다 | 마켓 정산 원장·판매 성과를 동의 범위 안에서 심사 근거로 통합한다 |
 | 2. 통제·동의 공백 | AI 도입 시 설명·이의·결정권과 마켓 데이터 동의·보존 통제가 필요하다 | 규칙은 코드(결정론 정책 엔진), 결정은 심사역, 동의·근거 증적은 남긴다 |
 | 3. 소액 심사 속도 | 수작업 2주라 운영 자금이 급한 셀러가 이탈한다(목표 48시간) | 4종 데이터 수집·대사·의견 작성을 분 단위로 자동화한다 |
-| 4. 소액 원가(실현 제약) | $6,000 대출마다 수작업 정밀 심사($3,500 가정)를 넣으면 성립하지 않는다 | 에이전트 자동화로 건당 기술 비용을 낮춘다(월 1,000건 계산 약 $1.83/건, AI 부대비용 포함·인건비 제외, 2026-12-19) |
+| 4. 소액 원가(실현 제약) | $6,000 대출마다 수작업 정밀 심사($3,500 가정)를 넣으면 성립하지 않는다 | 에이전트 자동화로 건당 기술 비용을 낮춘다(월 1,000건 계산 약 $1.70/건, AI 부대비용 포함·인건비 제외, 2026-12-28 고정비 재측정) |
 
 마켓 협업·데이터 제공은 사업 모델 가정이고 데모는 합성 Mock API다. 자세히: [문제와 이해관계자](docs/business-case.md#문제와-이해관계자) · [세 주체의 가치](docs/business-case.md#세-주체의-가치제언) · [사업 대안 비교](docs/business-case.md#사업-대안-비교)
 
@@ -91,7 +91,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [아무것도 측정하지 못한 AI 벤치마크](docs/ai-benchmark-execution-evidence.md) · [English](docs/ai-benchmark-execution-evidence.en.md) | 분석가 대화 289건에서 계산 도구 호출이 0건이었던 사례로, 도구 제공과 실제 실행을 구분하는 평가 방법을 설명한 기고문 |
 | [AI 에이전트의 응답이 끝내 오지 않으면, 무엇을 지워야 할까?](docs/foundry-deletion.md) · [English](docs/foundry-deletion.en.md) | Microsoft Foundry에 데이터를 보내기 전에 대화와 Code Interpreter 컨테이너 ID를 Cosmos DB에 기록해 응답 없이도 삭제 대상을 찾는 설계 |
 | [발표 장표](docs/deck/capstone.pptx) · [English](docs/deck/capstone.en.pptx) · [대본](docs/deck/capstone.script.md) | 이전 판(참고). 캡스톤 발표 40장과 장별 발표 대본(본편 27장 약 65분 · 부록 13장 약 20분, 전체 약 85분). 영문 장표는 같은 레이아웃에 화면·발표자 노트를 영어로 옮긴 판 |
-| [피치 장표](docs/deck/capstone-pitch.pptx) · [대본](docs/deck/capstone-pitch.script.md) · [English](docs/deck/capstone-pitch.en.pptx) · [English script](docs/deck/capstone-pitch.en.script.md) | **공식 발표본.** 1219 청록 스타일로 다시 만든 AMALend 피치 장표(본편 47장 · 부록 22장, 총 69장, 내용 글씨 12pt 이상)와 60분 목표 발표 대본(예상 약 59분 57초)(말 약 51분 48초 + 영상 4편 약 8분 05초, 영상은 PowerPoint에서 영상 자리에 직접 삽입). 영문판은 같은 레이아웃에 화면 글자와 발표자 노트를 영어로 옮긴 판(분당 150단어 기준 영문 본편 예상 57:44). 다시 만들기: `python -m pitchdeck docs/deck/capstone-pitch.yaml`, 영문은 `docs/deck/capstone-pitch.en.yaml`(`PYTHONPATH=docs/deck/tools`) |
+| [피치 장표](docs/deck/capstone-pitch.pptx) · [대본](docs/deck/capstone-pitch.script.md) · [English](docs/deck/capstone-pitch.en.pptx) · [English script](docs/deck/capstone-pitch.en.script.md) | **공식 발표본.** 1219 청록 스타일로 다시 만든 AMALend 피치 장표(본편 47장 · 부록 22장, 총 69장, 내용 글씨 12pt 이상)와 60분 목표 발표 대본(예상 약 59분 57초)(말 약 51분 48초 + 영상 4편 약 8분 05초, 영상은 PowerPoint에서 영상 자리에 직접 삽입). 영문판은 같은 레이아웃에 화면 글자와 발표자 노트를 영어로 옮긴 판(분당 150단어 기준 영문 본편 예상 57:55). 다시 만들기: `python -m pitchdeck docs/deck/capstone-pitch.yaml`, 영문은 `docs/deck/capstone-pitch.en.yaml`(`PYTHONPATH=docs/deck/tools`) |
 | [데모 대본](docs/demo/demo-script.md) · [폴백](docs/demo/fallback.md) · [리허설 체크리스트](docs/demo/rehearsal-checklist.md) · [예상 질문](docs/demo/qa-bank.md) · [영상 녹화 플레이북](docs/demo/postloan-video-spec.md) | USD·영문 콘솔 기준 2분 라이브 데모 장면, 장애 시 대체 경로, 리허설 시간·판정 기준, 심사 질의응답 대비, 사후 26주 에이전트 자동 녹화·편집 명세 |
 | [다국어(i18n)](src/console/locales/README.md) | 영어 원문·한국어 카탈로그 구조, 번역 규칙, 새 언어 추가 방법 |
 | [환경 준비](docs/runbook/setup.md) | 로컬 개발, Azure 준비, 최초 배포, 데모 모드 |

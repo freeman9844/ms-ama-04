@@ -22,7 +22,7 @@ import json
 import time
 from collections.abc import Callable
 from copy import deepcopy
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -98,6 +98,11 @@ from shared.product_context import is_usd, require_product
 from shared.usd_source import UsdMarketFlow, UsdPgFlow, UsdProfile
 
 TOPIC_FLOW, TOPIC_ALERT, TOPIC_REPAYMENT = "flow.updated", "alert.raised", "repayment.updated"
+# 다음 주차 메시지가 유실된 재생을 job-wake가 잇는 기준. 대기 시간은 토픽 중복 감지 창(10분)보다 길어야 재발행이 버려지지 않는다.
+REPLAY_STALL = timedelta(minutes=15)
+REPLAY_STALL_MAX_AGE = timedelta(hours=24)  # 오래 버려진 재생은 되살리지 않는다(LLM 비용·부하 측정에 섞이지 않게)
+REPLAY_RECOVERY_LIMIT = 3  # 같은 주차 재발행 상한. 넘으면 failed로 두고 콘솔에서 다시 시작한다
+REPLAY_WEEK_LOST = "replay_week_lost"
 
 
 class OutOfOrder(RuntimeError):
@@ -335,6 +340,13 @@ def handle_replay(deps: Deps, body: str, *, command_id: str | None = None) -> di
         return None
     if req.action == "stop":
         return stop_replay(deps, req.loan_id, req.replay_id)  # type: ignore[arg-type]
+    if req.action == "recover":
+        mon = (deps.store.read(LOANS, req.loan_id, req.loan_id) or {}).get("monitoring") or {}
+        if mon.get("replay_id") != req.replay_id:
+            log.warning("다른 재생의 복구 명령이라 무시 ref=%s", _log_ref(req.loan_id))
+            return None
+        recovered = recover_stalled_replay(deps, req.loan_id, deps.clock())
+        return {"loan_id": req.loan_id, "replay_id": req.replay_id, "recovered": recovered}
     if req.action == "resume":
         resumed = resume_replay(deps, req.loan_id, req.replay_id, command_id or uuid4().hex, req.paused_week)  # type: ignore[arg-type]
         if resumed is not None and resumed["from_week"] <= WEEKS:
@@ -556,6 +568,69 @@ def _after_week(deps: Deps, loan_id: str, replay_id: str, week: int, case_id: st
 def _continue(deps: Deps, loan_id: str, replay_id: str, week: int, case_id: str | None) -> None:
     if _after_week(deps, loan_id, replay_id, week, case_id) == "next":
         _publish_week(deps, loan_id, replay_id, week + 1)
+
+
+def stalled_replay_due(loan: dict[str, Any] | None, now: datetime) -> tuple[str, int, int] | None:
+    """멈춘 재생을 지금 이어야 하면 (재생 ID, 다시 낼 주차, 이번 시도 회차)를 돌려준다. 읽기만 한다(job-wake도 쓴다)."""
+    mon = (loan or {}).get("monitoring") or {}
+    if mon.get("status") != "replaying" or mon.get("processed_week", WEEKS) >= WEEKS:
+        return None
+    updated = datetime.fromisoformat(loan["updated_at"])  # type: ignore[index]
+    if not now - REPLAY_STALL_MAX_AGE < updated <= now - REPLAY_STALL:
+        return None
+    week = mon["processed_week"] + 1
+    recovery = mon.get("recovery") or {}
+    if recovery.get("week") != week:
+        return mon["replay_id"], week, 1
+    if datetime.fromisoformat(recovery["at"]) > now - REPLAY_STALL:
+        return None  # 직전 재발행이 아직 처리 중일 수 있고, 지금 내면 중복 감지 창에 버려진다
+    return mon["replay_id"], week, recovery["count"] + 1
+
+
+def recover_stalled_replay(deps: Deps, loan_id: str, now: datetime) -> bool:
+    """다음 주차 메시지가 유실돼 replaying에 멈춘 재생을 잇는다(job-wake의 recover 명령). 재발행하거나 실패를 기록하면 True.
+
+    다음 주차를 낼지는 주차 핸들러와 같은 판단(_after_week)으로 정한다. 그 주차의 추심 건이 열려 있으면 기다린다.
+    재발행은 원래 메시지 ID를 쓰므로 원래 메시지가 늦게 와도 process_week가 같은 주차를 두 번 처리하지 않는다.
+    """
+    if deps.events is None:
+        return False
+    due = stalled_replay_due(deps.store.read(LOANS, loan_id, loan_id), now)
+    if due is None:
+        return False
+    replay_id, week, _ = due
+    if week > 1 and _after_week(deps, loan_id, replay_id, week - 1, None) != "next":
+        return False
+    lost = False
+
+    def mark(doc: dict[str, Any]) -> bool | None:
+        nonlocal lost
+        current = doc.get("monitoring") or {}
+        if (current.get("replay_id") != replay_id or current.get("status") != "replaying"
+                or current.get("processed_week") != week - 1):
+            return False
+        last = current.get("recovery") or {}
+        count = last["count"] + 1 if last.get("week") == week else 1
+        lost = count > REPLAY_RECOVERY_LIMIT
+        if lost:
+            current.update(status="failed", error=REPLAY_WEEK_LOST)
+            doc["updated_at"] = now.isoformat()
+        else:
+            # updated_at은 그대로 둔다(바꾸면 24시간 창이 재발행마다 밀린다).
+            current["recovery"] = {"week": week, "count": count, "at": now.isoformat()}
+        return None
+
+    doc = update_doc(deps.store, LOANS, loan_id, loan_id, mark)
+    current = (doc or {}).get("monitoring") or {}
+    if lost and current.get("error") == REPLAY_WEEK_LOST:
+        log.warning("멈춘 재생 주차를 %s번 다시 냈지만 이어지지 않아 실패로 기록 ref=%s 주차 %s",
+                    REPLAY_RECOVERY_LIMIT, _log_ref(loan_id), week)
+        return True
+    if (current.get("recovery") or {}).get("at") != now.isoformat():
+        return False
+    log.warning("멈춘 재생 주차를 다시 발행 ref=%s 주차 %s (%s회)", _log_ref(loan_id), week, current["recovery"]["count"])
+    _publish_week(deps, loan_id, replay_id, week)
+    return True
 
 
 def process_week(deps: Deps, loan_id: str, replay_id: str, week: int) -> dict[str, Any] | None:

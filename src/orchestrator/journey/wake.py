@@ -3,7 +3,9 @@
 - Service Bus가 켜져 있으면 1분 넘게 남은 신청 outbox를 다시 보내고, 만기된 신청 타이머(`run.wake_at`)와
   30분 넘은 실행 중 표시(`run.running`)를 메시지로 깨운다. 브로커는 받았지만 30분 안에 워커가 잡지 않은 원격 단계
   (`run.dispatch`)는 3회까지 다시 보내고 그 뒤 실패 처리한다. 또 2~10분 전에 바뀐 번역 대상 문서의 번역 요청을
-  같은 MessageId로 다시 보낸다. 꺼져 있으면(pause) 신청 여정은 멈춰 있으므로 건너뛴다. pause 펜스
+  같은 MessageId로 다시 보낸다. 다음 주차 메시지가 유실돼 15분 넘게 replaying에 멈춘 사후 재생은 monitoring-replay
+  큐에 recover 명령을 보내 monitoring 워커가 같은 주차를 다시 발행하게 한다(같은 주차 3회까지, 넘으면 failed).
+  job-wake는 loans를 읽기만 한다. 꺼져 있으면(pause) 신청 여정은 멈춰 있으므로 건너뛴다. pause 펜스
   (SERVICEBUS_FENCED, 판정 R22) 동안에도 버스 없이 돌아 철회·동의 타이머의 철회 봉투를 신청 outbox에만 남긴다.
   resume 뒤 첫 회차가 그 outbox를 보낸다.
 - 동의 명령 inbox와 동의 타이머는 버스와 관계없이 `ConsentDriver`로 직접 처리한다. 버스가 켜져 있으면
@@ -28,12 +30,15 @@ from journey.driver import CONTAINER, SAVE_ATTEMPTS, STALE_RUNNING, JourneyDrive
 from journey.graph import (
     DISPATCH_UNCLAIMED_ERROR, INLINE_STEPS, REMOTE_STEPS, _assemble_payload, _assess_payload, generation_of,
 )
+from journey.monitoring import LOANS, REPLAY_STALL, REPLAY_STALL_MAX_AGE, stalled_replay_due
 from journey.publishing import pretranslate_envelope
 from runtime.bus import BusSender, Envelope
 from shared.consent_inbox import INBOX_CONTAINER
+from shared.product_context import product_tags
 
 log = logging.getLogger("journey.wake")
 JOURNEY_QUEUE = "journey"
+REPLAY_QUEUE = "monitoring-replay"
 OUTBOX_GRACE = timedelta(minutes=1)
 INBOX_GRACE = timedelta(minutes=2)
 PRETRANSLATE_WINDOW = timedelta(minutes=10)
@@ -51,7 +56,7 @@ def run_wake(deps: Deps, bus: BusSender | None, clock: Callable[[], datetime]) -
     now = clock()
     store = deps.store
     counts = dict.fromkeys(("journey_timers", "stale", "redispatch", "outbox", "pretranslate", "consent_timers",
-                            "inbox", "repairs"), 0)
+                            "inbox", "repairs", "replay"), 0)
     if bus is not None:
         journeys = JourneyDriver(deps, bus, clock)
         counts["outbox"] = _each("outbox", lambda: store.pending_outboxes((now - OUTBOX_GRACE).isoformat()),
@@ -63,6 +68,10 @@ def run_wake(deps: Deps, bus: BusSender | None, clock: Callable[[], datetime]) -
         counts["redispatch"] = _each("redispatch", lambda: store.unclaimed_dispatches(now.isoformat()),
                                      lambda app: _redispatch(deps, bus, app, now))
         counts["pretranslate"] = _resend_pretranslate(deps, bus, now)
+        counts["replay"] = _each(
+            "replay", lambda: store.stalled_replays((now - REPLAY_STALL).isoformat(),
+                                                    (now - REPLAY_STALL_MAX_AGE).isoformat()),
+            lambda loan_id: _request_recovery(deps, bus, loan_id, now))
     consents = ConsentDriver(deps, bus, clock)
     before = None if bus is None else (now - INBOX_GRACE).isoformat()
     # 명령을 타이머보다 먼저 적용한다. 철회·목적 종료가 같은 회차의 만료 타이머보다 앞서야 사유가 맞다.
@@ -243,6 +252,23 @@ def _is_stale(started_at: str, now: datetime) -> bool:
         return now - datetime.fromisoformat(started_at) >= STALE_RUNNING
     except (TypeError, ValueError):
         return True
+
+
+# ---- 사후 재생 ----
+
+def _request_recovery(deps: Deps, bus: BusSender, loan_id: str, now: datetime) -> bool:
+    """멈춘 재생의 복구를 monitoring 워커에 맡긴다. job-wake는 loans를 읽기만 한다(쓰기·flow.updated 발행 권한이 없다).
+
+    MessageId에 주차와 시도 회차를 넣어, 워커가 처리하기 전 다음 분 회차가 같은 명령을 내면 중복 감지가 거른다.
+    """
+    loan = deps.store.read(LOANS, loan_id, loan_id)
+    due = stalled_replay_due(loan, now)
+    if due is None:
+        return False
+    replay_id, week, attempt = due
+    body = {"loan_id": loan_id, "action": "recover", "replay_id": replay_id, **product_tags(loan)}
+    bus.send(Envelope(REPLAY_QUEUE, body, f"recover:{loan_id}:{replay_id}:{week}:{attempt}"))
+    return True
 
 
 # ---- 번역 요청 ----

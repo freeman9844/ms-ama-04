@@ -2184,3 +2184,34 @@ python -m ops smoke
     | load-20261219022222 | 48 | 0 | 0 | 0 | 2.74 | 2.74 | 충족 | 충족 |
 
   판정이 바뀐 실행은 `load-20261208173750`(도달 25/48, 실패 23건) 하나입니다. 이 실행은 이미 모든 인용처(`docs/evidence.md`, `docs/limitations.md`, `docs/architecture.md`, `docs/cost-model.md`, 백서 한·영, `docs/demo/qa-bank.md`)에서 "배포 실수로 무효"로 적혀 있고 SLO1 충족 근거로 쓰인 곳이 없어 문서는 고치지 않았습니다. `load-20261130104720`은 실패 2/48(4.2%)이라 전체 p95가 4.43분으로 유한하고 충족입니다.
+
+## 2026-12-28 사후 재생 자동 복구 배포
+
+E 묶음 Task 2(job-wake 재생 자동 복구)·Task 4(혼합 부하 `--replays`)를 배포하고, `flow.updated` 메시지 하나를 실제로 잃게 해 복구를 확인했습니다. 실험 중 권한 결함을 찾아 고친 뒤 다시 확인했습니다.
+
+- **배포:** `eval:20261228125356`·`runtime:20261228125711`(smoke `job-smoke-nwd0gdj` 성공) → 혼합 재생 대상 선정 수정 2회 `eval:20261228131810`·`eval:20261228133128` → 권한 수정 `runtime:20261228141352`(`ops deploy runtime --provision`, provision 5분 15초, smoke `job-smoke-655f6gu` 성공). `ops rbac workers status`는 missing 0·extra 0입니다.
+- **오탐 없음:** 13:02\~13:51 UTC job-wake 50여 회차는 모두 `'replay': 0`이었습니다(유실 전).
+- **유실 실험 1·2차(재생 시작 안 됨):** `load-20261228130833`은 동의 원장이 없는 대출을 골라 `consent_reissue_unavailable`로 끝났고, `load-20261228132220`은 smoke가 끝에 동의를 만료시킨 대출을 골라 재생이 시작되지 않았습니다. job-ops는 이제 승인이 최근인 대출부터, 재생 오류(`consent_reissue_unavailable`·`monitoring_consent_ended`)가 없고 심사 동의가 `granted`인 대출만 고릅니다.
+- **유실 실험 3차:** 구독 `flow.updated/early-warning`을 `ReceiveDisabled`·TTL `PT20S`로 바꾸고 `ops load --count 1 --interval 0 --replays 1`(`load-20261228133459`)을 돌렸습니다. 13:36:21 UTC에 시작한 재생의 1주차 메시지가 만료돼 DLQ로 갔고, 13:39 UTC에 구독을 `Active`·TTL `P10675199DT2H48M5S`로 되돌렸습니다. DLQ에는 그 1건이 남아 있습니다(감사용으로 지우지 않음).
+- **결함:** 13:51 UTC부터 job-wake가 멈춘 재생을 찾았지만 대출 문서 쓰기가 매분 403으로 실패했습니다(29회, `CosmosHttpResponseError`). job-wake의 `loans` 권한은 읽기(`infra/worker-data-grants.json`)이고 `flow.updated` 발행 권한도 없습니다. 단위 테스트는 권한을 보지 않아 잡지 못했습니다.
+- **수정(최소 권한 유지):** job-wake는 판정만 하고 `monitoring-replay` 큐에 `recover` 명령(MessageId `recover:<대출>:<재생>:<주차>:<회차>`)을 보냅니다. 쓰기·재발행은 이미 권한이 있는 monitoring 워커가 합니다. job-wake에는 `monitoring-replay` Sender만 더했습니다(`infra/resources.bicep` `workerBusGrants`).
+- **확인:** 배포 직후 14:20 UTC 한 회차는 역할 전파 전이라 `ServiceBusAuthorizationError`였고, 14:21:24 UTC 회차가 `'replay': 1`로 명령을 보냈습니다. monitoring 워커가 14:21:25 UTC에 "멈춘 재생 주차를 다시 발행 … 주차 1 (1회)"를 남기고 1주차를 처리했습니다(추심 건 생성, Collections 에이전트 제안). 그 주차는 심사역 승인으로 가서 재생이 설계대로 승인 대기로 멈췄고, 이후 job-wake는 다시 `'replay': 0`입니다. 26주 완주는 심사역 승인이 필요해 이번에 확인하지 않았습니다.
+
+## 2026-12-28 R21 혼합 부하와 7일 고정비 재측정
+
+E 묶음 Task 6입니다. Service Bus·ACA 런타임에서 신청 48건과 사후 재생 10건을 같이 흘려 R21(`wk-agent-assess` `maxReplicas` 4) 상한에 실제로 닿는지 보고, 전환 뒤 완전한 7일 창으로 고정비를 다시 쟀습니다([보고서](../../ops/reports/load-20261228143553/report.md)).
+
+- **실행:** `python -m ops load --count 48 --interval 2 --replays 10 --budget 30` → `load-20261228143553`(job `job-ops-6fhc8cz`, 14:36 UTC 시작). 제출 48 · 도달 48 · 미도달 0, 재생 요청 10 · 발송 10. 예산 가드 예상 $11.69(한도 $30).
+- **R21 상한 도달:** 14:30\~15:10 UTC `wk-agent-assess` 복제본 메트릭 최대 **4**(1분 간격 40점)입니다. 12-19 재측정(최대 3)과 달리 이번에는 상한에 닿았습니다.
+- **SLO:** 접수 → 심사역 대기열 p95 **12.1분**(p50 6.7, 최대 13.8, n=48) — 목표 10분 **미달**. 10분 안 도달 40/48(83.3%). 에이전트 단계 **98.0%**(96/98, 신용 평가 `review_not_passed` 2) — 목표 99% **미달**. 같은 시간대 Foundry 429는 `wk-agent-assess` 45건, `wk-monitoring` 31건(모두 `/openai/v1/responses`, 워커 `AppDependencies` 기준)입니다. APIM 기준(경보 1시간 창, SRE Agent 집계)으로는 `gw-analyst` 174건·`gw-early-warning` 139건이 모두 `OpenAITokenLimitExceeded`였습니다([SRE 조사](../../ops/reports/sre-investigation-20261228/README.md)). 두 제품은 TPM 한도가 따로라 재생이 분석가 한도를 나눠 쓰지는 않습니다. 분석가 쪽은 4복제본·동시 8에서 `gw-analyst` 250K TPM에 닿은 것이고, 대기와 검토 라운드(문제 라운드 38, 12-19는 17)가 늘어 p95가 길어졌다고 봅니다(검토 라운드 증가의 원인은 확인하지 않음).
+- **재생 쪽:** 신청 대기 종료 시점 상태는 completed 3(26주), paused 3(13주 2건·26주 1건, 심사역 승인 대기), failed 4입니다. failed 4건은 모두 12-01\~12-03 대출로, monitoring 워커가 "심사 동의로 토큰을 재발급할 수 없어 재생하지 않음"을 남겼습니다(`consent_reissue_unavailable`, 새 동의 필요 — 설계대로). `wk-monitoring`의 `repayment.updated` 처리 실패 3건(14:50\~14:52 UTC, `RuntimeError`)은 abandon 뒤 재배달로 처리됐고, 회차 뒤 Service Bus 큐·구독에 남은 메시지는 Task 5 실험의 `flow.updated/early-warning` DLQ 1건뿐입니다.
+- **비용:** 건당 AI **$0.3342**(재생 호출 제외, 캐시 할인 미반영). 월 고정비 **$1,138.94**(Cost Management 2026-12-20\~12-26 일평균 × 30, Foundry Models·사용량 비례 미터 제외), **Application Gateway 제외 시 월 $1,072.48**(창 안 과금 6일, 과금일 평균 하루 $2.58). 가장 큰 항목은 Service Bus Premium(7일 $155.82)입니다. 부대비용 비율 283%(신청당 $0.9448)는 창 안 모델 사용료가 $4.04로 작았고 Content Safety $4.75·Defender for AI 토큰 $6.53이 유휴 사전 번역·모니터링 호출로 쌓인 결과입니다. 계산은 맞지만 부하가 적은 창이라 비율이 커졌으므로 부하 많은 창에 그대로 옮기지 않습니다.
+- **정리:** App Gateway `agw-amalend`를 다시 정지했습니다(`operationalState` Stopped).
+
+## 2026-12-28 SRE Agent 재시작과 경보 자동 조사
+
+E 묶음 Task 7입니다([조사 기록](../../ops/reports/sre-investigation-20261228/README.md)).
+
+- **재시작:** `sre-amalend`는 월 AAU 한도 초과(771.49/500)로 정지돼 있었고 `ops sre up`이 "Agent is stopped"로 실패했습니다. ARM PATCH로 `monthlyAgentUnitLimit`을 1000으로 올리고 `POST …/start`로 시작한 뒤, `infra/sre-agent/main.bicep`를 `monthlyAgentUnitLimit=1000`으로 직접 배포하고 `apply_automations`를 다시 적용했습니다(`ops sre up`은 기본값 500으로 되돌리므로 이번 달에는 쓰지 않음). `python -m ops sre check` 전부 통과.
+- **조사:** Task 5·6에서 실제로 울린 Sev2 경보 4건(`alert-sb-deadletter` 13:41, `alert-worker-data-403` 13:59, `alert-gateway-throttle` 14:51, `alert-agent-step-failure` 14:53 UTC)을 인시던트 필터가 14:54 UTC에 받아 `alert-investigator`가 읽기 전용으로 조사했습니다. 429는 APIM 제품 TPM 한도(`OpenAITokenLimitExceeded`, 백엔드 429 0), DLQ는 TTL 만료 의심, 단계 실패는 같은 부하 실행으로 짚어 실제 원인과 맞았습니다. 403 경보 스레드는 결론 없이 멈췄고, 같은 시각 `daily-health-check`가 Cosmos `Update` 403 29건을 찾아 워커 쓰기 권한 조사를 권고했습니다.
+- **비용:** 월 AAU 771.49 → 1001.55(한도 1000)로 약 1시간 반에 약 230 AAU(약 $23)를 썼습니다. 원자료는 이메일·구독 ID·대출 ID를 가려 `threads.json`에 두었습니다.

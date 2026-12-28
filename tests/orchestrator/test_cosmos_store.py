@@ -122,3 +122,16 @@ def test_pending_outboxes_use_last_write_time(cosmos):
     container.query_items.return_value = iter(["app-1"])
     assert store.pending_outboxes("2026-12-19T01:00:00+00:00") == [("applications", "app-1")]
     assert container.query_items.call_args.kwargs["parameters"] == [{"name": "@ts", "value": 1797642000}]
+
+
+def test_stalled_replays_filter_window_across_offsets(cosmos):
+    store, container, _ = cosmos
+    container.query_items.return_value = iter([
+        {"id": "stalled-kst", "at": "2026-12-19T09:44:00+09:00"},
+        {"id": "recent", "at": "2026-12-19T09:46:00+09:00"},
+        {"id": "too-old", "at": "2026-12-18T00:59:00+00:00"},
+        {"id": "broken"},
+    ])
+    assert store.stalled_replays("2026-12-19T00:45:00+00:00", "2026-12-18T01:00:00+00:00") == ["stalled-kst"]
+    sql, = container.query_items.call_args.args
+    assert "c.monitoring.status = 'replaying'" in sql and "c.monitoring.processed_week < 26" in sql

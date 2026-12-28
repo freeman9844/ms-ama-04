@@ -79,6 +79,7 @@ pause 중에는 버스가 없어도 동의 철회·만료가 멈추면 안 된�
 - 첫 회차 `ops/reports/load-20261219003724/report.md`(USD 균형 48건): p95 6.2분(도달 48/48), 에이전트 단계 95.0%(96/101, SLO2 미달), 건당 AI $0.3458, 고정비 월 $1,253.15. 최대 복제본 `wk-agent-assess` 7·`wk-monitoring` 5·`wk-agent-assemble` 2·`wk-journey` 1·`wk-consent` 0, 마지막 도달 약 5분 뒤 모두 0. assess 동시 14건이 APIM `gw-analyst` 토큰 한도(250k TPM)에서 429 447건을 냈고 `analyst_unavailable` 2건이 났다. 런타임 회귀로 진단했다.
 - R21(`01be951`): `wk-agent-assess` `maxReplicas` 20 → 4(동시 상한 8).
 - 재측정 `ops/reports/load-20261219022222/report.md`: p95 2.7분, 에이전트 단계 100.0%(96/96), 건당 AI $0.2430, 429 7건. 다만 assess는 최대 복제본 3·동시 6이라 **상한 4에 닿지 않았고 R21은 이 회차로 검증되지 않았다.** 개선은 짧아진 대기 큐와 LLM 변동 때문이다. R21은 동시 8건을 넘지 않게 하는 최악 상한이고(근거는 Durable 12-09 회차의 동시 8건·429 60건), 동시 8건에서 `gw-analyst` TPM 여유는 얇다([근거 색인](../evidence.md)).
+- R21 상한 도달 측정 `ops/reports/load-20261228143553/report.md`(2026-12-28, 신청 48건 + 사후 재생 10건): assess 최대 복제본 4로 상한에 닿았다. 도달 48/48, p95 12.1분·에이전트 단계 98.0%(96/98)로 SLO1·SLO2 모두 미달, APIM `gw-analyst` `OpenAITokenLimitExceeded` 174건(경보 1시간 창, SRE Agent 집계). 상한은 429 폭주(첫 회차 447건)와 `analyst_unavailable`을 막았지만, 250k TPM에서 동시 8은 SLO를 지키지 못한다.
 - pause·resume(`ops/reports/load-20261219003724/scale-pause.md`): pause 907초(드레인 provision 5분 17초 + 끄기 provision 5분 14초), resume 466초(provision 7분 37초). pause 중 콘솔 철회 202 → 12초 뒤 inbox 처리, `expire_now` 202 → 13초 뒤 처리·삭제 증명 생성. resume 직후 job-wake가 10:40\~10:41에 `ServiceBusConnectionError`·`AuthenticationError`를 냈다가 10:42:36에 SLA 상향과 철회가 반영됐다. 자연 만료 타이머(`lifecycle.wake_at`) 경로는 `expire_now`로 대신해 직접 확인하지 못했다.
 - 공정성 업종 격차는 두 회차 모두 25.0%p(경보)다.
 
@@ -133,7 +134,7 @@ Service Bus(`workerBusGrants`), Monitoring Metrics Publisher, AcrPull, 워커가
   2026-12-25 24시간 재조회에서도 워커 주체 403은 0건이었다([재조회](../runbook/deploy-history.md#2026-12-25-워커-데이터-평면-403-24시간-재조회), [배포 기록](../runbook/deploy-history.md#2026-12-24-워커-데이터-평면-권한-분리pr-170-b702043e), [후속 검증](../runbook/deploy-history.md#2026-12-24-rbac-분리-후속-보강-라이브-검증pr-172-2c53c07b), [한계](../limitations.md#인증접근)).
 
 ## 재검토 조건
-- KEDA 목표가 4를 넘는 부하에서 R21 상한(동시 8)의 429·SLO2를 직접 측정했을 때, 또는 `gw-analyst` TPM을 올릴 때.
+- `gw-analyst` TPM을 올리거나 R21 상한을 바꿀 때. 상한 도달 측정(2026-12-28)에서 SLO1·SLO2가 모두 미달했으므로 운영 전환 전에 같은 부하로 다시 잰다.
 - 플랫폼 오케스트레이터(Durable 등)로 되돌려야 할 때. T17 뒤에는 커밋 `4e6e154`에서 코드·Bicep을 되살려야 한다.
 - Service Bus pause·resume 시간이나 고정비가 데모 운용에 맞지 않을 때(Standard는 PE가 없어 대안이 아니다).
 - 계산을 강제하는 평가 케이스로 `run_python`·`code_interpreter`가 실제로 호출되는 비교에서 설계 §5.8을 다시 측정할 때.

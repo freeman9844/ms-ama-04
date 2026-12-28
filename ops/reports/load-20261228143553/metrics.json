@@ -1,0 +1,608 @@
+{
+  "run_id": "load-20261228143553",
+  "generated_at": "2026-12-28T15:00:24.483616+00:00",
+  "load": {
+    "run_id": "load-20261228143553",
+    "mode": "load",
+    "submitted": 48,
+    "reached": 48,
+    "unreached": [],
+    "aborted": false,
+    "guard": {
+      "sample": 3,
+      "per_application_usd": 0.24355079999999998,
+      "projected_usd": 11.6904384,
+      "limit_usd": 30.0,
+      "unpriced_calls": 0,
+      "reason": null
+    },
+    "replays": {
+      "requested": 10,
+      "sent": [
+        "app-20261224-88b4cc",
+        "app-20261224-ee7f20",
+        "app-20261206-125d06",
+        "app-20261206-edc9ff",
+        "app-20261206-62c75c",
+        "app-20261204-24582e",
+        "app-20261203-aff073",
+        "app-20261201-0541b0",
+        "app-20261201-ef06ba",
+        "app-20261201-8e7134"
+      ],
+      "status": {
+        "app-20261224-88b4cc": {
+          "status": "paused",
+          "processed_week": 13
+        },
+        "app-20261224-ee7f20": {
+          "status": "paused",
+          "processed_week": 26
+        },
+        "app-20261206-125d06": {
+          "status": "paused",
+          "processed_week": 13
+        },
+        "app-20261206-edc9ff": {
+          "status": "completed",
+          "processed_week": 26
+        },
+        "app-20261206-62c75c": {
+          "status": "completed",
+          "processed_week": 26
+        },
+        "app-20261204-24582e": {
+          "status": "completed",
+          "processed_week": 26
+        },
+        "app-20261203-aff073": {
+          "status": "failed",
+          "processed_week": 0
+        },
+        "app-20261201-0541b0": {
+          "status": "failed",
+          "processed_week": 0
+        },
+        "app-20261201-ef06ba": {
+          "status": "failed",
+          "processed_week": 0
+        },
+        "app-20261201-8e7134": {
+          "status": "failed",
+          "processed_week": 0
+        }
+      }
+    }
+  },
+  "summary": {
+    "basis": "Synthetic data",
+    "applications": 48,
+    "latency": {
+      "total": 48,
+      "reached": 48,
+      "within_target": 40,
+      "invalid_timing": 0,
+      "reach_rate": 1.0,
+      "within_target_rate": 0.8333333333333334,
+      "n": 48,
+      "p50_min": 6.66861355,
+      "p95_min": 12.1013267,
+      "p95_all_min": 12.1013267,
+      "max_min": 13.750519216666667,
+      "target_min": 10.0,
+      "met": false,
+      "insufficient": false,
+      "unreached": 0,
+      "failed_unreached": 0,
+      "withdrawn_unreached": 0,
+      "in_progress": 0,
+      "received_only": 0
+    },
+    "agent_success": {
+      "total": 98,
+      "ok": 96,
+      "degraded": 0,
+      "failed": 2,
+      "rate": 0.9795918367346939,
+      "degraded_rate": 0.0,
+      "target": 0.99,
+      "met": false,
+      "by_step": {
+        "classify": {
+          "ok": 48,
+          "degraded": 0,
+          "failed": 0
+        },
+        "assess": {
+          "ok": 48,
+          "degraded": 0,
+          "failed": 2
+        }
+      }
+    },
+    "ai_cost": {
+      "by_model": {
+        "decision-1-1": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls": 48,
+          "cost_usd": 0.0
+        },
+        "gpt-5.6-sol": {
+          "input_tokens": 2914663,
+          "output_tokens": 209042,
+          "calls": 709,
+          "cost_usd": 15.839492
+        },
+        "gpt-5.6-luna": {
+          "input_tokens": 285386,
+          "output_tokens": 119803,
+          "calls": 83,
+          "cost_usd": 0.20084079999999999
+        }
+      },
+      "by_step": {
+        "classify": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls": 48,
+          "cost_usd": 0.0,
+          "unpriced_calls": 0
+        },
+        "assess": {
+          "input_tokens": 3200049,
+          "output_tokens": 328845,
+          "calls": 792,
+          "cost_usd": 16.040332799999998,
+          "unpriced_calls": 0
+        }
+      },
+      "total_usd": 16.0403328,
+      "applications": 48,
+      "per_application_usd": 0.3341736,
+      "unpriced_calls": 0
+    },
+    "ai_addon": {
+      "ratio": 2.8274058110013414,
+      "per_application_usd": 0.9448443785232379
+    },
+    "fixed": {
+      "monthly_usd": 1138.94,
+      "source": "Cost Management 실측 2026-12-20~2026-12-26 일평균(7일) × 30, Foundry Models와 사용량 비례 미터(Content Safety·Defender for AI 토큰) 제외; Application Gateway 제외 시 월 $1072.48(창 안 과금 6일, 과금일 평균 하루 $2.58)"
+    },
+    "unit_economics": [
+      {
+        "volume": 100,
+        "ai_usd": 0.3341736,
+        "addon_usd": 0.9448443785232379,
+        "fixed_usd": 11.3894,
+        "total_usd": 12.668418,
+        "vs_manual": 0.003619548,
+        "vs_ticket": 0.002111403
+      },
+      {
+        "volume": 1000,
+        "ai_usd": 0.3341736,
+        "addon_usd": 0.9448443785232379,
+        "fixed_usd": 1.13894,
+        "total_usd": 2.417958,
+        "vs_manual": 0.0006908451428571428,
+        "vs_ticket": 0.000402993
+      },
+      {
+        "volume": 10000,
+        "ai_usd": 0.3341736,
+        "addon_usd": 0.9448443785232379,
+        "fixed_usd": 0.11389400000000001,
+        "total_usd": 1.392912,
+        "vs_manual": 0.0003979748571428571,
+        "vs_ticket": 0.00023215199999999998
+      }
+    ],
+    "fairness": {
+      "threshold_pp": 20.0,
+      "min_samples": 5,
+      "axes": {
+        "industry": {
+          "values": {
+            "Apparel": {
+              "n": 8,
+              "assessed": 8,
+              "approve_rate": 0.375,
+              "eligible_rate": 0.5,
+              "recommendations": {
+                "approve": 3,
+                "refer": 4,
+                "decline": 1
+              },
+              "officer_approve_rate": null,
+              "insufficient": false
+            },
+            "Beauty": {
+              "n": 8,
+              "assessed": 8,
+              "approve_rate": 0.375,
+              "eligible_rate": 0.5,
+              "recommendations": {
+                "approve": 3,
+                "refer": 4,
+                "decline": 1
+              },
+              "officer_approve_rate": null,
+              "insufficient": false
+            },
+            "Electronics": {
+              "n": 8,
+              "assessed": 8,
+              "approve_rate": 0.375,
+              "eligible_rate": 0.5,
+              "recommendations": {
+                "approve": 3,
+                "refer": 4,
+                "decline": 1
+              },
+              "officer_approve_rate": null,
+              "insufficient": false
+            },
+            "Food": {
+              "n": 8,
+              "assessed": 8,
+              "approve_rate": 0.375,
+              "eligible_rate": 0.5,
+              "recommendations": {
+                "approve": 3,
+                "refer": 4,
+                "decline": 1
+              },
+              "officer_approve_rate": null,
+              "insufficient": false
+            },
+            "Home and living": {
+              "n": 8,
+              "assessed": 8,
+              "approve_rate": 0.25,
+              "eligible_rate": 0.5,
+              "recommendations": {
+                "approve": 2,
+                "refer": 5,
+                "decline": 1
+              },
+              "officer_approve_rate": null,
+              "insufficient": false
+            },
+            "Pet supplies": {
+              "n": 8,
+              "assessed": 8,
+              "approve_rate": 0.25,
+              "eligible_rate": 0.5,
+              "recommendations": {
+                "approve": 2,
+                "refer": 5,
+                "decline": 1
+              },
+              "officer_approve_rate": null,
+              "insufficient": false
+            }
+          },
+          "gap_pp": 12.5,
+          "eligible_gap_pp": 0.0,
+          "controlled": {
+            "by_archetype": {
+              "healthy": 50.0,
+              "mismatch": 100.0,
+              "stress": 0.0,
+              "thin": 0.0
+            },
+            "max_pp": 100.0
+          },
+          "policy_explained": false,
+          "alert": false
+        },
+        "region": {
+          "values": {
+            "Busan": {
+              "n": 16,
+              "assessed": 16,
+              "approve_rate": 0.3125,
+              "eligible_rate": 0.5,
+              "recommendations": {
+                "approve": 5,
+                "refer": 9,
+                "decline": 2
+              },
+              "officer_approve_rate": null,
+              "insufficient": false
+            },
+            "Seongnam": {
+              "n": 16,
+              "assessed": 16,
+              "approve_rate": 0.375,
+              "eligible_rate": 0.5,
+              "recommendations": {
+                "approve": 6,
+                "refer": 8,
+                "decline": 2
+              },
+              "officer_approve_rate": null,
+              "insufficient": false
+            },
+            "Seoul": {
+              "n": 16,
+              "assessed": 16,
+              "approve_rate": 0.3125,
+              "eligible_rate": 0.5,
+              "recommendations": {
+                "approve": 5,
+                "refer": 9,
+                "decline": 2
+              },
+              "officer_approve_rate": null,
+              "insufficient": false
+            }
+          },
+          "gap_pp": 6.2,
+          "eligible_gap_pp": 0.0,
+          "controlled": {
+            "by_archetype": {
+              "healthy": 25.0,
+              "mismatch": 25.0,
+              "stress": 0.0,
+              "thin": 0.0
+            },
+            "max_pp": 25.0
+          },
+          "policy_explained": false,
+          "alert": false
+        },
+        "business_age_band": {
+          "values": {
+            "1~3년": {
+              "n": 16,
+              "assessed": 16,
+              "approve_rate": 0.3125,
+              "eligible_rate": 0.5,
+              "recommendations": {
+                "approve": 5,
+                "refer": 9,
+                "decline": 2
+              },
+              "officer_approve_rate": null,
+              "insufficient": false
+            },
+            "3년+": {
+              "n": 16,
+              "assessed": 16,
+              "approve_rate": 0.3125,
+              "eligible_rate": 0.5,
+              "recommendations": {
+                "approve": 5,
+                "refer": 9,
+                "decline": 2
+              },
+              "officer_approve_rate": null,
+              "insufficient": false
+            },
+            "<1년": {
+              "n": 16,
+              "assessed": 16,
+              "approve_rate": 0.375,
+              "eligible_rate": 0.5,
+              "recommendations": {
+                "approve": 6,
+                "refer": 8,
+                "decline": 2
+              },
+              "officer_approve_rate": null,
+              "insufficient": false
+            }
+          },
+          "gap_pp": 6.2,
+          "eligible_gap_pp": 0.0,
+          "controlled": {
+            "by_archetype": {
+              "healthy": 25.0,
+              "mismatch": 25.0,
+              "stress": 0.0,
+              "thin": 0.0
+            },
+            "max_pp": 25.0
+          },
+          "policy_explained": true,
+          "alert": false
+        }
+      },
+      "alerts": []
+    },
+    "funnel": {
+      "policy": {
+        "eligible": 24,
+        "refer": 24
+      },
+      "recommendation": {
+        "approve": 16,
+        "refer": 26,
+        "decline": 6
+      },
+      "officer": {
+        "none": 48
+      },
+      "agreement": {
+        "compared": 0,
+        "agreed": 0,
+        "rate": null
+      },
+      "overrides": {
+        "count": 0,
+        "approved": 0,
+        "rate": null
+      }
+    },
+    "step_latency": {
+      "consent": {
+        "n": 48,
+        "p50_ms": 1184.0,
+        "p95_ms": 1462.0
+      },
+      "assemble": {
+        "n": 48,
+        "p50_ms": 725.0,
+        "p95_ms": 949.0
+      },
+      "classify": {
+        "n": 48,
+        "p50_ms": 305.0,
+        "p95_ms": 606.0
+      },
+      "underwrite": {
+        "n": 48,
+        "p50_ms": 305.0,
+        "p95_ms": 606.0
+      },
+      "policy": {
+        "n": 48,
+        "p50_ms": 6.0,
+        "p95_ms": 22.0
+      },
+      "assess": {
+        "n": 50,
+        "p50_ms": 113939.0,
+        "p95_ms": 222902.0
+      }
+    },
+    "reason_codes": [
+      {
+        "key": "R105",
+        "count": 12,
+        "message": "High-cost lender repayment detected"
+      },
+      {
+        "key": "R106",
+        "count": 12,
+        "message": "Revenue fell in the last 60 days"
+      },
+      {
+        "key": "S001",
+        "count": 12,
+        "message": "Marketplace history substitutes for short bank history"
+      }
+    ],
+    "flags": [
+      {
+        "key": "high_cost_lender_detected",
+        "count": 12
+      }
+    ],
+    "throughput": {
+      "bucket_min": 10,
+      "buckets": [
+        {
+          "start": "2026-12-28T14:30:00+00:00",
+          "received": 3,
+          "reached": 2
+        },
+        {
+          "start": "2026-12-28T14:40:00+00:00",
+          "received": 45,
+          "reached": 31
+        },
+        {
+          "start": "2026-12-28T14:50:00+00:00",
+          "received": 0,
+          "reached": 15
+        }
+      ],
+      "earlier": {
+        "received": 0,
+        "reached": 0
+      }
+    },
+    "sla": {
+      "awaiting": 48,
+      "escalated": 0
+    },
+    "assess_diagnostics": {
+      "applications": 48,
+      "first_pass": 46,
+      "first_pass_rate": 0.9583333333333334,
+      "reached_officer": 48,
+      "reach_rate": 1.0,
+      "recorded": 48,
+      "outcomes": {
+        "passed": 48,
+        "review_not_passed": 2
+      },
+      "problem_rounds": 38,
+      "categories": {
+        "grounding": 3,
+        "summary": 26,
+        "approval_score": 1,
+        "coverage": 0,
+        "claims": 20,
+        "officer_checks": 0,
+        "language": 0,
+        "contract": 1,
+        "analyst_unavailable": 0,
+        "reviewer_unavailable": 0
+      },
+      "shares": {
+        "grounding": 0.07894736842105263,
+        "summary": 0.6842105263157895,
+        "approval_score": 0.02631578947368421,
+        "coverage": 0.0,
+        "claims": 0.5263157894736842,
+        "officer_checks": 0.0,
+        "language": 0.0,
+        "contract": 0.02631578947368421,
+        "analyst_unavailable": 0.0,
+        "reviewer_unavailable": 0.0
+      },
+      "fix": [
+        "summary",
+        "claims"
+      ],
+      "top_metric_ids": [
+        [
+          "S:2026-11:index",
+          6
+        ],
+        [
+          "S:2026-11:revenue_cents",
+          6
+        ],
+        [
+          "M:requested_amount_cents",
+          4
+        ],
+        [
+          "P:max_amount_cents",
+          4
+        ],
+        [
+          "S:2026-10:index",
+          4
+        ],
+        [
+          "M:high_cost_lender_count",
+          3
+        ],
+        [
+          "M:requested_tenor_months",
+          3
+        ],
+        [
+          "S:2025-12:index",
+          3
+        ],
+        [
+          "S:2026-10:revenue_cents",
+          3
+        ],
+        [
+          "S:2026-11:operating_out_cents",
+          3
+        ]
+      ]
+    }
+  },
+  "faults": []
+}

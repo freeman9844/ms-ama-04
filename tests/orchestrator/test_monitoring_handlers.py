@@ -28,11 +28,14 @@ from journey.monitoring import (
     TOPIC_ALERT,
     TOPIC_FLOW,
     TOPIC_REPAYMENT,
+    REPLAY_RECOVERY_LIMIT,
+    REPLAY_WEEK_LOST,
     handle_flow_update,
     handle_replay,
     handle_restructure_decision,
     handle_repayment_updated,
     process_week,
+    recover_stalled_replay,
 )
 from journey.payoff import _settle_payoff
 from mockapis.app import create_app as create_mock_app
@@ -4042,3 +4045,156 @@ def test_inline_failure_record_keeps_concurrent_write(mock_app, monkeypatch):
     doc = loan(deps)
     assert doc["monitoring"]["status"] == "failed" and "foundry down" in doc["monitoring"]["error"]
     assert doc["auto_adjust"]["withdrawn_at"] == NOW.isoformat()
+
+
+# --- 사후 재생 멈춤 자동 복구(job-wake) ---
+
+STALLED = NOW + timedelta(minutes=16)  # 마지막 갱신(NOW) 뒤 기준 시간 15분이 지났다
+
+
+def stalled_at_week(deps, outbox, week, *, drop=True):
+    """week주차까지 처리하고 다음 주차 메시지를 전달하지 않는다(drop이면 유실로 버린다)."""
+    while loan(deps)["monitoring"]["processed_week"] < week:
+        topic, message, _, _ = outbox.sent[outbox.delivered]
+        outbox.delivered += 1
+        if topic == TOPIC_FLOW:
+            handle_flow_update(deps, json.dumps(message))
+    if drop:
+        outbox.delivered = len(outbox.sent)
+
+
+def bakery_replay(mock_app):
+    outbox = Outbox()
+    deps = make_deps(mock_app, events=outbox, agents=ScriptedAgents())
+    approved_loan(deps, applicant_id=BAKERY)
+    return deps, outbox, replay(deps)["replay_id"]
+
+
+def test_recover_republishes_next_week_after_stall(mock_app):
+    deps, outbox, replay_id = bakery_replay(mock_app)
+    stalled_at_week(deps, outbox, 1)
+    assert recover_stalled_replay(deps, LOAN, STALLED) is True
+    topic, message, message_id, session = flows(outbox)[-1]
+    assert message["week"] == 2 and message_id == f"{TOPIC_FLOW}:{LOAN}:{replay_id}:2" and session == LOAN
+    doc = loan(deps)
+    assert {k: doc["monitoring"]["recovery"][k] for k in ("week", "count")} == {"week": 2, "count": 1}
+    assert doc["updated_at"] == NOW.isoformat()  # 복구 기록은 기준 시간을 밀지 않는다
+
+
+def test_recover_waits_until_stall_threshold(mock_app):
+    deps, outbox, _ = bakery_replay(mock_app)
+    stalled_at_week(deps, outbox, 1)
+    published = len(flows(outbox))
+    assert recover_stalled_replay(deps, LOAN, NOW + timedelta(minutes=14)) is False
+    assert len(flows(outbox)) == published and "recovery" not in loan(deps)["monitoring"]
+
+
+def test_recover_waits_stall_between_attempts(mock_app):
+    deps, outbox, _ = bakery_replay(mock_app)
+    stalled_at_week(deps, outbox, 1)
+    assert recover_stalled_replay(deps, LOAN, STALLED) is True
+    published = len(flows(outbox))
+    # 1분 주기 job-wake가 바로 다시 보면 재발행이 토픽 중복 감지 창(10분)에 버려지고 횟수만 쓴다.
+    assert recover_stalled_replay(deps, LOAN, STALLED + timedelta(minutes=1)) is False
+    assert len(flows(outbox)) == published and loan(deps)["monitoring"]["recovery"]["count"] == 1
+
+
+def test_recover_skips_week_with_open_case(mock_app):
+    outbox = Outbox()
+    deps = missing_first_due(make_deps(mock_app, events=outbox, agents=ScriptedAgents()))
+    approved_loan(deps)
+    replay(deps)
+    pump(deps, outbox, topics=(TOPIC_FLOW,))  # 추심 메시지(repayment.updated)를 아직 처리하지 않았다
+    mon = loan(deps)["monitoring"]
+    assert (mon["status"], mon["processed_week"]) == ("replaying", 5)
+    assert [c["status"] for c in cases(deps)] == ["open"]
+    published = len(flows(outbox))
+    assert recover_stalled_replay(deps, LOAN, STALLED) is False
+    assert len(flows(outbox)) == published and "recovery" not in loan(deps)["monitoring"]
+
+
+@pytest.mark.parametrize("status", ["paused", "awaiting_resume", "awaiting_customer", "stopped", "completed", "failed"])
+def test_recover_ignores_held_or_finished_replay(mock_app, status):
+    deps, outbox, _ = bakery_replay(mock_app)
+    stalled_at_week(deps, outbox, 1)
+    doc = loan(deps)
+    doc["monitoring"]["status"] = status
+    deps.store.upsert(LOANS, doc)
+    before, published = loan(deps), len(flows(outbox))
+    assert recover_stalled_replay(deps, LOAN, STALLED) is False
+    assert loan(deps) == before and len(flows(outbox)) == published
+
+
+def test_recover_stops_withdrawn_replay(mock_app):
+    deps, outbox, _ = bakery_replay(mock_app)
+    stalled_at_week(deps, outbox, 1)
+    cid = loan(deps)["monitoring"]["consent_id"]
+    consent = deps.store.read("consents", cid, cid)
+    consent["status"] = "revoked"
+    deps.store.upsert("consents", consent)
+    published = len(flows(outbox))
+    recover_stalled_replay(deps, LOAN, STALLED)
+    assert len(flows(outbox)) == published
+    assert loan(deps)["monitoring"]["status"] == "stopped"
+
+
+def test_recover_marks_failed_after_limit(mock_app):
+    deps, outbox, _ = bakery_replay(mock_app)
+    stalled_at_week(deps, outbox, 1)
+    at = STALLED
+    for count in range(1, REPLAY_RECOVERY_LIMIT + 1):
+        assert recover_stalled_replay(deps, LOAN, at) is True
+        assert loan(deps)["monitoring"]["recovery"]["count"] == count
+        outbox.delivered = len(outbox.sent)  # 재발행도 유실된다
+        at += timedelta(minutes=16)
+    published = len(flows(outbox))
+    assert recover_stalled_replay(deps, LOAN, at) is True
+    mon = loan(deps)["monitoring"]
+    assert (mon["status"], mon["error"]) == ("failed", REPLAY_WEEK_LOST)
+    assert len(flows(outbox)) == published
+
+
+def test_recover_count_resets_on_new_week(mock_app):
+    deps, outbox, _ = bakery_replay(mock_app)
+    stalled_at_week(deps, outbox, 1)
+    assert recover_stalled_replay(deps, LOAN, STALLED) is True
+    stalled_at_week(deps, outbox, 2)  # 재발행한 2주차를 처리하고 3주차를 잃는다
+    assert recover_stalled_replay(deps, LOAN, STALLED + timedelta(minutes=16)) is True
+    assert flows(outbox)[-1][1]["week"] == 3
+    recovery = loan(deps)["monitoring"]["recovery"]
+    assert (recovery["week"], recovery["count"]) == (3, 1)
+
+
+def test_recovered_week_is_processed_once_when_original_arrives_late(mock_app):
+    deps, outbox, _ = bakery_replay(mock_app)
+    stalled_at_week(deps, outbox, 1, drop=False)  # 원래 2주차 메시지는 늦게 도착한다
+    assert recover_stalled_replay(deps, LOAN, STALLED) is True
+    pump(deps, outbox)
+    mon = loan(deps)["monitoring"]
+    assert mon["status"] == "completed"
+    assert [e["week"] for e in mon["weeks"]] == list(range(1, WEEKS + 1))
+    assert len({m[2] for m in flows(outbox) if m[1]["week"] == 3}) == 1
+
+
+def recover_body(replay_id):
+    return json.dumps({**USD, "loan_id": LOAN, "action": "recover", "replay_id": replay_id})
+
+
+def test_recover_command_runs_recovery_in_monitoring_worker(mock_app):
+    # job-wake는 loans를 읽기만 해서 감지만 하고, 쓰기 권한이 있는 monitoring 워커가 recover 명령으로 잇는다.
+    deps, outbox, replay_id = bakery_replay(mock_app)
+    stalled_at_week(deps, outbox, 1)
+    later = replace(deps, clock=lambda: STALLED)
+    result = handle_replay(later, recover_body(replay_id), command_id=f"recover:{LOAN}:{replay_id}:2:1")
+    assert result == {"loan_id": LOAN, "replay_id": replay_id, "recovered": True}
+    assert flows(outbox)[-1][1]["week"] == 2
+    assert loan(deps)["monitoring"]["recovery"]["count"] == 1
+
+
+def test_recover_command_for_other_replay_is_ignored(mock_app):
+    deps, outbox, _ = bakery_replay(mock_app)
+    stalled_at_week(deps, outbox, 1)
+    published = len(flows(outbox))
+    later = replace(deps, clock=lambda: STALLED)
+    assert handle_replay(later, recover_body("rp-old")) is None
+    assert len(flows(outbox)) == published and "recovery" not in loan(deps)["monitoring"]
