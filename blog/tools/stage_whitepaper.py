@@ -40,7 +40,8 @@ def _page(source: Path, lang: str) -> str:
         raise ValueError(f"{source}: 첫 줄에 '# 제목'이 없습니다")
     title, body = m.group(1), text[m.end():]
     origin = "원본" if lang == "ko" else "Source"
-    front = (f'---\nlayout: page\ntitle: "{title}"\nlang: {lang}\npermalink: /{lang}/white-paper/\n---\n')
+    mermaid = "mermaid: true\n" if "```mermaid" in body else ""
+    front = (f'---\nlayout: page\ntitle: "{title}"\nlang: {lang}\npermalink: /{lang}/white-paper/\n{mermaid}---\n')
     note = f"{origin}: [docs/{SOURCES[lang]}]({REPO_BLOB}docs/{SOURCES[lang]})\n\n"
     return front + "{% raw %}\n" + note + rewrite_links(body, lang).strip() + "\n{% endraw %}\n"
 
