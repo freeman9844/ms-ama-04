@@ -343,8 +343,36 @@ def _icons(slide, part, rect, where, assets):
                     where=f"{where} {i + 1}설명", color=_c("ink"), align="c", pad=4)
 
 
+STATE_VIA_H = 46
+STATE_ARROW = 22
+
+
+def _states(slide, part, rect, where, assets):
+    """상태 전이 카드 한 줄: 카드마다 옮긴 주체(위 띠) · 상태 · 시각 · 문서 필드, 카드 사이 화살표."""
+    x, y, w, h = rect
+    items = part["items"]
+    cw = (w - STATE_ARROW * (len(items) - 1)) / len(items)
+    top = y + STATE_VIA_H + 6
+    body_h = y + h - top
+    for i, item in enumerate(items):
+        cx, cwh = x + i * (cw + STATE_ARROW), f"{where} {i + 1}카드"
+        fill, color = (_c(k) for k in STEP_ROLE[item.get("role", "neutral")])
+        fitted_text(slide, cx, y, cw, STATE_VIA_H, [item["via"]], S.BODY_PT, where=f"{cwh} 주체", color=color,
+                    bold=True, align="c", anchor="m", fill=fill, pad=3, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
+        add_box(slide, cx, top, cw, body_h, fill=_c("white"), line=_c("line"))
+        fitted_text(slide, cx, top + 4, cw, 26, [item["status"]], 13, where=f"{cwh} 상태", color=_c("teal"),
+                    bold=True, align="c", pad=2)
+        fitted_text(slide, cx, top + 28, cw, 24, [item["at"]], S.BODY_PT, where=f"{cwh} 시각", color=_c("gray"),
+                    align="c", pad=2)
+        fitted_text(slide, cx, top + 52, cw, body_h - 54, item["lines"], S.BODY_PT, where=f"{cwh} 필드",
+                    color=_c("ink"), pad=6)
+        if i:
+            add_text(slide, cx - STATE_ARROW, top, STATE_ARROW, body_h, ["→"], 14, color=_c("gray"), bold=True,
+                     align="c", anchor="m", pad=0)
+
+
 PARTS = {"heading": _heading, "box": _box, "table": _table, "steps": _steps, "screen": _screen,
-         "tiles": _tiles, "image": _image, "icons": _icons}
+         "tiles": _tiles, "image": _image, "icons": _icons, "states": _states}
 
 
 def render_part(slide, part: dict, rect: tuple, *, assets: Path, where: str) -> None:
