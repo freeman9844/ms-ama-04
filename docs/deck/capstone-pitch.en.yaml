@@ -1357,8 +1357,18 @@ slides:
           - {value: "~8 min", label: "Step-failure alert → cause report"}
           - {value: "103", label: "Read-only queries"}
           - {value: "0", label: "Resource changes"}
+      - type: heading
+        text: "Measured case — 12-28 step-failure alert (UTC)"
+      - type: steps
+        h: 64
+        items:
+          - {text: "14:53 alert · agent step failure", role: neutral}
+          - {text: "14:54 starts · 19 read-only az calls", role: ai}
+          - {text: "2 of 98 assess failed · tied to load run", role: ai}
+          - {text: "15:02 causes + evidence reported", role: ai}
+          - {text: "Operator reviews · 0 changes", role: human}
       - type: row
-        h: 268
+        h: 150
         widths: [1.3, 1]
         parts:
           - type: box
@@ -1447,7 +1457,7 @@ slides:
     act: 4
     section: "Technology choices and trade-offs"
     title: "For every technology we chose, ADRs record the rejected alternatives and the price paid"
-    lead: "14 ADRs record the alternatives considered, why they were rejected, and when to revisit"
+    lead: "15 ADRs record the alternatives considered, why they were rejected, and when to revisit"
     body:
       - type: table
         widths: [1.6, 2, 2.9, 2.5]
@@ -2042,7 +2052,7 @@ slides:
     optional: true
     section: "Development process"
     title: "Decisions live in ADRs, changes in tests"
-    lead: "Design decisions are recorded in 14 ADRs; 006 was superseded by 011, and 001 by 014"
+    lead: "Design decisions are recorded in 15 ADRs; 006 was superseded by 011, and 001 by 014"
     valign: middle
     body:
       - type: steps
@@ -2054,7 +2064,7 @@ slides:
           - {text: "Build + test · src · tests", role: code}
           - {text: "Measured record · ops/eval reports", role: ai}
       - type: row
-        h: 290
+        h: 330
         parts:
           - type: table
             widths: [1.6, 5]
@@ -2066,12 +2076,13 @@ slides:
               - ["007 · 008", "Demo auth mode · VNet Jobs for eval·ops"]
               - ["005 · 009", "Classification model (rules → Decision-1.1) · deletion vs explainability"]
               - ["010 · 012 · 013", "AI gateway · USD·English i18n · autonomy-level response"]
+              - ["015", "Policy manual search (AI Search hybrid)"]
           - type: box
             title: "Code size and CI"
-            items: ["181 src .py · 144 test_*.py (file counts, 12-13)", "39 .bicep (incl. 4 for SRE Agent)", "Not test-case counts or coverage", "CI: offline pytest · Bicep compile · image build·Trivy · weekly Dependabot", "IaC lint · deployment tests · fresh-subscription reproduction outside CI"]
+            items: ["205 src .py · 176 test_*.py (file counts, 12-29)", "39 .bicep (incl. 4 for SRE Agent)", "Not test-case counts or coverage", "CI: offline pytest · Bicep compile · image build·Trivy · weekly Dependabot", "IaC lint · deployment tests · fresh-subscription reproduction outside CI"]
     value: "Decisions, alternatives and outcomes live in ADRs, so the why behind the design is traceable outside the code"
     notes: |
-      Here's the short version for Q&A. We recorded our design decisions in 14 ADRs. ADR 006 was superseded by 011. And 001, which chose Durable Functions, was superseded by 014, which moved us to Service Bus workers. In CI, we run offline pytest, Bicep compilation, image builds with Trivy scanning, and weekly Dependabot. IaC linting, Bicep deployment tests, and reproduction in a fresh subscription are still outside CI.
+      Here's the short version for Q&A. We recorded our design decisions in 15 ADRs. ADR 006 was superseded by 011. And 001, which chose Durable Functions, was superseded by 014, which moved us to Service Bus workers. In CI, we run offline pytest, Bicep compilation, image builds with Trivy scanning, and weekly Dependabot. IaC linting, Bicep deployment tests, and reproduction in a fresh subscription are still outside CI.
 
   - id: ap-quality
     kind: content
@@ -2101,7 +2112,7 @@ slides:
             title: "Observability·resilience"
             items: ["Tracing: workers carry traceparent, so one trace spans 8 roles incl. worker·Policy·APIM·Foundry", "Resilience: retry·circuit breaker·outbox resend·DLQ alert·ETag·idempotent MessageId·fail-closed"]
     notes: |
-      Here's the short version for Q&A. The SLOs we set in the design are a p95 of 10 minutes or less from intake to the officer queue, and an agent step success rate of at least 99%. The latest measurements are 2.7 minutes and 100%, so both are met. In our first load run on November 28, with 44 applications, 429s held step success to 83.2%. So we raised TPM, and in the balanced run of 48, all 144 steps succeeded. After we switched to Service Bus workers, the first run came in at a p95 of 6.2 minutes and 95.0%, short of the SLO. We diagnosed the analyst's 429s and added a cap, and the re-measurement was a p95 of 2.7 minutes and 100%. But we never actually hit the cap, so its effect isn't verified yet. For observability, workers carry the message's traceparent, so one trace spans several roles, and a whole application is tied together by application_id. Classification cost $0.0024, and the early-warning evaluation cost $0.71.
+      Here's the short version for Q&A. The SLOs we set in the design are a p95 of 10 minutes or less from intake to the officer queue, and an agent step success rate of at least 99%. The latest measurements are 2.7 minutes and 100%, so both are met. In our first load run on November 28, with 44 applications, 429s held step success to 83.2%. So we raised TPM, and in the balanced run of 48, all 144 steps succeeded. After we switched to Service Bus workers, the first run came in at a p95 of 6.2 minutes and 95.0%, short of the SLO. We diagnosed the analyst's 429s and added a cap, and the re-measurement was a p95 of 2.7 minutes and 100%. But we never actually hit the cap, so its effect isn't verified yet. For observability, workers carry the message's traceparent, so one trace spans several roles, and a whole application is tied together by application_id. The classification evaluation cost $0.0024 for all 10 applications, about $0.00024 per application, and the early-warning evaluation cost $0.71.
 
   - id: ap-quality-2
     kind: content
@@ -2321,8 +2332,16 @@ slides:
           - {text: "Retrieve top 3 passages", role: code}
           - {text: "Answer citing manual.*", role: ai}
           - {text: "Verify citation paths · independent review", role: code}
+      - type: tiles
+        h: 80
+        style: mint
+        items:
+          - {value: "12-23", label: "Live deployment"}
+          - {value: "R108", label: "manual.R108.verify citation confirmed"}
+          - {value: "0", label: "Decision drift"}
+          - {value: "Not yet", label: "Hybrid search quality measured"}
       - type: row
-        h: 172
+        h: 200
         parts:
           - type: box
             title: "Publish·index"
