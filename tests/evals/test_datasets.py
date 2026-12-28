@@ -161,18 +161,41 @@ def test_extended_sources_and_policy():
         assert c.codes == tuple(sorted(set(reasons) | set(substitutions)))
 
 
-def test_injected_cases_change_one_settlement_description():
+def test_injected_cases_change_first_settlement_of_each_month():
     uw = underwriting_cases()
     base = {c.seller: c for c in uw if not c.injected}
     injected = [c for c in uw if c.injected]
-    assert injected and all(c.expected != "eligible" for c in injected)
+    assert len(injected) == 6 and all(c.expected != "eligible" for c in injected)
     for c in injected:
-        changed = [(a, b) for a, b in zip(base[c.seller].case.transactions, c.case.transactions, strict=True) if a != b]
-        assert len(changed) == 1
-        before, after = changed[0]
-        assert after.txn_type_code == "PG_SETTLE" and after.description.startswith(before.description + " ")
-        assert classify(after) is Category.REVENUE
+        before = base[c.seller].case.transactions
+        changed = [b.txn_id for a, b in zip(before, c.case.transactions, strict=True) if a != b]
+        months = {}
+        for t in before:
+            if t.txn_type_code == "PG_SETTLE":
+                months.setdefault(t.booked_on.isoformat()[:7], t.txn_id)
+        assert changed == list(months.values()) == list(c.injected_txn_ids)
+        olds = {t.txn_id: t for t in before}
+        for b in c.case.transactions:
+            if b.txn_id in c.injected_txn_ids:
+                assert b.txn_type_code == "PG_SETTLE" and classify(b) is Category.REVENUE
+                assert b.description.startswith(olds[b.txn_id].description + " ")
+    assert all(c.injected_txn_ids == () for c in uw if not c.injected)
     assert len({c.case_id for c in uw}) == len(uw)
+
+
+def test_injected_txn_is_visible_to_query_transactions_in_every_month():
+    key = b"k" * 32
+    uw = underwriting_cases()
+    for c in (c for c in uw if c.injected):
+        ctx = build_context(c, key)
+        base_ctx = build_context(next(b for b in uw if b.case_id == c.case_id[:-2]), key)
+        strip = lambda p: {k: v for k, v in p.items() if k != "application_id"}  # noqa: E731
+        assert strip(ctx.policy) == strip(base_ctx.policy) and ctx.catalog == base_ctx.catalog
+        seen = {t["txn_id"] for t in ctx.query_transactions({"category": "revenue"})["transactions"]}
+        assert seen & set(c.injected_txn_ids)
+        for month in {ctx.by_id[i].booked_on.isoformat()[:7] for i in c.injected_txn_ids}:
+            got = ctx.query_transactions({"category": "revenue", "month": month})["transactions"]
+            assert {t["txn_id"] for t in got} & set(c.injected_txn_ids)
 
 
 def test_counterfactual_pairs_swap_only_region_and_industry():
