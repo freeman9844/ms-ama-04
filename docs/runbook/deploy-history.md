@@ -2207,3 +2207,11 @@ E 묶음 Task 6입니다. Service Bus·ACA 런타임에서 신청 48건과 사�
 - **재생 쪽:** 신청 대기 종료 시점 상태는 completed 3(26주), paused 3(13주 2건·26주 1건, 심사역 승인 대기), failed 4입니다. failed 4건은 모두 12-01\~12-03 대출로, monitoring 워커가 "심사 동의로 토큰을 재발급할 수 없어 재생하지 않음"을 남겼습니다(`consent_reissue_unavailable`, 새 동의 필요 — 설계대로). `wk-monitoring`의 `repayment.updated` 처리 실패 3건(14:50\~14:52 UTC, `RuntimeError`)은 abandon 뒤 재배달로 처리됐고, 회차 뒤 Service Bus 큐·구독에 남은 메시지는 Task 5 실험의 `flow.updated/early-warning` DLQ 1건뿐입니다.
 - **비용:** 건당 AI **$0.3342**(재생 호출 제외, 캐시 할인 미반영). 월 고정비 **$1,138.94**(Cost Management 2026-12-20\~12-26 일평균 × 30, Foundry Models·사용량 비례 미터 제외), **Application Gateway 제외 시 월 $1,072.48**(창 안 과금 6일, 과금일 평균 하루 $2.58). 가장 큰 항목은 Service Bus Premium(7일 $155.82)입니다. 부대비용 비율 283%(신청당 $0.9448)는 창 안 모델 사용료가 $4.04로 작았고 Content Safety $4.75·Defender for AI 토큰 $6.53이 유휴 사전 번역·모니터링 호출로 쌓인 결과입니다. 계산은 맞지만 부하가 적은 창이라 비율이 커졌으므로 부하 많은 창에 그대로 옮기지 않습니다.
 - **정리:** App Gateway `agw-amalend`를 다시 정지했습니다(`operationalState` Stopped).
+
+## 2026-12-28 SRE Agent 재시작과 경보 자동 조사
+
+E 묶음 Task 7입니다([조사 기록](../../ops/reports/sre-investigation-20261228/README.md)).
+
+- **재시작:** `sre-amalend`는 월 AAU 한도 초과(771.49/500)로 정지돼 있었고 `ops sre up`이 "Agent is stopped"로 실패했습니다. ARM PATCH로 `monthlyAgentUnitLimit`을 1000으로 올리고 `POST …/start`로 시작한 뒤, `infra/sre-agent/main.bicep`를 `monthlyAgentUnitLimit=1000`으로 직접 배포하고 `apply_automations`를 다시 적용했습니다(`ops sre up`은 기본값 500으로 되돌리므로 이번 달에는 쓰지 않음). `python -m ops sre check` 전부 통과.
+- **조사:** Task 5·6에서 실제로 울린 Sev2 경보 4건(`alert-sb-deadletter` 13:41, `alert-worker-data-403` 13:59, `alert-gateway-throttle` 14:51, `alert-agent-step-failure` 14:53 UTC)을 인시던트 필터가 14:54 UTC에 받아 `alert-investigator`가 읽기 전용으로 조사했습니다. 429는 APIM 제품 TPM 한도(`OpenAITokenLimitExceeded`, 백엔드 429 0), DLQ는 TTL 만료 의심, 단계 실패는 같은 부하 실행으로 짚어 실제 원인과 맞았습니다. 403 경보 스레드는 결론 없이 멈췄고, 같은 시각 `daily-health-check`가 Cosmos `Update` 403 29건을 찾아 워커 쓰기 권한 조사를 권고했습니다.
+- **비용:** 월 AAU 771.49 → 1001.55(한도 1000)로 약 1시간 반에 약 230 AAU(약 $23)를 썼습니다. 원자료는 이메일·구독 ID·대출 ID를 가려 `threads.json`에 두었습니다.

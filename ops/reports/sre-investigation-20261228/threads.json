@@ -1,0 +1,386 @@
+{
+  "agent": "sre-amalend",
+  "subagent": "alert-investigator",
+  "exported": "2026-12-28",
+  "threads": [
+    {
+      "thread_id": "381167f1-3759-4d8e-886d-4c4bd20f5349",
+      "title": "[Sev2] alert-agent-step-failure",
+      "created": "2026-12-28T14:54:11.3165571Z",
+      "modified": "2026-12-28T15:02:39.8807193Z",
+      "agent_mode": "Review",
+      "incident": {
+        "incidentId": "559a4bd9-a86c-a370-061d-e87de2bd0029",
+        "status": "acknowledged"
+      },
+      "alert": {
+        "alertId": "559a4bd9-a86c-a370-061d-e87de2bd0029",
+        "alertRule": "alert-agent-step-failure",
+        "severity": "Sev2",
+        "monitorCondition": "Fired",
+        "monitoredResource": "log-amalend"
+      },
+      "messages": 53,
+      "az_cli": [
+        "az monitor scheduled-query show -g rg-amalend -n alert-agent-step-failure --subscription <subscription-id>",
+        "az monitor activity-log list --resource-group rg-amalend --start-time 2026-12-28T12:00:00Z --end-time 2026-12-28T14:56:00Z --subscription <subscription-id> --query \"[?contains(operationName.value, 'write') || contains(operationName.value, 'deploy')].{time:eventTimestamp,operation:operationName.value,status:status.value,resource:resourceId,caller:caller}\" -o json",
+        "az servicebus namespace list -g rg-amalend --subscription <subscription-id> --query \"[].{name:name,id:id}\" -o json",
+        "az monitor activity-log list --resource-group rg-amalend --start-time 2026-12-28T13:00:00Z --subscription <subscription-id> --query \"[].{time:eventTimestamp,operation:operationName.value,status:status.value,resource:resourceId}\" -o json",
+        "az servicebus namespace list -g rg-amalend --subscription <subscription-id> --query \"[].{name:name,id:id}\" -o json",
+        "az servicebus queue list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --subscription <subscription-id> --query \"[].{name:name,deadLetter:countDetails.deadLetterMessageCount,active:countDetails.activeMessageCount}\" -o json",
+        "az containerapp list -g rg-amalend --subscription <subscription-id> --query \"[?starts_with(name,'ca-')].{name:name,revision:properties.latestReadyRevisionName,created:systemData.lastModifiedAt,image:properties.template.containers[0].image}\" -o json",
+        "az containerapp job list -g rg-amalend --subscription <subscription-id> --query \"[].{name:name,image:properties.template.containers[0].image,modified:systemData.lastModifiedAt}\" -o json",
+        "az containerapp job execution list -g rg-amalend -n job-ops --subscription <subscription-id> --query \"[0:5].{name:name,start:properties.startTime,end:properties.endTime,status:properties.status}\" -o json",
+        "az monitor activity-log list --resource-id /subscriptions/<subscription-id>/resourceGroups/rg-amalend/providers/Microsoft.Insights/scheduledQueryRules/alert-agent-step-failure --start-time 2026-12-28T14:00:00Z --subscription <subscription-id> --query \"[].{time:eventTimestamp,operation:operationName.value,status:status.value,correlation:correlationId}\" -o json",
+        "az monitor metrics alert show --help --subscription <subscription-id>",
+        "az monitor activity-log list --resource-group rg-amalend --start-time 2026-12-28T14:10:00Z --end-time 2026-12-28T14:40:00Z --subscription <subscription-id> --query \"[?contains(operationName.value, '/write')].{time:eventTimestamp,operation:operationName.value,resource:resourceId,status:status.value}\" -o json",
+        "az monitor scheduled-query list -g rg-amalend --subscription <subscription-id> --query \"[?name=='alert-agent-step-failure'].{name:name,query:properties.criteria.allOf[0].query,window:properties.evaluationFrequency}\"",
+        "az cognitiveservices account show -g rg-amalend -n ais-gaz7yh2zic7zc --subscription <subscription-id> --query \"{kind:kind,sku:sku,provisioningState:properties.provisioningState,customSubDomainName:properties.customSubDomainName,publicNetworkAccess:properties.publicNetworkAccess}\"",
+        "az cognitiveservices account deployment list -g rg-amalend -n ais-gaz7yh2zic7zc --subscription <subscription-id> --query \"[].{name:name,model:properties.model,sku:sku,provisioningState:properties.provisioningState}\"",
+        "az monitor scheduled-query show -g rg-amalend -n alert-agent-step-failure --subscription <subscription-id> --query \"{scopes:scopes,criteria:criteria,evaluationFrequency:evaluationFrequency,windowSize:windowSize}\"",
+        "az deployment group list -g rg-amalend --subscription <subscription-id> --query \"[?properties.timestamp>='2026-12-28T14:00:00Z'].{name:name,time:properties.timestamp,state:properties.provisioningState}\"",
+        "az deployment group show -g rg-amalend -n foundry-account --subscription <subscription-id> --query \"{timestamp:properties.timestamp,outputs:properties.outputs,dependencies:properties.dependencies}\"",
+        "az monitor activity-log list --resource-id /subscriptions/<subscription-id>/resourceGroups/rg-amalend/providers/Microsoft.CognitiveServices/accounts/ais-gaz7yh2zic7zc --start-time 2026-12-28T14:00:00Z --end-time 2026-12-28T14:40:00Z --subscription <subscription-id> --query \"[?contains(operationName.value, '/write')].{time:eventTimestamp,operation:operationName.value,status:status.value,correlation:correlationId}\" -o json"
+      ],
+      "kql": [],
+      "subagents": [
+        "Challenge alert root cause",
+        "Audit inferred alert cause"
+      ],
+      "files_read": [
+        "memory: debugging.md",
+        "memory: deployment.md",
+        "memory: logs.md",
+        "code: ms-ama-04/src/orchestrator/journey/graph.py",
+        "code: ms-ama-04/src/orchestrator/journey/agent_steps.py",
+        "code: ms-ama-04/src/orchestrator/journey/graph.py",
+        "tmp/ThreadFiles/381167f1-3759-4d8e-886d-4c4bd20f5349/investigation-records/559a4bd9-a86c-a370-061d-e87de2bd0029.json"
+      ],
+      "investigation_records": [
+        {
+          "recordId": "559a4bd9-a86c-a370-061d-e87de2bd0029",
+          "recordVersion": 1,
+          "action": "Create",
+          "impactStatus": "partially_recovered",
+          "rootCauseStatus": "suspected",
+          "findingsCount": 5,
+          "gapsCount": 3,
+          "timelineCount": 8,
+          "savedAt": "2026-12-28T15:02:29.9229344+00:00"
+        }
+      ],
+      "progress_notes": [
+        "Alert received ✅\n\nInitiating investigation to assess the situation and identify potential causes 🛠️",
+        "경보 규칙과 발생 시점의 로그를 확인한 뒤, 에이전트 단계 오류를 배포 변경·의존성 이상과 대조하겠습니다. 리소스는 변경하지 않겠습니다.",
+        "규칙은 최근 1시간의 에이전트 `journey.step` 중 비정상 결과가 1%를 넘으면 발화합니다. 규칙 자체도 14:20 UTC에 수정되어, 실제 오류 증가와 설정 변경을 함께 확인하겠습니다.",
+        "경보 구간에서 비정상 단계는 `assess` 2건이며, 다른 관측 단계는 정상입니다. 실패한 신청 건의 오류 내용과 영향 범위를 먼저 좁혀 보겠습니다.",
+        "두 실패는 같은 부하 실행(`load-20261228143553`)에 속하고, 실패 직전 APIM에 `OpenAITokenLimitExceeded` 예외가 반복됩니다. 이 예외가 해당 신청 건과 직접 연결되는지, 재시도가 회복됐는지 확인하겠습니다.",
+        "실패 2건 모두 뒤이은 재시도에서 `assess=ok`로 기록됐고, 현재 Service Bus 대기·DLQ는 모두 0건입니다. 부하 실행 중 APIM 429가 급증했지만, 두 신청 건에 동일한 원인이 적용됐는지는 추가로 대조하겠습니다.",
+        "검증 결과, 두 신청의 실패를 모두 토큰 제한 탓으로 단정할 수는 없습니다. 한 건은 429가 직접 관측됐지만 다른 건은 같은 요청 흐름에서 저장 작업 실패도 보여, 원인을 나눠 확인하겠습니다."
+      ],
+      "final_summary": "**경보 원인은 합성 부하 중 발생한 OpenAI 호출 제한이 유력하지만, 두 실패를 모두 같은 원인으로 확정할 수는 없습니다.** 12월 28일 13:53:56–14:53:56 UTC의 에이전트 단계 98건 중 `assess` 2건이 실패해 임계치 1%를 넘었습니다(2.04%).\n\n- `AppTraces`에서 `journey.step`, `Properties.agent=true`를 집계한 결과, 실패 2건은 모두 같은 부하 실행에 속했습니다. 두 건 모두 후속 `assess=ok`가 기록됐지만 **최종 신청 상태는 확인되지 않았습니다**.\n- `AppRequests`의 APIM OpenAI 요청에서는 14:40–14:55 UTC에 **429가 351건** 발생했습니다. 첫 실패 신청의 동일 요청 흐름에는 Foundry 429가 2건 있었으나, 둘째에는 0건이어서 둘째 실패의 직접 원인은 미확인입니다.\n- 부하 작업은 14:56:26 UTC 종료됐고, 조회 시점의 Service Bus 9개 큐는 모두 대기·DLQ 0건이었습니다. 14:19–14:29 UTC의 AI 구성 변경이 영향을 줬는지도 확인되지 않았습니다.\n\n**다음 조치:** 리소스 변경이나 롤백은 보류하고 다음 경보 평가에서 429 재발을 확인하십시오. 두 신청의 최종 상태와 둘째 실패의 오류 기록을 확인해야 종결을 판단할 수 있습니다."
+    },
+    {
+      "thread_id": "628fbc15-2f13-4189-b78c-41333216c7df",
+      "title": "[Sev2] alert-gateway-throttle",
+      "created": "2026-12-28T14:54:16.2663016Z",
+      "modified": "2026-12-28T15:02:49.3165384Z",
+      "agent_mode": "Review",
+      "incident": {
+        "incidentId": "365d896b-227e-2b0a-4836-8b1189190029",
+        "status": "acknowledged"
+      },
+      "alert": {
+        "alertId": "365d896b-227e-2b0a-4836-8b1189190029",
+        "alertRule": "alert-gateway-throttle",
+        "severity": "Sev2",
+        "monitorCondition": "Fired",
+        "monitoredResource": "log-amalend"
+      },
+      "messages": 61,
+      "az_cli": [
+        "az monitor scheduled-query show -g rg-amalend -n alert-gateway-throttle --subscription <subscription-id> -o json",
+        "az monitor app-insights component show -g rg-amalend -a appi-amalend --subscription <subscription-id> --query '{id:id,workspaceResourceId:workspaceResourceId,appId:appId}' -o json",
+        "az monitor log-analytics workspace show -g rg-amalend -n log-amalend --subscription <subscription-id> --query '{id:id,customerId:customerId}' -o json",
+        "az containerapp list -g rg-amalend --subscription <subscription-id> --query '[].{name:name,created:systemData.createdAt,modified:systemData.lastModifiedAt,ready:properties.latestReadyRevisionName,image:properties.template.containers[0].image}' -o json",
+        "az servicebus queue list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --subscription <subscription-id> --query '[].{name:name,deadLetter:countDetails.deadLetterMessageCount,active:countDetails.activeMessageCount}' -o json",
+        "az servicebus topic list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --subscription <subscription-id> --query '[].name' -o json",
+        "az servicebus topic subscription list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name flow.updated --subscription <subscription-id> --query '[].{name:name,deadLetter:countDetails.deadLetterMessageCount,active:countDetails.activeMessageCount}' -o json",
+        "az servicebus topic subscription list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name consent.events --subscription <subscription-id> --query '[].{name:name,deadLetter:countDetails.deadLetterMessageCount,active:countDetails.activeMessageCount}' -o json",
+        "az servicebus topic subscription show -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name flow.updated -n early-warning --subscription <subscription-id> --query '{name:name,countDetails:countDetails,maxDeliveryCount:maxDeliveryCount,deadLetteringOnMessageExpiration:deadLetteringOnMessageExpiration}' -o json",
+        "az monitor activity-log list --resource-group rg-amalend --start-time 2026-12-28T14:15:00Z --end-time 2026-12-28T14:25:00Z --subscription <subscription-id> --query \"[?contains(resourceId, 'products/gw-') && contains(resourceId, '/policies/')].{time:eventTimestamp,operation:operationName.value,status:status.value,resourceId:resourceId,correlationId:correlationId}\" -o json",
+        "az rest --method get --url 'https://management.azure.com/subscriptions/<subscription-id>/resourceGroups/rg-amalend/providers/Microsoft.ApiManagement/service/apim-gaz7yh2zic7zc/products/gw-analyst/policies/policy?api-version=2024-05-01' --subscription <subscription-id> --query properties.value -o tsv",
+        "az rest --method get --url 'https://management.azure.com/subscriptions/<subscription-id>/resourceGroups/rg-amalend/providers/Microsoft.ApiManagement/service/apim-gaz7yh2zic7zc/products/gw-early-warning/policies/policy?api-version=2024-05-01' --subscription <subscription-id> --query properties.value -o tsv"
+      ],
+      "kql": [],
+      "subagents": [
+        "Inspect APIM policy and load-test code",
+        "Challenge throttle cause and scope"
+      ],
+      "files_read": [
+        "memory: debugging.md",
+        "memory: logs.md",
+        "memory: deployment.md",
+        "code: ms-ama-04/infra/modules/apim.bicep",
+        "code: ms-ama-04/infra/resources.bicep",
+        "tmp/ThreadFiles/628fbc15-2f13-4189-b78c-41333216c7df/investigation-records/365d896b-227e-2b0a-4836-8b1189190029.json",
+        "tmp/ThreadFiles/628fbc15-2f13-4189-b78c-41333216c7df/investigation-records/365d896b-227e-2b0a-4836-8b1189190029.json",
+        "tmp/ThreadFiles/628fbc15-2f13-4189-b78c-41333216c7df/investigation-records/365d896b-227e-2b0a-4836-8b1189190029.json",
+        "tmp/ThreadFiles/628fbc15-2f13-4189-b78c-41333216c7df/investigation-records/365d896b-227e-2b0a-4836-8b1189190029.json"
+      ],
+      "investigation_records": [
+        {
+          "recordId": "365d896b-227e-2b0a-4836-8b1189190029",
+          "recordVersion": 1,
+          "action": "Create",
+          "impactStatus": "partially_recovered",
+          "rootCauseStatus": "suspected",
+          "findingsCount": 4,
+          "gapsCount": 3,
+          "timelineCount": 6,
+          "savedAt": "2026-12-28T15:01:22.2948788+00:00"
+        },
+        {
+          "recordId": "365d896b-227e-2b0a-4836-8b1189190029",
+          "recordVersion": 2,
+          "action": "Update",
+          "impactStatus": "partially_recovered",
+          "rootCauseStatus": "suspected",
+          "findingsCount": 4,
+          "gapsCount": 3,
+          "timelineCount": 6,
+          "savedAt": "2026-12-28T15:02:36.8524656+00:00"
+        }
+      ],
+      "progress_notes": [
+        "Alert received ✅\n\nInitiating investigation to assess the situation and identify potential causes 🛠️",
+        "알림 규칙과 발생 시간대의 로그를 먼저 확인한 뒤, 배포 변경과 요청·오케스트레이터 신호를 대조해 읽기 전용으로 원인과 권장 조치를 정리하겠습니다.",
+        "규칙은 최근 1시간의 `apim-*` 요청에서 429 비율이 5%를 넘는지 평가하며, 알림 직전 대규모 배포가 확인됐습니다. 이제 실제 요청 비율과 변경 전후의 실패 양상을 비교하겠습니다.",
+        "429는 14:40 UTC부터 급증했고, 같은 시간대에 부하 테스트로 보이는 신청 ID와 실제 `journey.step` 실패 2건이 보입니다. 게이트웨이 429의 상위 원인이 모델 할당량인지, 배포 변경인지 구분하기 위해 응답 세부 정보와 워커 종속성 오류를 더 좁혀 확인하겠습니다.",
+        "게이트웨이 진단 로그에서 429 응답의 백엔드 상태 코드가 비어 있어, 현재 증거로는 상위 모델의 429 전달보다 APIM 내부 제한에 무게가 실립니다. 다만 `early-warning` 구독의 DLQ가 1건이라 이 영향과 현재 회복 여부를 별도로 확인하겠습니다.",
+        "원인은 더 좁혀졌습니다. 경고 창의 APIM 429는 모두 `OpenAITokenLimitExceeded`이고 백엔드 429는 0건이며, 부하 실행 48건이 같은 시기에 처리됐습니다. 현재 요청 오류는 줄어든 모습이지만 경고 창은 1시간이므로, 최신 구간과 변경 근거를 검증해 최종 판단하겠습니다.",
+        "검증 과정에서 중요한 대안이 남았습니다. 부하 직전인 14:20 UTC에 두 제품의 APIM 정책이 다시 배포됐지만, 변경 전후 제한값은 아직 확인되지 않았습니다. 따라서 “부하가 기존 한도를 넘었다”와 “한도 변경이 영향을 키웠다”를 구분해 기록하겠습니다.",
+        "Edited file: tmp/ThreadFiles/628fbc15-2f13-4189-b78c-41333216c7df/investigation-records/365d896b-227e-2b0a-4836-8b1189190029.json",
+        "현재 배포된 APIM 정책은 저장소 선언과 동일하게 `gw-analyst` 250,000 TPM, `gw-early-warning` 150,000 TPM입니다. 이는 현재 제한값을 확인해 주지만, 14:20 UTC 이전 값까지 증명하지는 않으므로 변경 기여 여부는 미확인으로 유지합니다.",
+        "Multi-edit: 2 replacements",
+        "Edited file: tmp/ThreadFiles/628fbc15-2f13-4189-b78c-41333216c7df/investigation-records/365d896b-227e-2b0a-4836-8b1189190029.json"
+      ],
+      "final_summary": "**가장 유력한 원인은 부하 실행 중 APIM의 제품별 분당 토큰 한도 초과입니다.** 2026년 12월 28일 14:51 UTC 경고 기준 1시간 동안 APIM 요청 1,381건 중 313건이 429(22.665%)였고, 게이트웨이 로그의 313건 모두 `OpenAITokenLimitExceeded`였습니다. 백엔드 429는 0건입니다.\n\n- **영향:** `gw-analyst` 174건, `gw-early-warning` 139건. 부하 실행 `load-20261228143553`의 신청 48건 중 평가 실패 이벤트 2건은 이후 성공 이벤트가 관측됐지만, 최종 사용자 결과까지 확인되지는 않았습니다.\n- **변경과 불확실성:** 두 제품 정책이 14:20 UTC에 재배포됐습니다. 현재 한도는 각각 250,000·150,000 TPM이나, *배포 이전 값*을 확보하지 못해 정책 변경의 기여 여부는 미확인입니다.\n- **다음 조치:** 부하 실행이 계속되는지 확인해 필요하면 제한하고, 두 정책의 배포 전후 값을 비교하세요. `flow.updated/early-warning` 구독의 DLQ 1건도 시각과 사유를 확인해야 합니다. 이 메시지를 이번 429와 연결할 증거는 아직 없습니다.\n\n조회된 14:54–14:56 UTC의 적은 표본에서는 429가 없었으나 **회복 확정은 아닙니다**. 조사는 읽기 전용으로 진행했으며 리소스는 변경하지 않았습니다."
+    },
+    {
+      "thread_id": "8a316029-b336-491c-82c9-a03f92a083ab",
+      "title": "Scheduled Task: daily-health-check",
+      "created": "2026-12-28T14:55:04.5416201Z",
+      "modified": "2026-12-28T15:01:14.6061479Z",
+      "agent_mode": "Review",
+      "incident": {
+        "incidentId": "",
+        "status": ""
+      },
+      "alert": null,
+      "messages": 72,
+      "az_cli": [
+        "az monitor scheduled-query list -g rg-amalend --subscription <subscription-id> --query \"[].{name:name,enabled:enabled,query:criteria.allOf[0].query,frequency:evaluationFrequency,window:windowSize}\" -o json",
+        "az servicebus namespace list -g rg-amalend --subscription <subscription-id> --query \"[].{name:name,id:id}\" -o json",
+        "az servicebus topic list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --subscription <subscription-id> --query \"[].name\" -o json",
+        "az servicebus queue list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --subscription <subscription-id> --query \"[].{name:name,deadLetterMessageCount:countDetails.deadLetterMessageCount,activeMessageCount:countDetails.activeMessageCount}\" -o json",
+        "az monitor metrics alert list -g rg-amalend --subscription <subscription-id> --query \"[].{name:name,enabled:enabled,criteria:criteria,scopes:scopes}\" -o json",
+        "az servicebus topic subscription list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name alert.raised --subscription <subscription-id> --query \"[].{name:name,dlq:countDetails.deadLetterMessageCount}\" -o json",
+        "az rest --method get --url 'https://management.azure.com/subscriptions/<subscription-id>/providers/Microsoft.AlertsManagement/alerts?targetResourceGroup=rg-amalend&customTimeRange=2026-12-27T14:55:00Z%2F2026-12-28T14:55:00Z&pageCount=250&api-version=2019-03-01' --subscription <subscription-id> --query '{nextLink:nextLink,alerts:value[].{name:name,rule:properties.essentials.alertRule,started:properties.essentials.startDateTime,resolved:properties.essentials.monitorConditionResolvedDateTime,condition:properties.essentials.monitorCondition,target:properties.essentials.targetResourceName}}' -o json",
+        "az rest --method get --url 'https://management.azure.com/subscriptions/<subscription-id>/providers/Microsoft.AlertsManagement/alerts?targetResourceGroup=rg-amalend&customTimeRange=2026-12-27T14:55:00Z%2F2026-12-28T14:55:00Z&pageCount=250&api-version=2019-03-01' --subscription <subscription-id> --query 'value[].{name:name,started:properties.essentials.startDateTime,description:properties.essentials.description,condition:properties.essentials.monitorCondition,alertState:properties.essentials.alertState,context:properties.context}' -o json",
+        "az servicebus topic subscription list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name flow.updated --subscription <subscription-id> --query \"[].{name:name,dlq:countDetails.deadLetterMessageCount}\" -o json",
+        "az servicebus topic subscription list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name consent.events --subscription <subscription-id> --query \"[].{name:name,dlq:countDetails.deadLetterMessageCount}\" -o json",
+        "az servicebus topic subscription list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name grievance --subscription <subscription-id> --query \"[].{name:name,dlq:countDetails.deadLetterMessageCount}\" -o json",
+        "az servicebus topic subscription list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name repayment.updated --subscription <subscription-id> --query \"[].{name:name,dlq:countDetails.deadLetterMessageCount}\" -o json",
+        "az servicebus topic subscription show -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name flow.updated -n early-warning --subscription <subscription-id> --query '{name:name,deadLetterMessageCount:countDetails.deadLetterMessageCount,activeMessageCount:countDetails.activeMessageCount,deadLetteringOnMessageExpiration:deadLetteringOnMessageExpiration,maxDeliveryCount:maxDeliveryCount,status:status}' -o json",
+        "az monitor scheduled-query list -g rg-amalend --subscription <subscription-id> --query \"[?contains(name, 'agent-step-failure') || contains(name, 'gateway-throttle')].{name:name,query:properties.criteria.allOf[0].query,window:properties.windowSize,frequency:properties.evaluationFrequency,criteria:properties.criteria.allOf[0]}\" -o json",
+        "az monitor app-insights query --app /subscriptions/<subscription-id>/resourceGroups/rg-amalend/providers/Microsoft.Insights/components/appi-amalend --analytics-query \"AppRequests | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | summarize total=count(), throttled=countif(ResultCode == '429') by AppRoleName | order by throttled desc\" --subscription <subscription-id>",
+        "az monitor log-analytics query --workspace <guid> --analytics-query \"AppRequests | where TimeGenerated >= datetime(2026-12-27T14:55:00Z) and TimeGenerated < datetime(2026-12-28T14:55:00Z) | summarize total=count(), throttled=countif(tostring(ResultCode) == '429') by AppRoleName | order by throttled desc\" --timespan P2D --subscription <subscription-id>",
+        "az monitor log-analytics query --workspace <guid> --analytics-query \"let a=AppTraces | where TimeGenerated >= datetime(2026-12-27T14:55:00Z) and TimeGenerated < datetime(2026-12-28T14:55:00Z) and Message == 'journey.step' and tostring(Properties.step) == 'assess' and tostring(Properties.outcome) == 'failure' | project failureTime=TimeGenerated, application_id=tostring(Properties.application_id), failureOperation=OperationId; let b=AppExceptions | where TimeGenerated >= datetime(2026-12-27T14:50:00Z) and TimeGenerated < datetime(2026-12-28T15:00:00Z) and (OuterMessage has 'OpenAITokenLimitExceeded' or InnermostMessage has 'OpenAITokenLimitExceeded' or Type has 'OpenAITokenLimitExceeded') | project exceptionTime=TimeGenerated, exceptionOperation=OperationId, Type, OuterMessage; a | join kind=leftouter b on $left.failureOperation == $right.exceptionOperation | project failureTime,application_id,failureOperation,exceptionTime,exceptionOperation,Type,OuterMessage | take 20\" --timespan P2D --subscription <subscription-id>",
+        "az monitor log-analytics query --workspace <guid> --analytics-query \"union (AppTraces | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) and Message == 'journey.step' and tostring(Properties.step) == 'assess' and tostring(Properties.outcome) == 'failure' | project TimeGenerated, kind='assess_failure', application_id=tostring(Properties.application_id), OperationId), (AppExceptions | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) and (OuterMessage has 'OpenAITokenLimitExceeded' or Type has 'OpenAITokenLimitExceeded') | project TimeGenerated, kind='token_limit', application_id='', OperationId) | order by TimeGenerated asc | take 12\" --timespan P2D --subscription <subscription-id>",
+        "az monitor log-analytics query --workspace <guid> --analytics-query \"union (AppTraces | where TimeGenerated >= datetime(2026-12-27T14:55:00Z) and TimeGenerated < datetime(2026-12-28T14:55:00Z) and Message == 'journey.step' and tostring(Properties.step) == 'assess' and tostring(Properties.outcome) == 'failure' | project TimeGenerated, category='assess_failure', application_id=tostring(Properties.application_id), OperationId), (AppExceptions | where TimeGenerated >= datetime(2026-12-27T14:55:00Z) and TimeGenerated < datetime(2026-12-28T14:55:00Z) and (OuterMessage has 'OpenAITokenLimitExceeded' or Type has 'OpenAITokenLimitExceeded') | project TimeGenerated, category='token_limit', application_id='', OperationId) | order by TimeGenerated asc | take 12\" --timespan P2D --subscription <subscription-id>"
+      ],
+      "kql": [
+        "AppRequests | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | summarize n=count() by AppRoleName | order by n desc",
+        "AppDependencies | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where AppRoleName startswith 'wk-' or AppRoleName == 'job-wake' | summarize total=count(), failed=countif(Success == false), firstFailed=minif(TimeGenerated, Success == false), lastFailed=maxif(TimeGenerated, Success == false) by AppRoleName | order by failed desc",
+        "AppExceptions | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | summarize Count=count() by ExceptionType=Type, AppRoleName | order by Count desc | take 12",
+        "AppExceptions | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where AppRoleName startswith 'wk-' or AppRoleName == 'job-wake' | summarize exceptions=count(), first=min(TimeGenerated), last=max(TimeGenerated) by AppRoleName | order by exceptions desc",
+        "AppRequests | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where AppRoleName startswith 'apim-' | summarize total=count(), throttled=countif(tostring(ResultCode) == '429'), first429=minif(TimeGenerated, tostring(ResultCode) == '429'), last429=maxif(TimeGenerated, tostring(ResultCode) == '429') by AppRoleName | extend ratePct=round(100.0*throttled/total, 3)",
+        "AppExceptions | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | project TimeGenerated, AppRoleName, Type, ProblemId, OuterType, OuterMessage, InnermostType, InnermostMessage, Message | take 5",
+        "AppTraces | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where Message in ('journey.step','policy.circuit','rules_integrity_failed') | summarize total=count(), failed=countif(Message == 'journey.step' and tostring(Properties.agent) =~ 'true' and tostring(Properties.outcome) != 'ok'), agentTotal=countif(Message == 'journey.step' and tostring(Properties.agent) =~ 'true'), circuitOpen=countif(Message == 'policy.circuit' and tostring(Properties.state) == 'open'), integrity=countif(Message == 'rules_integrity_failed') by Message, AppRoleName",
+        "AppExceptions | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where AppRoleName startswith 'wk-' or AppRoleName == 'job-wake' | summarize exceptions=count(), earliest=min(TimeGenerated), latest=max(TimeGenerated) by AppRoleName | order by exceptions desc",
+        "AppDependencies | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where (AppRoleName startswith 'wk-' or AppRoleName == 'job-wake') and Success == false | summarize failed=count() by AppRoleName, Type, Target, ResultCode | order by failed desc | take 20",
+        "AppRequests | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where AppRoleName startswith 'apim-' | summarize total=count(), throttled=countif(tostring(ResultCode)=='429') by bin(TimeGenerated, 15m) | where total > 0 | order by TimeGenerated asc",
+        "AppTraces | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where Message == 'journey.step' and tostring(Properties.agent) =~ 'true' | summarize total=count(), bad=countif(tostring(Properties.outcome) != 'ok') by bin(TimeGenerated, 15m) | where bad > 0 | order by TimeGenerated asc",
+        "AppTraces | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where Message == 'journey.step' and tostring(Properties.agent) =~ 'true' and tostring(Properties.outcome) != 'ok' | project TimeGenerated, AppRoleName, application_id=tostring(Properties.application_id), agent=tostring(Properties.step), outcome=tostring(Properties.outcome), reason=tostring(Properties.reason), OperationId | order by TimeGenerated asc",
+        "AppDependencies | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where AppRoleName startswith 'wk-' or AppRoleName == 'job-wake' | summarize total=count(), failed=countif(Success == false), earliest=min(TimeGenerated), latest=max(TimeGenerated)",
+        "AppExceptions | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | summarize n=count(), earliest=min(TimeGenerated), latest=max(TimeGenerated) by ProblemId, OuterType, AppRoleName | order by n desc | take 5",
+        "CDBDataPlaneRequests | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where StatusCode == 403 | summarize n=count() by AadPrincipalId, OperationName | order by n desc | take 10",
+        "AppDependencies | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where AppRoleName == 'job-wake' and tostring(ResultCode) == '403' | project TimeGenerated, AppRoleName, Target, Name, ResultCode, OperationId | order by TimeGenerated asc",
+        "AppDependencies | where TimeGenerated between (datetime(2026-12-28T14:40:00Z) .. datetime(2026-12-28T14:55:00Z)) | where AppRoleName == 'wk-agent-assess' and Success == false | summarize n=count() by OperationId, ResultCode, Target | order by n desc | take 12",
+        "AppTraces | where TimeGenerated between (datetime(2026-12-28T14:40:00Z) .. datetime(2026-12-28T14:55:00Z)) | where OperationId in ('49ada7ba8ac199546cced1d2db717409','27354aaa19b4cd3c6f86e43d2dd39732') | project TimeGenerated, AppRoleName, Message, Properties | order by TimeGenerated asc | take 20",
+        "AppDependencies | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where AppRoleName startswith 'wk-' or AppRoleName == 'job-wake' | summarize exceptions=countif(false), failed=countif(Success==false), failed429=countif(Success==false and tostring(ResultCode)=='429'), failed0=countif(Success==false and tostring(ResultCode)=='0')",
+        "AppDependencies | where TimeGenerated between (datetime(2026-12-28T14:40:00Z) .. datetime(2026-12-28T14:55:00Z)) | where OperationId in ('49ada7ba8ac199546cced1d2db717409','27354aaa19b4cd3c6f86e43d2dd39732') | summarize total=count(), failed429=countif(Success == false and tostring(ResultCode)=='429'), first429=minif(TimeGenerated, tostring(ResultCode)=='429'), last429=maxif(TimeGenerated, tostring(ResultCode)=='429') by OperationId, AppRoleName, Target | order by failed429 desc",
+        "AppTraces | where TimeGenerated between (datetime(2026-12-28T13:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where Message == 'journey.step' and tostring(Properties.agent) =~ 'true' | summarize total=count(), bad=countif(tostring(Properties.outcome) != 'ok')",
+        "AppDependencies | where TimeGenerated between (datetime(2026-12-28T14:40:00Z) .. datetime(2026-12-28T14:55:00Z)) | where AppRoleName == 'wk-agent-assess' and OperationId in ('49ada7ba8ac199546cced1d2db717409','27354aaa19b4cd3c6f86e43d2dd39732') | summarize total=count(), failed=countif(Success == false), failed429=countif(Success == false and tostring(ResultCode)=='429'), first429=minif(TimeGenerated, tostring(ResultCode)=='429') by OperationId, Target",
+        "AppTraces | where TimeGenerated between (datetime(2026-12-27T14:55:00Z) .. datetime(2026-12-28T14:55:00Z)) | where Message == 'journey.step' and tostring(Properties.application_id) in ('load-20261228143553-25','load-20261228143553-44') and tostring(Properties.step) == 'assess' | project TimeGenerated, application_id=tostring(Properties.application_id), outcome=tostring(Properties.outcome), run_id=tostring(Properties.run_id) | order by TimeGenerated asc"
+      ],
+      "subagents": [
+        "Audit daily health conclusions",
+        "Validate daily health findings"
+      ],
+      "files_read": [
+        "memory: logs.md",
+        "memory: overview.md",
+        "memory: debugging.md"
+      ],
+      "investigation_records": [],
+      "progress_notes": [
+        "지난 24시간(12월 27일 14:55~28일 14:55 UTC)의 경보 이력과 실제 텔레메트리를 대조해 요약하겠습니다. 조회만 수행하고 리소스는 변경하지 않겠습니다.",
+        "설정상 여섯 경보가 모두 활성화되어 있으며, Service Bus 경보는 예약 쿼리가 아닌 메트릭 경보입니다. 현재 큐의 DLQ는 모두 0이지만, 과거 24시간의 경보 발화나 일시적 적재 여부는 별도로 확인하겠습니다.",
+        "경보 이력에서 지정된 여섯 항목 중 세 건이 발화했습니다: Service Bus DLQ, 게이트웨이 429, 에이전트 단계 실패입니다. 특히 14:41 UTC 이후 429가 집중되어 있어, 이것이 워커 의존성 실패와 단계 실패를 설명하는지 확인 중입니다.",
+        "예외 354건 중 351건은 APIM의 `OpenAITokenLimitExceeded`이며, 429 응답 351건과 시간대가 일치합니다. 워커 의존성 실패는 676건이지만 워커 자체 예외는 0건으로 집계되어, 두 지표를 구분해 보고하겠습니다. DLQ는 전체가 0이 아니라 `flow.updated/early-warning` 구독에 1건 남아 있습니다.",
+        "추가 대조 결과, 두 `assess` 실패 중 한 건은 같은 작업에서 AI 의존성 429가 확인되고 이후 성공 기록도 있습니다. 다른 한 건은 같은 작업의 429가 확인되지 않았으므로 동일 원인으로 단정하지 않겠습니다. 403 경보와 DLQ 1건은 별도 확인이 필요합니다."
+      ],
+      "final_summary": "**지난 24시간(12월 27일 14:55~28일 14:55 UTC) rg-amalend 상태:** 지정된 경보 6개 중 3개가 발화했습니다. 리소스 변경 없이 조회했습니다.\n\n| 발화 경보 | 확인된 신호 |\n|---|---|\n| `alert-sb-deadletter` | 13:41 UTC 발화. 큐 DLQ는 모두 0건이지만, `flow.updated/early-warning` 구독 DLQ에 **1건**이 남아 있습니다. 메시지의 사유는 확인되지 않았습니다. |\n| `alert-gateway-throttle` | 14:51 UTC 발화. APIM 요청 **3,096건 중 351건이 429(11.34%)**였습니다. APIM의 `OpenAITokenLimitExceeded` 예외도 351건으로, 토큰 한도 초과가 확인됩니다. |\n| `alert-agent-step-failure` | 14:53 UTC 발화. 최근 1시간 에이전트 단계 **98건 중 `assess` 실패 2건(2.04%)**입니다. 한 작업에는 AI 의존성 429가 있었고 이후 성공 기록이 있습니다. 다른 실패의 원인은 아직 확인되지 않았습니다. |\n\n`alert-policy-circuit-open`, `alert-rules-integrity`, `alert-runtime-exceptions`의 발화는 조회된 이력에 없었습니다.\n\n**App Insights 예외 상위 유형:** 총 354건이며, 확인된 유형은 3개뿐입니다: `OpenAITokenLimitExceeded` **351건**, `ClientConnectionFailure` **2건**, `httpx.ReadTimeout` **1건**. `wk-*`·`job-wake` 런타임 예외는 **0건**이고, 해당 역할의 의존성 `Success=false`는 **676건 / 55,857건**입니다. 의존성 실패 수를 런타임 예외 수나 사용자 영향 건수로 해석해서는 안 됩니다.\n\n**조치 필요:** DLQ 1건의 dead-letter 사유를 읽기 전용으로 확인하고, AI 토큰 한도·부하와 아직 성공이 확인되지 않은 `assess` 작업을 점검해야 합니다. 지정된 여섯 경보 외에 **`alert-worker-data-403`도 13:59 UTC에 발화**했으며, Cosmos DB `Update` 403 기록 29건이 확인되어 해당 워커의 쓰기 권한을 별도로 조사해야 합니다."
+    },
+    {
+      "thread_id": "c3d755fc-5994-47f9-ad34-1629c192155a",
+      "title": "[Sev2] alert-worker-data-403",
+      "created": "2026-12-28T14:54:17.3105813Z",
+      "modified": "2026-12-28T14:56:44.6342429Z",
+      "agent_mode": "Review",
+      "incident": {
+        "incidentId": "4954f0dd-da3b-db4c-3023-6ebd52b40029",
+        "status": "acknowledged"
+      },
+      "alert": {
+        "alertId": "4954f0dd-da3b-db4c-3023-6ebd52b40029",
+        "alertRule": "alert-worker-data-403",
+        "severity": "Sev2",
+        "monitorCondition": "Fired",
+        "monitoredResource": "log-amalend"
+      },
+      "messages": 18,
+      "az_cli": [
+        "az monitor scheduled-query show -g rg-amalend -n alert-worker-data-403 --subscription <subscription-id>",
+        "az monitor activity-log list --resource-group rg-amalend --start-time 2026-12-28T12:30:00Z --end-time 2026-12-28T14:30:00Z --subscription <subscription-id> --query \"[?contains(operationName.value, 'write') || contains(operationName.value, 'deploy')].{time:eventTimestamp,operation:operationName.value,status:status.value,resource:resourceId,caller:caller,correlation:correlationId}\" -o json",
+        "az monitor metrics list --resource /subscriptions/<subscription-id>/resourceGroups/rg-amalend/providers/Microsoft.ServiceBus/namespaces/sb-amalend --metric DeadletteredMessages --start-time 2026-12-28T13:30:00Z --end-time 2026-12-28T14:15:00Z --subscription <subscription-id> -o json"
+      ],
+      "kql": [],
+      "subagents": [],
+      "files_read": [
+        "memory: deployment.md",
+        "memory: debugging.md",
+        "memory: logs.md"
+      ],
+      "investigation_records": [],
+      "progress_notes": [
+        "Alert received ✅\n\nInitiating investigation to assess the situation and identify potential causes 🛠️",
+        "알림 규칙과 발생 시간대의 로그를 먼저 확인한 뒤, 워커의 403 오류가 실제 권한 문제인지 배포 변경과 함께 대조하겠습니다. 리소스는 변경하지 않겠습니다."
+      ],
+      "final_summary": "규칙은 15분 창에서 관리 ID별 데이터 서비스 403을 집계합니다. 다만 규칙 수정 시각이 발화 이후인 14:20 UTC로 표시되어, 실제 발화 원인은 당시 로그와 변경 이력을 분리해 확인하겠습니다."
+    },
+    {
+      "thread_id": "c92bf293-32d6-47a1-a411-3c8081122ad9",
+      "title": "[Sev2] alert-sb-deadletter",
+      "created": "2026-12-28T14:54:19.4983535Z",
+      "modified": "2026-12-28T15:03:50.9600654Z",
+      "agent_mode": "Review",
+      "incident": {
+        "incidentId": "8b1b57ed-ae86-4c46-9f0a-dead6b52f000",
+        "status": "acknowledged"
+      },
+      "alert": {
+        "alertId": "8b1b57ed-ae86-4c46-9f0a-dead6b52f000",
+        "alertRule": "alert-sb-deadletter",
+        "severity": "Sev2",
+        "monitorCondition": "Fired",
+        "monitoredResource": "sb-gaz7yh2zic7zc"
+      },
+      "messages": 72,
+      "az_cli": [
+        "az monitor metrics alert show -g rg-amalend -n alert-sb-deadletter --subscription <subscription-id> -o json",
+        "az servicebus queue list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --subscription <subscription-id> --query '[].{name:name,deadLetterMessageCount:countDetails.deadLetterMessageCount,activeMessageCount:countDetails.activeMessageCount,scheduledMessageCount:countDetails.scheduledMessageCount,status:status,updatedAt:updatedAt}' -o json",
+        "az servicebus topic list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --subscription <subscription-id> --query '[].{name:name,status:status,subscriptionCount:subscriptionCount}' -o json",
+        "az monitor metrics list-definitions --resource /subscriptions/<subscription-id>/resourceGroups/rg-amalend/providers/Microsoft.ServiceBus/namespaces/sb-gaz7yh2zic7zc --subscription <subscription-id> --query '[?name.value==`DeadletteredMessages`].{name:name.value,dimensions:dimensions,aggregations:supportedAggregationTypes,namespace:namespace}' -o json",
+        "az monitor metrics list --resource /subscriptions/<subscription-id>/resourceGroups/rg-amalend/providers/Microsoft.ServiceBus/namespaces/sb-gaz7yh2zic7zc --subscription <subscription-id> --metric DeadletteredMessages --start-time 2026-12-28T13:15:00Z --end-time 2026-12-28T14:50:00Z --interval PT5M --aggregation Maximum --query 'value[0].timeseries[0].data[?maximum>`0`].[timeStamp,maximum]' -o json",
+        "az servicebus topic subscription list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name flow.updated --subscription <subscription-id> --query '[].{name:name,deadLetterMessageCount:countDetails.deadLetterMessageCount,activeMessageCount:countDetails.activeMessageCount,maxDeliveryCount:maxDeliveryCount,deadLetteringOnMessageExpiration:deadLetteringOnMessageExpiration,status:status}' -o json",
+        "az servicebus topic subscription list -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name repayment.updated --subscription <subscription-id> --query '[].{name:name,deadLetterMessageCount:countDetails.deadLetterMessageCount,activeMessageCount:countDetails.activeMessageCount,maxDeliveryCount:maxDeliveryCount,deadLetteringOnMessageExpiration:deadLetteringOnMessageExpiration,status:status}' -o json",
+        "az monitor metrics list --resource /subscriptions/<subscription-id>/resourceGroups/rg-amalend/providers/Microsoft.ServiceBus/namespaces/sb-gaz7yh2zic7zc --subscription <subscription-id> --metric DeadletteredMessages --start-time 2026-12-28T13:20:00Z --end-time 2026-12-28T14:55:00Z --interval PT5M --aggregation Maximum --filter \"EntityName eq '*'\" --query 'value[0].timeseries[].{entity:metadatavalues[0].value,positiveData:data[?maximum>`0`].[timeStamp,maximum]}' -o json",
+        "az servicebus topic subscription show -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name flow.updated -n early-warning --subscription <subscription-id> --query '{name:name,countDetails:countDetails,createdAt:createdAt,updatedAt:updatedAt,defaultMessageTimeToLive:defaultMessageTimeToLive,deadLetteringOnMessageExpiration:deadLetteringOnMessageExpiration,maxDeliveryCount:maxDeliveryCount,forwardTo:forwardTo,status:status}' -o json",
+        "az containerapp list -g rg-amalend --subscription <subscription-id> --query '[?contains(name, `wk-`)].{name:name,latestRevision:properties.latestRevisionName,readyRevision:properties.latestReadyRevisionName,runningStatus:properties.runningStatus,provisioningState:properties.provisioningState,createdAt:systemData.createdAt,lastModifiedAt:systemData.lastModifiedAt}' -o json",
+        "az monitor metrics list --resource /subscriptions/<subscription-id>/resourceGroups/rg-amalend/providers/Microsoft.ServiceBus/namespaces/sb-gaz7yh2zic7zc --subscription <subscription-id> --metric DeadletteredMessages --start-time 2026-12-28T13:00:00Z --end-time 2026-12-28T13:50:00Z --interval PT1M --aggregation Maximum --filter \"EntityName eq 'flow.updated'\" --query 'value[0].timeseries[0].data[?maximum>`0`].[timeStamp,maximum]' -o json",
+        "az servicebus topic show -g rg-amalend --namespace-name sb-gaz7yh2zic7zc -n flow.updated --subscription <subscription-id> --query '{status:status,createdAt:createdAt,updatedAt:updatedAt,defaultMessageTimeToLive:defaultMessageTimeToLive}' -o json",
+        "az containerapp revision list -g rg-amalend -n wk-monitoring --subscription <subscription-id> --query '[].{name:name,createdTime:properties.createdTime,active:properties.active,replicas:properties.replicas,healthState:properties.healthState,provisioningState:properties.provisioningState,image:properties.template.containers[0].image}' -o json",
+        "az servicebus topic subscription show --resource-group rg-amalend --namespace-name sb-amalend --topic-name flow.updated --name early-warning --subscription <subscription-id>",
+        "az servicebus namespace list -g rg-amalend --subscription <subscription-id> --query '[].{name:name,id:id}' -o json",
+        "az servicebus topic subscription show -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name flow.updated --name early-warning --subscription <subscription-id> --query '{status:status,createdAt:createdAt,updatedAt:updatedAt,defaultMessageTimeToLive:defaultMessageTimeToLive,maxDeliveryCount:maxDeliveryCount,deadLetteringOnMessageExpiration:deadLetteringOnMessageExpiration,count:countDetails,lockDuration:lockDuration,requiresSession:requiresSession}'",
+        "az monitor activity-log list --resource-group rg-amalend --subscription <subscription-id> --start-time 2026-12-28T13:00:00Z --end-time 2026-12-28T14:45:00Z --query \"[?contains(resourceId, 'sb-gaz7yh2zic7zc')].{time:eventTimestamp,operation:operationName.value,status:status.value,substatus:subStatus.value,resource:resourceId,correlation:correlationId}\" -o json",
+        "az servicebus topic show -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --name flow.updated --subscription <subscription-id> --query '{status:status,createdAt:createdAt,updatedAt:updatedAt,defaultMessageTimeToLive:defaultMessageTimeToLive,count:countDetails}'",
+        "az monitor activity-log list --resource-group rg-amalend --subscription <subscription-id> --start-time 2026-12-28T12:55:00Z --end-time 2026-12-28T14:35:00Z --max-events 1000 --query \"[?contains(to_string(resourceId), 'flow.updated')].{time:eventTimestamp,operation:operationName.value,status:status.value,substatus:subStatus.value,resource:resourceId,correlation:correlationId,caller:caller}\" -o json",
+        "az monitor activity-log list --resource-group rg-amalend --subscription <subscription-id> --start-time 2026-12-28T13:00:00Z --end-time 2026-12-28T13:45:00Z --max-events 1000 --query \"[?contains(operationName.value, 'ServiceBus')].{time:eventTimestamp,operation:operationName.value,status:status.value,resource:resourceId,substatus:subStatus.value,correlation:correlationId}\" -o json",
+        "az monitor activity-log list --correlation-id <guid> --subscription <subscription-id> --query '[].{time:eventTimestamp,operation:operationName.value,status:status.value,caller:caller,claims:claims,properties:properties}' -o json",
+        "az servicebus topic subscription show -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name flow.updated --name early-warning --subscription <subscription-id> --query '{status:status,forwardDeadLetteredMessagesTo:forwardDeadLetteredMessagesTo,autoDeleteOnIdle:autoDeleteOnIdle,deadLetteringOnFilterEvaluationExceptions:deadLetteringOnFilterEvaluationExceptions,count:countDetails}'",
+        "az monitor activity-log list --correlation-id <guid> --subscription <subscription-id> --query '[].{time:eventTimestamp,status:status.value,properties:properties}' -o json",
+        "az monitor activity-log list --correlation-id <guid> --subscription <subscription-id> --query '[].{time:eventTimestamp,status:status.value,properties:properties}' -o json",
+        "az monitor activity-log list --correlation-id <guid> --subscription <subscription-id> --query '[].{time:eventTimestamp,status:status.value,properties:properties}' -o json",
+        "az monitor activity-log list --correlation-id <guid> --subscription <subscription-id> --query '[].{time:eventTimestamp,status:status.value,properties:properties}' -o json",
+        "az servicebus topic subscription show -g rg-amalend --namespace-name sb-gaz7yh2zic7zc --topic-name flow.updated -n early-warning --subscription <subscription-id> --query '{deadLetterMessageCount:countDetails.deadLetterMessageCount,activeMessageCount:countDetails.activeMessageCount,defaultMessageTimeToLive:defaultMessageTimeToLive,deadLetteringOnMessageExpiration:deadLetteringOnMessageExpiration,deadLetteringOnFilterEvaluationExceptions:deadLetteringOnFilterEvaluationExceptions,maxDeliveryCount:maxDeliveryCount,status:status}' -o json"
+      ],
+      "kql": [],
+      "subagents": [
+        "Trace early-warning handler",
+        "Challenge DLQ root cause"
+      ],
+      "files_read": [
+        "memory: debugging.md",
+        "memory: logs.md",
+        "memory: deployment.md",
+        "code: ms-ama-04/infra/modules/servicebus.bicep",
+        "code: ms-ama-04/docs/adr/ADR-014-servicebus-aca-runtime.md",
+        "code: ms-ama-04/src/runtime/worker.py",
+        "code: ms-ama-04/infra/modules/servicebus.bicep",
+        "tmp/ThreadFiles/c92bf293-32d6-47a1-a411-3c8081122ad9/investigation-records/8b1b57ed-ae86-4c46-9f0a-dead6b52f000.json"
+      ],
+      "investigation_records": [
+        {
+          "recordId": "8b1b57ed-ae86-4c46-9f0a-dead6b52f000",
+          "recordVersion": 1,
+          "action": "Create",
+          "impactStatus": "not_assessed",
+          "rootCauseStatus": "unknown",
+          "findingsCount": 0,
+          "gapsCount": 0,
+          "timelineCount": 1,
+          "savedAt": "2026-12-28T14:55:32.7817081+00:00"
+        },
+        {
+          "recordId": "8b1b57ed-ae86-4c46-9f0a-dead6b52f000",
+          "recordVersion": 2,
+          "action": "Update",
+          "impactStatus": "ongoing",
+          "rootCauseStatus": "suspected",
+          "findingsCount": 4,
+          "gapsCount": 1,
+          "timelineCount": 8,
+          "savedAt": "2026-12-28T15:03:39.1731778+00:00"
+        }
+      ],
+      "progress_notes": [
+        "Alert received ✅\n\nInitiating investigation to assess the situation and identify potential causes 🛠️",
+        "Service Bus DLQ 경보의 조건과 큐별 적체를 확인하고, 같은 시간대의 애플리케이션 오류 및 배포 변경을 대조하겠습니다. 리소스 변경 없이 조사하겠습니다.",
+        "경보는 KQL 로그 경보가 아니라 Service Bus 메트릭 경보입니다. 따라서 실제 임계값과 집계 기간을 읽고 큐별 DLQ 수를 먼저 대조하겠습니다.",
+        "현재 조회한 9개 큐의 DLQ 수는 모두 0입니다. 경보 이후 14:17–14:31 UTC에 광범위한 재배포가 있었으므로, 토픽 구독의 DLQ와 경보 당시 메트릭을 확인해 재배포 전후를 구분하겠습니다.",
+        "13:35–14:45 UTC 구간에서 DLQ 메트릭 최대값이 계속 1이었지만, 현재 큐 DLQ는 0입니다. 엔터티별 메트릭과 구독 상태를 확인하고, 로그 조회 오류는 더 작은 쿼리로 범위를 좁혀 재확인하겠습니다.",
+        "적체된 메시지는 큐가 아니라 `flow.updated/early-warning` 구독 DLQ의 1건으로 확인됐습니다. 원인을 좁히기 위해 해당 구독 설정·처리 코드와 경보 전후 런타임 오류를 대조하겠습니다.",
+        "문제 메시지는 14:20 UTC 재배포 이전인 13:35 UTC 무렵부터 계측됐고, 재배포 뒤에도 구독 DLQ에 남아 있습니다. 재배포는 최초 발생 원인으로 보기 어렵고, `wk-monitoring`의 당시 수신·실패 흔적이 핵심입니다.",
+        "`wk-monitoring`의 이전 리비전에서 `flow.updated` 수신이 `MessagingEntityDisabledError`로 반복 실패한 기록이 나왔습니다. 다만 이것만으로 DLQ 1건의 사유를 확정할 수 없어, 메시지 처리 실패·명시적 데드레터 기록이 있는지 별도로 확인하겠습니다.",
+        "경보 전 20분 동안 `wk-monitoring` 로그 84건 중 58건이 엔터티 비활성화 수신 오류였고, 같은 구간에 메시지 처리 실패 로그는 확인되지 않았습니다. 장애와 DLQ 발생 시점은 가깝지만 직접적인 DLQ 사유는 아직 확인되지 않아, 다른 가능성도 검증하겠습니다.",
+        "추가 검증에서 경보 전에 구독이 `ReceiveDisabled`이고 TTL이 20초였다는 변경 이력이 확인됐습니다. TTL 만료가 유력한 대안이지만, 실제 DLQ 사유를 읽지 못한 상태이므로 변경 시각과 상태를 재확인한 뒤 결론을 정리하겠습니다.",
+        "확인된 사실은 `early-warning` DLQ 1건, 경보 직전의 수신 비활성화·20초 TTL 설정, 반복된 수신 오류입니다. 재배포 뒤 설정은 정상으로 돌아왔지만 메시지 1건은 남아 있어, 원인은 **TTL 만료 의심·직접 사유 미확정**으로 기록하겠습니다."
+      ],
+      "final_summary": "**`flow.updated/early-warning` 구독의 DLQ에 1건이 남아 있습니다.** 다른 구독과 9개 큐의 DLQ는 0건입니다. 2026년 12월 28일 13:41:17 UTC에 발생한 Sev2 경보는 KQL이 아닌 `DeadletteredMessages` 메트릭의 **5분 최대값 > 0** 조건으로 발화했습니다.\n\n**원인 판단: TTL 만료 의심, 미확정.** 13:22:11 UTC의 성공한 설정 변경에는 구독 `ReceiveDisabled`와 TTL `PT20S`가 확인됐습니다. `wk-monitoring` 로그를 집계한 아래 질의는 13:25–13:45 UTC **84행 중 수신 비활성화 오류 58행**을 반환했습니다. `flow.updated` DLQ 메트릭은 13:39 UTC의 1분 구간부터 1을 표시합니다. 다만 그 구간은 메시지가 DLQ로 이동한 정확한 시각이 아니며, 메시지의 `DeadLetterReason`을 확인하지 못해 만료를 단정할 수 없습니다.\n\n```kusto\nContainerAppConsoleLogs_CL\n| where TimeGenerated between (datetime(2026-12-28T13:25:00Z)..datetime(2026-12-28T13:45:00Z))\n| where ContainerAppName_s == 'wk-monitoring'\n| summarize rows=count(),\n            disabled=countif(Log_s contains 'MessagingEntityDisabledError'),\n            invalid=countif(Log_s contains '잘못된 메시지'),\n            abandoned=countif(Log_s contains '메시지 처리 실패'),\n            settle=countif(Log_s contains '메시지 정산 실패')\n```\n\n결과는 `rows=84, disabled=58, invalid=0, abandoned=0, settle=0`입니다. 같은 경보 전후 창에서 조회된 APIM 요청은 200 응답 11건·실패 0건이었습니다. 14:20 UTC의 재배포는 첫 DLQ 계측보다 늦으므로 **최초 발생 원인은 아닙니다**.\n\n**다음 조치:** 운영 담당자가 사설 네트워크에서 해당 DLQ 메시지 1건을 *읽기 전용으로 peek*하여 `DeadLetterReason`, 만료 시각, 전달 횟수, `MessageId`를 확인해야 합니다. 그전에는 재발행하거나 삭제하지 마십시오. 조사 중 리소스나 메시지는 변경하지 않았습니다."
+    }
+  ]
+}
