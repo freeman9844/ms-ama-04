@@ -1,4 +1,4 @@
-"""분석 모델 후보 비교 판정. 평가 요약(summary.json)을 기준선(job-eval-vt80bia)과 비교해 교체 후보를 고른다."""
+"""분석 모델 후보 비교 판정. 평가 요약(summary.json)을 기준선 실행(BASELINE_RUN)과 비교해 교체 후보를 고른다."""
 from __future__ import annotations
 
 import json
@@ -20,8 +20,12 @@ class Baseline:
     analyst_p95_ms: int  # 분석가 에이전트 호출만의 p95
 
 
-BASELINE = Baseline(model="gpt-5.6-sol", review_pass_rate_all=0.9412, counterfactual=0.75,
-                    cost_per_case_usd=0.134976, analyst_p95_ms=25747)
+# 2026-12-28 D 묶음 재측정(job-eval-e7rglss, gpt-5.6-sol)으로 옮겼다. 주입 케이스 입력이 바뀌어
+# 이전 실행과 같은 조건이 아니기 때문이다. 이전 기준선 job-eval-vt80bia: 검토 통과율(전체) 0.9412,
+# 반사실 0.75, 건당 $0.134976, 분석가 p95 25,747ms(옛 정의인 모델 전체 p95로는 27,187ms).
+BASELINE_RUN = "job-eval-e7rglss"
+BASELINE = Baseline(model="gpt-5.6-sol", review_pass_rate_all=0.8824, counterfactual=0.8333,
+                    cost_per_case_usd=0.328892, analyst_p95_ms=42532)
 PREVIEW = frozenset({"MAI-Thinking-1"})
 COST_CAP_RATIO = 2.0
 P95_CAP_RATIO = 1.5
@@ -127,7 +131,7 @@ def write_report(verdicts: list[Verdict], selected: Verdict | None, out_dir: Pat
     lines = [
         "# 분석 모델 후보 비교", "",
         f"기준선: {BASELINE.model} — 검토 통과율(전체) {BASELINE.review_pass_rate_all}, 반사실 {BASELINE.counterfactual}, "
-        f"건당 ${BASELINE.cost_per_case_usd}, 분석가 p95 {BASELINE.analyst_p95_ms}ms (job-eval-vt80bia)", "",
+        f"건당 ${BASELINE.cost_per_case_usd}, 분석가 p95 {BASELINE.analyst_p95_ms}ms ({BASELINE_RUN})", "",
         f"선택: {choice}", "",
         "| 실행 | 자리 | 모델 | 판정 | 검토 통과율(전체) | 분석가 p95(ms) | 건당 비용(USD) | 사유 |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
