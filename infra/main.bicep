@@ -264,3 +264,5 @@ output CONSOLE_URL string = resources.outputs.CONSOLE_URL
 output CONSOLE_CLIENT_ID string = resources.outputs.CONSOLE_CLIENT_ID
 output APPGW_NAME string = resources.outputs.APPGW_NAME
 output APPGW_FQDN string = resources.outputs.APPGW_FQDN
+output FIREWALL_NAME string = resources.outputs.FIREWALL_NAME
+output EGRESS_MODE string = resources.outputs.EGRESS_MODE
