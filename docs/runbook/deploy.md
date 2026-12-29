@@ -143,8 +143,10 @@ python -m ops smoke                      # 배포 뒤 확인
 |---|---|---|---|---|
 | `off` | 템플릿에 없음 | 없음 | - | 방화벽을 두지 않는 환경 |
 | `standby`(기본) | 있음 | 붙이지 않음 | `Allow` | 첫 배포, 즉시 롤백 지점 |
-| `audit` | 있음 | 붙임 | `Allow` | 관찰(목록 밖 호출을 `rcg-catchall` 행으로 기록) |
-| `enforced` | 있음 | 붙임 | `Deny` | 차단 |
+| `audit` | 있음 | 붙임 | `Allow` | 관찰(목록 밖 호출을 `rcg-catchall` 행으로 기록). **데모 환경 유지 모드** |
+| `enforced` | 있음 | 붙임 | `Deny` | 차단. 운영 전 별도 요청으로만 전환 |
+
+데모 환경 `rg-amalend`는 2026-12-29부터 `audit`로 유지합니다. 목록 밖 송신은 막지 않고 `rcg-catchall` 행과 Sev3 경보로만 남깁니다. `enforced`는 데모 기간에 올리지 않고, 운영 전에 별도 요청을 받으면 아래 [enforced 전환](#enforced-전환운영-전-별도-요청) 절차로 올립니다.
 
 ### 단계 올리기
 
@@ -157,15 +159,30 @@ azd env set EGRESS_MODE audit; azd provision --no-prompt     # 경로 연결, �
 python -m ops smoke                                          # "방화벽 확인: azfw-<env> 192.168.8.4 (audit)"
 python -m ops egress probe                                   # 허용·차단 탐침과 방화벽 로그 대조
 python -m ops egress review --hours 24                       # 목록 밖 흐름 검토(밤을 한 번 넘긴 뒤)
-azd env set EGRESS_MODE enforced; azd provision --no-prompt  # 차단
-python -m ops egress probe
 ```
 
+데모 환경은 여기서 멈춥니다(`audit` 유지).
+
 - `ops egress probe`는 `job-ops`를 `OPS_TASK=egress-probe`로 돌려 `cae-int` 안에서 허용(Entra OIDC 문서)과 차단(`https://example.com/`, `http://example.com/`, `1.1.1.1:53` TCP) 탐침을 실행하고, 같은 시간대 `snet-apps-int` 원본의 `AZFWApplicationRule`·`AZFWNetworkRule` 행과 대조합니다. 레플리카가 보는 자기 IP(`169.254.x`)는 방화벽이 기록하는 노드 IP와 달라 보고용으로만 남깁니다. HTTPS 인증서 검증 실패는 서버 응답을 받은 것이라 도달로 셉니다. 차단은 탐침 결과와 방화벽 행이 둘 다 맞아야 통과로 봅니다(`audit`: 닿음 + `rcg-catchall` Allow, `enforced`: 못 닿음 + Deny). 실패하면 종료 코드 2이고 결과는 `ops/reports/egress-probe-<UTC>/probe.json`에 남습니다. 방화벽 로그는 수 분 늦게 들어와 조회를 몇 번 반복합니다.
-- `ops egress review`는 catch-all·Deny 행을 원본 서브넷(`snet-apps-int`·`snet-agents`)·목적지·포트·동작별로 모아 `ops/reports/egress-review-<UTC>/review.json`에 남깁니다(`--hours` 1\~720). `enforced`로 올리기 전에 정당한 호출이 남아 있지 않은지 이것으로 봅니다. 정당한 호출이면 허용 목록 PR을 먼저 냅니다.
+- `ops egress review`는 catch-all·Deny 행을 원본 서브넷(`snet-apps-int`·`snet-agents`)·목적지·포트·동작별로 모아 `ops/reports/egress-review-<UTC>/review.json`에 남깁니다(`--hours` 1\~720). `audit` 동안 정당한 호출이 목록 밖에 남아 있지 않은지 이것으로 봅니다. 정당한 호출이면 허용 목록 PR을 냅니다(2026-12-29 `aca-monitoring` 규칙이 이렇게 들어갔습니다).
 - `snet-agents`에서는 우리 코드를 실행할 수 없어 차단 탐침이 없습니다. 에이전트 실행 성공과 그 서브넷 원본의 `review` 결과로 대신 확인합니다.
-- `enforced` 뒤에는 회귀 관문을 봅니다: `ops smoke`, 합성 신청 1건 결정까지, 콘솔 로그인·신청 상세·`/system`(ARM·Log Analytics 조회), `job-wake` 1회, `job-rules` 상태 조회 1회, Sandbox 생성 1회. 24시간 동안 `alert-egress-denied` 발화를 검토합니다.
 - 경보: `alert-egress-denied`(catch-all·Deny 행 1건 이상, 15분 창, `enforced`는 Sev2·그 밖 Sev3)와 `alert-egress-firewall-health`(`FirewallHealth`, Sev1).
+
+### enforced 전환(운영 전 별도 요청)
+
+데모 기간에는 실행하지 않습니다. 운영 전환(실데이터 투입) 전에 별도 요청을 받으면 이 순서로 올립니다([운영 전환 체크리스트](../limitations.md#운영-전환-체크리스트)).
+
+- 사전 확인: `ops egress review --hours 24` 이상에서 정당한 호출이 `rcg-catchall`에 남지 않아야 합니다. 남았으면 허용 목록 PR을 먼저 병합하고 `audit`에서 다시 봅니다.
+- 전환과 탐침:
+
+```powershell
+azd env set EGRESS_MODE enforced; azd provision --no-prompt  # 차단
+python -m ops smoke                                          # "방화벽 확인: azfw-<env> 192.168.8.4 (enforced)"
+python -m ops egress probe                                   # 허용은 닿음 + rcg-allow, 차단 3개는 못 닿음 + Deny
+```
+
+- 회귀 관문: `ops smoke`, 합성 신청 1건 결정까지, 콘솔 로그인·신청 상세·`/system`(ARM·Log Analytics 조회), `job-wake` 1회, `job-rules` 상태 조회 1회, Sandbox 생성 1회. 24시간 동안 `alert-egress-denied`(`enforced`에서는 Sev2라 SRE Agent 자동 조사 대상) 발화를 검토합니다.
+- 하나라도 실패하면 아래 되돌리기의 `audit`로 돌아갑니다.
 
 ### 되돌리기
 

@@ -1,7 +1,7 @@
 # ADR-016: 에이전트 송신(egress) 통제 — Azure Firewall Basic 허용 목록
 
 ## 상태
-채택(2026-12-29). 코드·인프라·테스트는 반영했다. 라이브 `rg-amalend` 전환(`standby` → `audit` → `enforced`)과 탐침 증거는 [배포 런북](../runbook/deploy.md#송신-통제egress_mode)의 절차로 하고 [배포 기록](../runbook/deploy-history.md)·[증거](../evidence.md) A3에 남긴다.
+채택(2026-12-29). 코드·인프라·테스트를 반영했고, 라이브 `rg-amalend`는 2026-12-29에 `standby` → `audit`로 전환해 허용·차단 탐침을 통과했다([배포 기록](../runbook/deploy-history.md#2026-12-29-에이전트-송신-방화벽-audit-전환pr-202203204-6451b939)·[증거](../evidence.md) A3). **데모 기간에는 `audit`로 유지한다.** 목록 밖 송신은 막지 않고 `rcg-catchall` 행과 Sev3 경보로만 남긴다. `enforced` 전환은 운영 전에 별도 요청을 받아 진행하며, 조건과 절차는 [배포 런북](../runbook/deploy.md#enforced-전환운영-전-별도-요청)과 [운영 전환 체크리스트](../limitations.md#운영-전환-체크리스트)에 있다.
 
 ## 맥락
 - 참고 글 [Control where your hosted agent connects with network egress](https://devblogs.microsoft.com/foundry/egress-controls-hosted-agent/)의 요점은 세 가지다. ① 목적지 판단을 에이전트 코드 밖의 이름 붙은 허용 목록에 둔다. ② Audit로 실제 호출을 관찰한 뒤 Enforce로 바꾼다. ③ 허용 탐침과 일부러 막힐 탐침을 함께 돌리고, 차단은 정책 로그와 목적지 수신 여부로 확인한다(TLS·DNS 실패만으로 차단을 인정하지 않는다).
@@ -36,8 +36,8 @@
   |---|---|---|---|---|
   | `off` | 없음 | 없음 | — | 방화벽 없는 환경 |
   | `standby` | 있음 | 없음 | `Allow` | 첫 배포(방화벽 생성 10분+), 경로 롤백 지점 |
-  | `audit` | 있음 | `rt-egress` | `Allow` | 관찰. 목록 밖 호출이 `rcg-catchall` Allow 행(would-deny)으로 남음 |
-  | `enforced` | 있음 | `rt-egress` | `Deny` | 차단. 목록 밖 호출이 `rcg-catchall` Deny 행으로 남음 |
+  | `audit` | 있음 | `rt-egress` | `Allow` | 관찰. 목록 밖 호출이 `rcg-catchall` Allow 행(would-deny)으로 남음. **데모 환경 유지 모드**(2026-12-29\~) |
+  | `enforced` | 있음 | `rt-egress` | `Deny` | 차단. 목록 밖 호출이 `rcg-catchall` Deny 행으로 남음. 운영 전 별도 요청으로 전환 |
 
   방화벽 서브넷 두 개는 모드와 상관없이 둔다(서브넷이 VNet에 인라인이라 빼면 VNet PUT이 실패). 롤백은 차단 문제면 `audit`, 경로 문제면 `standby`다.
 - **탐지:** `alert-egress-denied`(LAW 예약 쿼리, 15분, `rcg-catchall` 또는 Deny 행 1건 이상, `enforced`는 Sev2·그 밖은 Sev3 — SRE Agent 자동 조사는 Sev0\~2만 받아 Audit 관찰의 예상 발화가 조사를 부르지 않는다)와 `alert-egress-firewall-health`(`FirewallHealth` < 90%, Sev1). 둘 다 `ag-ops`로 보낸다.
@@ -52,11 +52,13 @@
 | C. Hosted Agent 전환 + RAI `egressPolicy` | 글과 같은 방식 | 런타임 재작성과 사설 데이터 접근 재설계가 필요하다. 워커 코드·Agent Service 서브넷 송신은 여전히 남는다 |
 
 ## 결과
-- 두 서브넷의 인터넷 송신이 이름 붙은 허용 목록 7규칙으로 좁혀지고, 목록 밖 호출은 규칙 그룹 이름이 붙은 로그 행과 경보로 드러난다.
+- 두 서브넷의 인터넷 송신이 이름 붙은 허용 목록 8규칙으로 좁혀지고, 목록 밖 호출은 규칙 그룹 이름이 붙은 로그 행과 경보로 드러난다.
+- 데모(`rg-amalend`)는 `audit`라 지금 효과는 탐지까지다. 목록 밖 송신은 실제로 나가고 `rcg-catchall` 행과 Sev3 경보로만 드러난다. 차단은 운영 전 `enforced` 전환 뒤에 생기며, 그때 `ops egress probe`의 차단 기대(못 닿음 + Deny)를 다시 확인한다.
 - 비용: Firewall Basic 시간당 $0.40 + 처리 GB당 $0.07 + 공용 IP 2개 ≈ **월 약 $300**(측정 고정비 대비 약 +28%, [비용 모델](../cost-model.md)). App Gateway처럼 평소에 정지할 수 없다.
 - 남은 위험([한계](../limitations.md#운영-전환-체크리스트)): ARM·Entra는 전역 엔드포인트라 다른 테넌트 리소스로 가는 경로를 FQDN으로 막지 못한다. 같은 서브넷의 앱(워커·콘솔·정책·Mock·Job)을 구분하지 못한다. `snet-agents`에서는 우리 코드를 실행할 수 없어 차단 탐침이 없다(에이전트 실행 성공과 그 서브넷 원본의 방화벽 행으로 확인). Basic에는 TLS 검사·IDPS가 없다. `snet-apim`·`snet-appgw`·`snet-pe`와 Foundry `code_interpreter`는 범위 밖이다.
 
 ## 재검토 조건
+- 운영 전환(실데이터 투입) 전: 별도 요청을 받으면 `ops egress review --hours 24` 이상에서 정당한 호출이 `rcg-catchall`에 남지 않았는지 확인하고 `enforced`로 올린다.
 - Hosted Agent로 전환하면 RAI `egressPolicy`로 에이전트별 허용 목록을 옮긴다.
 - 앱별 허용 목록 구분이 필요해지면 서브넷을 나눈다.
 - TLS 검사·URL 경로 필터링 요건이 생기면 Firewall Premium으로 올린다.

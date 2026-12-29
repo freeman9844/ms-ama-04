@@ -1,0 +1,498 @@
+{
+  "mode": "audit",
+  "firewall": "azfw-amalend 192.168.8.4 (audit)",
+  "job": {
+    "name": "job-ops",
+    "execution": "job-ops-pll614m",
+    "status": "Succeeded",
+    "source_ip": "169.254.6.68",
+    "started": "2026-12-29T06:31:55.524563+00:00",
+    "finished": "2026-12-29T06:31:55.685234+00:00"
+  },
+  "probes": [
+    {
+      "name": "allow-entra",
+      "kind": "https",
+      "target": "https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration",
+      "reached": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "deny-https",
+      "kind": "https",
+      "target": "https://example.com/",
+      "reached": true,
+      "detail": "TLS ������ ���� ����(���� ���� ����) SSLCertVerificationError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)"
+    },
+    {
+      "name": "deny-http",
+      "kind": "http",
+      "target": "http://example.com/",
+      "reached": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "deny-dns-tcp",
+      "kind": "tcp-dns",
+      "target": "1.1.1.1:53",
+      "reached": true,
+      "detail": "DNS reply id matched"
+    }
+  ],
+  "rows": [
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:30:56.751007Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-shared.prod.warm.ingest.monitor.core.windows.net",
+      "Protocol": "HTTPS",
+      "Rule": "aca-monitoring",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:23.024944Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-shared.prod.warm.ingest.monitor.core.windows.net",
+      "Protocol": "HTTPS",
+      "Rule": "aca-monitoring",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:23.025175Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:23.484518Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:23.634449Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:23.767509Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:26.355533Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:44.788224Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:44.927694Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:45.052241Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:45.172814Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-shared.prod.warm.ingest.monitor.core.windows.net",
+      "Protocol": "HTTPS",
+      "Rule": "aca-monitoring",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:46.068873Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-shared.prod.warm.ingest.monitor.core.windows.net",
+      "Protocol": "HTTPS",
+      "Rule": "aca-monitoring",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:46.07203Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral.login.microsoft.com",
+      "Protocol": "HTTPS",
+      "Rule": "entra-identity",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:47.043991Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:48.996497Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:49.17006Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:49.319538Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "login.microsoftonline.com",
+      "Protocol": "HTTPS",
+      "Rule": "entra-identity",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:55.56533Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "example.com",
+      "Protocol": "HTTPS",
+      "Rule": "any-web",
+      "RuleCollectionGroup": "rcg-catchall",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:55.641568Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "80",
+      "Fqdn": "example.com",
+      "Protocol": "HTTP/1.1",
+      "Rule": "any-web",
+      "RuleCollectionGroup": "rcg-catchall",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:55.659867Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "1.1.1.1",
+      "DestinationPort": "53",
+      "Fqdn": "",
+      "Protocol": "TCP",
+      "Rule": "any-non-web-tcp",
+      "RuleCollectionGroup": "rcg-catchall",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:31:55.673357Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:32:08.850601Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:32:08.961296Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral.login.microsoft.com",
+      "Protocol": "HTTPS",
+      "Rule": "entra-identity",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:32:20.652348Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:32:22.681726Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:32:22.759597Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:32:23.619154Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:32:23.765153Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:32:23.886385Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "qos.prod.warm.ingest.monitor.core.windows.net",
+      "Protocol": "HTTPS",
+      "Rule": "aca-monitoring",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:32:24.232045Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-shared.prod.warm.ingest.monitor.core.windows.net",
+      "Protocol": "HTTPS",
+      "Rule": "aca-monitoring",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:32:56.847649Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-shared.prod.warm.ingest.monitor.core.windows.net",
+      "Protocol": "HTTPS",
+      "Rule": "aca-monitoring",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:32:56.848261Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral.login.microsoft.com",
+      "Protocol": "HTTPS",
+      "Rule": "entra-identity",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:33:20.606253Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:33:23.499207Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "koreacentral-0.in.applicationinsights.azure.com",
+      "Protocol": "HTTPS",
+      "Rule": "app-insights",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:33:23.771096Z"
+    },
+    {
+      "Action": "Allow",
+      "DestinationIp": "",
+      "DestinationPort": "443",
+      "Fqdn": "qos.prod.warm.ingest.monitor.core.windows.net",
+      "Protocol": "HTTPS",
+      "Rule": "aca-monitoring",
+      "RuleCollectionGroup": "rcg-allow",
+      "TableName": "PrimaryResult",
+      "TimeGenerated": "2026-12-29T06:33:33.500878Z"
+    }
+  ],
+  "verdict": {
+    "mode": "audit",
+    "passed": true,
+    "checks": [
+      {
+        "name": "allow-entra",
+        "reached": true,
+        "fw_action": "Allow",
+        "fw_group": "rcg-allow",
+        "expected": {
+          "reached": true,
+          "fw_action": "Allow",
+          "fw_group": "rcg-allow"
+        },
+        "ok": true,
+        "reason": ""
+      },
+      {
+        "name": "deny-https",
+        "reached": true,
+        "fw_action": "Allow",
+        "fw_group": "rcg-catchall",
+        "expected": {
+          "reached": true,
+          "fw_action": "Allow",
+          "fw_group": "rcg-catchall"
+        },
+        "ok": true,
+        "reason": ""
+      },
+      {
+        "name": "deny-http",
+        "reached": true,
+        "fw_action": "Allow",
+        "fw_group": "rcg-catchall",
+        "expected": {
+          "reached": true,
+          "fw_action": "Allow",
+          "fw_group": "rcg-catchall"
+        },
+        "ok": true,
+        "reason": ""
+      },
+      {
+        "name": "deny-dns-tcp",
+        "reached": true,
+        "fw_action": "Allow",
+        "fw_group": "rcg-catchall",
+        "expected": {
+          "reached": true,
+          "fw_action": "Allow",
+          "fw_group": "rcg-catchall"
+        },
+        "ok": true,
+        "reason": ""
+      }
+    ]
+  }
+}
