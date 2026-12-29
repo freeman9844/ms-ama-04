@@ -964,7 +964,7 @@ slides:
               - ["Entry", "One App Gateway WAF v2 · Prevention, OWASP DRS 2.1 · operator IP restriction"]
               - ["Apps", "Internal Container Apps · APIM internal mode — no public IP"]
               - ["Data", "Cosmos · Blob · Key Vault public access and key auth off · 11 Private Endpoints"]
-              - ["Names · boundaries", "12 Private DNS zones · NSG on each of 5 subnets"]
+              - ["Names · boundaries", "12 Private DNS zones · NSG on each of 5 workload subnets"]
               - ["Deploy window", "Foundry · ACR opened only during work, then closed again"]
               - ["Egress", "Azure Firewall allow list, 8 rules · demo runs Audit (log·alert); blocking (Enforced) switched on before production"]
           - type: table
@@ -1773,7 +1773,7 @@ slides:
           items: ["Prevention · OWASP DRS 2.1", "Operator IP only (liftable for tests)", "Empty IP → 192.0.2.0/32 only (fail-closed)", "Self-signed cert → public CA in prod (ADR-011)"]
         - type: box
           title: "Data plane: PE only"
-          items: ["Cosmos·Blob·Key Vault: public + local auth off", "11 Private Endpoints for 8 PaaS services", "Private names via 12 Private DNS zones", "One NSG per subnet (5)"]
+          items: ["Cosmos·Blob·Key Vault: public + local auth off", "11 Private Endpoints for 8 PaaS services", "Private names via 12 Private DNS zones", "One NSG per workload subnet (5)"]
         - type: box
           style: warn
           title: "Deploy window (ADR-004)"
@@ -1788,7 +1788,7 @@ slides:
             - ["snet-apps-int", "192.168.4.0/24", "Internal Container Apps: console · 5 Service Bus workers · job-wake · Policy · Mock · Job"]
             - ["snet-appgw", "192.168.7.0/24", "App Gateway WAF v2 — the only public ingress"]
             - ["snet-apim", "192.168.6.0/27", "APIM internal mode (no public IP)"]
-            - ["AzureFirewallSubnet", "192.168.8.0/26", "Egress firewall Basic — demo in Audit, Enforced before production"]
+            - ["AzureFirewall*Subnet", "192.168.8.0/26 · .64/26", "Egress firewall Basic + management (no NSG) — demo in Audit, Enforced before production"]
     value: "Internet ingress is a single WAF; deploy windows open to the operator IP only while the work runs"
     notes: |
       For Q&A, here's the short version. The VNet is 192.168.0.0/16, with 7 subnets (2 for the egress firewall), 5 NSGs, and 12 Private DNS zones, and PaaS services are reachable only through Private Endpoints. There are 11 of them, including the rules store. We removed the old Functions integration subnet and its NSG on 2026-12-20. Internet ingress is a single WAF, and deploy windows open to the operator IP only while the work runs. ACR is the exception: we can't know the build agent's IP, so it's fully public only during builds. The certificate is self-signed, and at production cutover we'll switch to a public CA and a single Entra entry point, per ADR-011. Egress from the agent and app subnets goes through an Azure Firewall Basic allow list; the demo keeps it in Audit, logging only, and Enforced blocking is switched on separately before production, per ADR-016.
@@ -1957,7 +1957,7 @@ slides:
           - ["Service Bus workers + KEDA · job-wake", "5 workers (assess max 4) · 1-min cron Job", "0→N scaling, 0 when idle (ADR-014)", "Application processing stops while Service Bus is paused"]
           - ["Container Apps (internal)", "Console·Policy·Mock·workers·Jobs", "Per-image deploys, VNet Jobs (ADR-008)", "Consolidated into one environment (ADR-006→011)"]
           - ["App Gateway WAF v2", "The only public ingress", "L7 defense pinned in IaC (ADR-011)", "$142.34 billed over 24 days, self-signed cert"]
-          - ["VNet·NSG·PE·Private DNS", "5 subnets · 5 NSGs · 11 PEs · 12 DNS zones", "Public access blocked by default (ADR-004)", "Configuration complexity · PE cost"]
+          - ["VNet·NSG·PE·Private DNS", "7 subnets · 5 NSGs · 11 PEs · 12 DNS zones", "Public access blocked by default (ADR-004)", "Configuration complexity · PE cost"]
           - ["Key Vault", "TLS cert PFX, a few secrets", "Single secret store · RBAC", "Purge protection off (accepted exception)"]
           - ["Managed Identity", "15 user-assigned, one per role", "No credentials, permissions auditable in IaC", "id-keda·id-smoke are the broadest"]
           - ["Container Registry", "5 images + PE", "Private registry, MI AcrPull", "Push only in deploy windows"]

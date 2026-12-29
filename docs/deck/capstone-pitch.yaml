@@ -963,7 +963,7 @@ slides:
               - ["진입", "App Gateway WAF v2 하나 · Prevention, OWASP DRS 2.1 · 운영자 IP 제한"]
               - ["앱", "internal Container Apps · APIM 내부 모드 — 공인 IP 없음"]
               - ["데이터", "Cosmos·Blob·Key Vault 공용 접근·키 인증 끔 · Private Endpoint 11개"]
-              - ["이름·경계", "Private DNS 12개 영역 · 서브넷 5개마다 NSG"]
+              - ["이름·경계", "Private DNS 12개 영역 · 워크로드 서브넷 5개마다 NSG"]
               - ["배포 창", "Foundry·ACR은 작업 동안만 열고 다시 닫음"]
               - ["송신", "Azure Firewall 허용 8규칙 · 데모는 Audit(기록·경보), 차단(Enforced)은 운영 전 전환"]
           - type: table
@@ -1773,7 +1773,7 @@ slides:
           items: ["Prevention · OWASP DRS 2.1", "운영자 IP만 통과(테스트 기간 해제 가능)", "IP 값이 비면 192.0.2.0/32만 → fail-closed", "인증서는 자체 서명 → 운영 전환 때 공인 CA(ADR-011)"]
         - type: box
           title: "데이터 평면: PE 전용"
-          items: ["Cosmos·Blob·Key Vault 공용 접근·로컬 인증 차단", "PaaS 8종에 Private Endpoint 11개", "Private DNS 12개 영역으로 사설 이름 해석", "서브넷마다 NSG(5개)"]
+          items: ["Cosmos·Blob·Key Vault 공용 접근·로컬 인증 차단", "PaaS 8종에 Private Endpoint 11개", "Private DNS 12개 영역으로 사설 이름 해석", "워크로드 서브넷마다 NSG(5개)"]
         - type: box
           style: warn
           title: "배포 창 (ADR-004)"
@@ -1788,7 +1788,7 @@ slides:
             - ["snet-apps-int", "192.168.4.0/24", "internal Container Apps: 콘솔·Service Bus 워커 5·job-wake·Policy·Mock·Job"]
             - ["snet-appgw", "192.168.7.0/24", "App Gateway WAF v2 — 유일한 공용 진입"]
             - ["snet-apim", "192.168.6.0/27", "APIM 내부 모드(공인 IP 없음)"]
-            - ["AzureFirewallSubnet", "192.168.8.0/26", "송신 방화벽 Basic — 데모는 Audit, Enforced는 운영 전 전환"]
+            - ["AzureFirewall*Subnet", "192.168.8.0/26 · .64/26", "송신 방화벽 Basic·관리(NSG 없음) — 데모는 Audit, Enforced는 운영 전 전환"]
     value: "인터넷 진입은 WAF 하나이고, 배포 창은 작업 동안만 운영자 IP에 엽니다"
     notes: |
       질의응답 요지입니다. VNet 192.168.0.0/16에 서브넷 7개(송신 방화벽용 2개 포함)와 NSG 5개, Private DNS 12개를 두고 PaaS는 Private Endpoint로만 닿습니다(11개, 규칙 저장소 포함). 옛 Functions 통합 서브넷과 NSG는 2026-12-20에 뺐습니다. 인터넷 진입은 WAF 하나이고, 배포 창은 작업 동안만 운영자 IP를 엽니다. ACR은 빌드 에이전트 IP를 알 수 없어 빌드 중에만 전체 공개합니다. 인증서는 자체 서명이고 운영 전환 때 공인 CA와 Entra 단일 진입(ADR-011)으로 바꿉니다. 에이전트·앱 서브넷의 송신은 Azure Firewall Basic 허용 목록으로 묶었고, 데모는 Audit로 기록만 하며 Enforced 차단은 운영 전에 별도로 전환합니다(ADR-016).
@@ -1957,7 +1957,7 @@ slides:
           - ["Service Bus 워커 + KEDA · job-wake", "워커 5개(assess 최대 4) · 1분 cron Job", "0→N 확장, 유휴 시 0(ADR-014)", "Service Bus 정지 중 신청 처리 멈춤"]
           - ["Container Apps(internal)", "콘솔·Policy·Mock·워커·Job", "이미지 단위 배포, VNet Job(ADR-008)", "환경 하나로 통합(ADR-006→011)"]
           - ["App Gateway WAF v2", "유일한 공용 진입", "L7 방어를 IaC로 고정(ADR-011)", "24일 청구 $142.34, 자체 서명 인증서"]
-          - ["VNet·NSG·PE·Private DNS", "서브넷 5 · NSG 5 · PE 11 · DNS 12", "평상시 공용 접근 차단(ADR-004)", "구성 복잡도·PE 비용"]
+          - ["VNet·NSG·PE·Private DNS", "서브넷 7 · NSG 5 · PE 11 · DNS 12", "평상시 공용 접근 차단(ADR-004)", "구성 복잡도·PE 비용"]
           - ["Key Vault", "TLS 인증서 PFX, 소수 비밀", "비밀 단일 저장·RBAC", "purge protection 끔(수용한 예외)"]
           - ["Managed Identity", "역할별 사용자 할당 15개", "자격 증명 없음, 권한을 IaC로 감사", "id-keda·id-smoke가 가장 넓음"]
           - ["Container Registry", "이미지 5종 + PE", "사설 레지스트리, MI AcrPull", "배포 창에서만 push"]
