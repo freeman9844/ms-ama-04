@@ -83,13 +83,16 @@ def _tcp_dns(probe: Probe, timeout: float) -> tuple[bool, str]:
 def run_one(probe: Probe, *, timeout: float = 10.0) -> dict:
     try:
         reached, detail = _tcp_dns(probe, timeout) if probe.kind == "tcp-dns" else _http(probe, timeout)
+    except ssl.SSLCertVerificationError as exc:
+        # 서버가 인증서를 보냈다는 것은 목적지에 닿았다는 뜻이다(Basic 방화벽은 TLS를 가로채지 않는다).
+        reached, detail = True, f"TLS 인증서 검증 실패(서버 응답 받음) {type(exc).__name__}: {exc}"
     except Exception as exc:  # noqa: BLE001 - 차단은 대개 연결 끊김·시간 초과로 드러난다.
         reached, detail = False, f"{type(exc).__name__}: {exc}"
     return {"name": probe.name, "kind": probe.kind, "target": probe.target, "reached": reached, "detail": detail}
 
 
 def source_ip(gateway: str = FIREWALL_IP) -> str:
-    """방화벽 로그의 SourceIp와 맞출 이 레플리카의 사설 IP. UDP connect는 패킷을 보내지 않는다."""
+    """이 레플리카가 보는 자기 IP(보고용). ACA에서는 링크 로컬(169.254.x)이라 방화벽 SourceIp와 다르다. UDP connect는 패킷을 보내지 않는다."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.connect((gateway, 9))
         return sock.getsockname()[0]

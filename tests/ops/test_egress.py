@@ -103,26 +103,28 @@ def test_match_row_uses_host_and_port():
     assert match_row(https, [rows[0] | {"Fqdn": "example.com.evil.test"}]) is None
 
 
-def test_firewall_query_filters_source_and_window():
-    q = firewall_query("192.168.4.20", "2026-12-29T01:00:00+00:00", "2026-12-29T01:01:00+00:00")
-    for token in ("AZFWApplicationRule", "AZFWNetworkRule", "SourceIp == '192.168.4.20'",
+def test_firewall_query_filters_probe_subnet_and_window():
+    # ACA 레플리카는 자기 IP를 링크 로컬(169.254.x)로 보지만 방화벽은 노드 IP를 기록한다. 그래서 서브넷 대역으로 맞춘다.
+    q = firewall_query("2026-12-29T01:00:00+00:00", "2026-12-29T01:01:00+00:00")
+    for token in ("AZFWApplicationRule", "AZFWNetworkRule", "ipv4_is_in_range(SourceIp, '192.168.4.0/24')",
                   "datetime(2026-12-29T01:00:00Z) - 1m", "datetime(2026-12-29T01:01:00Z) + 5m",
                   "RuleCollectionGroup"):
         assert token in q, token
+    assert "SourceIp ==" not in q
     # KQL datetime()에는 UTC Z 형식만 넣는다(오프셋·naive 시각도 UTC로 정규화).
-    q2 = firewall_query("192.168.4.20", "2026-12-29T10:00:00+09:00", "2026-12-29T01:01:00")
+    q2 = firewall_query("2026-12-29T10:00:00+09:00", "2026-12-29T01:01:00")
     assert "datetime(2026-12-29T01:00:00Z)" in q2 and "datetime(2026-12-29T01:01:00Z)" in q2
 
 
-@pytest.mark.parametrize("bad", ["192.168.4.20' or 1==1 //", "", "not-an-ip"])
-def test_firewall_query_rejects_non_ip_source(bad):
+@pytest.mark.parametrize("bad", ["192.168.4.0/24' or 1==1 //", "", "not-a-cidr"])
+def test_firewall_query_rejects_non_cidr_subnet(bad):
     with pytest.raises(OpsError):
-        firewall_query(bad, "2026-12-29T01:00:00+00:00", "2026-12-29T01:01:00+00:00")
+        firewall_query("2026-12-29T01:00:00+00:00", "2026-12-29T01:01:00+00:00", subnet=bad)
 
 
 def test_firewall_query_rejects_non_iso_time():
     with pytest.raises(OpsError):
-        firewall_query("192.168.4.20", "2026-12-29T01:00:00') | take 1 //", "2026-12-29T01:01:00+00:00")
+        firewall_query("2026-12-29T01:00:00') | take 1 //", "2026-12-29T01:01:00+00:00")
 
 
 # ── 방화벽 점검(smoke) ─────────────────────────────────────────────────
@@ -240,10 +242,15 @@ def test_run_probe_rejects_inactive_mode(fake_runner):
     assert runner.commands("az") == []
 
 
-def test_run_probe_rejects_result_without_source_ip(tmp_path, probe_runner):
-    runner = probe_runner(ENV, [[ALLOW_ROW]], PAYLOAD | {"source_ip": ""})
-    with pytest.raises(OpsError, match="source_ip"):
-        run_probe(runner, sleep=lambda s: None, out_root=tmp_path)
+def test_run_probe_matches_rows_by_subnet_not_replica_ip(tmp_path, probe_runner):
+    # 라이브(2026-12-29): 레플리카가 본 IP는 169.254.39.120, 방화벽 행의 SourceIp는 노드 IP 192.168.4.232였다.
+    runner = probe_runner(ENV, [[ALLOW_ROW, *deny_rows("Deny")]], PAYLOAD | {"source_ip": "169.254.39.120"})
+    result = run_probe(runner, sleep=lambda s: None, out_root=tmp_path)
+    assert result.result["verdict"]["passed"] is True
+    assert result.result["job"]["source_ip"] == "169.254.39.120"
+    fw_queries = [c[c.index("--analytics-query") + 1] for c in runner.commands("az", "monitor", "log-analytics", "query")
+                  if "AZFW" in c[c.index("--analytics-query") + 1]]
+    assert fw_queries and all("'192.168.4.0/24'" in q and "169.254" not in q for q in fw_queries)
 
 
 # ── 검토 ───────────────────────────────────────────────────────────────
@@ -251,13 +258,13 @@ def test_run_probe_rejects_result_without_source_ip(tmp_path, probe_runner):
 def test_review_groups_by_subnet_and_destination(tmp_path, fake_runner):
     rows = [
         {"SourceIp": "192.168.4.7", "Destination": "pypi.org", "DestinationPort": "443", "Action": "Allow",
-         "count_": "2", "first": "2026-12-29T01:00:00Z", "last": "2026-12-29T02:00:00Z"},
+         "count_": "2", "first_seen": "2026-12-29T01:00:00Z", "last_seen": "2026-12-29T02:00:00Z"},
         {"SourceIp": "192.168.4.9", "Destination": "pypi.org", "DestinationPort": "443", "Action": "Allow",
-         "count_": "3", "first": "2026-12-29T00:30:00Z", "last": "2026-12-29T01:30:00Z"},
+         "count_": "3", "first_seen": "2026-12-29T00:30:00Z", "last_seen": "2026-12-29T01:30:00Z"},
         {"SourceIp": "192.168.0.12", "Destination": "1.1.1.1", "DestinationPort": "53", "Action": "Deny",
-         "count_": "1", "first": "2026-12-29T03:00:00Z", "last": "2026-12-29T03:00:00Z"},
+         "count_": "1", "first_seen": "2026-12-29T03:00:00Z", "last_seen": "2026-12-29T03:00:00Z"},
         {"SourceIp": "10.0.0.5", "Destination": "example.com", "DestinationPort": "80", "Action": "Allow",
-         "count_": "4", "first": "2026-12-29T04:00:00Z", "last": "2026-12-29T04:00:00Z"},
+         "count_": "4", "first_seen": "2026-12-29T04:00:00Z", "last_seen": "2026-12-29T04:00:00Z"},
     ]
     runner = fake_runner(ENV).on("az", "monitor", "log-analytics", "query", results=[json.dumps(rows)])
     result = review(runner, hours=6, out_root=tmp_path)
@@ -274,6 +281,8 @@ def test_review_groups_by_subnet_and_destination(tmp_path, fake_runner):
     [query_call] = runner.commands("az", "monitor", "log-analytics", "query")
     query = query_call[query_call.index("--analytics-query") + 1]
     assert "ago(6h)" in query and "rcg-catchall" in query and "Deny" in query
+    # first·last는 KQL 예약어라 열 이름으로 쓰면 구문 오류다(라이브 SYN0002).
+    assert "first =" not in query and "last =" not in query and "first_seen" in query and "last_seen" in query
     assert query_call[query_call.index("-w") + 1] == "law-1"
     saved = json.loads((result.out_dir / "review.json").read_text(encoding="utf-8"))
     assert saved == body and result.out_dir.name.startswith("egress-review-")

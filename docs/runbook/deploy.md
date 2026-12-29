@@ -161,7 +161,7 @@ azd env set EGRESS_MODE enforced; azd provision --no-prompt  # 차단
 python -m ops egress probe
 ```
 
-- `ops egress probe`는 `job-ops`를 `OPS_TASK=egress-probe`로 돌려 `cae-int` 안에서 허용(Entra OIDC 문서)과 차단(`https://example.com/`, `http://example.com/`, `1.1.1.1:53` TCP) 탐침을 실행하고, 같은 시간대 `AZFWApplicationRule`·`AZFWNetworkRule` 행과 대조합니다. 차단은 탐침 결과와 방화벽 행이 둘 다 맞아야 통과로 봅니다(`audit`: 닿음 + `rcg-catchall` Allow, `enforced`: 못 닿음 + Deny). 실패하면 종료 코드 2이고 결과는 `ops/reports/egress-probe-<UTC>/probe.json`에 남습니다. 방화벽 로그는 수 분 늦게 들어와 조회를 몇 번 반복합니다.
+- `ops egress probe`는 `job-ops`를 `OPS_TASK=egress-probe`로 돌려 `cae-int` 안에서 허용(Entra OIDC 문서)과 차단(`https://example.com/`, `http://example.com/`, `1.1.1.1:53` TCP) 탐침을 실행하고, 같은 시간대 `snet-apps-int` 원본의 `AZFWApplicationRule`·`AZFWNetworkRule` 행과 대조합니다. 레플리카가 보는 자기 IP(`169.254.x`)는 방화벽이 기록하는 노드 IP와 달라 보고용으로만 남깁니다. HTTPS 인증서 검증 실패는 서버 응답을 받은 것이라 도달로 셉니다. 차단은 탐침 결과와 방화벽 행이 둘 다 맞아야 통과로 봅니다(`audit`: 닿음 + `rcg-catchall` Allow, `enforced`: 못 닿음 + Deny). 실패하면 종료 코드 2이고 결과는 `ops/reports/egress-probe-<UTC>/probe.json`에 남습니다. 방화벽 로그는 수 분 늦게 들어와 조회를 몇 번 반복합니다.
 - `ops egress review`는 catch-all·Deny 행을 원본 서브넷(`snet-apps-int`·`snet-agents`)·목적지·포트·동작별로 모아 `ops/reports/egress-review-<UTC>/review.json`에 남깁니다(`--hours` 1\~720). `enforced`로 올리기 전에 정당한 호출이 남아 있지 않은지 이것으로 봅니다. 정당한 호출이면 허용 목록 PR을 먼저 냅니다.
 - `snet-agents`에서는 우리 코드를 실행할 수 없어 차단 탐침이 없습니다. 에이전트 실행 성공과 그 서브넷 원본의 `review` 결과로 대신 확인합니다.
 - `enforced` 뒤에는 회귀 관문을 봅니다: `ops smoke`, 합성 신청 1건 결정까지, 콘솔 로그인·신청 상세·`/system`(ARM·Log Analytics 조회), `job-wake` 1회, `job-rules` 상태 조회 1회, Sandbox 생성 1회. 24시간 동안 `alert-egress-denied` 발화를 검토합니다.
