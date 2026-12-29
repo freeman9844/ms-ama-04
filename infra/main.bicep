@@ -111,6 +111,10 @@ param rulesRetentionDays int = 1825
 @description('true면 rulesets 보존 정책이 이미 잠겨(Locked) 있다는 뜻으로, 템플릿이 정책을 더는 PUT하지 않습니다(azd env RULES_WORM_LOCKED). 잠긴 정책은 연장만 되므로 재프로비저닝 실패를 막습니다.')
 param rulesWormLocked bool = false
 
+@description('에이전트·앱 송신 통제(ADR-016, azd env EGRESS_MODE). off: 방화벽 없음, standby: 방화벽만(경로 없음), audit: 경로 연결·목록 밖 허용(기록), enforced: 경로 연결·목록 밖 거부.')
+@allowed([ 'off', 'standby', 'audit', 'enforced' ])
+param egressMode string = 'standby'
+
 var tags = {
   'azd-env-name': environmentName
   project: 'ama-cashflow-lending'
@@ -198,6 +202,7 @@ module resources 'resources.bicep' = {
     rulesStoreEnabled: rulesStoreEnabled
     rulesRetentionDays: rulesRetentionDays
     rulesWormLocked: rulesWormLocked
+    egressMode: egressMode
   }
 }
 

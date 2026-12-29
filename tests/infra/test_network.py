@@ -1,3 +1,5 @@
+import pytest
+
 STORAGE_SUFFIX = "core.windows.net"
 EXPECTED_ZONES = {
     "privatelink.services.ai.azure.com",
@@ -13,6 +15,10 @@ EXPECTED_ZONES = {
 }
 # 태그를 받지 않는 확장 리소스 유형
 UNTAGGED = {"Microsoft.Authorization/roleAssignments", "Microsoft.Insights/diagnosticSettings"}
+# 송신 방화벽 서브넷(ADR-016). Azure가 이름과 크기(/26)를 정하고 NSG를 붙일 수 없다.
+FIREWALL_SUBNETS = {"AzureFirewallSubnet": "192.168.8.0/26", "AzureFirewallManagementSubnet": "192.168.8.64/26"}
+# 송신을 방화벽으로 보내는 서브넷. PE·APIM·App Gateway 경로는 바꾸지 않는다.
+ROUTED = {"snet-apps-int", "snet-agents"}
 
 
 def _subnets(exp):
@@ -28,7 +34,7 @@ def test_vnet_uses_class_c_private_range(closed):
 def test_subnets_and_delegations(closed):
     subnets = _subnets(closed)
     # 옛 Functions 서브넷(snet-functions, 192.168.2.0/26)은 2026-12-20에 뺐습니다.
-    assert set(subnets) == {"snet-agents", "snet-pe", "snet-apps-int", "snet-appgw", "snet-apim"}
+    assert set(subnets) == {"snet-agents", "snet-pe", "snet-apps-int", "snet-appgw", "snet-apim", *FIREWALL_SUBNETS}
     for name in ("snet-agents", "snet-apps-int"):
         services = [d["properties"]["serviceName"] for d in subnets[name]["delegations"]]
         assert services == ["Microsoft.App/environments"], name
@@ -50,9 +56,40 @@ def test_every_subnet_has_owned_nsg(closed):
                 "snet-apps-int": "nsg-apps-int", "snet-appgw": "nsg-appgw", "snet-apim": "nsg-apim"}
     for subnet, nsg in expected.items():
         assert subnets[subnet]["networkSecurityGroup"]["id"].endswith(f"/networkSecurityGroups/{nsg}"), subnet
+    assert set(subnets) - set(expected) == set(FIREWALL_SUBNETS)
     # 내부 서브넷 NSG는 Azure 기본 규칙(VNet·LB 인바운드 허용, 인터넷 인바운드 거부)만 씁니다.
     for name in ("nsg-agents", "nsg-pe", "nsg-apps-int"):
         assert closed.one("Microsoft.Network/networkSecurityGroups", name)["properties"]["securityRules"] == [], name
+
+
+def test_firewall_subnets(closed):
+    subnets = _subnets(closed)
+    for name, prefix in FIREWALL_SUBNETS.items():
+        assert subnets[name]["addressPrefix"] == prefix
+        assert "networkSecurityGroup" not in subnets[name], name
+        assert subnets[name]["delegations"] == [], name
+
+
+def test_route_table_default_route(closed):
+    rt = closed.one("Microsoft.Network/routeTables", "rt-egress")
+    assert rt["properties"]["disableBgpRoutePropagation"] is True
+    routes = [r["properties"] for r in rt["properties"]["routes"]]
+    assert routes == [{"addressPrefix": "0.0.0.0/0", "nextHopType": "VirtualAppliance",
+                       "nextHopIpAddress": "192.168.8.4"}]
+
+
+def test_standby_attaches_no_route(closed):
+    # 기본(standby)은 방화벽만 만들고 경로는 붙이지 않는다. 방화벽 생성 전에 송신이 끊기지 않게 하려는 것이다.
+    assert [n for n, p in _subnets(closed).items() if "routeTable" in p] == []
+
+
+@pytest.mark.parametrize("fixture", ["opened", "variant"])  # audit, enforced
+def test_route_table_only_on_two_subnets(fixture, request):
+    subnets = _subnets(request.getfixturevalue(fixture))
+    routed = {n for n, p in subnets.items() if "routeTable" in p}
+    assert routed == ROUTED
+    for name in ROUTED:
+        assert subnets[name]["routeTable"]["id"].endswith("/routeTables/rt-egress"), name
 
 
 def test_appgw_nsg_allows_web_and_platform(closed):
@@ -111,3 +148,14 @@ def test_azd_params_pass_operator_ip_and_flags(expand_azd):
     assert params["serviceBusEnabled"] is False
     assert params["deployCapabilityHost"] is False
     assert params["acrPublic"] is True
+
+
+def test_azd_params_egress_mode(expand_azd):
+    assert expand_azd({"AZURE_ENV_NAME": "amatest"}).root_parameters()["egressMode"] == "standby"
+    assert expand_azd({"AZURE_ENV_NAME": "amatest", "EGRESS_MODE": "audit"}).root_parameters()["egressMode"] == "audit"
+
+
+def test_off_mode_keeps_subnets_without_route_table(expand_azd):
+    exp = expand_azd({"AZURE_ENV_NAME": "amatest", "EGRESS_MODE": "off"})
+    assert set(FIREWALL_SUBNETS) <= set(_subnets(exp))
+    assert exp.of_type("Microsoft.Network/routeTables") == []

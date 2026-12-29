@@ -37,3 +37,5 @@ param rulesStoreEnabled = readEnvironmentVariable('RULES_STORE_ENABLED', 'false'
 // rulesRetentionDays는 main.bicep 기본값(1825일)을 씁니다.
 // 보존 정책을 잠갔으면(az storage container immutability-policy lock) RULES_WORM_LOCKED=true로 두어 템플릿이 정책을 건드리지 않게 합니다.
 param rulesWormLocked = readEnvironmentVariable('RULES_WORM_LOCKED', 'false') == 'true'
+// 송신 방화벽 단계(ADR-016). 처음에는 standby로 방화벽을 만들고, 다음 provision에서 audit → enforced로 올립니다.
+param egressMode = readEnvironmentVariable('EGRESS_MODE', 'standby')
