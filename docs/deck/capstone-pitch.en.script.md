@@ -1,13 +1,13 @@
 # AMALend — Agentic underwriting that opens lending to marketplace sellers — Presenter script
 
-68 slides (main 46 · appendix 22) · main est. 57:43 (speech 49:38 + video 8:05) · target 60 min
+68 slides (main 46 · appendix 22) · main est. 58:06 (speech 50:01 + video 8:05) · target 60 min
 
 | Act | Slides | Est. |
 |---|---|---|
 | Act 1 | cover·summary·video-intro·thesis·market-gap·why-hard·why-now | 8:01 |
 | Act 2 | solution·principles·journey·agents | 4:51 |
 | Act 3 | video-snackbox·video-toyland·demo·console-cashflow·console-marketplace·console-policy·console-opinion·console-evidence-decision·video-postloan·postloan-healthy·post-loan-watch·before-after | 16:34 |
-| Act 4 | architecture·arch-zoom-edge·arch-zoom-core·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·model-choice·post-loan-monitoring·responsible-ai·threat-regulation·ops·sre-agent·scale-failure·tech-diff·tech-choices·ms-tech-summary | 22:10 |
+| Act 4 | architecture·arch-zoom-edge·arch-zoom-core·arch-advantages·network-security·orchestration-flow·policy-engine·grounded-opinion·model-choice·post-loan-monitoring·responsible-ai·threat-regulation·ops·sre-agent·scale-failure·tech-diff·tech-choices·ms-tech-summary | 22:33 |
 | Act 5 | lender-value·poc·three-parties·adoption·closing | 6:07 |
 
 ## 1. AMALend
@@ -240,9 +240,9 @@ For the institution, security review, flow reproduction, and model cost control 
 
 ## 28. One public entry via WAF, data on a private network, no credentials in apps
 
-_0:48 · 119 words_
+_1:11 · 177 words_
 
-Deeper into the first choice. The only way in from the internet is the App Gateway WAF, and the console, the policy engine, and the AI gateway sit inside the VNet with no public IP. Storage has public access and key authentication off, so it's reachable only through Private Endpoints. We open it briefly to the operator IP during deployment, then close it.
+Deeper into the first choice. The only way in from the internet is the App Gateway WAF, and the console, the policy engine, and the AI gateway sit inside the VNet with no public IP. Storage has public access and key authentication off, so it's reachable only through Private Endpoints. We open it briefly to the operator IP during deployment, then close it. We watch the way out too. Internet egress from the subnets where agents and workers run goes through an Azure Firewall allow list of eight rules. In the demo it stays in Audit mode, so calls outside the list aren't blocked, only logged and alerted on; Enforced mode, which actually blocks them, is switched on separately before production.
 
 On the right are permissions. The apps hold no credential strings; there's one managed identity per role, fifteen in total. Workers handle only their own queues, and the policy engine can't read secrets. The scaler and smoke-test identities have broad scope, so we state plainly this isn't strict least privilege. Now the second choice, the flow.
 
@@ -308,13 +308,13 @@ At input, we pseudonymize personal data before the model, allow only approved to
 
 In validation, re-run after an invalid first try, all six hidden injections reached the model and none were followed, with no personal data exposure in 463 model calls. Counterfactual pairs matched in five of six, and mismatches go to human review. The industry-gap alert run isn't hidden; it's listed as open. Now these controls from the threat and legal side.
 
-## 35. 36 threats and legal provisions mapped to controls, with status stated as is
+## 35. 39 threats and legal provisions mapped to controls, with status stated as is
 
 _1:27 · 218 words_
 
 Now the same controls through two questions: what can go wrong, and which laws must we follow?
 
-The top table answers the first. We listed 25 general security threats using the STRIDE framework, and 11 risks unique to AI. For each, we wrote honestly whether we verified it's blocked, only built it, or accepted it for now as a demo. For example, the model followed none of six instructions hidden in applications, and personal data never leaked across 463 model calls.
+The top table answers the first. We listed 27 general security threats using the STRIDE framework, and 12 risks unique to AI. For each, we wrote honestly whether we verified it's blocked, only built it, or accepted it for now as a demo. For example, the model followed none of six instructions hidden in applications, and personal data never leaked across 463 model calls.
 
 The bottom table answers the second. The Credit Information Act requires consent and deletion, the Personal Information Protection Act pseudonymization and human decisions, and the AI Basic Act human oversight and documentation. Most are only partly covered, and the Financial Consumer Protection Act's product disclosure and cooling-off withdrawal aren't there yet. The biggest gap: we can't guarantee model computation stays inside Korea.
 
@@ -434,9 +434,9 @@ This is where the appendix starts. I'll skip it during the talk, and in Q&A I'll
 
 ## 48. Network: closed by default, opened briefly only in deploy windows (appendix)
 
-_0:44 · 109 words_
+_0:59 · 148 words_
 
-For Q&A, here's the short version. The VNet is 192.168.0.0/16, with 5 subnets, 5 NSGs, and 12 Private DNS zones, and PaaS services are reachable only through Private Endpoints. There are 11 of them, including the rules store. We removed the old Functions integration subnet and its NSG on 2026-12-20. Internet ingress is a single WAF, and deploy windows open to the operator IP only while the work runs. ACR is the exception: we can't know the build agent's IP, so it's fully public only during builds. The certificate is self-signed, and at production cutover we'll switch to a public CA and a single Entra entry point, per ADR-011.
+For Q&A, here's the short version. The VNet is 192.168.0.0/16, with 7 subnets (2 for the egress firewall), 5 NSGs, and 12 Private DNS zones, and PaaS services are reachable only through Private Endpoints. There are 11 of them, including the rules store. We removed the old Functions integration subnet and its NSG on 2026-12-20. Internet ingress is a single WAF, and deploy windows open to the operator IP only while the work runs. ACR is the exception: we can't know the build agent's IP, so it's fully public only during builds. The certificate is self-signed, and at production cutover we'll switch to a public CA and a single Entra entry point, per ADR-011. Egress from the agent and app subnets goes through an Azure Firewall Basic allow list; the demo keeps it in Audit, logging only, and Enforced blocking is switched on separately before production, per ADR-016.
 
 ## 49. Keyless auth: 15 managed identities, scoped per role (appendix)
 
@@ -534,11 +534,11 @@ _0:22 · 55 words_
 
 Here's the short version for Q&A. The Section D deliverables are the architecture white paper, docs/thought-leadership.md, and our English and Korean dev blog at freeman9844.github.io/ms-ama-04. This table is a record of where our initial design assumptions broke in real deployment, load testing and rehearsals, and how we fixed each one in code and in runbooks.
 
-## 65. 36 threat items and legal provisions mapped to controls and status (appendix)
+## 65. 39 threat items and legal provisions mapped to controls and status (appendix)
 
 _0:54 · 136 words_
 
-Here's the short version for Q&A. The threat model has 25 STRIDE items and 11 AI risk items, each with its control, evidence and status. Verified means test or measured evidence. Demo-mitigated means a control accepted only for the demo. We also mapped provisions of the Credit Information Act, the Personal Information Protection Act, the Financial Consumer Protection Act, the Electronic Financial Supervisory Regulation, and the AI Basic Act to our controls. The biggest gap is cross-border processing from Global Standard inference, and pilot gate G1 closes it with an in-country deployment or a legal review. While any of G1, G2, G4, or G5 is open we run on synthetic data only; with only G3 left, we run in shadow mode, which isn't used for decisions. This mapping is a design index, not a legal review.
+Here's the short version for Q&A. The threat model has 27 STRIDE items and 12 AI risk items, each with its control, evidence and status. Verified means test or measured evidence. Demo-mitigated means a control accepted only for the demo. We also mapped provisions of the Credit Information Act, the Personal Information Protection Act, the Financial Consumer Protection Act, the Electronic Financial Supervisory Regulation, and the AI Basic Act to our controls. The biggest gap is cross-border processing from Global Standard inference, and pilot gate G1 closes it with an in-country deployment or a legal review. While any of G1, G2, G4, or G5 is open we run on synthetic data only; with only G3 left, we run in shadow mode, which isn't used for decisions. This mapping is a design index, not a legal review.
 
 ## 66. Scaling path and failure domains: what grows, and where it goes when it stops (appendix)
 

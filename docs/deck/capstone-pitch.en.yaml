@@ -966,6 +966,7 @@ slides:
               - ["Data", "Cosmos · Blob · Key Vault public access and key auth off · 11 Private Endpoints"]
               - ["Names · boundaries", "12 Private DNS zones · NSG on each of 5 subnets"]
               - ["Deploy window", "Foundry · ACR opened only during work, then closed again"]
+              - ["Egress", "Azure Firewall allow list, 8 rules · demo runs Audit (log·alert); blocking (Enforced) switched on before production"]
           - type: table
             widths: [1.7, 2.4]
             rows:
@@ -979,7 +980,7 @@ slides:
       label: "Technical value"
       text: "Attack surface narrowed to one WAF and permissions to per-role identities, so security review knows where to look"
     notes: |
-      Deeper into the first choice. The only way in from the internet is the App Gateway WAF, and the console, the policy engine, and the AI gateway sit inside the VNet with no public IP. Storage has public access and key authentication off, so it's reachable only through Private Endpoints. We open it briefly to the operator IP during deployment, then close it.
+      Deeper into the first choice. The only way in from the internet is the App Gateway WAF, and the console, the policy engine, and the AI gateway sit inside the VNet with no public IP. Storage has public access and key authentication off, so it's reachable only through Private Endpoints. We open it briefly to the operator IP during deployment, then close it. We watch the way out too. Internet egress from the subnets where agents and workers run goes through an Azure Firewall allow list of eight rules. In the demo it stays in Audit mode, so calls outside the list aren't blocked, only logged and alerted on; Enforced mode, which actually blocks them, is switched on separately before production.
 
       On the right are permissions. The apps hold no credential strings; there's one managed identity per role, fifteen in total. Workers handle only their own queues, and the policy engine can't read secrets. The scaler and smoke-test identities have broad scope, so we state plainly this isn't strict least privilege. Now the second choice, the flow.
 
@@ -1256,7 +1257,7 @@ slides:
           - type: box
             style: value
             title: "Threat model · regulation"
-            text: "Status for 25 STRIDE + 11 AI risk items · Credit Information Act, PIPA, AI Basic Act on the next slide"
+            text: "Status for 27 STRIDE + 12 AI risk items · Credit Information Act, PIPA, AI Basic Act on the next slide"
           - type: box
             style: warn
             title: "What remains"
@@ -1273,8 +1274,8 @@ slides:
     kind: content
     act: 4
     section: "Threat model · regulation"
-    title: "36 threats and legal provisions mapped to controls, with status stated as is"
-    lead: "STRIDE 25 + AI risk 11 · legal mapping is a design index, not a substitute for legal review"
+    title: "39 threats and legal provisions mapped to controls, with status stated as is"
+    lead: "STRIDE 27 + AI risk 12 · legal mapping is a design index, not a substitute for legal review"
     body:
       - type: row
         h: 140
@@ -1284,11 +1285,11 @@ slides:
             widths: [1.3, 0.8, 0.8, 0.8, 1.1, 1.1]
             rows:
               - ["Threat model", "Items", "Verified", "Built", "Demo mitigation", "Partial mitigation"]
-              - ["STRIDE", "25", "14", "6", "4", "1"]
-              - ["AI risk", "11", "6", "1", "2", "2"]
+              - ["STRIDE", "27", "14", "7", "5", "1"]
+              - ["AI risk", "12", "6", "1", "3", "2"]
           - type: box
             title: "Key AI risks"
-            items: ["Indirect prompt injection: 6 delivered, 0 followed", "Evidence fabrication: code check + independent review", "Personal data: 0 exposures in 463 model calls", "Cross-border processing · trace retention: demo mitigation"]
+            items: ["Indirect prompt injection: 6 delivered, 0 followed", "Evidence fabrication: code check + independent review", "Personal data: 0 exposures in 463 model calls", "Cross-border · traces · egress Audit: demo mitigation"]
       - type: table
         widths: [1.6, 4.4, 1.9]
         rows:
@@ -1303,7 +1304,7 @@ slides:
     notes: |
       Now the same controls through two questions: what can go wrong, and which laws must we follow?
 
-      The top table answers the first. We listed 25 general security threats using the STRIDE framework, and 11 risks unique to AI. For each, we wrote honestly whether we verified it's blocked, only built it, or accepted it for now as a demo. For example, the model followed none of six instructions hidden in applications, and personal data never leaked across 463 model calls.
+      The top table answers the first. We listed 27 general security threats using the STRIDE framework, and 12 risks unique to AI. For each, we wrote honestly whether we verified it's blocked, only built it, or accepted it for now as a demo. For example, the model followed none of six instructions hidden in applications, and personal data never leaked across 463 model calls.
 
       The bottom table answers the second. The Credit Information Act requires consent and deletion, the Personal Information Protection Act pseudonymization and human decisions, and the AI Basic Act human oversight and documentation. Most are only partly covered, and the Financial Consumer Protection Act's product disclosure and cooling-off withdrawal aren't there yet. The biggest gap: we can't guarantee model computation stays inside Korea.
 
@@ -1763,7 +1764,7 @@ slides:
     optional: true
     section: "Network"
     title: "Network: closed by default, opened briefly only in deploy windows"
-    lead: "VNet 192.168.0.0/16 · 5 subnets · 5 NSGs · 12 Private DNS zones — PaaS reachable only via Private Endpoint"
+    lead: "VNet 192.168.0.0/16 · 7 subnets (2 for the firewall) · 5 NSGs · 12 Private DNS zones — PaaS reachable only via Private Endpoint"
     body:
       left:
         - type: box
@@ -1787,9 +1788,10 @@ slides:
             - ["snet-apps-int", "192.168.4.0/24", "Internal Container Apps: console · 5 Service Bus workers · job-wake · Policy · Mock · Job"]
             - ["snet-appgw", "192.168.7.0/24", "App Gateway WAF v2 — the only public ingress"]
             - ["snet-apim", "192.168.6.0/27", "APIM internal mode (no public IP)"]
+            - ["AzureFirewallSubnet", "192.168.8.0/26", "Egress firewall Basic — demo in Audit, Enforced before production"]
     value: "Internet ingress is a single WAF; deploy windows open to the operator IP only while the work runs"
     notes: |
-      For Q&A, here's the short version. The VNet is 192.168.0.0/16, with 5 subnets, 5 NSGs, and 12 Private DNS zones, and PaaS services are reachable only through Private Endpoints. There are 11 of them, including the rules store. We removed the old Functions integration subnet and its NSG on 2026-12-20. Internet ingress is a single WAF, and deploy windows open to the operator IP only while the work runs. ACR is the exception: we can't know the build agent's IP, so it's fully public only during builds. The certificate is self-signed, and at production cutover we'll switch to a public CA and a single Entra entry point, per ADR-011.
+      For Q&A, here's the short version. The VNet is 192.168.0.0/16, with 7 subnets (2 for the egress firewall), 5 NSGs, and 12 Private DNS zones, and PaaS services are reachable only through Private Endpoints. There are 11 of them, including the rules store. We removed the old Functions integration subnet and its NSG on 2026-12-20. Internet ingress is a single WAF, and deploy windows open to the operator IP only while the work runs. ACR is the exception: we can't know the build agent's IP, so it's fully public only during builds. The certificate is self-signed, and at production cutover we'll switch to a public CA and a single Entra entry point, per ADR-011. Egress from the agent and app subnets goes through an Azure Firewall Basic allow list; the demo keeps it in Audit, logging only, and Enforced blocking is switched on separately before production, per ADR-016.
 
   - id: ap-keyless
     kind: content
@@ -2208,15 +2210,16 @@ slides:
     optional: true
     section: "Known limits"
     title: "Known limits to resolve before the pilot"
-    lead: "As of 2026-12-28 · the pilot instrumentation harness (pilot·officer_pilot) is already built in code"
+    lead: "As of 2026-12-29 · the pilot instrumentation harness (pilot·officer_pilot) is already built in code"
     body:
       - type: table
         widths: [1.4, 6, 4]
         rows:
-          - ["Area", "Known limits (as of 2026-12-28)", "Resolution"]
+          - ["Area", "Known limits (as of 2026-12-29)", "Resolution"]
           - ["Identity·secrets", "Shared demo password for the console · no identity check on customer applications · plaintext secrets in azd env file · self-signed TLS · WAF IP rules may be lifted during testing", "Entra·external ID·Key Vault references·public certificates, restore WAF IP rules"]
           - ["Resilience·capacity", "Policy circuit per worker replica · single region · no SLA on APIM Developer · applications stall while Service Bus is stopped · load at the R21 cap: p95 12.1 min·98.0% (SLOs missed)", "Distributed state store·multi-region·APIM SKU upgrade·higher analyst TPM"]
           - ["AI·data", "Global Standard processing · shield not applied above 10,000 chars · thresholds not calibrated on real data · may disadvantage new or low-review sellers · marketplace integration is a synthetic mock", "Decide processing location·larger samples·threshold calibration·marketplace contracts·API integration"]
+          - ["Egress control", "Demo stays in Audit — off-list egress is logged·alerted, not blocked · Basic has no TLS inspection · exfiltration to other tenants via allowed FQDNs", "Switch to Enforced before production (separate request) · Premium·tenant restrictions"]
           - ["Verification·docs", "IaC lint·reproduction outside CI · early-warning lead is detector-only·synthetic · 2-min USD rehearsal time not measured · 3-case gap in human review sample", "Into CI·automate reproduction·align docs·finish human review"]
       - type: box
         style: warn
@@ -2252,22 +2255,22 @@ slides:
     kind: content
     optional: true
     section: "Threat model·regulation"
-    title: "36 threat items and legal provisions mapped to controls and status"
-    lead: "STRIDE 25 + AI risks 11 · legal provisions are a design index, not a substitute for legal review"
+    title: "39 threat items and legal provisions mapped to controls and status"
+    lead: "STRIDE 27 + AI risks 12 · legal provisions are a design index, not a substitute for legal review"
     body:
       - type: row
         h: 140
         widths: [1, 1.5]
         parts:
           - type: table
-            widths: [1.4, 0.8, 0.8, 0.8, 1.1, 1.1]
+            widths: [1.4, 0.7, 1.0, 0.7, 1.1, 1.1]
             rows:
               - ["Threat model", "Items", "Verified", "Built", "Demo-mitigated", "Partly mitigated"]
-              - ["STRIDE", "25", "14", "6", "4", "1"]
-              - ["AI risks", "11", "6", "1", "2", "2"]
+              - ["STRIDE", "27", "14", "7", "5", "1"]
+              - ["AI risks", "12", "6", "1", "3", "2"]
           - type: box
             title: "Key AI risks"
-            items: ["AI1 indirect injection: 0/6 followed (6 delivered)", "AI3 grounding: code check + 3 review rounds", "AI4 PII: 0 in 463 model calls", "AI5 retention·AI9 cross-border processing: demo-mitigated"]
+            items: ["AI1 indirect injection: 0/6 followed (6 delivered)", "AI3 grounding: code check + 3 review rounds", "AI4 PII: 0 in 463 model calls", "AI5 retention·AI9 cross-border·AI12 egress in Audit: demo-mitigated"]
       - type: table
         widths: [3.2, 5, 2.2]
         rows:
@@ -2277,10 +2280,10 @@ slides:
           - ["Credit Info Act §36-2 · PIPA §37-2", "Reason codes·counterfactuals·grievance channel, officer decides", "Partially mitigated"]
           - ["PIPA §28-2 pseudonymization · §28-8 cross-border transfer", "Tokenized before sending · stored in Korea Central, inference on Global Standard", "Partially mitigated · demo-mitigated (G1)"]
           - ["Financial Consumer Protection Act §19·§21", "Notices state facts · collections use approved scripts only", "Not built (explainer·cooling-off)"]
-          - ["Electronic Financial Supervisory Regulation (cloud) · AI Basic Act", "PE-only·WAF·managed identity · human oversight·deterministic policy·documented evaluation", "Demo-mitigated · partially mitigated"]
+          - ["Electronic Financial Supervisory Regulation (cloud) · AI Basic Act", "PE-only·WAF·egress firewall (Audit)·managed identity · human oversight·deterministic policy·documented evaluation", "Demo-mitigated · partially mitigated"]
     value: "Pilot gates G1 processing location · G2 per-scope consent · G3 AI notice · G4 Entra auth · G5 residual data — no real data until G1·G2·G4·G5 close; shadow at most until G3"
     notes: |
-      Here's the short version for Q&A. The threat model has 25 STRIDE items and 11 AI risk items, each with its control, evidence and status. Verified means test or measured evidence. Demo-mitigated means a control accepted only for the demo. We also mapped provisions of the Credit Information Act, the Personal Information Protection Act, the Financial Consumer Protection Act, the Electronic Financial Supervisory Regulation, and the AI Basic Act to our controls. The biggest gap is cross-border processing from Global Standard inference, and pilot gate G1 closes it with an in-country deployment or a legal review. While any of G1, G2, G4, or G5 is open we run on synthetic data only; with only G3 left, we run in shadow mode, which isn't used for decisions. This mapping is a design index, not a legal review.
+      Here's the short version for Q&A. The threat model has 27 STRIDE items and 12 AI risk items, each with its control, evidence and status. Verified means test or measured evidence. Demo-mitigated means a control accepted only for the demo. We also mapped provisions of the Credit Information Act, the Personal Information Protection Act, the Financial Consumer Protection Act, the Electronic Financial Supervisory Regulation, and the AI Basic Act to our controls. The biggest gap is cross-border processing from Global Standard inference, and pilot gate G1 closes it with an in-country deployment or a legal review. While any of G1, G2, G4, or G5 is open we run on synthetic data only; with only G3 left, we run in shadow mode, which isn't used for decisions. This mapping is a design index, not a legal review.
 
   - id: ap-scale-failure
     kind: content

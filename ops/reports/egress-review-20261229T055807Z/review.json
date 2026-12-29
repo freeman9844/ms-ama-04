@@ -1,0 +1,123 @@
+{
+  "hours": 1,
+  "total": 260,
+  "rows": [
+    {
+      "subnet": "snet-apps-int",
+      "destination": "koreacentral-shared.prod.warm.ingest.monitor.core.windows.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 92,
+      "first": "2026-12-29T05:16:22.926613Z",
+      "last": "2026-12-29T05:56:46.070567Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "dc.services.visualstudio.com",
+      "port": 443,
+      "action": "Allow",
+      "count": 31,
+      "first": "2026-12-29T05:19:34.451571Z",
+      "last": "2026-12-29T05:55:07.483691Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "100.100.0.211",
+      "port": 4430,
+      "action": "Allow",
+      "count": 28,
+      "first": "2026-12-29T05:45:01.431473Z",
+      "last": "2026-12-29T05:53:08.263377Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "qos.prod.warm.ingest.monitor.core.windows.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 27,
+      "first": "2026-12-29T05:16:36.493751Z",
+      "last": "2026-12-29T05:54:21.496948Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "settings.sdk.monitor.azure.com",
+      "port": 443,
+      "action": "Allow",
+      "count": 27,
+      "first": "2026-12-29T05:24:16.970512Z",
+      "last": "2026-12-29T05:54:19.560797Z"
+    },
+    {
+      "subnet": "snet-agents",
+      "destination": "100.100.193.56",
+      "port": 4430,
+      "action": "Allow",
+      "count": 14,
+      "first": "2026-12-29T05:28:17.123096Z",
+      "last": "2026-12-29T05:53:31.21997Z"
+    },
+    {
+      "subnet": "snet-agents",
+      "destination": "koreacentral-0.in.applicationinsights.azure.com",
+      "port": 443,
+      "action": "Allow",
+      "count": 14,
+      "first": "2026-12-29T05:23:30.679082Z",
+      "last": "2026-12-29T05:55:15.727273Z"
+    },
+    {
+      "subnet": "snet-agents",
+      "destination": "koreacentral.livediagnostics.monitor.azure.com",
+      "port": 443,
+      "action": "Allow",
+      "count": 12,
+      "first": "2026-12-29T05:23:30.679896Z",
+      "last": "2026-12-29T05:54:05.51582Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "koreacentral.ext.azurecontainerapps.dev",
+      "port": 443,
+      "action": "Allow",
+      "count": 5,
+      "first": "2026-12-29T05:15:53.63419Z",
+      "last": "2026-12-29T05:55:53.609173Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "gcs.prod.monitoring.core.windows.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 4,
+      "first": "2026-12-29T05:35:03.722397Z",
+      "last": "2026-12-29T05:55:30.877701Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "1.1.1.1",
+      "port": 53,
+      "action": "Allow",
+      "count": 2,
+      "first": "2026-12-29T05:29:27.770474Z",
+      "last": "2026-12-29T05:45:34.467672Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "example.com",
+      "port": 80,
+      "action": "Allow",
+      "count": 2,
+      "first": "2026-12-29T05:29:27.756258Z",
+      "last": "2026-12-29T05:45:34.451543Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "example.com",
+      "port": 443,
+      "action": "Allow",
+      "count": 2,
+      "first": "2026-12-29T05:29:27.739266Z",
+      "last": "2026-12-29T05:45:34.42666Z"
+    }
+  ]
+}
