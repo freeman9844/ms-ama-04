@@ -2252,5 +2252,16 @@ E 묶음에서 범위 밖으로 둔 운영 항목을 마감했습니다.
 운영 점검에서 승인 대기 항목 두 가지를 찾아, 사용자 승인을 받고 처리했습니다.
 
 - **SRE Agent:** `sre-amalend`가 `runningState: Stopped`, `stopReason: AgentUnitExceededLimit`였습니다. 12-28에 상한을 1000으로 올려 시작했지만 조사 5건 뒤 1001.55 AAU로 바로 다시 멈췄습니다. 그 뒤로 Sev0\~2 경보 자동 조사와 12-29 일일 점검이 돌지 않았습니다. 같은 날의 `alert-egress-denied`는 Sev3이라 원래 SRE Agent로 가지 않습니다. ARM PATCH로 `monthlyAgentUnitLimit`를 1500으로 올리고 `POST …/start`로 다시 시작했습니다(14:20Z 무렵). 시작 직후의 `ops sre check`는 커넥터 목록 조회가 500(Internal Server Error)으로 실패했지만, 1\~2분 뒤 다시 돌리니 에이전트·커넥터 2개·역할·`alert-investigator`·`amalend-ops-alerts`·`daily-health-check`가 모두 통과했습니다. Bicep 기본값 500은 그대로 두었습니다([운영](operate.md#azure-sre-agent선택)).
-- **멈춘 사후 재생:** 12-28 부하·재생 실험에서 남은 대출 4건이 추심 제안의 심사역 승인을 기다리며 `paused` 상태였습니다(`app-20261206-125d06`·`app-20261224-88b4cc` 13주, `app-20261224-ee7f20` 26주, `app-20261225-503d8a` 5주). 콘솔에서 심사역으로 제안·재조정을 승인하고 `/replay/resume`을 보내는 일을 반복해 4건 모두 26/26 `completed`로 끝냈습니다(약 9분). 에이전트가 단독으로 발송한 건은 0건이고, 새 경보는 없었습니다.
+- **멈춘 사후 재생:** 12-28 부하·재생 실험에서 남은 대출 4건이 추심 제안의 심사역 승인을 기다리며 `paused` 상태였습니다(`app-20261206-125d06`·`app-20261224-88b4cc` 13주, `app-20261224-ee7f20` 26주, `app-20261225-503d8a` 5주). 콘솔에서 심사역으로 제안·재조정을 승인하고 `/replay/resume`을 보내는 일을 반복해 4건 모두 26/26 `completed`로 끝냈습니다(약 9분). 에이전트가 단독으로 발송한 건은 0건입니다. 다만 4건을 동시에 재개해 14:36Z에 `alert-gateway-throttle`(Sev2)이 울렸습니다([아래](#2026-12-29-게이트웨이-429-경보-분석-추심-제안-기록-경합-수정gw-collections-20k)).
 - **그대로 둔 것:** 재생 `failed` 5건(11-24·12-01\~12-03 대출, `consent_reissue_unavailable`)은 설계대로입니다. 신청 단계의 Awaiting officer 53건(SLA 초과 3건)은 대부분 smoke·부하 실험에서 생긴 건이라 처리하지 않았습니다.
+
+## 2026-12-29 게이트웨이 429 경보 분석, 추심 제안 기록 경합 수정(gw-collections 20K)
+
+`alert-gateway-throttle`(Sev2, APIM 429 비율 > 5%)이 14:36Z에 울리고 16:07Z에 Resolved됐습니다. 서비스 영향은 없었습니다.
+
+- **직접 원인:** 바로 위 절에서 멈춘 사후 재생 4건을 14:23\~14:33Z에 **동시에** 재개했습니다. 그 사이 APIM 호출 210회 중 65회가 429였고, 모두 제품 TPM 한도(`llm-token-limit`, `OpenAITokenLimitExceeded`)였으며 백엔드 429는 0이었습니다. `gw-early-warning`은 1분 피크 186K로 한도 150K를 넘어 99회 중 37회, `gw-collections`는 1분 피크 10.5K로 한도 10K를 넘어 78회 중 28회가 429였습니다.
+- **영향:** 에이전트 단계 최종 실패는 0건이고 4건 모두 26/26 `completed`입니다. 조기경보 조사는 429를 최대 5번 다시 보내고, 추심 에이전트는 실패해도 폴백 제안을 만들어 429가 모두 흡수됐습니다.
+- **잠재 결함(추심 제안 기록 경합):** 같은 창에서 `wk-monitoring`이 `repayment.updated` 6건을 `RuntimeError`로 abandon했습니다. App Insights 의존성 기록으로 4건이 `alerts/rc-…` 문서의 Cosmos PUT 412임을 확인했습니다(나머지 2건은 14:29:33 레플리카 SIGTERM과 겹쳐 기록 없음). 경로는 이렇습니다. 주차 처리기의 `_publish_case`가 `repayment.updated`를 보낸 직후, 구독자 `run_collections`가 약 0.3초 뒤 추심 건을 읽습니다. 발행자가 그다음 `event_published=True`를 써서 etag가 바뀌고, 구독자는 에이전트를 약 20초 돌린 뒤 저장하다 412(`추심 제안 기록 충돌`)로 실패합니다. 메시지가 다시 배달되면 추심 에이전트를 한 번 더 부르므로 토큰이 두 배로 들어 `gw-collections` 429를 키웠습니다. 동시 재개와 무관한 만성 문제로, 최근 7일 `rc-` 문서 PUT 66회 중 15회(12-29 하루 39회 중 8회)가 412였습니다.
+- **수정:** `run_collections`가 읽은 시점의 추심 건을 보관하고, 저장이 실패하면 다시 읽어 발행 표시(`event_published`·`event_error`)와 Cosmos 시스템 필드만 달라졌는지 봅니다. 그렇다면 그 표시와 새 etag를 합쳐 다시 저장하고(최대 3번), 다른 필드가 바뀌었으면 지금처럼 충돌로 실패합니다(`src/orchestrator/journey/monitoring_collections.py` `_save_proposal`). 실패하는 테스트로 라이브 오류 문구를 그대로 재현한 뒤 고쳤습니다(`test_collections_proposal_survives_publisher_recording_its_send`, `test_collections_proposal_still_conflicts_when_the_case_itself_changed`).
+- **한도:** `gw-collections`를 10K → 20K로 올렸습니다. 10K는 미측정 여유값이었고, 30일 1분 피크가 10.6K(p95 9.7K)로 이미 한도에 닿아 있었습니다. `gpt-5.6-luna` 운영 합계는 235K → 245K로 배포 용량 300K 안입니다. `gw-early-warning` 150K는 동시 재개 때만 넘었으므로 그대로 두고, 운영 절차로 막습니다.
+- **운영 절차:** 멈춘 사후 재생은 한 건씩 재개합니다([운영 런북](operate.md#판정-기준)).

@@ -2842,6 +2842,44 @@ def test_collections_crash_and_redelivery_certifies_registered_first_attempt(moc
     assert "conv_lost" in {i["target"] for i in proof["items"] if i["verified"]}
 
 
+def _open_case_racing(mock_app, meanwhile):
+    """The subscriber reads the case, then `meanwhile` writes it while the collections agent runs."""
+    deps, _, case = missed_without_agents(mock_app)
+    unpublished = {k: v for k, v in case.items() if k not in ("event_published", "event_error")}
+    deps.store.upsert(ALERTS, dict(unpublished, collections=None, status="open"))
+
+    class Racing(ScriptedAgents):
+        def run(self, *args, register=None):
+            meanwhile(deps, case["id"])
+            return super().run(*args, register=register)
+
+    agents = Racing()
+    return replace(deps, agents=agents), agents, case["id"]
+
+
+def test_collections_proposal_survives_publisher_recording_its_send(mock_app):
+    # Live 412: _publish_case records event_published right after the subscriber read the case.
+    def published(deps, case_id):
+        assert monitoring_module._publish_case(replace(deps, events=Outbox()), LOAN, case_id) is True
+
+    worker, agents, case_id = _open_case_racing(mock_app, published)
+    assert monitoring_module.run_collections(worker, LOAN, case_id)
+    saved = worker.store.read(ALERTS, case_id, LOAN)
+    assert saved["event_published"] is True and saved["collections"] is not None
+    assert agents.calls == [COLLECTIONS_AGENT]  # no redelivery, so the agent is not run twice
+
+
+def test_collections_proposal_still_conflicts_when_the_case_itself_changed(mock_app):
+    def superseded(deps, case_id):
+        doc = deps.store.read(ALERTS, case_id, LOAN)
+        assert deps.store.replace(ALERTS, dict(doc, status="superseded", balance_cents=0), doc["_etag"])
+
+    worker, _, case_id = _open_case_racing(mock_app, superseded)
+    with pytest.raises(RuntimeError, match="추심 제안 기록 충돌"):
+        monitoring_module.run_collections(worker, LOAN, case_id)
+    assert worker.store.read(ALERTS, case_id, LOAN)["collections"] is None
+
+
 def test_missed_payment_creates_proposal_and_pauses_without_contact(mock_app):
     deps = missing_first_due(make_deps(mock_app)); approved_loan(deps); replay(deps)
     case, mon = cases(deps)[0], loan(deps)["monitoring"]

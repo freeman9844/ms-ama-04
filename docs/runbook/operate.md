@@ -162,6 +162,8 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 
 `alert-worker-data-403`(15분, 콘솔 화면에는 없음)은 워커 관리 ID 6개의 Cosmos·Key Vault·Blob 쓰기/삭제·Foundry 403을 셉니다(`agent-assess`의 Blob 삭제 403은 job-wake가 다시 지우는 의도한 경로라 제외). 울리면 경보 쿼리 결과의 `svc`·`who`·`op`로 어느 역할(`az identity list -g rg-<환경> --query "[].{n:name,p:principalId}"`)이 무엇을 거부당했는지 보고, `infra/worker-data-grants.json` 매트릭스에 그 칸을 더할지 코드 경로가 잘못됐는지 판단합니다. 매트릭스를 바꾼 뒤에는 provision과 `python -m ops rbac workers status`로 확인합니다.
 
+`alert-gateway-throttle`(1시간, APIM 429 비율 > 5%·표본 ≥ 20)은 대개 에이전트 제품의 TPM 한도(`OpenAITokenLimitExceeded`)가 원인입니다. 멈춘 사후 재생(장애·한도 등으로 쌓인 것)을 다시 이어 갈 때는 **한 건씩** 재개하고, 앞 건이 다음 일시 정지나 완료에 닿은 뒤 다음 건을 재개합니다. 2026-12-29에 4건을 동시에 재개하자 조기경보 조사가 1분 186K로 `gw-early-warning` 150K를, 추심 제안이 1분 10.5K로 `gw-collections`(당시 10K)를 넘어 호출 210회 중 65회가 429였고 이 경보가 울렸습니다. 재시도·폴백이 흡수해 단계 실패는 없었지만 토큰과 시간이 늘어납니다([배포 기록](deploy-history.md#2026-12-29-게이트웨이-429-경보-분석-추심-제안-기록-경합-수정gw-collections-20k)).
+
 | 대상 | 주의(▲) | 이상(■) | 회색 |
 |---|---|---|---|
 | 노드 | Resource Health `Degraded`, 또는 실패율 > 1%(표본 ≥ 20) | Resource Health `Unavailable`, 또는 대응 경보 조건 충족 | Resource Health 상태가 없거나 `Unknown`이면서 표본 < 20. `Available`이면 표본이 적어도 정상(초록)입니다 |

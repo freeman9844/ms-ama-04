@@ -108,7 +108,7 @@ AGENTS: tuple[Agent, ...] = (
     Agent("underwriting-reviewer", "gw-reviewer", 50000),
     Agent("data-assembly", "gw-data-assembly", 40000),
     Agent("txn-classifier", "gw-txn-classifier", 20000),
-    Agent("collections-agent", "gw-collections", 10000),
+    Agent("collections-agent", "gw-collections", 20000),
     Agent("consent-notice-agent", "gw-consent-notice", 5000),
     Agent("grievance-reply-agent", "gw-grievance", 5000),
     Agent("officer-assistant", "gw-officer-chat", 200000),

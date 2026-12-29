@@ -264,7 +264,7 @@
   | `underwriting-reviewer` | `gw-reviewer` | 50,000 |
   | (미사용, KRW 시절 `data-assembly`) | `gw-data-assembly` | 40,000 |
   | `txn-classifier` | `gw-txn-classifier` | 20,000 |
-  | `collections-agent` | `gw-collections` | 10,000 |
+  | `collections-agent` | `gw-collections` | 20,000 |
   | `consent-notice-agent` | `gw-consent-notice` | 5,000 |
   | (미사용, KRW 시절 `grievance-reply-agent`) | `gw-grievance` | 5,000 |
   | `officer-assistant` | `gw-officer-chat` | 200,000 |

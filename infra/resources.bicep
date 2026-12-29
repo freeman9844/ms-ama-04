@@ -1113,7 +1113,8 @@ output RULES_JOB_NAME string = rulesJob.outputs.name
 // ── AI 게이트웨이(APIM) ────────────────────────────────────────────────
 // 에이전트마다 제품·구독·Foundry 연결 하나. TPM은 Task 11 실측(운영 부하+평가) 피크 기준입니다.
 // gw-analyst 250K는 GlobalStandard 분석 모델(analystModel) 배포 용량(250K, 평가 Job과 공유), gw-early-warning 150K는 gpt-5.6-luna 배포 용량 300K(main.bicep) 안에 듭니다.
-// gpt-5.6-luna 운영 한도 합계: 조기경보 150K + 검토·분류 폴백·추심·동의 안내 85K = 235K ≤ 300K.
+// gpt-5.6-luna 운영 한도 합계: 조기경보 150K + 검토·분류 폴백·추심·동의 안내 95K = 245K ≤ 300K.
+// gw-collections 20K: 10K에서 30일 1분 피크 10.6K(p95 9.7K)이고 2026-12-29 사후 재생 동시 재개 때 호출의 36%가 429였습니다.
 // 데이터 수집·이의 회신은 모델을 호출하지 않습니다. 과거 지표 비교를 위해 두 연결은 유지합니다.
 // gw-reviewer 50K: 15K에서 7일간 호출의 27%가 429였고 성공 호출의 1분 피크가 25.4K였습니다(2026-11-28 App Insights).
 // gw-analyst 250K·gw-data-assembly 40K: 2026-11-28 44건 부하(4건/분)에서 150K·17K 한도에 호출의 29%·48%가 429였고
@@ -1129,7 +1130,7 @@ var gateways = [
   { name: 'gw-reviewer', tpm: 50000 }
   { name: 'gw-data-assembly', tpm: 40000 }
   { name: 'gw-txn-classifier', tpm: 20000 }
-  { name: 'gw-collections', tpm: 10000 }
+  { name: 'gw-collections', tpm: 20000 }
   { name: 'gw-consent-notice', tpm: 5000 }
   { name: 'gw-grievance', tpm: 5000 }
   { name: 'gw-officer-chat', tpm: 200000 }

@@ -33,7 +33,7 @@
 - **AG-ANALYST** | "underwriting-analyst" | zone AG1 | L2 · gpt-5.6-sol · gw 250K TPM / Credit memo · metrics, series, ledger tools / + Code Interpreter · grounding check
 - **AG-REVIEWER** | "underwriting-reviewer" | zone AG1 | L2 · gpt-5.6-luna · gw 50K TPM / Critiques the memo · up to 3 rounds
 - **AG-EW** | "early-warning-investigator" | zone AG2 | L4 · gpt-5.6-luna · gw 150K TPM / Weekly signals · baseline · peer cohort / Tool raise_alert (only write)
-- **AG-COLL** | "collections-agent" | zone AG2 | L3 · gpt-5.6-luna · gw 10K TPM / Proposes message · sent only after officer approval
+- **AG-COLL** | "collections-agent" | zone AG2 | L3 · gpt-5.6-luna · gw 20K TPM / Proposes message · sent only after officer approval
 - **AG-CONSENT** | "consent-notice-agent" | zone AG2 | L4 · gpt-5.6-luna · gw 5K / Consent expiry and renewal notices
 - **AG-GRIEV** | "grievance-reply-agent" | zone AG2 | L3 · gpt-5.6-luna · gw 5K / Drafts borrower grievance replies
 - **AG-CHAT** | "officer-assistant" | zone AG3 | L1 · gpt-6-luna · gw 200K TPM / Answers officer questions on a pseudonymized snapshot
