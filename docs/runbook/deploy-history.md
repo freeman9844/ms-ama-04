@@ -2246,3 +2246,11 @@ E 묶음에서 범위 밖으로 둔 운영 항목을 마감했습니다.
 - **배포:** `azd provision --no-prompt`(`EGRESS_MODE=audit` 유지)를 두 번 했습니다. 1차(`maupdateaccount3`만 추가)는 로컬 DNS 장애로 한 번 실패했고, 재시도해 11분 58초에 끝났습니다. 2차(나머지 3개)는 12분 50초 걸렸습니다. 라이브 `rcg-allow`의 `aca-monitoring`에 9개 이름이 모두 들어간 것, `rcg-catchall`이 Allow로 남은 것, 앱 8개가 모두 Running인 것, 콘솔 `/healthz` 200을 확인했습니다.
 - **경보:** 10:49Z 경보는 12:05Z에, 12:34Z 경보는 13:35Z에 Resolved됐습니다. 12:40Z 뒤 catch-all 기록은 12:43Z의 `gsm2451554233xt` 1건뿐이고, 이 이름은 이번에 허용했습니다.
 - **남은 일:** gsm…xt 계정이 더 있을 수 있습니다. 약 24시간 뒤 `ops egress review --hours 24`를 돌리고, 새로 보인 이름은 후속 PR에서 같은 방식으로 추가합니다.
+
+## 2026-12-29 SRE Agent 재시작(상한 1500 AAU)·멈춘 사후 재생 4건 처리
+
+운영 점검에서 승인 대기 항목 두 가지를 찾아, 사용자 승인을 받고 처리했습니다.
+
+- **SRE Agent:** `sre-amalend`가 `runningState: Stopped`, `stopReason: AgentUnitExceededLimit`였습니다. 12-28에 상한을 1000으로 올려 시작했지만 조사 5건 뒤 1001.55 AAU로 바로 다시 멈췄습니다. 그 뒤로 Sev0\~2 경보 자동 조사와 12-29 일일 점검이 돌지 않았습니다. 같은 날의 `alert-egress-denied`는 Sev3이라 원래 SRE Agent로 가지 않습니다. ARM PATCH로 `monthlyAgentUnitLimit`를 1500으로 올리고 `POST …/start`로 다시 시작했습니다(14:20Z 무렵). 시작 직후의 `ops sre check`는 커넥터 목록 조회가 500(Internal Server Error)으로 실패했지만, 1\~2분 뒤 다시 돌리니 에이전트·커넥터 2개·역할·`alert-investigator`·`amalend-ops-alerts`·`daily-health-check`가 모두 통과했습니다. Bicep 기본값 500은 그대로 두었습니다([운영](operate.md#azure-sre-agent선택)).
+- **멈춘 사후 재생:** 12-28 부하·재생 실험에서 남은 대출 4건이 추심 제안의 심사역 승인을 기다리며 `paused` 상태였습니다(`app-20261206-125d06`·`app-20261224-88b4cc` 13주, `app-20261224-ee7f20` 26주, `app-20261225-503d8a` 5주). 콘솔에서 심사역으로 제안·재조정을 승인하고 `/replay/resume`을 보내는 일을 반복해 4건 모두 26/26 `completed`로 끝냈습니다(약 9분). 에이전트가 단독으로 발송한 건은 0건이고, 새 경보는 없었습니다.
+- **그대로 둔 것:** 재생 `failed` 5건(11-24·12-01\~12-03 대출, `consent_reissue_unavailable`)은 설계대로입니다. 신청 단계의 Awaiting officer 53건(SLA 초과 3건)은 대부분 smoke·부하 실험에서 생긴 건이라 처리하지 않았습니다.
