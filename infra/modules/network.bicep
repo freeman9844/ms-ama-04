@@ -38,6 +38,11 @@ resource rtEgress 'Microsoft.Network/routeTables@2024-05-01' = if (egressMode !=
         name: 'default-to-firewall'
         properties: { addressPrefix: '0.0.0.0/0', nextHopType: 'VirtualAppliance', nextHopIpAddress: firewallPrivateIp }
       }
+      {
+        // ACA 예약 대역(100.100.x) 호출은 방화벽을 지나도 갈 곳이 없습니다. 방화벽 전처럼 버려 Deny 경보 소음을 막습니다.
+        name: 'cgnat-drop'
+        properties: { addressPrefix: '100.64.0.0/10', nextHopType: 'None' }
+      }
     ]
   }
 }
