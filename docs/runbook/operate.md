@@ -218,7 +218,7 @@ python -m ops metrics --run load-<시각> --fault-runs fault-<…> fault-<…>  
 
 기본값은 권한 `Low`(읽기 전용)·모드 `Review`(조치 전 승인)·월 사용량 상한 500 AAU입니다(`main.bicep` 파라미터).
 
-> **라이브 상한은 1000 AAU입니다(2026-12-28).** 상한을 넘어 멈춘 에이전트를 발표 때까지 쓰려고 ARM PATCH로 `monthlyAgentUnitLimit`를 1000으로 올리고 다시 시작했습니다. Bicep 기본값 500은 새 환경용 안전값이라 그대로 두었으므로, `ops sre up`을 다시 실행하면 500으로 돌아갑니다(`ops sre up`에는 상한 인자가 없습니다). 1000을 유지하려면 같은 날 한 것처럼 `az deployment sub create -f infra/sre-agent/main.bicep`에 `monthlyAgentUnitLimit=1000`을 더해 배포하고 `ops sre check`로 확인합니다(`ops sre up`은 다시 실행하지 않습니다). 상한은 정확히 끊기지 않아 1000을 조금 넘을 수 있습니다. 같은 날 경보 4건 자동 조사와 일일 점검 기록은 [`ops/reports/sre-investigation-20261228/README.md`](../../ops/reports/sre-investigation-20261228/README.md)에 있습니다(대화 원문은 `threads.json`, 이메일·구독 ID는 가림).
+> **라이브 상한은 1500 AAU입니다(2026-12-29).** 상한을 넘어 멈춘 에이전트를 발표 때까지 쓰려고 2026-12-28에 ARM PATCH로 `monthlyAgentUnitLimit`를 1000으로 올리고 다시 시작했습니다. 그날 조사 5건 뒤 1001.55 AAU로 다시 멈췄고(`stopReason: AgentUnitExceededLimit`), 12-29에 같은 방법으로 1500으로 올려 다시 시작했습니다(`ops sre check` 전부 통과). 멈춘 동안에는 Sev0\~2 경보 자동 조사와 일일 점검이 돌지 않으므로, 경보를 기대했는데 스레드가 없으면 먼저 `runningState`·`stopReason`을 봅니다. Bicep 기본값 500은 새 환경용 안전값이라 그대로 두었으므로, `ops sre up`을 다시 실행하면 500으로 돌아갑니다(`ops sre up`에는 상한 인자가 없습니다). 올린 상한을 유지하려면 `az deployment sub create -f infra/sre-agent/main.bicep`에 `monthlyAgentUnitLimit=1500`을 더해 배포하고 `ops sre check`로 확인합니다(`ops sre up`은 다시 실행하지 않습니다). 상한은 정확히 끊기지 않아 조금 넘을 수 있습니다. 같은 날 경보 4건 자동 조사와 일일 점검 기록은 [`ops/reports/sre-investigation-20261228/README.md`](../../ops/reports/sre-investigation-20261228/README.md)에 있습니다(대화 원문은 `threads.json`, 이메일·구독 ID는 가림).
 
 ```powershell
 $env:PYTHONPATH='src'
