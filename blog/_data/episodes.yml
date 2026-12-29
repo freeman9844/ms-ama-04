@@ -228,3 +228,28 @@
   days: "2026-12-20 – 2026-12-21"
   title_en: "The diagram still said six subnets"
   title_ko: "구성도는 아직 서브넷 6개였다"
+- ref: day-47
+  part: 9
+  days: "2026-12-21 – 2026-12-22"
+  title_en: "Grading our own deck against the rubric"
+  title_ko: "평가표로 우리 장표를 채점하다"
+- ref: day-48
+  part: 9
+  days: "2026-12-22 – 2026-12-23"
+  title_en: "Rules in WORM, the manual in search"
+  title_ko: "규칙은 WORM에, 해설은 검색에"
+- ref: day-49
+  part: 9
+  days: "2026-12-24"
+  title_en: "Every worker gets only its own key"
+  title_ko: "워커마다 자기 열쇠만"
+- ref: day-50
+  part: 9
+  days: "2026-12-25"
+  title_en: "Tightening the guardrails in two stages"
+  title_ko: "가드레일을 두 단계로 조이다"
+- ref: day-51
+  part: 9
+  days: "2026-12-28 – 2026-12-29"
+  title_en: "Measuring the measurement"
+  title_ko: "측정을 다시 측정하다"

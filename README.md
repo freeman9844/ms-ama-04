@@ -71,11 +71,11 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 
 ## 문서 지도
 
-> **처음이라면 [개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/)부터 읽기를 권한다.** 과제 해석부터 배포·측정·발표 준비, Service Bus·ACA 런타임 전환까지 에이전트와 함께 만든 과정(2026-10-26\~12-21)을 영문·한글 각 46편으로 기록했다. 아래 문서들이 왜 이런 모양이 됐는지가 거기 있다.
+> **처음이라면 [개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/)부터 읽기를 권한다.** 과제 해석부터 배포·측정·발표 준비, Service Bus·ACA 런타임 전환까지 에이전트와 함께 만든 과정(2026-10-26\~12-29)을 영문·한글 각 51편으로 기록했다. 아래 문서들이 왜 이런 모양이 됐는지가 거기 있다.
 
 | 문서 | 내용 |
 |---|---|
-| ⭐ **[개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/)** · [English](https://freeman9844.github.io/ms-ama-04/en/) · [한국어](https://freeman9844.github.io/ms-ama-04/ko/) | **먼저 읽을 문서.** 에이전트와 함께 만든 과정을 날짜별로 기록한 영문·한글 글 각 46편(day-01\~46), 백서 웹판 포함([원본](blog/README.md)) |
+| ⭐ **[개발 일지 블로그](https://freeman9844.github.io/ms-ama-04/)** · [English](https://freeman9844.github.io/ms-ama-04/en/) · [한국어](https://freeman9844.github.io/ms-ama-04/ko/) | **먼저 읽을 문서.** 에이전트와 함께 만든 과정을 날짜별로 기록한 영문·한글 글 각 51편(day-01\~51), 백서 웹판 포함([원본](blog/README.md)) |
 | [비즈니스 케이스](docs/business-case.md) | 마켓 셀러 데이터 논지·네 가지 한계와 요구사항, 이해관계자·사업 목표와 데모 측정값 대조, 단위 경제, 미추진 비용, 사업 대안, 세 주체 가치, 파일럿 지표 |
 | [아키텍처](docs/architecture.md) | 컨테이너·네트워크·신청 흐름·사후 흐름·계약·장애 도메인·확장 경로 |
 | [에이전트](docs/agents.md) | 에이전트별 역할·도구·가드레일과 공통 런타임 |
@@ -85,7 +85,7 @@ azd env get-value APPGW_FQDN              # 콘솔 주소: https://<APPGW_FQDN>/
 | [한계와 운영 전환](docs/limitations.md) | as-built 한계, 상위 Spec 위험 현황, 운영 전환 체크리스트 |
 | [증거 색인](docs/evidence.md) | 평가 루브릭 기준별 주장과 증거, 실측 보고서 목록 |
 | [기술 설계·구현 가이드 v1.2](docs/AMALend_Technical_Design_and_Implementation_Guide_v1.2.ko.docx) · [English](docs/AMALend_Technical_Design_and_Implementation_Guide_v1.2.en.docx) | 설계 선택·구성요소·보안·운영·검증을 한 권으로 묶은 Word 문서(2026-12-23 기준, 규칙 저장소·규정 해설 검색 반영) |
-| [White paper](docs/thought-leadership.md) · [English](docs/thought-leadership.en.md) | 구축·측정에서 얻은 7가지 설계 원칙과 체크리스트(발행본 v1.6, USD 전환·비용 분해·ADR-013·업종 공정성 통제 측정·Service Bus·ACA 런타임 전환(ADR-014)·워커 역할별 권한·건당 AI 부대비용·규칙 저장소(Blob WORM + App Configuration)·규정 해설 하이브리드 검색(ADR-015) 반영, 영역 D). 웹: [국문](https://freeman9844.github.io/ms-ama-04/ko/white-paper/) · [English](https://freeman9844.github.io/ms-ama-04/en/white-paper/) |
+| [White paper](docs/thought-leadership.md) · [English](docs/thought-leadership.en.md) | 구축·측정에서 얻은 7가지 설계 원칙과 체크리스트(발행본 v1.7, USD 전환·비용 분해·ADR-013·업종 공정성 통제 측정·Service Bus·ACA 런타임 전환(ADR-014)·워커 역할별 권한·건당 AI 부대비용·규칙 저장소(Blob WORM + App Configuration)·규정 해설 하이브리드 검색(ADR-015)·R21 상한 도달 부하·사후 재생 자동 복구·운영 PTU 전환 조건(ADR-002) 반영, 영역 D). 웹: [국문](https://freeman9844.github.io/ms-ama-04/ko/white-paper/) · [English](https://freeman9844.github.io/ms-ama-04/en/white-paper/) |
 | [자동 확장과 토큰 한도](docs/token-aware-autoscaling.md) · [English](docs/token-aware-autoscaling.en.md) | 신청 48건이 모두 제시간에 도착했는데도 HTTP 429가 447건 발생한 이유를 KEDA 확장 규칙과 APIM 토큰 한도로 분석한 기고문 |
 | [AI Gateway의 API 호출 경로](docs/ai-gateway-api-trace.md) · [English](docs/ai-gateway-api-trace.en.md) | Responses API를 쓰는 앱에서 Chat Completions 오류가 난 이유를 Foundry 연결과 APIM 작업까지 추적하고 모델 교체 여부를 판단한 기고문 |
 | [아무것도 측정하지 못한 AI 벤치마크](docs/ai-benchmark-execution-evidence.md) · [English](docs/ai-benchmark-execution-evidence.en.md) | 분석가 대화 289건에서 계산 도구 호출이 0건이었던 사례로, 도구 제공과 실제 실행을 구분하는 평가 방법을 설명한 기고문 |
