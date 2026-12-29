@@ -23,7 +23,7 @@
 
 1. `snet-apps-int`와 `snet-agents`의 인터넷 송신을 Azure Firewall Basic으로 보내고, 허용 목록 밖은 거부한다.
 2. 허용 목록을 Bicep 한 곳에 이름 붙은 규칙으로 둔다. 각 규칙에 누가 왜 쓰는지 적고, 인프라 테스트로 고정한다.
-3. `EGRESS_MODE=Audit|Enforced`로 글의 Audit→Enforce 절차를 따른다. Audit에서 "막혔을 호출"을 로그로 모으고, 검토한 뒤 Enforced로 바꾼다.
+3. `EGRESS_MODE`(`off`·`standby`·`audit`·`enforced`)로 글의 Audit→Enforce 절차를 따른다. Audit에서 "막혔을 호출"을 로그로 모으고, 검토한 뒤 Enforced로 바꾼다.
 4. 라이브에서 허용 탐침과 차단 탐침으로 경계를 확인하고 보고서를 남긴다. 차단은 방화벽 Deny 로그로 확인한다.
 5. Enforced에서 데모 경로 전체가 그대로 동작함을 확인한다.
 6. 차단 발생을 경보로 알린다(`alert-egress-denied`).
@@ -93,7 +93,8 @@
   - `AzureFirewallSubnet` `192.168.8.0/26`
   - `AzureFirewallManagementSubnet` `192.168.8.64/26`
 - 경로 테이블 `rt-egress`
-  - 경로 하나: `0.0.0.0/0` → `VirtualAppliance`(방화벽 사설 IP)
+  - 경로 하나: `0.0.0.0/0` → `VirtualAppliance` `192.168.8.4`
+  - 다음 홉은 `AzureFirewallSubnet`의 첫 사용 가능 주소로 고정한다(계획 단계 판단). 방화벽은 VNet 서브넷이 있어야 만들 수 있으므로, 같은 VNet PUT 안에서 방화벽 출력을 참조하면 순환이 생기기 때문이다. `ops smoke`가 실제 방화벽 사설 IP가 이 값과 같은지 확인한다.
   - `disableBgpRoutePropagation: true`
   - VNet 주소 공간(`192.168.0.0/16`) 경로는 시스템 경로(더 구체적)가 그대로 처리한다. 덮는 경로를 넣지 않는다.
 - 연결 대상: `snet-apps-int`, `snet-agents`만. 다른 서브넷에는 붙이지 않는다.
@@ -110,6 +111,7 @@
 | `platform` | `snet-apps-int` | `aca-platform` | `mcr.microsoft.com`, `*.data.mcr.microsoft.com`, `packages.aks.azure.com`, `acs-mirror.azureedge.net` | Container Apps 플랫폼 필수 |
 | `app` | `snet-apps-int` | `app-insights` | `koreacentral-0.in.applicationinsights.azure.com`, `koreacentral.livediagnostics.monitor.azure.com` | 모든 앱의 OpenTelemetry 수집 |
 | `app` | `snet-apps-int` | `arm` | `management.azure.com` | 콘솔 시스템 화면(Resource Health), ops Job |
+| `platform` | `snet-apps-int` | `law-ingest` | `<워크스페이스 ID>.ods.opinsights.azure.com`, `<워크스페이스 ID>.oms.opinsights.azure.com` | Container Apps 환경 로그(`appLogsConfiguration`) 수집. Job 결과 회수(`ContainerAppConsoleLogs_CL`)가 이 로그에 의존한다. 우리 워크스페이스 이름만 정확히 허용한다(계획 단계 판단) |
 | `app` | `snet-apps-int` | `log-query` | `api.loganalytics.io` | 콘솔 시스템 화면의 `LogsQueryClient`(`src/console/system_azure.py:73`) |
 | `app` | `snet-apps-int` | `sandbox-dataplane` | `management.koreacentral.azuredevcompute.io` | 분석가 `run_python` Sandbox 생성·실행 |
 
@@ -120,7 +122,21 @@
   - `*.blob.core.windows.net`, `*.servicebus.windows.net`, `*.vault.azure.net`, `*.documents.azure.com`
 - 위 서비스들은 PE로 가므로 허용할 이유가 없다. 공용으로 나간다면 우리 리소스가 아니라는 뜻이다.
 
-### 모드 (`EGRESS_MODE`, azd 환경 값, 기본 `Audit`)
+### 모드 (`EGRESS_MODE`, azd 환경 값)
+
+| 값 | 방화벽·정책·공용 IP | 두 서브넷 경로 | catch-all `action` | 용도 |
+|---|---|---|---|---|
+| `off` | 없음 | 없음 | - | 방화벽을 두지 않는 환경 |
+| `standby` (기본) | 있음 | **없음** | `Allow` | 첫 배포, 즉시 롤백 지점 |
+| `audit` | 있음 | `rt-egress` | `Allow` | 관찰 |
+| `enforced` | 있음 | `rt-egress` | `Deny` | 차단 |
+
+- 방화벽 서브넷 두 개는 모드와 상관없이 늘 둔다(계획 단계 판단). 서브넷이 VNet 안에 인라인으로 정의돼 있어, `off`에서 서브넷을 빼면 VNet PUT이 사용 중인 서브넷을 지우려다 실패하기 때문이다. 빈 서브넷은 비용이 없다.
+- 기본값이 `standby`인 이유(계획 단계 판단): 방화벽 생성은 10분 넘게 걸리고, VNet PUT은 방화벽보다 먼저 끝난다. 그래서 같은 provision에서 경로를 붙이면 방화벽이 생길 때까지 송신이 막힌다(Entra 포함). 새 환경의 Container Apps 환경 생성도 실패할 수 있다. 그래서 방화벽을 먼저 만들고(`standby`), 다음 provision에서 경로를 붙인다(`audit`).
+- 롤백
+  - 차단이 문제일 때: `audit`로 바꾼다.
+  - 경로 자체가 문제일 때: `standby`로 바꾼다. 서브넷이 VNet 리소스 안에 인라인으로 정의돼 있으므로(`infra/modules/network.bicep`) VNet PUT이 경로 연결을 지운다. 송신은 바로 이전 상태(직접 인터넷)로 돌아가고, 방화벽은 남아 다시 붙일 수 있다.
+  - `off`는 방화벽을 템플릿에서 뺀다. 증분 배포라 남은 리소스는 런북 절차대로 손으로 지운다.
 
 Azure Firewall은 규칙 컬렉션 그룹 우선순위와 상관없이 **네트워크 규칙을 애플리케이션 규칙보다 먼저** 처리한다([규칙 처리](https://learn.microsoft.com/azure/firewall/rule-processing)). 그래서 모든 포트를 여는 네트워크 규칙을 두면 443 트래픽이 거기서 먼저 허용된다. 그러면 허용 목록 행도, FQDN이 붙은 would-deny 행도 남지 않는다. 이를 피하려고 다음처럼 짠다.
 
@@ -128,23 +144,19 @@ Azure Firewall은 규칙 컬렉션 그룹 우선순위와 상관없이 **네트�
   - 증분 배포는 Bicep에서 빠진 리소스를 지우지 않는다. 그래서 조건부로 그룹을 빼는 방식은 Audit 허용이 남는 위험(반목표 2)이 있다. 이 방식은 그 위험을 없앤다.
 - `rcg-catchall` 내용(원본은 두 서브넷)
   - 애플리케이션 규칙 컬렉션 `catchall-web`, 규칙 `any-web`: `*`, `Http:80`, `Https:443`
-  - 네트워크 규칙 컬렉션 `catchall-net`, 규칙 `any-non-web`: 목적지 `*`
-    - TCP는 `1-79`, `81-442`, `444-65535`만 지정해 웹 포트를 뺀다. 웹 트래픽이 애플리케이션 규칙에서 FQDN과 함께 판정되게 하려는 것이다.
-    - UDP는 모든 포트, ICMP 포함
-- **Audit:** 두 컬렉션의 `action`이 `Allow`다. 허용 목록에 안 걸린 호출은 `rcg-catchall` 행으로 남고, 이것이 글의 "would-deny" 증거다.
-- **Enforced:** 두 컬렉션의 `action`이 `Deny`다. 허용 목록 밖은 `rcg-catchall` 이름이 붙은 `Deny` 행으로 남는다. 기본 거부와 결과는 같지만, 어떤 규칙이 막았는지가 로그에 이름으로 남는다.
-- 모드 전환은 `azd env set EGRESS_MODE Enforced` 후 `azd provision`이다. 되돌릴 때는 같은 방법으로 `Audit`로 바꾼다.
-- `EGRESS_FIREWALL_ENABLED`(기본 `true`)
-  - `false`이면 경로 테이블·방화벽·방화벽 서브넷을 Bicep에서 만들지 않는다.
-  - 서브넷은 VNet 리소스 안에 인라인으로 정의돼 있다(`infra/modules/network.bicep`). 그래서 `false`로 provision하면 VNet PUT이 두 서브넷의 경로 테이블 연결을 지우고, 송신이 바로 이전 상태(직접 인터넷)로 돌아간다. 이것이 **최종 롤백**이다.
-  - 남은 방화벽 리소스는 런북 절차에 따라 손으로 지운다(증분 배포라 자동으로 지워지지 않는다).
+  - 네트워크 규칙 컬렉션 `catchall-net`, 목적지 `*`. 포트 집합이 달라 규칙을 둘로 나눈다(계획 단계 판단)
+    - 규칙 `any-non-web-tcp`: TCP `1-79`, `81-442`, `444-65535`만 지정해 웹 포트를 뺀다. 웹 트래픽이 애플리케이션 규칙에서 FQDN과 함께 판정되게 하려는 것이다.
+    - 규칙 `any-udp-icmp`: UDP 모든 포트, ICMP
+- **audit:** 두 컬렉션의 `action`이 `Allow`다. 허용 목록에 안 걸린 호출은 `rcg-catchall` 행으로 남고, 이것이 글의 "would-deny" 증거다.
+- **enforced:** 두 컬렉션의 `action`이 `Deny`다. 허용 목록 밖은 `rcg-catchall` 이름이 붙은 `Deny` 행으로 남는다. 기본 거부와 결과는 같지만, 어떤 규칙이 막았는지가 로그에 이름으로 남는다.
+- 모드 전환은 `azd env set EGRESS_MODE <값>` 후 `azd provision`이다.
 
 ### 탐지
 
-- `infra/modules/ops-insights.bicep`에 `alert-egress-denied`를 추가한다. Sev2, 15분 창이며 `alert-worker-data-403`과 같은 방식이다.
+- 방화벽 모듈(`infra/modules/egress-firewall.bicep`)에 `alert-egress-denied`를 추가한다. 방화벽이 있을 때만 만들어야 하므로 방화벽과 같은 모듈에 두고, Action Group ID만 `ops-insights` 출력에서 받는다(계획 단계 판단). Sev2, 15분 창이며 `alert-worker-data-403`과 같은 방식이다.
   - 쿼리: `AZFWApplicationRule`과 `AZFWNetworkRule`에서 `RuleCollectionGroup == "rcg-catchall"`이거나 `Action == "Deny"`인 행이 1건 이상
   - 그래서 Audit에서는 "막혔을 호출"을, Enforced에서는 실제 차단을 알린다.
-- 심각도는 모드를 따른다. Audit은 Sev3, Enforced는 Sev2다(제 판단).
+- 경보는 `off`가 아닐 때 만든다. 심각도는 모드를 따른다. `enforced`는 Sev2, 그 밖은 Sev3다(제 판단).
   - SRE Agent 자동 조사는 Sev0~2만 받는다(`infra/sre-agent/automations.json:27`). Audit 관찰 기간의 예상된 발화가 조사 비용과 소음을 만들지 않게 하려는 것이다.
 - 경보 본문에 FQDN·원본 IP·규칙 이름이 보이도록 쿼리가 이 열들을 내보낸다.
 
@@ -160,7 +172,7 @@ Azure Firewall은 규칙 컬렉션 그룹 우선순위와 상관없이 **네트�
 | 허용 | `https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration` | 200, 방화벽 `platform` 규칙 Allow 행 | 200, 같은 Allow 행 |
 | 차단(HTTPS) | `https://example.com/` | 200, `rcg-catchall`의 `any-web` Allow 행(would-deny, FQDN `example.com`) | 목적지 응답 없음, `any-web` Deny 행(`example.com`) |
 | 차단(HTTP) | `http://example.com/` | 200, `any-web` Allow 행 | 방화벽 응답(470 등) 또는 연결 실패, `any-web` Deny 행 |
-| 차단(비웹 TCP) | `1.1.1.1:53` DNS-over-TCP | 실제 DNS 응답, `any-non-web` Allow 행 | 연결 실패, `any-non-web` Deny 행 |
+| 차단(비웹 TCP) | `1.1.1.1:53` DNS-over-TCP | 실제 DNS 응답, `any-non-web-tcp` Allow 행 | 연결 실패, `any-non-web-tcp` Deny 행 |
 
 - 판정 규칙
   - 차단은 탐침 결과와 방화벽 로그의 Deny 행이 **둘 다** 있어야 인정한다. Audit 회차에서 같은 탐침이 목적지에 닿은 것이 양성 대조다.
@@ -186,8 +198,8 @@ Azure Firewall은 규칙 컬렉션 그룹 우선순위와 상관없이 **네트�
   - 방화벽이 할당 해제되면 두 서브넷의 송신이 Entra까지 모두 끊긴다.
 - 대응(제 판단)
   - Audit 관찰 기간에 반드시 밤을 한 번 넘긴다. 다음 날 Activity Log와 방화벽 `ipConfigurations`를 확인한다.
-  - `python -m ops smoke`가 방화벽 상태를 확인한다. 할당돼 있고 `provisioningState`가 `Succeeded`인지 본다. 아니면 무엇을 해야 하는지 안내하며 실패한다.
-  - 리소스 상태 경보(Resource Health, 방화벽 사용 불가)를 Sev1로 둔다.
+  - `python -m ops smoke`가 방화벽 상태를 확인한다(`audit`·`enforced`일 때). `provisioningState`가 `Succeeded`이고 사설 IP가 `192.168.8.4`인지 본다. 아니면 무엇을 해야 하는지 안내하며 실패한다.
+  - 방화벽 `FirewallHealth` 지표가 90% 미만이면 울리는 지표 경보 `alert-egress-firewall-health`를 Sev1로 둔다. Activity Log 경보에는 심각도가 없어 지표 경보로 정했다(계획 단계 판단).
   - 자동화가 방화벽을 건드린다고 확인되면 이 설계를 멈춘다. 그런 다음 예외 태그를 요청할지, 기능 플래그로 롤백할지 사용자에게 묻는다.
 - 테넌트 자동화는 NSG 없는 서브넷에 `<vnet>-<subnet>-nsg-<region>` 이름의 NSG를 붙인다(다른 리소스 그룹의 2026-12 Activity Log).
   - 방화벽 서브넷 두 개는 NSG를 붙일 수 없는 서브넷이다. 그래서 provision 뒤와 다음 날, 이 두 서브넷에 NSG가 붙지 않았는지 확인한다.
@@ -197,13 +209,14 @@ Azure Firewall은 규칙 컬렉션 그룹 우선순위와 상관없이 **네트�
 
 별도 검증 환경 없이 `rg-amalend`에 바로 적용한다. 구현이 끝나는 대로 적용하며, 가까운 데모 일정은 없다(사용자 결정, 2026-12-29).
 
-1. Bicep·테스트 PR을 병합한다(`EGRESS_MODE=Audit`, 기본값).
-2. `azd provision`으로 방화벽과 Audit를 반영한다.
-3. 회귀 관문 시나리오를 Audit에서 한 번 돌리고, `rcg-catchall` 행을 모은다. 관찰은 `job-wake` 주기와 밤 하나를 넘겨 최소 24시간 동안 한다.
-4. would-deny 목록을 검토하고, 정당한 목적지만 허용 목록 PR로 추가한다.
-5. `EGRESS_MODE=Enforced`로 provision한다. 탐침(Enforced)과 회귀 관문을 돌린다.
-6. 문제가 있으면 즉시 `Audit`로 되돌린다. 경로 연결 자체가 문제라면(Agent Service나 `cae-int` 장애) `EGRESS_FIREWALL_ENABLED=false`로 provision해 경로를 떼어 낸다.
-7. 문서와 배포 기록을 남긴다.
+1. Bicep·테스트 PR을 병합한다.
+2. `EGRESS_MODE=standby`로 provision해 방화벽을 만든다. 송신 경로는 아직 그대로다.
+3. `EGRESS_MODE=audit`로 provision해 경로를 붙인다. smoke와 탐침(audit)을 돌린다.
+4. 회귀 관문 시나리오를 audit에서 한 번 돌리고, `rcg-catchall` 행을 모은다. 관찰은 `job-wake` 주기와 밤 하나를 넘겨 최소 24시간 동안 한다.
+5. would-deny 목록을 검토하고, 정당한 목적지만 허용 목록 PR로 추가한다.
+6. `EGRESS_MODE=enforced`로 provision한다. 탐침(enforced)과 회귀 관문을 돌린다.
+7. 문제가 있으면 즉시 `audit`로 되돌린다. 경로 자체가 문제면 `standby`로 되돌린다.
+8. 문서와 배포 기록을 남긴다.
 
 ### 문서
 
@@ -221,7 +234,7 @@ Azure Firewall은 규칙 컬렉션 그룹 우선순위와 상관없이 **네트�
   - 서브넷 표와 166행 NSG 설명(서브넷 7개, NSG 5개 유지, 방화벽 서브넷 2개)
   - 리소스 표에 방화벽을 추가한다.
 - `cost-model.md`: 방화벽 추정 월 약 $300를 "측정 고정비 미포함 추정"으로 표시한다. 다음 7일 측정에서 실측으로 바꾼다.
-- `runbook/deploy.md`: `EGRESS_MODE` 전환, 되돌리기, 탐침 실행, `EGRESS_FIREWALL_ENABLED=false` 롤백과 남은 방화벽 리소스 정리 절차
+- `runbook/deploy.md`: `EGRESS_MODE` 네 단계 전환, 롤백, 탐침·검토 명령, `off` 전환 뒤 남은 방화벽 리소스 정리 절차
 - `runbook/deploy-history.md`: 날짜별 기록(Audit 결과, 추가한 FQDN, Enforced 탐침·회귀 결과)
 - `evidence.md`: A3 행에 탐침 보고서 링크를 추가한다.
 
@@ -236,6 +249,6 @@ Azure Firewall은 규칙 컬렉션 그룹 우선순위와 상관없이 **네트�
   - 허용 목록 정확 일치
   - 금지 와일드카드 부재
   - Audit/Enforced 변형별 `rcg-catchall` 두 컬렉션의 `action`, 네트워크 catch-all에 TCP 80·443이 없음
-  - `EGRESS_FIREWALL_ENABLED=false` 변형
+  - `off`·`standby` 변형(방화벽 유무, 경로 미연결)
   - 경보 존재
 - Bicep 모듈 경계(예: `modules/egress-firewall.bicep`)와 이름 규칙(`names` 사전)
