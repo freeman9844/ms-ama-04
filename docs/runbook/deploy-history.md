@@ -2236,3 +2236,13 @@ E 묶음에서 범위 밖으로 둔 운영 항목을 마감했습니다.
 - **최종 확인:** smoke `job-smoke-f9fii22` 성공, 탐침 `ops/reports/egress-probe-20261229T063439Z/probe.json` 통과(허용 1개 `rcg-allow` Allow, 차단 대상 3개 도달 + `rcg-catchall` Allow), `ops load --count 1`(`load-20261229063440`) 도달 1/1입니다. 그 사이 `ops rules status`는 정상이었고, 콘솔은 자체 서명 인증서 그대로 로그인 화면으로 303을 돌려줬습니다.
 - **방화벽과 무관한 실패:** 같은 날 `ops sandbox probe`(`sandbox-probe-20261229055528`)는 격리 항목이 모두 차단됐지만 `non_http_tcp_probes_proven`에서 `passed: false`였습니다. 대조군인 운영자 PC 망이 `1.1.1.1:53` TCP를 막았기 때문입니다(`Test-NetConnection`으로 확인, 853은 통과). Sandbox는 VNet 밖이라 송신 방화벽과 관계없습니다.
 - **남은 일:** `enforced` 전환, 24시간 `alert-egress-denied` 관찰, 차단 탐침(못 닿음 + Deny)은 운영 전 별도 요청 때 합니다. 기준 시각은 audit 보강이 반영된 2026-12-29T06:21Z입니다.
+
+## 2026-12-29 송신 경보 대응: ACA 플랫폼 호스트 허용(PR #206)
+
+`alert-egress-denied`(Sev3)가 10:49Z와 12:34Z에 두 번 울렸습니다. 둘 다 audit 모드의 catch-all Allow 기록이라 막힌 호출은 없었고, 서비스에도 영향이 없었습니다. 원인은 Container Apps 인프라 노드(`snet-apps-int`의 `192.168.4.117`·`.203`·`.246`)가 문서에 없는 플랫폼 호스트를 몇 시간 간격으로 몰아서 부른 것입니다. 1시간짜리 `ops egress review`로는 놓치는 패턴입니다.
+
+- **관찰한 호스트:** 10:42Z `maupdateaccount3.blob.core.windows.net`(노드 `.246`, 10:49Z 경보). 12:22\~12:43Z `shavamanifestazurecdnprod1.azureedge.net`(노드마다 7회), `gsm2451554233xt.blob.core.windows.net`, `gsm352849613xt.blob.core.windows.net`(12:34Z 경보, 측정값 15). Microsoft Q&A에 같은 현상이 보고돼 있습니다(gsm…xt 계정 여러 개, shavamanifest 호스트).
+- **수정:** `aca-monitoring` 규칙에 위 4개 이름을 그대로 추가했습니다. 방화벽 애플리케이션 규칙은 맨 앞 와일드카드(`*.`)만 받아서 `gsm*xt` 같은 패턴을 쓸 수 없습니다. 그렇다고 `*.blob.core.windows.net`을 열면 아무 저장소 계정으로나 나갈 수 있게 되므로, 관찰한 이름만 넣었습니다. [ADR-016](../adr/ADR-016-agent-egress-firewall.md)에는 공용 Blob 예외(플랫폼 계정 3개, 이름 그대로만 허용)와 "허용 목록을 고친 뒤 `ops egress review --hours 24`" 재검토 조건을 적었습니다. `tests/infra/test_egress_firewall.py`는 허용 목록의 `.blob.core.windows.net` 이름이 이 3개뿐인지 검사합니다. 실패하는 것을 먼저 확인한 뒤 고쳤고, egress 15개와 `tests/docs`를 포함한 406개가 통과했습니다.
+- **배포:** `azd provision --no-prompt`(`EGRESS_MODE=audit` 유지)를 두 번 했습니다. 1차(`maupdateaccount3`만 추가)는 로컬 DNS 장애로 한 번 실패했고, 재시도해 11분 58초에 끝났습니다. 2차(나머지 3개)는 12분 50초 걸렸습니다. 라이브 `rcg-allow`의 `aca-monitoring`에 9개 이름이 모두 들어간 것, `rcg-catchall`이 Allow로 남은 것, 앱 8개가 모두 Running인 것, 콘솔 `/healthz` 200을 확인했습니다.
+- **경보:** 10:49Z 경보는 12:05Z에, 12:34Z 경보는 13:35Z에 Resolved됐습니다. 12:40Z 뒤 catch-all 기록은 12:43Z의 `gsm2451554233xt` 1건뿐이고, 이 이름은 이번에 허용했습니다.
+- **남은 일:** gsm…xt 계정이 더 있을 수 있습니다. 약 24시간 뒤 `ops egress review --hours 24`를 돌리고, 새로 보인 이름은 후속 PR에서 같은 방식으로 추가합니다.

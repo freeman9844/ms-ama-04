@@ -22,13 +22,13 @@
   | `platform` | 두 서브넷 | `entra-identity` | `login.microsoftonline.com`, `*.login.microsoftonline.com`, `*.login.microsoft.com`, `*.identity.azure.net` | 관리 ID 토큰, Agent Service 필수, 콘솔 로그인 |
   | `platform` | `snet-apps-int` | `aca-platform` | `mcr.microsoft.com`, `*.data.mcr.microsoft.com`, `packages.aks.azure.com`, `acs-mirror.azureedge.net` | Container Apps 플랫폼 필수 |
   | `platform` | `snet-apps-int` | `law-ingest` | `<워크스페이스 ID>.ods.opinsights.azure.com`, `<워크스페이스 ID>.oms.opinsights.azure.com` | Container Apps 환경 로그. Job 결과 회수(`ContainerAppConsoleLogs_CL`)가 의존. 우리 워크스페이스만 |
-  | `platform` | `snet-apps-int` | `aca-monitoring` | `koreacentral-shared.prod.warm.ingest.monitor.core.windows.net`, `qos.prod.warm.ingest.monitor.core.windows.net`, `gcs.prod.monitoring.core.windows.net`, `dc.services.visualstudio.com`, `koreacentral.ext.azurecontainerapps.dev` | Container Apps 인프라 노드의 플랫폼 진단·제어부. 2026-12-29 audit review에서 추가했고, 와일드카드 대신 관찰한 이름만 연다 |
+  | `platform` | `snet-apps-int` | `aca-monitoring` | `koreacentral-shared.prod.warm.ingest.monitor.core.windows.net`, `qos.prod.warm.ingest.monitor.core.windows.net`, `gcs.prod.monitoring.core.windows.net`, `dc.services.visualstudio.com`, `koreacentral.ext.azurecontainerapps.dev`, `shavamanifestazurecdnprod1.azureedge.net`, `maupdateaccount3.blob.core.windows.net`, `gsm2451554233xt.blob.core.windows.net`, `gsm352849613xt.blob.core.windows.net` | Container Apps 인프라 노드의 플랫폼 진단·제어부. 2026-12-29 audit review에서 추가했고, 와일드카드 대신 관찰한 이름만 연다. 뒤의 네 이름은 노드 에이전트가 수 시간 주기로 모든 노드에서 몰아서 부르는 확장 매니페스트·업데이트·진단 저장소로, 1시간 review에는 잡히지 않고 같은 날 `alert-egress-denied`(Sev3, 10:49Z·12:34Z)로 드러났다. 문서에 없는 플랫폼 호스트다([Microsoft Q&A](https://learn.microsoft.com/answers/questions/6097140/azure-container-apps-workload-profiles-behind-a-ud)) |
   | `app` | 두 서브넷 | `app-insights` | `koreacentral-0.in.applicationinsights.azure.com`, `koreacentral.livediagnostics.monitor.azure.com`, `settings.sdk.monitor.azure.com` | 앱과 호스티드 에이전트의 OpenTelemetry 수집, SDK 설정 조회(`snet-agents`와 설정 조회는 2026-12-29 audit review에서 추가) |
   | `app` | `snet-apps-int` | `arm` | `management.azure.com` | 콘솔 시스템 화면(Resource Health), ops Job |
   | `app` | `snet-apps-int` | `log-query` | `api.loganalytics.io` | 콘솔 시스템 화면 `LogsQueryClient` |
   | `app` | `snet-apps-int` | `sandbox-dataplane` | `management.koreacentral.azuredevcompute.io` | 분석가 `run_python` Sandbox |
 
-  금지: `*`, 접미사 `.windows.net`·`.azure.com`·`.azure.net` 와일드카드(문서 필수인 `*.identity.azure.net`·`*.login.microsoft*`만 예외), `*.blob.core.windows.net`·`*.servicebus.windows.net`·`*.vault.azure.net`·`*.documents.azure.com`. 이 서비스들은 PE로 가므로 공용으로 나간다면 우리 리소스가 아니다. `tests/infra/test_egress_firewall.py`가 목록과 금지 규칙을 고정한다.
+  금지: `*`, 접미사 `.windows.net`·`.azure.com`·`.azure.net` 와일드카드(문서 필수인 `*.identity.azure.net`·`*.login.microsoft*`만 예외), `*.blob.core.windows.net`·`*.servicebus.windows.net`·`*.vault.azure.net`·`*.documents.azure.com`. 이 서비스들은 PE로 가므로 공용으로 나간다면 우리 리소스가 아니다. 공용 Blob의 예외는 `aca-monitoring`의 플랫폼 소유 계정 세 개(정확한 이름)뿐이다. 방화벽 애플리케이션 규칙은 앞자리 와일드카드(`*.`)만 받아 `gsm*xt` 같은 패턴을 쓸 수 없으므로, 새 이름이 관찰되면 같은 방식으로 하나씩 더한다. `tests/infra/test_egress_firewall.py`가 목록과 금지 규칙을 고정한다.
 - **catch-all(`rcg-catchall`, 65000):** 네트워크 규칙이 애플리케이션 규칙보다 먼저 처리되므로, 네트워크 컬렉션 `catchall-net`은 웹 포트를 뺀 TCP(`1-79`, `81-442`, `444-65535`)와 UDP·ICMP만, 애플리케이션 컬렉션 `catchall-web`은 `*`의 `Http:80`·`Https:443`을 잡는다. 그래서 웹 송신은 FQDN이 붙은 행으로 남는다. 모드에 따라 바뀌는 것은 두 컬렉션의 `action`뿐이고 그룹은 늘 존재한다(증분 배포가 빠진 리소스를 지우지 않아 Audit 허용이 남는 위험을 없앤다).
 - **모드(`EGRESS_MODE`, azd 환경 값, 기본 `standby`):**
 
@@ -58,6 +58,7 @@
 - 남은 위험([한계](../limitations.md#운영-전환-체크리스트)): ARM·Entra는 전역 엔드포인트라 다른 테넌트 리소스로 가는 경로를 FQDN으로 막지 못한다. 같은 서브넷의 앱(워커·콘솔·정책·Mock·Job)을 구분하지 못한다. `snet-agents`에서는 우리 코드를 실행할 수 없어 차단 탐침이 없다(에이전트 실행 성공과 그 서브넷 원본의 방화벽 행으로 확인). Basic에는 TLS 검사·IDPS가 없다. `snet-apim`·`snet-appgw`·`snet-pe`와 Foundry `code_interpreter`는 범위 밖이다.
 
 ## 재검토 조건
+- 플랫폼 노드 호출은 수 시간 주기라 1시간 review로는 다 보이지 않는다. 허용 목록을 고친 뒤에는 `ops egress review --hours 24`로 한 주기 이상을 다시 본다.
 - 운영 전환(실데이터 투입) 전: 별도 요청을 받으면 `ops egress review --hours 24` 이상에서 정당한 호출이 `rcg-catchall`에 남지 않았는지 확인하고 `enforced`로 올린다.
 - Hosted Agent로 전환하면 RAI `egressPolicy`로 에이전트별 허용 목록을 옮긴다.
 - 앱별 허용 목록 구분이 필요해지면 서브넷을 나눈다.

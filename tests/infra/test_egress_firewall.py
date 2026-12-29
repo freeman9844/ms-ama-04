@@ -16,6 +16,9 @@ METRIC = "Microsoft.Insights/metricAlerts"
 
 APPS, AGENTS = "192.168.4.0/24", "192.168.0.0/24"
 HTTPS = [{"protocolType": "Https", "port": 443}]
+# 공용 Blob은 PE로 가므로 막는다. 예외는 인프라 노드 에이전트가 쓰는 Microsoft 소유 계정(정확한 이름)뿐이다.
+PLATFORM_BLOBS = {"maupdateaccount3.blob.core.windows.net", "gsm2451554233xt.blob.core.windows.net",
+                  "gsm352849613xt.blob.core.windows.net"}
 # (컬렉션, 규칙) -> (원본, FQDN). 설계 문서 허용 목록 표와 같아야 한다. law-ingest는 워크스페이스 ID가 들어가 따로 본다.
 ALLOW = {
     ("platform", "entra-identity"): ({APPS, AGENTS}, {"login.microsoftonline.com", "*.login.microsoftonline.com",
@@ -26,7 +29,9 @@ ALLOW = {
     ("platform", "aca-monitoring"): ({APPS}, {"koreacentral-shared.prod.warm.ingest.monitor.core.windows.net",
                                               "qos.prod.warm.ingest.monitor.core.windows.net",
                                               "gcs.prod.monitoring.core.windows.net", "dc.services.visualstudio.com",
-                                              "koreacentral.ext.azurecontainerapps.dev"}),
+                                              "koreacentral.ext.azurecontainerapps.dev",
+                                              "shavamanifestazurecdnprod1.azureedge.net",
+                                              *PLATFORM_BLOBS}),
     ("app", "app-insights"): ({APPS, AGENTS}, {"koreacentral-0.in.applicationinsights.azure.com",
                                                "koreacentral.livediagnostics.monitor.azure.com",
                                                "settings.sdk.monitor.azure.com"}),
@@ -93,6 +98,7 @@ def test_allowlist_has_no_forbidden_wildcards(variant):
     fqdns = [f for _, rule in _rules(_rcg(variant, "rcg-allow")).values() for f in rule["targetFqdns"]]
     assert fqdns and [f for f in fqdns if _forbidden(f)] == []
     assert _forbidden("*") and _forbidden("*.blob.core.windows.net") and _forbidden("*.vault.azure.net")
+    assert {f for f in fqdns if f.endswith(".blob.core.windows.net")} == PLATFORM_BLOBS
 
 
 @pytest.mark.parametrize(("fixture", "action"), [("closed", "Allow"), ("opened", "Allow"), ("variant", "Deny")])
