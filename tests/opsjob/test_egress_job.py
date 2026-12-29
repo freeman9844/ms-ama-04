@@ -70,6 +70,23 @@ def test_run_one_http_does_not_follow_redirects(http_server):
     assert r["reached"] is True and http_server["paths"] == ["/"]
 
 
+def test_run_one_https_certificate_error_counts_as_reached(monkeypatch):
+    # 인증서 검증 실패는 서버가 TLS로 응답했다는 뜻이다(Basic은 TLS를 가로채지 않는다). 검증은 끄지 않는다.
+    class UntrustedRoot:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def request(self, *args, **kwargs):
+            raise egress.ssl.SSLCertVerificationError("unable to get local issuer certificate")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(egress.http.client, "HTTPSConnection", UntrustedRoot)
+    r = run_one(Probe("deny-https", "https", "https://example.com/"))
+    assert r["reached"] is True and "SSLCertVerificationError" in r["detail"]
+
+
 def test_run_one_reports_exception_as_not_reached(monkeypatch):
     class Resetting:
         def __init__(self, *args, **kwargs):

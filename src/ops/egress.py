@@ -82,14 +82,17 @@ def _utc(value: str) -> str:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def firewall_query(source_ip: str, start: str, end: str) -> str:
-    """탐침 레플리카(source_ip)가 start~end에 만든 방화벽 로그 행. 입력은 KQL에 넣기 전에 형식을 검증한다."""
+def firewall_query(start: str, end: str, subnet: str = SUBNETS["snet-apps-int"]) -> str:
+    """탐침 Job 서브넷(subnet)에서 start~end에 나온 방화벽 로그 행. 입력은 KQL에 넣기 전에 형식을 검증한다.
+
+    ACA 레플리카는 자기 IP를 링크 로컬(169.254.x)로 보고 방화벽은 노드 IP를 기록하므로 레플리카 IP로는 맞출 수 없다.
+    """
     try:
-        ip = str(ipaddress.ip_address(source_ip))
+        cidr = str(ipaddress.ip_network(subnet))
     except ValueError as err:
-        raise OpsError(f"IP 주소가 아닙니다: {source_ip!r}") from err
+        raise OpsError(f"CIDR 대역이 아닙니다: {subnet!r}") from err
     return ("union isfuzzy=true AZFWApplicationRule, AZFWNetworkRule "
-            f"| where SourceIp == '{ip}' "
+            f"| where ipv4_is_in_range(SourceIp, '{cidr}') "
             f"| where TimeGenerated between ((datetime({_utc(start)}) - 1m) .. (datetime({_utc(end)}) + 5m)) "
             "| project TimeGenerated, Fqdn, DestinationIp, DestinationPort, Protocol, Action, RuleCollectionGroup, Rule "
             "| order by TimeGenerated asc")
@@ -195,11 +198,10 @@ def run_probe(runner: Runner, *, sleep: Callable[[float], None] = time.sleep, po
     except (OpsError, ValueError) as err:
         raise OpsError(f"송신 탐침 Job {execution}이 {status}인데 {RESULT_PREFIX} 결과를 읽지 못했습니다: {err}\n"
                        f"{log_hint(env, execution)}") from err
-    if not isinstance(result, dict) or not result.get("source_ip"):
-        raise OpsError(f"송신 탐침 Job {execution} 결과에 source_ip가 없어 방화벽 로그와 대조할 수 없습니다.\n"
-                       f"{log_hint(env, execution)}")
+    if not isinstance(result, dict):
+        raise OpsError(f"송신 탐침 Job {execution} 결과가 객체가 아닙니다.\n{log_hint(env, execution)}")
     probes = list(result.get("probes") or [])
-    query = firewall_query(result["source_ip"], result.get("started", ""), result.get("finished", ""))
+    query = firewall_query(result.get("started", ""), result.get("finished", ""))
     if progress:
         progress("방화벽 로그(AZFW*)가 모일 때까지 기다립니다(수집 지연 수 분).")
     rows: list[dict] = []
@@ -211,7 +213,7 @@ def run_probe(runner: Runner, *, sleep: Callable[[float], None] = time.sleep, po
         if attempt < fw_limit:
             sleep(fw_wait)
     body = {"mode": mode, "firewall": firewall,
-            "job": {"name": job, "execution": execution, "status": status, "source_ip": result["source_ip"],
+            "job": {"name": job, "execution": execution, "status": status, "source_ip": result.get("source_ip"),
                     "started": result.get("started"), "finished": result.get("finished")},
             "probes": probes, "rows": rows, "verdict": verdict(mode, probes, rows)}
     return _save(out_root, "egress-probe", "probe.json", body)
@@ -237,7 +239,7 @@ def review(runner: Runner, *, hours: int = 24, out_root: Path = REPORTS) -> Egre
              f"| where TimeGenerated > ago({int(hours)}h) "
              f"| where RuleCollectionGroup == '{CATCHALL_GROUP}' or Action == 'Deny' "
              "| extend Destination = iff(isempty(Fqdn), DestinationIp, Fqdn) "
-             "| summarize count_ = count(), first = min(TimeGenerated), last = max(TimeGenerated) "
+             "| summarize count_ = count(), first_seen = min(TimeGenerated), last_seen = max(TimeGenerated) "
              "by SourceIp, Destination, DestinationPort, Action")
     raw = _query(subscription_runner(runner, env), workspace, query)
     grouped: dict[tuple, dict] = {}
@@ -248,11 +250,11 @@ def review(runner: Runner, *, hours: int = 24, out_root: Path = REPORTS) -> Egre
         item = grouped.get(key)
         if item is None:
             grouped[key] = {"subnet": key[0], "destination": key[1], "port": key[2], "action": key[3],
-                            "count": count, "first": row.get("first"), "last": row.get("last")}
+                            "count": count, "first": row.get("first_seen"), "last": row.get("last_seen")}
         else:
             item["count"] += count
-            item["first"] = min(item["first"] or row.get("first"), row.get("first") or item["first"])
-            item["last"] = max(item["last"] or row.get("last"), row.get("last") or item["last"])
+            item["first"] = min(item["first"] or row.get("first_seen"), row.get("first_seen") or item["first"])
+            item["last"] = max(item["last"] or row.get("last_seen"), row.get("last_seen") or item["last"])
     rows = sorted(grouped.values(), key=lambda r: (-r["count"], r["subnet"], r["destination"], r["port"] or 0))
     body = {"hours": hours, "total": sum(r["count"] for r in rows), "rows": rows}
     return _save(out_root, "egress-review", "review.json", body)
