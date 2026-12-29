@@ -13,7 +13,7 @@ GATEWAYS = {
     "gw-reviewer": 50000,
     "gw-data-assembly": 40000,
     "gw-txn-classifier": 20000,
-    "gw-collections": 10000,
+    "gw-collections": 20000,
     "gw-consent-notice": 5000,
     "gw-grievance": 5000,
     "gw-officer-chat": 200000,

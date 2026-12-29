@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from copy import deepcopy
 from datetime import date, timedelta
 from typing import Any
 
@@ -25,6 +26,26 @@ from journey.monitoring_common import ALERTS, LOANS, WRITE_ATTEMPTS, _meta, _ref
 from shared.product_context import is_usd
 
 AUTO_SEND_REASON = "Auto-sent: first missed installment with a pre-approved script"
+# _publish_case records these right after sending repayment.updated, so a subscriber that read first sees only them change.
+PUBLISH_MARKS = ("event_published", "event_error")
+_UNCOMPARED = {*PUBLISH_MARKS, "_etag", "_ts", "_rid", "_self", "_attachments", "_lsn"}
+
+
+def _case_fields(doc: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in doc.items() if k not in _UNCOMPARED}
+
+
+def _save_proposal(deps: Deps, loan_id: str, case_id: str, doc: dict[str, Any], seen: dict[str, Any]) -> None:
+    """Keep the proposal when only the publisher's send record changed; any other change still conflicts."""
+    for _ in range(WRITE_ATTEMPTS):
+        if deps.store.replace(ALERTS, doc, doc.get("_etag")):
+            return
+        current = deps.store.read(ALERTS, case_id, loan_id)
+        if current is None or _case_fields(current) != _case_fields(seen):
+            break
+        doc = {**doc, **{k: current[k] for k in PUBLISH_MARKS if k in current}, "_etag": current.get("_etag")}
+        seen = current
+    raise RuntimeError(f"추심 제안 기록 충돌: {case_id}")
 
 
 def _contacts_doc(deps: Deps, loan_id: str, replay_id: str) -> dict[str, Any]:
@@ -124,6 +145,7 @@ def run_collections(deps: Deps, loan_id: str, case_id: str, *, replay_id: str | 
         return None
     if doc.get("status") in ("paid", "superseded"):
         return None
+    seen = deepcopy(doc)
     contacts = _contacts_doc(deps, loan_id, doc["replay_id"])["contacts"]
     if not (is_usd(loan) and is_usd(doc)):
         raise ValueError("Collection case does not match loan product")
@@ -164,8 +186,7 @@ def run_collections(deps: Deps, loan_id: str, case_id: str, *, replay_id: str | 
     }
     doc["status"] = status
     # 재시도 때 collections가 있으면 다시 제안하지 않는다(에이전트를 두 번 부르지 않는다).
-    if not deps.store.replace(ALERTS, doc, doc.get("_etag")):
-        raise RuntimeError(f"추심 제안 기록 충돌: {case_id}")
+    _save_proposal(deps, loan_id, case_id, doc, seen)
     if status == "contacted":
         # 문서를 먼저 쓴 뒤 연락을 기록한다(심사역 승인과 같다). 교차 대출 한도에 걸리면 deferred가 된다.
         _append_contact(deps, loan_id, case_id)
