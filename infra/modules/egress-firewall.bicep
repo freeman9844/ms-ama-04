@@ -44,11 +44,19 @@ var allowRules = [
     fqdns: [ 'mcr.microsoft.com', '*.data.mcr.microsoft.com', 'packages.aks.azure.com', 'acs-mirror.azureedge.net' ]
   }
   {
-    // 모든 앱의 OpenTelemetry 수집
+    // Container Apps 인프라 노드의 플랫폼 진단·제어부(2026-12-29 audit review). 와일드카드 대신 관찰한 이름만 연다.
+    collection: 'platform'
+    name: 'aca-monitoring'
+    sources: [ appsIntPrefix ]
+    #disable-next-line no-hardcoded-env-urls // 방화벽이 허용할 퍼블릭 클라우드 FQDN 그 자체다.
+    fqdns: [ 'koreacentral-shared.prod.warm.ingest.monitor.core.windows.net', 'qos.prod.warm.ingest.monitor.core.windows.net', 'gcs.prod.monitoring.core.windows.net', 'dc.services.visualstudio.com', 'koreacentral.ext.azurecontainerapps.dev' ]
+  }
+  {
+    // 앱·호스티드 에이전트의 OpenTelemetry 수집과 SDK 설정 조회
     collection: 'app'
     name: 'app-insights'
-    sources: [ appsIntPrefix ]
-    fqdns: [ 'koreacentral-0.in.applicationinsights.azure.com', 'koreacentral.livediagnostics.monitor.azure.com' ]
+    sources: bothSubnets
+    fqdns: [ 'koreacentral-0.in.applicationinsights.azure.com', 'koreacentral.livediagnostics.monitor.azure.com', 'settings.sdk.monitor.azure.com' ]
   }
   {
     // 콘솔 시스템 화면(Resource Health), ops Job

@@ -13,7 +13,7 @@
 ## 결정
 글의 세 원칙을 **네트워크 계층**에서 재현한다(A안).
 
-- **경로:** `snet-apps-int`·`snet-agents`에만 경로 테이블 `rt-egress`(`0.0.0.0/0` → `VirtualAppliance` `192.168.8.4`, BGP 전파 끔)를 붙인다. VNet 주소 공간은 시스템 경로가 그대로 처리해 PE·APIM·내부 환경 호출은 방화벽을 지나지 않는다. 다음 홉은 `AzureFirewallSubnet`(`192.168.8.0/26`)의 첫 사용 가능 IP로 고정하고(방화벽 출력 참조는 VNet과 순환), `ops smoke`가 실제 방화벽 사설 IP와 같은지 확인한다.
+- **경로:** `snet-apps-int`·`snet-agents`에만 경로 테이블 `rt-egress`(`0.0.0.0/0` → `VirtualAppliance` `192.168.8.4`, `100.64.0.0/10` → `None`, BGP 전파 끔)를 붙인다. `100.64.0.0/10` 경로는 2026-12-29 audit 관찰에서 추가했다. 노드가 ACA 예약 대역(`100.100.0.211`·`100.100.193.56`, 포트 4430)으로 약 4분마다 7회씩 몰아서 시도했는데, 방화벽을 지나도 인터넷으로 나갈 수 없는 주소다. 그래서 방화벽 전처럼 버려 enforced의 Deny 경보 소음을 막는다. VNet 주소 공간은 시스템 경로가 그대로 처리해 PE·APIM·내부 환경 호출은 방화벽을 지나지 않는다. 다음 홉은 `AzureFirewallSubnet`(`192.168.8.0/26`)의 첫 사용 가능 IP로 고정하고(방화벽 출력 참조는 VNet과 순환), `ops smoke`가 실제 방화벽 사설 IP와 같은지 확인한다.
 - **방화벽:** Azure Firewall Basic `azfw-<env>`, 정책 `afwp-<env>`(위협 인텔리전스 Alert), 관리 서브넷 `AzureFirewallManagementSubnet`(`192.168.8.64/26`)과 공용 IP 2개. 진단은 리소스별 테이블(`AZFWApplicationRule`·`AZFWNetworkRule`·`AZFWThreatIntel`)로 LAW에 보낸다. 코드는 `infra/modules/egress-firewall.bicep`.
 - **허용 목록(`rcg-allow`, 우선순위 200):** 모두 애플리케이션 규칙 `Https:443`이다. Enforced에서 허용되는 송신은 이것뿐이다.
 
@@ -22,7 +22,8 @@
   | `platform` | 두 서브넷 | `entra-identity` | `login.microsoftonline.com`, `*.login.microsoftonline.com`, `*.login.microsoft.com`, `*.identity.azure.net` | 관리 ID 토큰, Agent Service 필수, 콘솔 로그인 |
   | `platform` | `snet-apps-int` | `aca-platform` | `mcr.microsoft.com`, `*.data.mcr.microsoft.com`, `packages.aks.azure.com`, `acs-mirror.azureedge.net` | Container Apps 플랫폼 필수 |
   | `platform` | `snet-apps-int` | `law-ingest` | `<워크스페이스 ID>.ods.opinsights.azure.com`, `<워크스페이스 ID>.oms.opinsights.azure.com` | Container Apps 환경 로그. Job 결과 회수(`ContainerAppConsoleLogs_CL`)가 의존. 우리 워크스페이스만 |
-  | `app` | `snet-apps-int` | `app-insights` | `koreacentral-0.in.applicationinsights.azure.com`, `koreacentral.livediagnostics.monitor.azure.com` | 모든 앱의 OpenTelemetry 수집 |
+  | `platform` | `snet-apps-int` | `aca-monitoring` | `koreacentral-shared.prod.warm.ingest.monitor.core.windows.net`, `qos.prod.warm.ingest.monitor.core.windows.net`, `gcs.prod.monitoring.core.windows.net`, `dc.services.visualstudio.com`, `koreacentral.ext.azurecontainerapps.dev` | Container Apps 인프라 노드의 플랫폼 진단·제어부. 2026-12-29 audit review에서 추가했고, 와일드카드 대신 관찰한 이름만 연다 |
+  | `app` | 두 서브넷 | `app-insights` | `koreacentral-0.in.applicationinsights.azure.com`, `koreacentral.livediagnostics.monitor.azure.com`, `settings.sdk.monitor.azure.com` | 앱과 호스티드 에이전트의 OpenTelemetry 수집, SDK 설정 조회(`snet-agents`와 설정 조회는 2026-12-29 audit review에서 추가) |
   | `app` | `snet-apps-int` | `arm` | `management.azure.com` | 콘솔 시스템 화면(Resource Health), ops Job |
   | `app` | `snet-apps-int` | `log-query` | `api.loganalytics.io` | 콘솔 시스템 화면 `LogsQueryClient` |
   | `app` | `snet-apps-int` | `sandbox-dataplane` | `management.koreacentral.azuredevcompute.io` | 분석가 `run_python` Sandbox |

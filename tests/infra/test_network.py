@@ -75,7 +75,9 @@ def test_route_table_default_route(closed):
     assert rt["properties"]["disableBgpRoutePropagation"] is True
     routes = [r["properties"] for r in rt["properties"]["routes"]]
     assert routes == [{"addressPrefix": "0.0.0.0/0", "nextHopType": "VirtualAppliance",
-                       "nextHopIpAddress": "192.168.8.4"}]
+                       "nextHopIpAddress": "192.168.8.4"},
+                      # ACA 예약 대역(100.100.x)은 방화벽을 지나도 갈 곳이 없다. 방화벽 전처럼 버려 Deny 경보 소음을 막는다.
+                      {"addressPrefix": "100.64.0.0/10", "nextHopType": "None"}]
 
 
 def test_standby_attaches_no_route(closed):

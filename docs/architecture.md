@@ -176,7 +176,7 @@ flowchart TB
 
 에이전트 코드가 실행되는 두 서브넷(`snet-apps-int`의 워커·콘솔·Job, `snet-agents`의 Agent Service)의 인터넷 송신을 Azure Firewall Basic으로 보내고, 이름 붙은 FQDN 허용 목록 밖은 기록(`audit`)하거나 거부(`enforced`)한다([ADR-016](adr/ADR-016-agent-egress-firewall.md)). Hosted Agent의 RAI `egressPolicy`는 prompt agent에 적용되지 않아 네트워크 계층에서 같은 원칙을 재현했다.
 
-- **경로:** `rt-egress`(`0.0.0.0/0` → `192.168.8.4`)는 `EGRESS_MODE`가 `audit`·`enforced`일 때만 두 서브넷에 붙는다. VNet 주소 공간은 시스템 경로가 처리해 PE·APIM·내부 환경 호출은 방화벽을 지나지 않는다. `snet-apim`·`snet-appgw`·`snet-pe`에는 붙이지 않는다.
+- **경로:** `rt-egress`(`0.0.0.0/0` → `192.168.8.4`, ACA 예약 대역 `100.64.0.0/10` → `None`)는 `EGRESS_MODE`가 `audit`·`enforced`일 때만 두 서브넷에 붙는다. VNet 주소 공간은 시스템 경로가 처리해 PE·APIM·내부 환경 호출은 방화벽을 지나지 않는다. `snet-apim`·`snet-appgw`·`snet-pe`에는 붙이지 않는다.
 - **규칙:** `rcg-allow`(200)의 `platform`·`app` 컬렉션에 7규칙(`entra-identity`, `aca-platform`, `law-ingest`, `app-insights`, `arm`, `log-query`, `sandbox-dataplane`)이 있고, 그 밖은 `rcg-catchall`(65000)이 잡는다. catch-all의 `action`만 모드에 따라 `Allow`(audit)·`Deny`(enforced)로 바뀌어, 목록 밖 호출은 늘 `rcg-catchall` 이름이 붙은 행으로 남는다. 웹 포트는 애플리케이션 규칙(`catchall-web`)이, 나머지 포트는 네트워크 규칙(`catchall-net`)이 잡아 웹 송신도 FQDN과 함께 기록된다.
 - **관측:** 방화벽 로그는 리소스별 테이블(`AZFWApplicationRule`·`AZFWNetworkRule`·`AZFWThreatIntel`)로 LAW에 간다. 경보는 `alert-egress-denied`(catch-all·Deny 행, enforced Sev2·그 밖 Sev3)와 `alert-egress-firewall-health`(Sev1)다. `python -m ops egress probe`가 `job-ops`에서 허용·차단 탐침을 돌려 방화벽 행과 대조하고, `ops egress review`가 catch-all 흐름을 서브넷·목적지별로 모은다. `ops smoke`는 `audit`·`enforced`에서 방화벽 상태와 사설 IP를 확인한다.
 - **모드 전환과 롤백:** [배포 런북](runbook/deploy.md#송신-통제egress_mode). 방화벽은 앱이 도는 동안 늘 켜 둬야 한다(할당 해제 시 Entra 토큰까지 끊긴다).
