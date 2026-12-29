@@ -27,6 +27,7 @@ REQUIRED_DOCS = [
     "docs/adr/ADR-007-demo-auth-mode.md",
     "docs/adr/ADR-008-vnet-jobs-for-eval-ops.md",
     "docs/adr/ADR-009-deletion-vs-explainability.md",
+    "docs/adr/ADR-016-agent-egress-firewall.md",
     "docs/security/threat-model.md",
     "docs/demo/demo-script.md",
     "docs/demo/fallback.md",

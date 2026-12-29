@@ -1457,7 +1457,7 @@ slides:
     act: 4
     section: "기술 선택과 대가"
     title: "고른 기술마다 버린 대안과 치른 대가를 ADR로 남겼습니다"
-    lead: "ADR 15건에 검토한 대안과 기각 이유, 다시 검토할 조건을 적었습니다"
+    lead: "ADR 16건에 검토한 대안과 기각 이유, 다시 검토할 조건을 적었습니다"
     body:
       - type: table
         widths: [1.6, 2, 2.9, 2.5]
@@ -1472,7 +1472,7 @@ slides:
       label: "기술 가치"
       text: "이유와 대가를 함께 남겨, 조건이 바뀌면 기관이 같은 기준으로 다시 판단할 수 있습니다"
     notes: |
-      앞 장이 무엇이 다른지였다면, 이 장은 그렇게 고르면서 무엇을 버렸는지입니다. 결정 열네 건을 ADR로 남겼고, 대표적인 다섯 건을 골랐어요.
+      앞 장이 무엇이 다른지였다면, 이 장은 그렇게 고르면서 무엇을 버렸는지입니다. 결정 열여섯 건을 ADR로 남겼고, 대표적인 다섯 건을 골랐어요.
 
       판정은 LLM이 아니라 YAML 정책으로 정했고, 대가로 정책 엔진이 멈추면 심사역 수동 심사가 늘어납니다. 흐름은 Service Bus 워커로 옮기면서 타이머와 멱등 처리를 직접 만들었고, Private Endpoint가 없는 Standard 등급은 버렸어요. 모델은 조건부 결정입니다. MVP라 비용과 쿼터를 생각해 종량제 Global Standard를 골랐고, 처리 위치가 보장되지 않아 파일럿 관문으로 남겼어요. 실제 운영에서는 예측 가능한 처리량과 지연을 위해 PTU로 바꿉니다. 게이트웨이와 진입도 비용과 SLA를 맞바꿨고, 다시 검토할 조건은 ADR마다 적어 두었습니다. 그럼 이 모든 것을 어떤 Azure 서비스로 만들었는지 정리하겠습니다.
 
@@ -1984,7 +1984,7 @@ slides:
           - ["Service Bus Premium", "큐 9개·토픽 5개, 세션·중복 감지", "모든 비동기 전달, 순서·멱등 보장", "평상시 정지 → 신청 처리 멈춤"]
           - ["AI Search(Basic)", "Foundry 벡터 저장소 · 규정 해설 색인", "standard setup 필수 · 하이브리드 검색", "키 인증 끔, PE 전용"]
           - ["Log Analytics · App Insights", "에이전트·토큰 지표, 감사 로그, 알림 4+2", "KQL 운영 리포트, 단계 실패·429·dead-letter 알림", "본문 미기록 · 일일 상한 2 GB"]
-          - ["Bicep + azd", ".bicep 39개(SRE Agent 4개 포함)", "provision + ops 명령으로 재현", "CI는 Bicep 컴파일만"]
+          - ["Bicep + azd", ".bicep 40개(SRE Agent 4개 포함)", "provision + ops 명령으로 재현", "CI는 Bicep 컴파일만"]
       - type: box
         style: warn
         h: 92
@@ -2053,7 +2053,7 @@ slides:
     optional: true
     section: "개발 프로세스"
     title: "결정은 ADR로, 변경은 테스트로 남깁니다"
-    lead: "설계 결정은 ADR 15건으로 남겼고, 006은 011로, 001은 014로 대체됐습니다"
+    lead: "설계 결정은 ADR 16건으로 남겼고, 006은 011로, 001은 014로 대체됐습니다"
     valign: middle
     body:
       - type: steps
@@ -2077,13 +2077,13 @@ slides:
               - ["007 · 008", "데모 인증 모드 · 평가·운영용 VNet Job"]
               - ["005 · 009", "분류 모델(규칙 → Decision-1.1) · 삭제 vs 설명가능성"]
               - ["010 · 012 · 013", "AI 게이트웨이 · USD·영문 i18n · 자율 수준 대응"]
-              - ["015", "규정 해설 검색(AI Search 하이브리드)"]
+              - ["015 · 016", "규정 해설 검색(AI Search) · 에이전트 송신 방화벽"]
           - type: box
             title: "코드 규모와 CI"
-            items: ["src .py 205개 · test_*.py 176개(파일 수, 12-29)", ".bicep 39개(SRE Agent 4개 포함)", "케이스 수·커버리지 아님", "CI: 오프라인 pytest · Bicep 컴파일 · 이미지 빌드·Trivy · 주간 Dependabot", "IaC 린트 · 전개 테스트 · 새 구독 재현은 CI 밖"]
+            items: ["src .py 207개 · test_*.py 179개(파일 수, 12-29)", ".bicep 40개(SRE Agent 4개 포함)", "케이스 수·커버리지 아님", "CI: 오프라인 pytest · Bicep 컴파일 · 이미지 빌드·Trivy · 주간 Dependabot", "IaC 린트 · 전개 테스트 · 새 구독 재현은 CI 밖"]
     value: "결정·대안·결과를 ADR로 남겨, 왜 이렇게 만들었는지를 코드 밖에서도 추적할 수 있습니다"
     notes: |
-      질의응답 요지입니다. 설계 결정은 ADR 15건으로 남겼고 ADR 006은 011로, Durable Functions를 고른 001은 Service Bus 워커로 바꾼 014로 대체됐습니다. CI에서는 오프라인 pytest와 Bicep 컴파일, 이미지 빌드·Trivy 스캔, 주간 Dependabot이 돕니다. IaC 린트와 Bicep 전개 테스트, 새 구독 재현은 CI 밖입니다.
+      질의응답 요지입니다. 설계 결정은 ADR 16건으로 남겼고 ADR 006은 011로, Durable Functions를 고른 001은 Service Bus 워커로 바꾼 014로 대체됐습니다. CI에서는 오프라인 pytest와 Bicep 컴파일, 이미지 빌드·Trivy 스캔, 주간 Dependabot이 돕니다. IaC 린트와 Bicep 전개 테스트, 새 구독 재현은 CI 밖입니다.
 
   - id: ap-quality
     kind: content
