@@ -18,6 +18,10 @@ def main() -> int:
         from opsjob import rules
 
         return rules.main_rules(os.environ)
+    if task == "egress-probe":
+        from opsjob import egress
+
+        return egress.main_egress(os.environ)
     if task:
         print(f"unknown OPS_TASK: {task}", file=sys.stderr)
         return 1
