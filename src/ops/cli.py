@@ -203,12 +203,13 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
                                             full_provision=args.provision)
             print("배포했습니다: " + ", ".join(deployed), file=out)
         elif args.command == "smoke":
-            print(f"smoke 성공: {run_smoke(runner)}", file=out)
-            if console_access.ensure_gateway_running(runner):
-                print("App Gateway가 멈춰 있어 다시 시작했습니다.", file=out)
+            # 경로만 붙고 방화벽이 없으면 Job의 송신이 끊기므로, 운영자 PC에서 ARM으로 먼저 점검한다.
             env = get_env(runner)
             firewall = egress.check_egress_firewall(runner, env)
             print(f"방화벽 확인: {firewall or f'사용 안 함({egress.active_mode(env)})'}", file=out)
+            print(f"smoke 성공: {run_smoke(runner)}", file=out)
+            if console_access.ensure_gateway_running(runner):
+                print("App Gateway가 멈춰 있어 다시 시작했습니다.", file=out)
             print(f"콘솔 관문 확인: {check_console_gate(env)}", file=out)
         elif args.command == "eval" and args.eval_action == "compare":
             selected, report = model_compare.compare_runs(args.executions)

@@ -178,7 +178,8 @@ def test_smoke_reports_firewall_check(fake_runner, monkeypatch, env, expected):
 
 
 def test_smoke_fails_when_routed_without_firewall(fake_runner, monkeypatch, capsys):
-    monkeypatch.setattr("ops.cli.run_smoke", lambda runner: "job-smoke-1")
+    # 경로만 붙고 방화벽이 없으면 smoke Job 자체가 송신을 못 하므로, Job보다 먼저 점검해 standby 안내를 낸다.
+    monkeypatch.setattr("ops.cli.run_smoke", lambda runner: pytest.fail("방화벽 점검이 smoke Job보다 먼저입니다"))
     monkeypatch.setattr("ops.cli.console_access.ensure_gateway_running", lambda runner: False)
     monkeypatch.setattr("ops.cli.check_console_gate", lambda env: pytest.fail("방화벽 점검이 실패하면 멈춥니다"))
     out = io.StringIO()

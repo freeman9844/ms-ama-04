@@ -41,7 +41,8 @@
   방화벽 서브넷 두 개는 모드와 상관없이 둔다(서브넷이 VNet에 인라인이라 빼면 VNet PUT이 실패). 롤백은 차단 문제면 `audit`, 경로 문제면 `standby`다.
 - **탐지:** `alert-egress-denied`(LAW 예약 쿼리, 15분, `rcg-catchall` 또는 Deny 행 1건 이상, `enforced`는 Sev2·그 밖은 Sev3 — SRE Agent 자동 조사는 Sev0\~2만 받아 Audit 관찰의 예상 발화가 조사를 부르지 않는다)와 `alert-egress-firewall-health`(`FirewallHealth` < 90%, Sev1). 둘 다 `ag-ops`로 보낸다.
 - **경계 검증:** `python -m ops egress probe`가 `job-ops`(운영 이미지, `snet-apps-int`)에서 `OPS_TASK=egress-probe`로 허용 1개(`login.microsoftonline.com` OIDC 문서)와 차단 3개(`https://example.com/`, `http://example.com/`, `1.1.1.1:53` DNS-over-TCP)를 두드린다. 리디렉션은 따르지 않고 TLS 검증은 끄지 않는다. 운영자 PC가 같은 원본 IP·시간대의 방화벽 행과 대조해, 도달 여부·`Action`·규칙 그룹이 모드의 기대와 **모두** 맞아야 통과로 본다(Audit 회차의 도달이 양성 대조). 결과는 `ops/reports/egress-probe-<UTC>/probe.json`. `python -m ops egress review --hours N`은 catch-all·Deny 흐름을 서브넷·목적지·포트별로 모아 허용 목록 보강의 근거로 남긴다(`egress-review-<UTC>/review.json`).
-- **가용성:** 방화벽이 없거나 할당 해제되면 두 서브넷 송신이 Entra까지 끊긴다. `ops smoke`가 `audit`·`enforced`에서 방화벽 `provisioningState`=`Succeeded`와 사설 IP `192.168.8.4`를 확인하고, 아니면 `standby` 롤백을 안내하며 실패한다.
+- **가용성:** 방화벽이 없거나 할당 해제되면 두 서브넷 송신이 Entra까지 끊긴다. `ops smoke`가 `audit`·`enforced`에서 smoke Job을 띄우기 전에 운영자 PC에서 ARM으로 방화벽 `provisioningState`=`Succeeded`와 사설 IP `192.168.8.4`를 확인하고, 아니면 `standby` 롤백을 안내하며 실패한다(Job은 송신이 끊긴 상태라 원인을 알려 주지 못한다).
+- **텔레메트리:** Azure Monitor 내보내기의 statsbeat(SDK 자체 사용량 보고)는 리전과 무관한 수집 호스트(`westus-0.in.applicationinsights.azure.com` 등)로 나가 허용 목록에 넣지 않고 끈다(`APPLICATIONINSIGHTS_STATSBEAT_DISABLED_ALL=true`, `src/shared/otel.py`). 앱 텔레메트리는 연결 문자열의 수집 엔드포인트로 그대로 간다.
 
 ## 검토한 대안
 | 대안 | 장점 | 기각 이유 |

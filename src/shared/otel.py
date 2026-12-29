@@ -27,6 +27,8 @@ def configure_monitor(
         from azure.identity import ManagedIdentityCredential
         from azure.monitor.opentelemetry import configure_azure_monitor
 
+        # statsbeat는 허용 목록 밖 수집 호스트로 나가 enforced 송신 통제에서 거부 경보를 낸다(ADR-016).
+        os.environ.setdefault("APPLICATIONINSIGHTS_STATSBEAT_DISABLED_ALL", "true")
         options: dict[str, Any] = {}
         if not fastapi_auto:
             options["instrumentation_options"] = {"fastapi": {"enabled": False}}

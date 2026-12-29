@@ -171,7 +171,7 @@ python -m ops egress probe
 
 - 차단이 문제일 때: `azd env set EGRESS_MODE audit` 후 `azd provision --no-prompt`. 경로는 남고 기록만 합니다.
 - 경로나 방화벽 자체가 문제일 때: `azd env set EGRESS_MODE standby` 후 `azd provision --no-prompt`. 서브넷이 VNet 안에 인라인으로 정의돼 있어 VNet PUT이 경로 연결을 지우고, 송신이 바로 직접 인터넷으로 돌아갑니다. 방화벽은 남아 다시 붙일 수 있습니다.
-- `audit`·`enforced`에서 `FIREWALL_NAME`이 비어 있거나 방화벽이 `Succeeded`가 아니면 `ops smoke`가 실패하고 위 `standby` 명령을 안내합니다. 방화벽을 할당 해제하면 두 서브넷 송신이 모두 끊기므로, 앱이 도는 동안에는 방화벽을 멈추지 않습니다.
+- `audit`·`enforced`에서 `FIREWALL_NAME`이 비어 있거나 방화벽이 `Succeeded`가 아니면 `ops smoke`가 smoke Job을 띄우기 전에 실패하고 위 `standby` 명령을 안내합니다. 방화벽을 할당 해제하면 두 서브넷 송신이 모두 끊기므로, 앱이 도는 동안에는 방화벽을 멈추지 않습니다.
 
 ### `off` 뒤 남은 리소스 정리
 

@@ -52,3 +52,19 @@ def test_fastapi_auto_instrumentation_can_be_disabled(monkeypatch):
     _stub_monitor(monkeypatch, default)
     configure_monitor("x", env=env)
     assert "instrumentation_options" not in default
+
+
+def test_statsbeat_is_disabled_before_exporter_starts(monkeypatch):
+    # statsbeat는 허용 목록 밖 westus 수집 호스트로 나가 enforced 송신 통제에서 거부 경보를 낸다(ADR-016).
+    import os
+
+    monkeypatch.delenv("APPLICATIONINSIGHTS_STATSBEAT_DISABLED_ALL", raising=False)
+    seen = {}
+    mon = types.ModuleType("azure.monitor.opentelemetry")
+    mon.configure_azure_monitor = lambda **kw: seen.update(statsbeat=os.environ.get("APPLICATIONINSIGHTS_STATSBEAT_DISABLED_ALL"))
+    ident = types.ModuleType("azure.identity")
+    ident.ManagedIdentityCredential = lambda client_id=None: ("mi", client_id)
+    monkeypatch.setitem(sys.modules, "azure.monitor.opentelemetry", mon)
+    monkeypatch.setitem(sys.modules, "azure.identity", ident)
+    assert configure_monitor("x", env={"APPLICATIONINSIGHTS_CONNECTION_STRING": "k"}) is True
+    assert seen["statsbeat"] == "true"
