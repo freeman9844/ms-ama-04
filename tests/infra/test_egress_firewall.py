@@ -26,7 +26,8 @@ ALLOW = {
     ("platform", "aca-monitoring"): ({APPS}, {"koreacentral-shared.prod.warm.ingest.monitor.core.windows.net",
                                               "qos.prod.warm.ingest.monitor.core.windows.net",
                                               "gcs.prod.monitoring.core.windows.net", "dc.services.visualstudio.com",
-                                              "koreacentral.ext.azurecontainerapps.dev"}),
+                                              "koreacentral.ext.azurecontainerapps.dev",
+                                              "maupdateaccount3.blob.core.windows.net"}),
     ("app", "app-insights"): ({APPS, AGENTS}, {"koreacentral-0.in.applicationinsights.azure.com",
                                                "koreacentral.livediagnostics.monitor.azure.com",
                                                "settings.sdk.monitor.azure.com"}),
@@ -37,6 +38,8 @@ ALLOW = {
 # 문서상 필수라 허용하는 와일드카드. 그 밖의 넓은 접미사 와일드카드는 PE로 가야 할 데이터 서비스까지 연다.
 WILDCARD_EXCEPTIONS = {"*.identity.azure.net", "*.login.microsoftonline.com", "*.login.microsoft.com"}
 BROAD_SUFFIXES = (".windows.net", ".azure.com", ".azure.net")
+# 공용 Blob은 PE로 가므로 막는다. 예외는 플랫폼 노드 에이전트의 Microsoft 소유 업데이트 계정 하나(정확한 이름)뿐이다.
+PUBLIC_BLOB_EXCEPTIONS = {"maupdateaccount3.blob.core.windows.net"}
 
 
 def _rcg(exp, name: str) -> dict:
@@ -93,6 +96,7 @@ def test_allowlist_has_no_forbidden_wildcards(variant):
     fqdns = [f for _, rule in _rules(_rcg(variant, "rcg-allow")).values() for f in rule["targetFqdns"]]
     assert fqdns and [f for f in fqdns if _forbidden(f)] == []
     assert _forbidden("*") and _forbidden("*.blob.core.windows.net") and _forbidden("*.vault.azure.net")
+    assert {f for f in fqdns if f.endswith(".blob.core.windows.net")} == PUBLIC_BLOB_EXCEPTIONS
 
 
 @pytest.mark.parametrize(("fixture", "action"), [("closed", "Allow"), ("opened", "Allow"), ("variant", "Deny")])

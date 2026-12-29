@@ -45,11 +45,12 @@ var allowRules = [
   }
   {
     // Container Apps 인프라 노드의 플랫폼 진단·제어부(2026-12-29 audit review). 와일드카드 대신 관찰한 이름만 연다.
+    // maupdateaccount3은 노드 모니터링 에이전트의 업데이트 확인(수 시간에 1회). 공용 Blob 중 유일한 예외로, 정확한 이름만 연다.
     collection: 'platform'
     name: 'aca-monitoring'
     sources: [ appsIntPrefix ]
     #disable-next-line no-hardcoded-env-urls // 방화벽이 허용할 퍼블릭 클라우드 FQDN 그 자체다.
-    fqdns: [ 'koreacentral-shared.prod.warm.ingest.monitor.core.windows.net', 'qos.prod.warm.ingest.monitor.core.windows.net', 'gcs.prod.monitoring.core.windows.net', 'dc.services.visualstudio.com', 'koreacentral.ext.azurecontainerapps.dev' ]
+    fqdns: [ 'koreacentral-shared.prod.warm.ingest.monitor.core.windows.net', 'qos.prod.warm.ingest.monitor.core.windows.net', 'gcs.prod.monitoring.core.windows.net', 'dc.services.visualstudio.com', 'koreacentral.ext.azurecontainerapps.dev', 'maupdateaccount3.blob.core.windows.net' ]
   }
   {
     // 앱·호스티드 에이전트의 OpenTelemetry 수집과 SDK 설정 조회
