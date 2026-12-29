@@ -131,3 +131,57 @@ def test_eval_budget_range(fake_runner, monkeypatch, capsys, budget):
     seen = _capture_eval(monkeypatch)
     assert main(["eval", "--budget", budget], runner=fake_runner(ENV), out=io.StringIO()) == 1
     assert not seen and "15" in capsys.readouterr().err
+
+
+def _egress_result(tmp_path, passed):
+    from ops.egress import EgressResult
+
+    return EgressResult(tmp_path / "egress-probe-x", {"verdict": {"mode": "enforced", "passed": passed, "checks": []}})
+
+
+@pytest.mark.parametrize(("passed", "code"), [(True, 0), (False, 2)])
+def test_egress_probe_exit_code_follows_verdict(fake_runner, monkeypatch, tmp_path, passed, code):
+    monkeypatch.setattr("ops.cli.egress.run_probe", lambda runner, **kw: _egress_result(tmp_path, passed))
+    out = io.StringIO()
+    assert main(["egress", "probe"], runner=fake_runner(ENV), out=out) == code
+    assert '"passed"' in out.getvalue() and "egress-probe-x" in out.getvalue()
+
+
+def test_egress_review_passes_hours_and_prints_rows(fake_runner, monkeypatch, tmp_path):
+    from ops.egress import EgressResult
+
+    seen = {}
+    rows = [{"subnet": "snet-apps-int", "destination": "pypi.org", "port": 443, "action": "Allow", "count": 5,
+             "first": "a", "last": "b"}]
+    monkeypatch.setattr("ops.cli.egress.review", lambda runner, hours: seen.setdefault("hours", hours)
+                        and EgressResult(tmp_path / "egress-review-x", {"hours": hours, "total": 5, "rows": rows}))
+    out = io.StringIO()
+    assert main(["egress", "review", "--hours", "6"], runner=fake_runner(ENV), out=out) == 0
+    assert seen == {"hours": 6}
+    text = out.getvalue()
+    assert "snet-apps-int" in text and "pypi.org:443" in text and "egress-review-x" in text
+
+
+@pytest.mark.parametrize(("env", "expected"), [
+    ({}, "방화벽 확인: 사용 안 함(standby)"),
+    ({"EGRESS_MODE": "enforced"}, "방화벽 확인: azfw-x 192.168.8.4 (enforced)"),
+])
+def test_smoke_reports_firewall_check(fake_runner, monkeypatch, env, expected):
+    monkeypatch.setattr("ops.cli.run_smoke", lambda runner: "job-smoke-1")
+    monkeypatch.setattr("ops.cli.console_access.ensure_gateway_running", lambda runner: False)
+    monkeypatch.setattr("ops.cli.check_console_gate", lambda env: "ok")
+    monkeypatch.setattr("ops.cli.egress.check_egress_firewall",
+                        lambda runner, env: "azfw-x 192.168.8.4 (enforced)" if env.get("EGRESS_MODE") else None)
+    out = io.StringIO()
+    assert main(["smoke"], runner=fake_runner(ENV | env), out=out) == 0
+    assert expected in out.getvalue()
+
+
+def test_smoke_fails_when_routed_without_firewall(fake_runner, monkeypatch, capsys):
+    # 경로만 붙고 방화벽이 없으면 smoke Job 자체가 송신을 못 하므로, Job보다 먼저 점검해 standby 안내를 낸다.
+    monkeypatch.setattr("ops.cli.run_smoke", lambda runner: pytest.fail("방화벽 점검이 smoke Job보다 먼저입니다"))
+    monkeypatch.setattr("ops.cli.console_access.ensure_gateway_running", lambda runner: False)
+    monkeypatch.setattr("ops.cli.check_console_gate", lambda env: pytest.fail("방화벽 점검이 실패하면 멈춥니다"))
+    out = io.StringIO()
+    assert main(["smoke"], runner=fake_runner(ENV | {"EGRESS_MODE": "audit"}), out=out) == 1
+    assert "EGRESS_MODE standby" in capsys.readouterr().err

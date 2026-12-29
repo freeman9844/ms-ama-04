@@ -1457,7 +1457,7 @@ slides:
     act: 4
     section: "Technology choices and trade-offs"
     title: "For every technology we chose, ADRs record the rejected alternatives and the price paid"
-    lead: "15 ADRs record the alternatives considered, why they were rejected, and when to revisit"
+    lead: "16 ADRs record the alternatives considered, why they were rejected, and when to revisit"
     body:
       - type: table
         widths: [1.6, 2, 2.9, 2.5]
@@ -1472,7 +1472,7 @@ slides:
       label: "Technical value"
       text: "Recording reasons with their costs lets the institution re-decide on the same criteria when conditions change"
     notes: |
-      The last slide was about what's different. This one is about what we gave up to get there. We recorded fourteen decisions as ADRs, and here are five representative ones.
+      The last slide was about what's different. This one is about what we gave up to get there. We recorded sixteen decisions as ADRs, and here are five representative ones.
 
       Decisions come from YAML policy, not an LLM. The price is that when the policy engine stops, manual officer review goes up. Moving the flow to Service Bus workers meant building timers and idempotency ourselves, and we dropped the Standard tier because it has no Private Endpoint. The model choice is conditional. As an MVP, for cost and quota, we chose pay-as-you-go Global Standard; it doesn't guarantee processing location, so that stays a pilot gate. In real production we'd move to PTU for predictable throughput and latency. The gateway and ingress choices also traded cost against SLA, and each ADR records the conditions for revisiting it. Next, a summary of which Azure services we built all this on.
 
@@ -1984,7 +1984,7 @@ slides:
           - ["Service Bus Premium", "9 queues · 5 topics, sessions · duplicate detection", "All async delivery, ordering·idempotency guaranteed", "Paused day to day → application processing stops"]
           - ["AI Search (Basic)", "Foundry vector store · regulation commentary index", "Required by standard setup · hybrid search", "Key auth off, PE only"]
           - ["Log Analytics · App Insights", "Agent·token metrics, audit logs, 4+2 alerts", "KQL ops reports, alerts on step failures·429·dead-letter", "Bodies not logged · 2 GB daily cap"]
-          - ["Bicep + azd", "39 .bicep files (incl. 4 for SRE Agent)", "Reproducible via provision + ops commands", "CI only compiles Bicep"]
+          - ["Bicep + azd", "40 .bicep files (incl. 4 for SRE Agent)", "Reproducible via provision + ops commands", "CI only compiles Bicep"]
       - type: box
         style: warn
         h: 92
@@ -2052,7 +2052,7 @@ slides:
     optional: true
     section: "Development process"
     title: "Decisions live in ADRs, changes in tests"
-    lead: "Design decisions are recorded in 15 ADRs; 006 was superseded by 011, and 001 by 014"
+    lead: "Design decisions are recorded in 16 ADRs; 006 was superseded by 011, and 001 by 014"
     valign: middle
     body:
       - type: steps
@@ -2076,13 +2076,13 @@ slides:
               - ["007 · 008", "Demo auth mode · VNet Jobs for eval·ops"]
               - ["005 · 009", "Classification model (rules → Decision-1.1) · deletion vs explainability"]
               - ["010 · 012 · 013", "AI gateway · USD·English i18n · autonomy-level response"]
-              - ["015", "Policy manual search (AI Search hybrid)"]
+              - ["015 · 016", "Policy manual search (AI Search) · agent egress firewall"]
           - type: box
             title: "Code size and CI"
-            items: ["205 src .py · 176 test_*.py (file counts, 12-29)", "39 .bicep (incl. 4 for SRE Agent)", "Not test-case counts or coverage", "CI: offline pytest · Bicep compile · image build·Trivy · weekly Dependabot", "IaC lint · deployment tests · fresh-subscription reproduction outside CI"]
+            items: ["207 src .py · 179 test_*.py (file counts, 12-29)", "40 .bicep (incl. 4 for SRE Agent)", "Not test-case counts or coverage", "CI: offline pytest · Bicep compile · image build·Trivy · weekly Dependabot", "IaC lint · deployment tests · fresh-subscription reproduction outside CI"]
     value: "Decisions, alternatives and outcomes live in ADRs, so the why behind the design is traceable outside the code"
     notes: |
-      Here's the short version for Q&A. We recorded our design decisions in 15 ADRs. ADR 006 was superseded by 011. And 001, which chose Durable Functions, was superseded by 014, which moved us to Service Bus workers. In CI, we run offline pytest, Bicep compilation, image builds with Trivy scanning, and weekly Dependabot. IaC linting, Bicep deployment tests, and reproduction in a fresh subscription are still outside CI.
+      Here's the short version for Q&A. We recorded our design decisions in 16 ADRs. ADR 006 was superseded by 011. And 001, which chose Durable Functions, was superseded by 014, which moved us to Service Bus workers. In CI, we run offline pytest, Bicep compilation, image builds with Trivy scanning, and weekly Dependabot. IaC linting, Bicep deployment tests, and reproduction in a fresh subscription are still outside CI.
 
   - id: ap-quality
     kind: content

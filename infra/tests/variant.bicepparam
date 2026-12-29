@@ -20,3 +20,5 @@ param aiGatewayRouting = false
 param rulesStoreEnabled = true
 // 운영자가 보존 정책을 잠근 뒤의 재프로비저닝(템플릿이 immutabilityPolicies를 배포하지 않음).
 param rulesWormLocked = true
+// 송신 방화벽 차단 단계(경로 연결, catch-all 거부)
+param egressMode = 'enforced'

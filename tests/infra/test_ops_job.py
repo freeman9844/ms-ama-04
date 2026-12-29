@@ -78,7 +78,7 @@ def test_apps_and_jobs_export_otel(variant, kind, name, service, fastapi):
 
 
 def _shared_rules(exp) -> list[dict]:
-    return [r for r in exp.of_type("Microsoft.Insights/scheduledQueryRules") if r["name"] not in (CAP_ALERT, WORKER_403)]
+    return [r for r in exp.of_type("Microsoft.Insights/scheduledQueryRules") if r["name"] not in (CAP_ALERT, WORKER_403, "alert-egress-denied")]
 
 
 def test_worker_data_403_alert(variant):

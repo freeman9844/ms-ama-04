@@ -135,6 +135,62 @@ python -m ops smoke                      # 배포 뒤 확인
   APIM이 복구되면 `AI_GATEWAY_ROUTING=false`로 다시 프로비저닝합니다. 다음 프로비저닝이 Bicep 값으로 설정을 되돌립니다.
 - 429·콘텐츠 차단 동작 확인은 [운영](operate.md#평가eval)의 `ops gateway probe`를 씁니다.
 
+## 송신 통제(EGRESS_MODE)
+
+`snet-apps-int`(콘솔·워커·Job)와 `snet-agents`(Agent Service)의 인터넷 송신을 Azure Firewall Basic의 FQDN 허용 목록으로 묶을지는 azd 환경 값 `EGRESS_MODE`가 정합니다([ADR-016](../adr/ADR-016-agent-egress-firewall.md), [아키텍처](../architecture.md#송신-통제2026-12-29)). 허용 목록은 `infra/modules/egress-firewall.bicep`의 `allowRules`에만 있고, 행을 늘릴 때는 호출 주체와 이유를 ADR-016에 남깁니다.
+
+| 값 | 방화벽·정책·공용 IP 2개 | 두 서브넷 경로 `rt-egress` | catch-all `action` | 용도 |
+|---|---|---|---|---|
+| `off` | 템플릿에 없음 | 없음 | - | 방화벽을 두지 않는 환경 |
+| `standby`(기본) | 있음 | 붙이지 않음 | `Allow` | 첫 배포, 즉시 롤백 지점 |
+| `audit` | 있음 | 붙임 | `Allow` | 관찰(목록 밖 호출을 `rcg-catchall` 행으로 기록) |
+| `enforced` | 있음 | 붙임 | `Deny` | 차단 |
+
+### 단계 올리기
+
+방화벽은 만드는 데 10분 넘게 걸리고 VNet PUT은 그보다 먼저 끝나므로, 경로를 같은 프로비저닝에서 붙이면 그동안 송신이 Entra까지 끊깁니다. 그래서 `standby`로 방화벽을 먼저 만들고 다음 프로비저닝에서 경로를 붙입니다.
+
+```powershell
+azd env set EGRESS_MODE standby; azd provision --no-prompt   # 방화벽만 생성
+python -m ops smoke                                          # "방화벽 확인: 사용 안 함(standby)"
+azd env set EGRESS_MODE audit; azd provision --no-prompt     # 경로 연결, 기록만
+python -m ops smoke                                          # "방화벽 확인: azfw-<env> 192.168.8.4 (audit)"
+python -m ops egress probe                                   # 허용·차단 탐침과 방화벽 로그 대조
+python -m ops egress review --hours 24                       # 목록 밖 흐름 검토(밤을 한 번 넘긴 뒤)
+azd env set EGRESS_MODE enforced; azd provision --no-prompt  # 차단
+python -m ops egress probe
+```
+
+- `ops egress probe`는 `job-ops`를 `OPS_TASK=egress-probe`로 돌려 `cae-int` 안에서 허용(Entra OIDC 문서)과 차단(`https://example.com/`, `http://example.com/`, `1.1.1.1:53` TCP) 탐침을 실행하고, 같은 시간대 `AZFWApplicationRule`·`AZFWNetworkRule` 행과 대조합니다. 차단은 탐침 결과와 방화벽 행이 둘 다 맞아야 통과로 봅니다(`audit`: 닿음 + `rcg-catchall` Allow, `enforced`: 못 닿음 + Deny). 실패하면 종료 코드 2이고 결과는 `ops/reports/egress-probe-<UTC>/probe.json`에 남습니다. 방화벽 로그는 수 분 늦게 들어와 조회를 몇 번 반복합니다.
+- `ops egress review`는 catch-all·Deny 행을 원본 서브넷(`snet-apps-int`·`snet-agents`)·목적지·포트·동작별로 모아 `ops/reports/egress-review-<UTC>/review.json`에 남깁니다(`--hours` 1\~720). `enforced`로 올리기 전에 정당한 호출이 남아 있지 않은지 이것으로 봅니다. 정당한 호출이면 허용 목록 PR을 먼저 냅니다.
+- `snet-agents`에서는 우리 코드를 실행할 수 없어 차단 탐침이 없습니다. 에이전트 실행 성공과 그 서브넷 원본의 `review` 결과로 대신 확인합니다.
+- `enforced` 뒤에는 회귀 관문을 봅니다: `ops smoke`, 합성 신청 1건 결정까지, 콘솔 로그인·신청 상세·`/system`(ARM·Log Analytics 조회), `job-wake` 1회, `job-rules` 상태 조회 1회, Sandbox 생성 1회. 24시간 동안 `alert-egress-denied` 발화를 검토합니다.
+- 경보: `alert-egress-denied`(catch-all·Deny 행 1건 이상, 15분 창, `enforced`는 Sev2·그 밖 Sev3)와 `alert-egress-firewall-health`(`FirewallHealth`, Sev1).
+
+### 되돌리기
+
+- 차단이 문제일 때: `azd env set EGRESS_MODE audit` 후 `azd provision --no-prompt`. 경로는 남고 기록만 합니다.
+- 경로나 방화벽 자체가 문제일 때: `azd env set EGRESS_MODE standby` 후 `azd provision --no-prompt`. 서브넷이 VNet 안에 인라인으로 정의돼 있어 VNet PUT이 경로 연결을 지우고, 송신이 바로 직접 인터넷으로 돌아갑니다. 방화벽은 남아 다시 붙일 수 있습니다.
+- `audit`·`enforced`에서 `FIREWALL_NAME`이 비어 있거나 방화벽이 `Succeeded`가 아니면 `ops smoke`가 smoke Job을 띄우기 전에 실패하고 위 `standby` 명령을 안내합니다. 방화벽을 할당 해제하면 두 서브넷 송신이 모두 끊기므로, 앱이 도는 동안에는 방화벽을 멈추지 않습니다.
+
+### `off` 뒤 남은 리소스 정리
+
+`off`는 방화벽 모듈을 템플릿에서 빼지만 증분 배포라 리소스를 지우지 않습니다. `off`로 프로비저닝해 서브넷에서 경로 연결이 빠진 것을 확인한 뒤 손으로 지웁니다. 방화벽 서브넷 두 개는 VNet에 늘 남습니다(빈 서브넷은 비용 없음).
+
+```powershell
+$rg = azd env get-value AZURE_RESOURCE_GROUP; $env_ = azd env get-value AZURE_ENV_NAME
+az network vnet subnet list -g $rg --vnet-name (az network vnet list -g $rg --query "[0].name" -o tsv) --query "[?routeTable].name" -o tsv   # 비어 있어야 함
+az resource delete -g $rg -n "azfw-$env_" --resource-type Microsoft.Network/azureFirewalls
+az resource delete -g $rg -n "afwp-$env_" --resource-type Microsoft.Network/firewallPolicies
+az resource delete -g $rg -n "pip-azfw-$env_" --resource-type Microsoft.Network/publicIPAddresses
+az resource delete -g $rg -n "pip-azfw-mgmt-$env_" --resource-type Microsoft.Network/publicIPAddresses
+az resource delete -g $rg -n rt-egress --resource-type Microsoft.Network/routeTables
+az resource delete -g $rg -n alert-egress-denied --resource-type Microsoft.Insights/scheduledQueryRules
+az resource delete -g $rg -n alert-egress-firewall-health --resource-type Microsoft.Insights/metricAlerts
+```
+
+방화벽 진단 설정(`to-law`)은 방화벽과 함께 지워집니다. 방화벽을 먼저 지워야 정책과 공용 IP를 지울 수 있습니다.
+
 ## 운영자 IP가 바뀔 때
 
 운영자 PC의 공인 IP가 연결마다 바뀌면(관측: 서로 다른 /24 대역 두 개) `ops window open`으로 허용한 IP와 달라져 Foundry 계정 접근이 403이 되고, 콘솔은 App Gateway WAF가 403으로 막습니다. 콘솔에는 ingress 규칙이 없고 WAF 사용자 지정 규칙 `allowOperatorOnly`가 접근을 정합니다([ADR-011](../adr/ADR-011-appgw-waf-entry.md)). Foundry는 `ops window open --ip <새 IP>`로 다시 열고, 콘솔은 아래 WAF 규칙을 씁니다.

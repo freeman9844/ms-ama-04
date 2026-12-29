@@ -54,6 +54,9 @@ param rulesStoreEnabled bool = false
 param rulesRetentionDays int = 1825
 @description('true면 rulesets 보존 정책이 이미 잠겨 있어 템플릿이 immutabilityPolicies를 배포하지 않습니다.')
 param rulesWormLocked bool = false
+@description('송신 방화벽 단계(ADR-016): off·standby·audit·enforced.')
+@allowed([ 'off', 'standby', 'audit', 'enforced' ])
+param egressMode string = 'standby'
 
 var sfx = uniqueString(subscription().id, resourceGroup().id, environmentName)
 
@@ -108,6 +111,10 @@ var names = {
   agw: 'agw-${environmentName}'
   waf: 'waf-${environmentName}'
   pipAgw: 'pip-agw-${environmentName}'
+  azfw: 'azfw-${environmentName}'
+  afwp: 'afwp-${environmentName}'
+  pipAzfw: 'pip-azfw-${environmentName}'
+  pipAzfwMgmt: 'pip-azfw-mgmt-${environmentName}'
 }
 
 var storageSuffix = environment().suffixes.storage
@@ -168,12 +175,18 @@ var manualEnv = [
 ]
 
 // ── 네트워크와 Private DNS (T1) ─────────────────────────────────────────
+// 방화벽 사설 IP는 AzureFirewallSubnet(192.168.8.0/26)의 첫 사용 가능 주소입니다. 경로 테이블이 방화벽 출력을 참조하면
+// VNet → 방화벽 → VNet 순환이 생기므로 상수로 두고, ops smoke가 실제 IP와 같은지 확인합니다.
+var firewallPrivateIp = '192.168.8.4'
+
 module network 'modules/network.bicep' = {
   name: 'network'
   params: {
     name: names.vnet
     location: location
     tags: tags
+    egressMode: egressMode
+    firewallPrivateIp: firewallPrivateIp
   }
 }
 
@@ -1186,6 +1199,31 @@ module opsInsights 'modules/ops-insights.bicep' = {
 }
 
 output OPS_JOB_NAME string = opsJob.outputs.name
+
+// ── 송신 방화벽(ADR-016) ────────────────────────────────────────────────
+// off가 아니면 방화벽을 둔다. 두 서브넷 경로 연결(audit·enforced)은 network 모듈이 정한다.
+module egressFirewall 'modules/egress-firewall.bicep' = if (egressMode != 'off') {
+  name: 'egress-firewall'
+  params: {
+    name: names.azfw
+    policyName: names.afwp
+    pipName: names.pipAzfw
+    mgmtPipName: names.pipAzfwMgmt
+    location: location
+    tags: tags
+    mode: egressMode
+    firewallSubnetId: subnetId.AzureFirewallSubnet
+    managementSubnetId: subnetId.AzureFirewallManagementSubnet
+    appsIntPrefix: '192.168.4.0/24'
+    agentsPrefix: '192.168.0.0/24'
+    lawId: monitoring.outputs.lawId
+    lawCustomerId: monitoring.outputs.lawCustomerId
+    actionGroupId: opsInsights.outputs.actionGroupId
+  }
+}
+
+output FIREWALL_NAME string = egressMode == 'off' ? '' : names.azfw
+output EGRESS_MODE string = egressMode
 
 // ── Service Bus 워커 런타임 ─────────────────────────────────────────────
 // 같은 런타임 이미지를 역할별 앱으로 띄웁니다(python -m runtime <role>). 실행 ID는 역할마다 따로 둡니다

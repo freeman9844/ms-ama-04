@@ -9,7 +9,7 @@ from typing import Callable
 from agents.sandbox import CODE_RUNTIMES
 from ops import console_access
 from ops import deploy as deploy_module
-from ops import faults, model_compare, opsrun, overload, sandbox_probe, sre_agent, worker_rbac
+from ops import egress, faults, model_compare, opsrun, overload, sandbox_probe, sre_agent, worker_rbac
 from ops import rules as rules_module
 from ops.costs import FX_FLAG
 from ops.azcli import OpsError, Runner, subprocess_runner
@@ -90,6 +90,13 @@ def build_parser() -> argparse.ArgumentParser:
     sandbox_actions = sandbox.add_subparsers(dest="action", required=True)
     sandbox_actions.add_parser("probe", help="R19 격리 프로브: egress Deny sandbox에서 인터넷·VNet 사설 IP·IMDS 차단 확인 "
                                         "(대조군 Allow sandbox 포함, 결과는 ops/reports/sandbox-probe-<UTC>/)")
+    egress_cmd = commands.add_parser("egress", help="송신 통제(Azure Firewall, ADR-016) 확인")
+    egress_actions = egress_cmd.add_subparsers(dest="action", required=True)
+    egress_actions.add_parser("probe", help="job-ops에서 허용·비허용 목적지를 두드리고 방화벽 로그와 대조 "
+                                            "(audit·enforced, 결과는 ops/reports/egress-probe-<UTC>/)")
+    egress_review = egress_actions.add_parser("review", help="catch-all에 걸렸거나 거부된 흐름을 서브넷·목적지별로 집계 "
+                                                             "(허용 목록 보강 근거, ops/reports/egress-review-<UTC>/)")
+    egress_review.add_argument("--hours", type=int, default=24, help="조회 기간(시간, 1~720)")
     loader = commands.add_parser("load", help="job-ops로 균형 격자 신청을 제출하고 결과를 ops/reports/<run>/에 저장")
     loader.add_argument("--count", type=int, default=opsrun.MAX_COUNT, help=f"제출 건수(1~{opsrun.MAX_COUNT})")
     loader.add_argument("--interval", type=float, default=15.0, help="제출 간격 초")
@@ -196,10 +203,14 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
                                             full_provision=args.provision)
             print("배포했습니다: " + ", ".join(deployed), file=out)
         elif args.command == "smoke":
+            # 경로만 붙고 방화벽이 없으면 Job의 송신이 끊기므로, 운영자 PC에서 ARM으로 먼저 점검한다.
+            env = get_env(runner)
+            firewall = egress.check_egress_firewall(runner, env)
+            print(f"방화벽 확인: {firewall or f'사용 안 함({egress.active_mode(env)})'}", file=out)
             print(f"smoke 성공: {run_smoke(runner)}", file=out)
             if console_access.ensure_gateway_running(runner):
                 print("App Gateway가 멈춰 있어 다시 시작했습니다.", file=out)
-            print(f"콘솔 관문 확인: {check_console_gate(get_env(runner))}", file=out)
+            print(f"콘솔 관문 확인: {check_console_gate(env)}", file=out)
         elif args.command == "eval" and args.eval_action == "compare":
             selected, report = model_compare.compare_runs(args.executions)
             choice = f"{selected.model} ({selected.execution}, {selected.slot})" if selected else "교체 없음"
@@ -228,6 +239,20 @@ def main(argv: list[str] | None = None, *, runner: Runner = subprocess_runner,
             print(f"프로브 결과: {result.out_dir}", file=out)
             if not result.result["verdict"]["passed"]:
                 return 2
+        elif args.command == "egress" and args.action == "probe":
+            result = egress.run_probe(runner, progress=lambda m: print(m, file=out))
+            print(json.dumps(result.result["verdict"], ensure_ascii=False, indent=2), file=out)
+            print(f"프로브 결과: {result.out_dir}", file=out)
+            if not result.result["verdict"]["passed"]:
+                return 2
+        elif args.command == "egress":
+            result = egress.review(runner, hours=args.hours)
+            body = result.result
+            print(f"최근 {body['hours']}시간 catch-all·거부 흐름 {body['total']}건", file=out)
+            for row in body["rows"][:20]:
+                print(f"  {row['subnet']:<14} {row['destination']}:{row['port']} {row['action']} x{row['count']}",
+                      file=out)
+            print(f"검토 결과: {result.out_dir}", file=out)
         elif args.command == "load":
             result = opsrun.load(runner, count=args.count, interval_s=args.interval, budget_usd=args.budget,
                                  replays=args.replays, progress=lambda m: print(m, file=out))

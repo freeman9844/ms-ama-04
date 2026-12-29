@@ -362,7 +362,7 @@ The numbers show it too. A rules-only scorecard classified hard transaction desc
 
 _0:59 · 148 words_
 
-The last slide was about what's different. This one is about what we gave up to get there. We recorded fourteen decisions as ADRs, and here are five representative ones.
+The last slide was about what's different. This one is about what we gave up to get there. We recorded sixteen decisions as ADRs, and here are five representative ones.
 
 Decisions come from YAML policy, not an LLM. The price is that when the policy engine stops, manual officer review goes up. Moving the flow to Service Bus workers meant building timers and idempotency ourselves, and we dropped the Standard tier because it has no Private Endpoint. The model choice is conditional. As an MVP, for cost and quota, we chose pay-as-you-go Global Standard; it doesn't guarantee processing location, so that stays a pilot gate. In real production we'd move to PTU for predictable throughput and latency. The gateway and ingress choices also traded cost against SLA, and each ADR records the conditions for revisiting it. Next, a summary of which Azure services we built all this on.
 
@@ -496,7 +496,7 @@ For Q&A, here's the short version. These are the 8 usd-v2 demo scenes from the s
 
 _0:27 · 68 words_
 
-Here's the short version for Q&A. We recorded our design decisions in 15 ADRs. ADR 006 was superseded by 011. And 001, which chose Durable Functions, was superseded by 014, which moved us to Service Bus workers. In CI, we run offline pytest, Bicep compilation, image builds with Trivy scanning, and weekly Dependabot. IaC linting, Bicep deployment tests, and reproduction in a fresh subscription are still outside CI.
+Here's the short version for Q&A. We recorded our design decisions in 16 ADRs. ADR 006 was superseded by 011. And 001, which chose Durable Functions, was superseded by 014, which moved us to Service Bus workers. In CI, we run offline pytest, Bicep compilation, image builds with Trivy scanning, and weekly Dependabot. IaC linting, Bicep deployment tests, and reproduction in a fresh subscription are still outside CI.
 
 ## 59. Quality evidence ① Load · classification · early warning (appendix)
 

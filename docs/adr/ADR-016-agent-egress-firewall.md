@@ -1,0 +1,68 @@
+# ADR-016: 에이전트 송신(egress) 통제 — Azure Firewall Basic 허용 목록
+
+## 상태
+채택(2026-12-29). 코드·인프라·테스트는 반영했다. 라이브 `rg-amalend` 전환(`standby` → `audit` → `enforced`)과 탐침 증거는 [배포 런북](../runbook/deploy.md#송신-통제egress_mode)의 절차로 하고 [배포 기록](../runbook/deploy-history.md)·[증거](../evidence.md) A3에 남긴다.
+
+## 맥락
+- 참고 글 [Control where your hosted agent connects with network egress](https://devblogs.microsoft.com/foundry/egress-controls-hosted-agent/)의 요점은 세 가지다. ① 목적지 판단을 에이전트 코드 밖의 이름 붙은 허용 목록에 둔다. ② Audit로 실제 호출을 관찰한 뒤 Enforce로 바꾼다. ③ 허용 탐침과 일부러 막힐 탐침을 함께 돌리고, 차단은 정책 로그와 목적지 수신 여부로 확인한다(TLS·DNS 실패만으로 차단을 인정하지 않는다).
+- 글의 메커니즘(RAI 정책 `egressPolicy`)은 [Hosted Agent와 Copilot harness prompt agent에만 적용](https://learn.microsoft.com/azure/foundry/agents/how-to/add-hosted-agent-guardrails#network-egress-controls)되고 다른 prompt agent와 모델 배포에는 적용되지 않는다. AMALend 에이전트는 `kind: prompt`(`src/agents/runtime.py`)이고, 도구 루프는 `cae-int`(`snet-apps-int`)의 Container Apps 워커 안에서, Agent Service는 network injection된 `snet-agents`에서 돈다.
+- 두 서브넷은 NSG 기본 규칙만 있어 인터넷 송신이 열려 있었다([한계](../limitations.md#운영-전환-체크리스트)의 열린 과제). 분석가 코드 실행 Sandbox만 egress Deny였다.
+- 막으려는 위협: 의존성 공급망 침해·워커 결함으로 프로세스가 임의 URL(공격자 소유 `*.blob.core.windows.net` 포함)로 데이터를 보내는 경우, 프롬프트 주입이 미래의 HTTP 도구로 데이터를 내보내는 경우("A tool list is not a network boundary").
+- 스펙: `docs/superpowers/specs/2026-12-29-agent-egress-firewall-design.md`.
+
+## 결정
+글의 세 원칙을 **네트워크 계층**에서 재현한다(A안).
+
+- **경로:** `snet-apps-int`·`snet-agents`에만 경로 테이블 `rt-egress`(`0.0.0.0/0` → `VirtualAppliance` `192.168.8.4`, BGP 전파 끔)를 붙인다. VNet 주소 공간은 시스템 경로가 그대로 처리해 PE·APIM·내부 환경 호출은 방화벽을 지나지 않는다. 다음 홉은 `AzureFirewallSubnet`(`192.168.8.0/26`)의 첫 사용 가능 IP로 고정하고(방화벽 출력 참조는 VNet과 순환), `ops smoke`가 실제 방화벽 사설 IP와 같은지 확인한다.
+- **방화벽:** Azure Firewall Basic `azfw-<env>`, 정책 `afwp-<env>`(위협 인텔리전스 Alert), 관리 서브넷 `AzureFirewallManagementSubnet`(`192.168.8.64/26`)과 공용 IP 2개. 진단은 리소스별 테이블(`AZFWApplicationRule`·`AZFWNetworkRule`·`AZFWThreatIntel`)로 LAW에 보낸다. 코드는 `infra/modules/egress-firewall.bicep`.
+- **허용 목록(`rcg-allow`, 우선순위 200):** 모두 애플리케이션 규칙 `Https:443`이다. Enforced에서 허용되는 송신은 이것뿐이다.
+
+  | 규칙 컬렉션 | 원본 | 규칙 | FQDN | 쓰는 주체 |
+  |---|---|---|---|---|
+  | `platform` | 두 서브넷 | `entra-identity` | `login.microsoftonline.com`, `*.login.microsoftonline.com`, `*.login.microsoft.com`, `*.identity.azure.net` | 관리 ID 토큰, Agent Service 필수, 콘솔 로그인 |
+  | `platform` | `snet-apps-int` | `aca-platform` | `mcr.microsoft.com`, `*.data.mcr.microsoft.com`, `packages.aks.azure.com`, `acs-mirror.azureedge.net` | Container Apps 플랫폼 필수 |
+  | `platform` | `snet-apps-int` | `law-ingest` | `<워크스페이스 ID>.ods.opinsights.azure.com`, `<워크스페이스 ID>.oms.opinsights.azure.com` | Container Apps 환경 로그. Job 결과 회수(`ContainerAppConsoleLogs_CL`)가 의존. 우리 워크스페이스만 |
+  | `app` | `snet-apps-int` | `app-insights` | `koreacentral-0.in.applicationinsights.azure.com`, `koreacentral.livediagnostics.monitor.azure.com` | 모든 앱의 OpenTelemetry 수집 |
+  | `app` | `snet-apps-int` | `arm` | `management.azure.com` | 콘솔 시스템 화면(Resource Health), ops Job |
+  | `app` | `snet-apps-int` | `log-query` | `api.loganalytics.io` | 콘솔 시스템 화면 `LogsQueryClient` |
+  | `app` | `snet-apps-int` | `sandbox-dataplane` | `management.koreacentral.azuredevcompute.io` | 분석가 `run_python` Sandbox |
+
+  금지: `*`, 접미사 `.windows.net`·`.azure.com`·`.azure.net` 와일드카드(문서 필수인 `*.identity.azure.net`·`*.login.microsoft*`만 예외), `*.blob.core.windows.net`·`*.servicebus.windows.net`·`*.vault.azure.net`·`*.documents.azure.com`. 이 서비스들은 PE로 가므로 공용으로 나간다면 우리 리소스가 아니다. `tests/infra/test_egress_firewall.py`가 목록과 금지 규칙을 고정한다.
+- **catch-all(`rcg-catchall`, 65000):** 네트워크 규칙이 애플리케이션 규칙보다 먼저 처리되므로, 네트워크 컬렉션 `catchall-net`은 웹 포트를 뺀 TCP(`1-79`, `81-442`, `444-65535`)와 UDP·ICMP만, 애플리케이션 컬렉션 `catchall-web`은 `*`의 `Http:80`·`Https:443`을 잡는다. 그래서 웹 송신은 FQDN이 붙은 행으로 남는다. 모드에 따라 바뀌는 것은 두 컬렉션의 `action`뿐이고 그룹은 늘 존재한다(증분 배포가 빠진 리소스를 지우지 않아 Audit 허용이 남는 위험을 없앤다).
+- **모드(`EGRESS_MODE`, azd 환경 값, 기본 `standby`):**
+
+  | 값 | 방화벽 | 두 서브넷 경로 | catch-all | 용도 |
+  |---|---|---|---|---|
+  | `off` | 없음 | 없음 | — | 방화벽 없는 환경 |
+  | `standby` | 있음 | 없음 | `Allow` | 첫 배포(방화벽 생성 10분+), 경로 롤백 지점 |
+  | `audit` | 있음 | `rt-egress` | `Allow` | 관찰. 목록 밖 호출이 `rcg-catchall` Allow 행(would-deny)으로 남음 |
+  | `enforced` | 있음 | `rt-egress` | `Deny` | 차단. 목록 밖 호출이 `rcg-catchall` Deny 행으로 남음 |
+
+  방화벽 서브넷 두 개는 모드와 상관없이 둔다(서브넷이 VNet에 인라인이라 빼면 VNet PUT이 실패). 롤백은 차단 문제면 `audit`, 경로 문제면 `standby`다.
+- **탐지:** `alert-egress-denied`(LAW 예약 쿼리, 15분, `rcg-catchall` 또는 Deny 행 1건 이상, `enforced`는 Sev2·그 밖은 Sev3 — SRE Agent 자동 조사는 Sev0\~2만 받아 Audit 관찰의 예상 발화가 조사를 부르지 않는다)와 `alert-egress-firewall-health`(`FirewallHealth` < 90%, Sev1). 둘 다 `ag-ops`로 보낸다.
+- **경계 검증:** `python -m ops egress probe`가 `job-ops`(운영 이미지, `snet-apps-int`)에서 `OPS_TASK=egress-probe`로 허용 1개(`login.microsoftonline.com` OIDC 문서)와 차단 3개(`https://example.com/`, `http://example.com/`, `1.1.1.1:53` DNS-over-TCP)를 두드린다. 리디렉션은 따르지 않고 TLS 검증은 끄지 않는다. 운영자 PC가 같은 원본 IP·시간대의 방화벽 행과 대조해, 도달 여부·`Action`·규칙 그룹이 모드의 기대와 **모두** 맞아야 통과로 본다(Audit 회차의 도달이 양성 대조). 결과는 `ops/reports/egress-probe-<UTC>/probe.json`. `python -m ops egress review --hours N`은 catch-all·Deny 흐름을 서브넷·목적지·포트별로 모아 허용 목록 보강의 근거로 남긴다(`egress-review-<UTC>/review.json`).
+- **가용성:** 방화벽이 없거나 할당 해제되면 두 서브넷 송신이 Entra까지 끊긴다. `ops smoke`가 `audit`·`enforced`에서 smoke Job을 띄우기 전에 운영자 PC에서 ARM으로 방화벽 `provisioningState`=`Succeeded`와 사설 IP `192.168.8.4`를 확인하고, 아니면 `standby` 롤백을 안내하며 실패한다(Job은 송신이 끊긴 상태라 원인을 알려 주지 못한다).
+- **텔레메트리:** Azure Monitor 내보내기의 statsbeat(SDK 자체 사용량 보고)는 리전과 무관한 수집 호스트(`westus-0.in.applicationinsights.azure.com` 등)로 나가 허용 목록에 넣지 않고 끈다(`APPLICATIONINSIGHTS_STATSBEAT_DISABLED_ALL=true`, `src/shared/otel.py`). 앱 텔레메트리는 연결 문자열의 수집 엔드포인트로 그대로 간다.
+
+## 검토한 대안
+| 대안 | 장점 | 기각 이유 |
+|---|---|---|
+| B. NSG 서비스 태그(Internet 거부 + 필요한 태그만 허용) | 비용 0 | FQDN 단위 제어가 안 된다(`AzureActiveDirectory` 태그는 다른 테넌트 엔드포인트도 포함). Audit 모드가 없고 증거는 flow log뿐이다 |
+| C. Hosted Agent 전환 + RAI `egressPolicy` | 글과 같은 방식 | 런타임 재작성과 사설 데이터 접근 재설계가 필요하다. 워커 코드·Agent Service 서브넷 송신은 여전히 남는다 |
+
+## 결과
+- 두 서브넷의 인터넷 송신이 이름 붙은 허용 목록 7규칙으로 좁혀지고, 목록 밖 호출은 규칙 그룹 이름이 붙은 로그 행과 경보로 드러난다.
+- 비용: Firewall Basic 시간당 $0.40 + 처리 GB당 $0.07 + 공용 IP 2개 ≈ **월 약 $300**(측정 고정비 대비 약 +28%, [비용 모델](../cost-model.md)). App Gateway처럼 평소에 정지할 수 없다.
+- 남은 위험([한계](../limitations.md#운영-전환-체크리스트)): ARM·Entra는 전역 엔드포인트라 다른 테넌트 리소스로 가는 경로를 FQDN으로 막지 못한다. 같은 서브넷의 앱(워커·콘솔·정책·Mock·Job)을 구분하지 못한다. `snet-agents`에서는 우리 코드를 실행할 수 없어 차단 탐침이 없다(에이전트 실행 성공과 그 서브넷 원본의 방화벽 행으로 확인). Basic에는 TLS 검사·IDPS가 없다. `snet-apim`·`snet-appgw`·`snet-pe`와 Foundry `code_interpreter`는 범위 밖이다.
+
+## 재검토 조건
+- Hosted Agent로 전환하면 RAI `egressPolicy`로 에이전트별 허용 목록을 옮긴다.
+- 앱별 허용 목록 구분이 필요해지면 서브넷을 나눈다.
+- TLS 검사·URL 경로 필터링 요건이 생기면 Firewall Premium으로 올린다.
+- 테넌트 자동화가 방화벽을 할당 해제하거나 방화벽 서브넷에 NSG를 붙이면 예외 태그를 요청하거나 `standby`로 롤백한다.
+
+## 근거
+- 스펙·계획: `docs/superpowers/specs/2026-12-29-agent-egress-firewall-design.md`, `docs/superpowers/plans/2026-12-29-agent-egress-firewall.md`
+- 인프라: `infra/modules/egress-firewall.bicep`, `infra/modules/network.bicep`, `infra/resources.bicep`, `infra/main.bicep`
+- 코드: `src/opsjob/egress.py`, `src/ops/egress.py`, `src/ops/cli.py`
+- 테스트: `tests/infra/test_egress_firewall.py`, `tests/infra/test_network.py`, `tests/opsjob/test_egress_job.py`, `tests/ops/test_egress.py`
