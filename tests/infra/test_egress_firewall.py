@@ -18,7 +18,14 @@ APPS, AGENTS = "192.168.4.0/24", "192.168.0.0/24"
 HTTPS = [{"protocolType": "Https", "port": 443}]
 # 공용 Blob은 PE로 가므로 막는다. 예외는 인프라 노드 에이전트가 쓰는 Microsoft 소유 계정(정확한 이름)뿐이다.
 PLATFORM_BLOBS = {"maupdateaccount3.blob.core.windows.net", "gsm2451554233xt.blob.core.windows.net",
-                  "gsm352849613xt.blob.core.windows.net"}
+                  "gsm352849613xt.blob.core.windows.net",
+                  # 2026-12-31 노드 교체 때 새 노드가 부른 플랫폼 계정. 관찰한 이름 그대로만 연다.
+                  "umsawbmnfl5f5fmcghvn.blob.core.windows.net", "umsaml2mmglzwl4c0zk5.blob.core.windows.net",
+                  "umsap1szlsbtpnmdglvb.blob.core.windows.net", "umsa5cdsdzhbw0301dqx.blob.core.windows.net",
+                  "umsatnsqctcnlmtrf1jn.blob.core.windows.net", "umsaqttgkxpfsmkd5h4b.blob.core.windows.net"}
+# 같은 노드 교체 때의 관리 디스크 Blob 엔드포인트. 와일드카드는 다른 테넌트의 디스크 업로드까지 연다.
+PLATFORM_DISKS = {"md-hdd-wf0t5zdz1sqs.z38.blob.storage.azure.net", "md-hdd-cvb4nzw31hd2.z42.blob.storage.azure.net",
+                  "md-hdd-gxwvttgb2bt4.z19.blob.storage.azure.net"}
 # (컬렉션, 규칙) -> (원본, FQDN). 설계 문서 허용 목록 표와 같아야 한다. law-ingest는 워크스페이스 ID가 들어가 따로 본다.
 ALLOW = {
     ("platform", "entra-identity"): ({APPS, AGENTS}, {"login.microsoftonline.com", "*.login.microsoftonline.com",
@@ -33,7 +40,7 @@ ALLOW = {
                                               "koreacentral.ext.azurecontainerapps.dev",
                                               "shavamanifestazurecdnprod1.azureedge.net",
                                               "global.endpoint.security.microsoft.com",
-                                              *PLATFORM_BLOBS}),
+                                              *PLATFORM_BLOBS, *PLATFORM_DISKS}),
     ("app", "app-insights"): ({APPS, AGENTS}, {"koreacentral-0.in.applicationinsights.azure.com",
                                                "koreacentral.livediagnostics.monitor.azure.com",
                                                "settings.sdk.monitor.azure.com"}),
@@ -101,6 +108,8 @@ def test_allowlist_has_no_forbidden_wildcards(variant):
     assert fqdns and [f for f in fqdns if _forbidden(f)] == []
     assert _forbidden("*") and _forbidden("*.blob.core.windows.net") and _forbidden("*.vault.azure.net")
     assert {f for f in fqdns if f.endswith(".blob.core.windows.net")} == PLATFORM_BLOBS
+    assert _forbidden("*.blob.storage.azure.net")
+    assert {f for f in fqdns if f.endswith(".blob.storage.azure.net")} == PLATFORM_DISKS
 
 
 @pytest.mark.parametrize(("fixture", "action"), [("closed", "Allow"), ("opened", "Allow"), ("variant", "Deny")])

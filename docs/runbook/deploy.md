@@ -172,7 +172,7 @@ python -m ops egress review --hours 24                       # 목록 밖 흐름
 
 데모 기간에는 실행하지 않습니다. 운영 전환(실데이터 투입) 전에 별도 요청을 받으면 이 순서로 올립니다([운영 전환 체크리스트](../limitations.md#운영-전환-체크리스트)).
 
-- 사전 확인: `ops egress review --hours 24` 이상에서 정당한 호출이 `rcg-catchall`에 남지 않아야 합니다. 남았으면 허용 목록 PR을 먼저 병합하고 `audit`에서 다시 봅니다. 플랫폼 노드 교체 때 나오는 무작위 저장소(`umsa*.blob.core.windows.net`, `md-hdd-*.blob.storage.azure.net`)는 허용 목록으로 풀 수 없으니, `enforced`에서 노드 교체 뒤 앱이 Running으로 돌아오는지 확인하고 안 되면 `audit`로 되돌립니다([ADR-016 남은 위험](../adr/ADR-016-agent-egress-firewall.md#결과)).
+- 사전 확인: `ops egress review --hours 24` 이상에서 정당한 호출이 `rcg-catchall`에 남지 않아야 합니다. 남았으면 허용 목록 PR을 먼저 병합하고 `audit`에서 다시 봅니다. 플랫폼 노드 교체 때 나오는 저장소(`umsa*.blob.core.windows.net`, `md-hdd-*.blob.storage.azure.net`)는 관찰한 이름만 허용해 두었고 와일드카드로는 열 수 없습니다. 교체 때 새 이름이 나오면 막히므로, `enforced`에서 노드 교체 뒤 앱이 Running으로 돌아오는지 확인하고 안 되면 `audit`로 되돌립니다([ADR-016 남은 위험](../adr/ADR-016-agent-egress-firewall.md#결과)).
 - 전환과 탐침:
 
 ```powershell
