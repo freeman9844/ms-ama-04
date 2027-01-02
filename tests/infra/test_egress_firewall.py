@@ -23,14 +23,16 @@ PLATFORM_BLOBS = {"maupdateaccount3.blob.core.windows.net", "gsm2451554233xt.blo
 ALLOW = {
     ("platform", "entra-identity"): ({APPS, AGENTS}, {"login.microsoftonline.com", "*.login.microsoftonline.com",
                                                       "*.login.microsoft.com", "*.identity.azure.net"}),
-    ("platform", "aca-platform"): ({APPS}, {"mcr.microsoft.com", "*.data.mcr.microsoft.com",
-                                            "packages.aks.azure.com", "acs-mirror.azureedge.net"}),
+    # ACA 문서상 모든 시나리오 필수다. Agent Service 위임 서브넷도 MCR을 부른다(2027-01-02 alert-egress-denied).
+    ("platform", "aca-platform"): ({APPS, AGENTS}, {"mcr.microsoft.com", "*.data.mcr.microsoft.com",
+                                                    "packages.aks.azure.com", "acs-mirror.azureedge.net"}),
     # 2026-12-29 audit review: 인프라 노드의 플랫폼 진단·제어부 호출. 와일드카드 대신 관찰한 이름만 연다.
     ("platform", "aca-monitoring"): ({APPS}, {"koreacentral-shared.prod.warm.ingest.monitor.core.windows.net",
                                               "qos.prod.warm.ingest.monitor.core.windows.net",
                                               "gcs.prod.monitoring.core.windows.net", "dc.services.visualstudio.com",
                                               "koreacentral.ext.azurecontainerapps.dev",
                                               "shavamanifestazurecdnprod1.azureedge.net",
+                                              "global.endpoint.security.microsoft.com",
                                               *PLATFORM_BLOBS}),
     ("app", "app-insights"): ({APPS, AGENTS}, {"koreacentral-0.in.applicationinsights.azure.com",
                                                "koreacentral.livediagnostics.monitor.azure.com",

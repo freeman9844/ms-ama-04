@@ -37,21 +37,24 @@ var allowRules = [
     fqdns: [ 'login.microsoftonline.com', '*.login.microsoftonline.com', '*.login.microsoft.com', '*.identity.azure.net' ]
   }
   {
-    // Container Apps 플랫폼 필수
+    // Container Apps 플랫폼 필수. ACA 방화벽 문서상 "All scenarios"라 Agent Service 위임 서브넷(ACA 기반)도 연다.
+    // snet-agents가 약 6시간마다 mcr.microsoft.com을 불렀다(2027-01-01~02 alert-egress-denied).
     collection: 'platform'
     name: 'aca-platform'
-    sources: [ appsIntPrefix ]
+    sources: bothSubnets
     fqdns: [ 'mcr.microsoft.com', '*.data.mcr.microsoft.com', 'packages.aks.azure.com', 'acs-mirror.azureedge.net' ]
   }
   {
     // Container Apps 인프라 노드의 플랫폼 진단·제어부(2026-12-29 audit review). 와일드카드 대신 관찰한 이름만 연다.
     // shavamanifest·maupdateaccount·gsm*xt는 노드 에이전트가 수 시간 주기로 몰아서 부른다(2026-12-29 alert-egress-denied).
     // 공용 Blob의 유일한 예외다. 방화벽은 앞자리 와일드카드만 받아 gsm*xt 패턴을 쓸 수 없으므로 관찰한 이름을 하나씩 연다.
+    // global.endpoint.security.microsoft.com은 노드 교체 때 모든 노드가 부르는 Defender 엔드포인트다(2026-12-31 alert-egress-denied).
+    // 같은 때 나온 무작위 umsa*·md-hdd-* Blob은 이름이 매번 달라 열지 않는다(ADR-016 남은 위험).
     collection: 'platform'
     name: 'aca-monitoring'
     sources: [ appsIntPrefix ]
     #disable-next-line no-hardcoded-env-urls // 방화벽이 허용할 퍼블릭 클라우드 FQDN 그 자체다.
-    fqdns: [ 'koreacentral-shared.prod.warm.ingest.monitor.core.windows.net', 'qos.prod.warm.ingest.monitor.core.windows.net', 'gcs.prod.monitoring.core.windows.net', 'dc.services.visualstudio.com', 'koreacentral.ext.azurecontainerapps.dev', 'shavamanifestazurecdnprod1.azureedge.net', 'maupdateaccount3.blob.core.windows.net', 'gsm2451554233xt.blob.core.windows.net', 'gsm352849613xt.blob.core.windows.net' ]
+    fqdns: [ 'koreacentral-shared.prod.warm.ingest.monitor.core.windows.net', 'qos.prod.warm.ingest.monitor.core.windows.net', 'gcs.prod.monitoring.core.windows.net', 'dc.services.visualstudio.com', 'koreacentral.ext.azurecontainerapps.dev', 'shavamanifestazurecdnprod1.azureedge.net', 'global.endpoint.security.microsoft.com', 'maupdateaccount3.blob.core.windows.net', 'gsm2451554233xt.blob.core.windows.net', 'gsm352849613xt.blob.core.windows.net' ]
   }
   {
     // 앱·호스티드 에이전트의 OpenTelemetry 수집과 SDK 설정 조회
