@@ -1,0 +1,141 @@
+{
+  "hours": 100,
+  "total": 139,
+  "rows": [
+    {
+      "subnet": "snet-apps-int",
+      "destination": "global.endpoint.security.microsoft.com",
+      "port": 443,
+      "action": "Allow",
+      "count": 78,
+      "first": "2026-12-31T08:27:23.126104Z",
+      "last": "2026-12-31T08:52:59.96819Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "shavamanifestazurecdnprod1.azureedge.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 21,
+      "first": "2026-12-29T12:22:55.593171Z",
+      "last": "2026-12-29T12:38:43.019434Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "umsap1szlsbtpnmdglvb.blob.core.windows.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 7,
+      "first": "2026-12-31T08:25:41.657866Z",
+      "last": "2026-12-31T10:15:34.43869Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "umsatnsqctcnlmtrf1jn.blob.core.windows.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 7,
+      "first": "2026-12-31T08:25:43.741868Z",
+      "last": "2026-12-31T09:45:36.253561Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "umsawbmnfl5f5fmcghvn.blob.core.windows.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 6,
+      "first": "2026-12-31T08:25:39.567656Z",
+      "last": "2026-12-31T10:15:32.361101Z"
+    },
+    {
+      "subnet": "snet-agents",
+      "destination": "mcr.microsoft.com",
+      "port": 443,
+      "action": "Allow",
+      "count": 4,
+      "first": "2027-01-01T13:21:13.802809Z",
+      "last": "2027-01-02T07:07:30.374305Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "umsa5cdsdzhbw0301dqx.blob.core.windows.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 4,
+      "first": "2026-12-31T08:25:41.670768Z",
+      "last": "2026-12-31T10:15:36.521565Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "maupdateaccount3.blob.core.windows.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 3,
+      "first": "2026-12-29T10:42:32.273632Z",
+      "last": "2026-12-29T11:04:01.287476Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "gsm2451554233xt.blob.core.windows.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 2,
+      "first": "2026-12-29T12:25:36.604226Z",
+      "last": "2026-12-29T12:43:04.200522Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "umsaqttgkxpfsmkd5h4b.blob.core.windows.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 2,
+      "first": "2026-12-31T08:35:57.195204Z",
+      "last": "2026-12-31T09:45:32.120651Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "gsm352849613xt.blob.core.windows.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 1,
+      "first": "2026-12-29T12:34:55.593549Z",
+      "last": "2026-12-29T12:34:55.593549Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "md-hdd-cvb4nzw31hd2.z42.blob.storage.azure.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 1,
+      "first": "2026-12-31T08:43:49.201121Z",
+      "last": "2026-12-31T08:43:49.201121Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "md-hdd-gxwvttgb2bt4.z19.blob.storage.azure.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 1,
+      "first": "2026-12-31T08:51:30.305736Z",
+      "last": "2026-12-31T08:51:30.305736Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "md-hdd-wf0t5zdz1sqs.z38.blob.storage.azure.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 1,
+      "first": "2026-12-31T08:35:56.887111Z",
+      "last": "2026-12-31T08:35:56.887111Z"
+    },
+    {
+      "subnet": "snet-apps-int",
+      "destination": "umsaml2mmglzwl4c0zk5.blob.core.windows.net",
+      "port": 443,
+      "action": "Allow",
+      "count": 1,
+      "first": "2026-12-31T08:25:39.600085Z",
+      "last": "2026-12-31T08:25:39.600085Z"
+    }
+  ]
+}
